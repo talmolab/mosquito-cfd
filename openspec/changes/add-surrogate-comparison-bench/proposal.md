@@ -262,28 +262,42 @@ activation as that default and links #199.
 ### Why are the README's numbers in generated blocks?
 
 Task 11.1 asks for a test that every README number equals `summary.json`, including every number in
-the 2 × 2 paragraph. Every number in the bench section is therefore rendered from `summary.json` by
-`tests/_bench_readme.py` into blocks between `<!-- bench:<name> begin/end -->` markers, and
-`tests/test_surrogate_bench_readme.py` requires each block to equal its rendering. The 2 × 2
-subsection's prose carries no decimal number, must state D8's limits ("at least as well",
-untuned, "conditional on", "does not separate width from depth", read "without the labelled
-holdouts", `rmse_frac_component_peak`, "descriptive") and may not say "beats" or "outperform". Beside
-the results table (skill per split) there are three more generated tables: RMS error on the
-interpolation holdouts and on each face without its holdouts; the 2 × 2 paired per-seed
-differences (sign count and range, interaction as a range only); and the provisional gate. A
-yardstick unavailable for every entry and component (`late_beat`) is one footnote, not a row each.
+the 2 × 2 paragraph. The bench tables and the 2 × 2 reading are therefore rendered from
+`summary.json` by `tests/_bench_readme.py` into blocks between `<!-- bench:<name> begin/end -->`
+markers (`uv run python tests/_bench_readme.py` rewrites them), and
+`tests/test_surrogate_bench_readme.py` requires each block to equal its rendering. There are five
+blocks: skill per split (the results table); RMS error per split (interpolation and the controls
+on the holdouts, each face without its holdouts); the 2 × 2 paired per-seed differences (sign
+count and range, interaction as a range only); the 2 × 2 reading (for each contrast, the faces
+grouped as "at least as well on every seed", "higher on k of n seeds" or "lower on every seed",
+and where the interaction's range includes zero); and the provisional gate, where a yardstick
+unavailable for every entry and component (`late_beat`) is one footnote.
 
-### Why does the recompute not cover the MLP rows or the gate's per-entry errors?
+The 2 × 2 subsection's hand-written prose may carry no digit (other than "2 × 2" and issue
+numbers; identifiers in inline code are not counts) and no number word, must state D8's limits
+("at least as well", untuned, "conditional on", "does not separate width from depth", read
+"without the labelled holdouts", `rmse_frac_component_peak`, "descriptive"), and may not say
+"beats", "outperform", "help" or "accounts for". The first draft checked decimals only, which let
+hand-written counts through; the pre-PR review found it (below).
 
-They need the trained networks' grid predictions, which are not committed (D7: "MLP rows are not
-otherwise recomputed in CI"). "Every summary number recomputes from `results.parquet`" is
-implemented as every summary block that `results.parquet` and the splits determine: `pooled`,
-`seed_ranges`, `per_seed_skill`, `holdout_overlap`, `faces_without_holdouts` and `like_for_like`.
-`per_seed_skill` is recomputed from the pooled per-seed sums, a different summation order from the
-runner's single `compute_baseline_skill` call; its largest `|Δ| / (rtol·|ref|)` is 0.445 at
-`rtol = 1e-12`, identical natively and under WSL2 (so arithmetic-path, not platform), and the
-other summary blocks are exact. The data-only gate inputs are checked by PR 1's unit tests, not
-recomputed here.
+### What does the recompute cover, and what not?
+
+- **From `results.parquet`, to `1e-12`:** `pooled`, `seed_ranges`, `per_seed_skill`,
+  `holdout_overlap` (and its split order), `faces_without_holdouts` and `like_for_like`.
+  `per_seed_skill` is recomputed from the pooled per-seed sums, a different summation order from the
+  runner's single `compute_baseline_skill` call; its largest `|Δ| / (rtol·|ref|)` is 0.445 at
+  `rtol = 1e-12`, identical natively and under WSL2 (arithmetic path, not platform); the other
+  blocks are exact.
+- **From the dataset, by a ridge-only `run_bench` on CPU:** the ridge rows and selection records
+  (D7's tolerances), the ridge entries' gate verdicts and margins, the data-only `wrap_jumps` and
+  `peak_wrap_distance` (to `1e-12`), the gate's reasons, holdout statement and reason notes, and the
+  summary's top-level key set, `target_beat` and `n_beats`. A split committed as fragile is
+  refitted at its committed point by `ridge.recheck_split` with `SelectionNotRecheckedWarning`.
+  This run replaced a hand-written refit loop, so the ridge recompute is one CV pass.
+- **Consistency only:** every gate verdict agrees with its margin (inside exactly when the margin
+  is at least 1, or infinite), and every entry's yardsticks equal the ridge's.
+- **Not recomputed:** the MLP rows and the MLP entries' gate errors, which need the trained
+  networks' grid predictions (D7: "MLP rows are not otherwise recomputed in CI").
 
 ### Why does the T4 stale-claim guard skip the generated bench tables?
 
@@ -324,3 +338,35 @@ Task 11.3 said "the next free row (17 on today's `main`)". Rows 17 (`fix-stale-s
   value, a dropped holdout, `inputs.hash`, the feature list, `dirty`, a validation carve, epochs,
   a skill, the figure grid and commit, the bench image, an MLP learning rate, a holdout status)
   were each killed; every file was restored from its saved bytes.
+
+### Changes from the pre-PR review of PR 2 (2026-11-25)
+
+Five reviewers (code quality, testing, scientific rigor, performance and CI, behavioural
+correctness) read the branch at `3c1e4ea`. Two findings blocked:
+
+- The "dropped σ above the rank tolerance" defect mutated a record whose dropped σ is `null`, so it
+  failed on the null mismatch and never reached the guard it named. It now mutates the first
+  rank-deficient record (`ridge_fixed` / `control:e4_seed0`), and every defect names the reason
+  its guard must give.
+- The 2 × 2 "every number is checked" guard covered decimals only; hand-written counts ("4 of 5
+  seeds", "five of the six faces") were unchecked. The counts are now the generated `reading`
+  block and the prose guard rejects digits and number words.
+
+Also fixed: the unchecked half of `summary.json` (gate, wrap jumps, beat fields, key set; see the
+recompute section); coverage now requires every split per entry and all targets per
+configuration and seed; the fragile branch compares rows and rank; strict leaf types in the tree
+comparison; non-empty GPU lists in the `mlp_h1` preconditions; the spec's fragility threshold
+pinned; an empty `SURROGATE_BENCH_DIR` is unset; the coarse dataset's sha256 is checked; a
+fence-aware section reader; one marker-based `strip_blocks` shared with the T4 guard; the hard-coded
+holdout count in a generated label; a `main()` that rewrites the blocks; the h3 test reuses
+`BENCH_SEEDS`, names its constants and ties `surrogate_h3/` exactly to the bench's `mlp_h3` /
+`interpolation` per-seed skills (30 of 30). README wording corrected against the data: the
+controls bullet now points at the RMS table's control rows instead of a comparison that did not
+hold for every entry; `ridge` and `ridge_fixed` are named apart on the frequency faces; "two-fold"
+became "higher on every face, on every seed"; `mlp_w256d5`'s pitch-face lead is its best seed
+only; the two-of-five stroke-face statement is tied to the table that includes the holdouts (one
+of five without them); "helped" and "accounts for the gain" are gone; the gate reasons apply to
+every entry, not every cell; #173 is cited as the issue's own record.
+
+Mutation check of the fixes: twelve guard mutants (each check removed in turn, in the test code
+and in the reading renderer) were each killed; every file was restored from its saved bytes.

@@ -1,9 +1,13 @@
 """The fine README's bench section equals ``bench/summary.json`` and states its limits.
 
-Spec: "The README quotes the scope"; tasks 11.1/11.2; design D8. Every number in the bench section
-sits in a generated block (``tests/_bench_readme.py``) that must equal its rendering from the
-committed ``summary.json``; the 2 × 2 subsection's prose carries no decimal number, so every
-number in it is checked. The guards are also run on synthetic text, so each can fail.
+Spec: "The README quotes the scope"; tasks 11.1/11.2; design D8. The bench tables and the 2 × 2
+reading are generated blocks (``tests/_bench_readme.py``) that must equal their rendering from the
+committed ``summary.json``. The 2 × 2 subsection's hand-written prose may carry no digit (other than
+"2 × 2" and issue numbers) and no number word, so every count in that subsection is generated.
+The guards are also run on synthetic text, so each can fail.
+
+These tests read the committed ``bench/``; ``SURROGATE_BENCH_DIR`` redirects only
+``test_surrogate_bench_committed.py``.
 """
 
 import json
@@ -11,18 +15,37 @@ import re
 from pathlib import Path
 
 import pytest
-from _bench_readme import BLOCKS, begin, end, extract_block, render_all
+from _bench_readme import (
+    BLOCKS,
+    SUMMARY,
+    begin,
+    end,
+    extract_block,
+    render_all,
+    strip_blocks,
+)
 
 from mosquito_cfd.surrogate_bench import BENCH_SCOPE
 
-REPO = Path(__file__).resolve().parents[1]
-FINE = REPO / "examples" / "prelim_sweep_fine"
-README = FINE / "README.md"
-SUMMARY = FINE / "bench" / "summary.json"
+README = (
+    Path(__file__).resolve().parents[1] / "examples" / "prelim_sweep_fine" / "README.md"
+)
 
 BENCH_HEADING = "## Comparison bench (F3a)"
 TWO_BY_TWO_HEADING = "### Model size and phase harmonics (2 × 2)"
-_DECIMAL = re.compile(r"\d\.\d")
+
+# In the 2 × 2 prose: "2 × 2" and issue references are the only digits allowed.
+_ALLOWED_DIGITS = re.compile(r"2 × 2|#\d+")
+_DIGIT = re.compile(r"\d")
+_NUMBER_WORD = re.compile(
+    r"\b(one|two|three|four|five|six|seven|eight|nine|ten|twice|half|single|both|"
+    r"none|most|majority)\b",
+    re.IGNORECASE,
+)
+# Entry labels, not counts: "one harmonic", "three harmonics", "three phase harmonics".
+_ALLOWED_WORDS = re.compile(
+    r"\bthree (phase )?harmonics\b|\bone harmonic\b", re.IGNORECASE
+)
 
 # Phrases the 2 × 2 subsection must carry (design D8's limits).
 TWO_BY_TWO_REQUIRED = (
@@ -34,7 +57,9 @@ TWO_BY_TWO_REQUIRED = (
     "`rmse_frac_component_peak`",
     "descriptive",
 )
-TWO_BY_TWO_FORBIDDEN = re.compile(r"\bbeats?\b|\boutperform", re.IGNORECASE)
+TWO_BY_TWO_FORBIDDEN = re.compile(
+    r"\bbeats?\b|\boutperform|\bhelp(s|ed)?\b|\baccounts? for\b", re.IGNORECASE
+)
 
 SHIPPED_MODEL_SENTENCE = (
     "The shipped surrogate is the `phase_harmonics = 1` model; the `h3` model in "
@@ -52,20 +77,22 @@ def _flat(text: str) -> str:
 
 
 def _section(text: str, heading: str) -> str:
-    """The text from ``heading`` to the next heading of the same or a higher level."""
+    """The text from ``heading`` to the next heading of the same or a higher level.
+
+    Lines inside fenced code blocks are never headings (a ``# comment`` in a bash fence).
+    """
     assert text.count(heading) == 1, f"{heading!r} found {text.count(heading)} times"
     level = len(heading) - len(heading.lstrip("#"))
-    start = text.index(heading)
-    rest = text[start + len(heading) :]
-    stop = re.search(rf"^#{{1,{level}}} ", rest, re.M)
-    return heading + (rest[: stop.start()] if stop else rest)
-
-
-def _strip_blocks(text: str) -> str:
-    for name in BLOCKS:
-        if begin(name) in text:
-            text = text.replace(extract_block(text, name), "")
-    return text
+    lines = text[text.index(heading) :].split("\n")
+    out = [lines[0]]
+    fenced = False
+    for line in lines[1:]:
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced and re.match(rf"#{{1,{level}}} ", line):
+            break
+        out.append(line)
+    return "\n".join(out)
 
 
 def check_blocks(readme: str, summary: dict) -> None:
@@ -77,14 +104,29 @@ def check_blocks(readme: str, summary: dict) -> None:
 
 def check_two_by_two(readme: str) -> None:
     section = _section(readme, TWO_BY_TWO_HEADING)
-    prose = _strip_blocks(section)
-    assert not _DECIMAL.search(prose), (
-        f"a decimal number outside the generated blocks: {_DECIMAL.search(prose)}"
-    )
+    prose = strip_blocks(section)
+    for name in BLOCKS:
+        prose = prose.replace(begin(name), "").replace(end(name), "")
+    flat = " ".join(prose.split())  # the README wraps lines mid-phrase
     for phrase in TWO_BY_TWO_REQUIRED:
-        assert phrase in prose, f"the 2 × 2 subsection does not say {phrase!r}"
-    hit = TWO_BY_TWO_FORBIDDEN.search(prose)
+        assert phrase in flat, f"the 2 × 2 subsection does not say {phrase!r}"
+    # Inline code is an identifier (`mlp_w256d5`), never a count; fenced code is not prose.
+    words = re.sub(r"```.*?```", "", prose, flags=re.S)
+    words = re.sub(r"`[A-Za-z_][^`\n]*`", "", words)
+    words = _ALLOWED_WORDS.sub("", _ALLOWED_DIGITS.sub("", words))
+    digit = _DIGIT.search(words)
+    assert digit is None, (
+        "a digit outside the generated blocks: "
+        f"{words[max(0, digit.start() - 30) : digit.end() + 30]!r}"
+    )
+    word = _NUMBER_WORD.search(words)
+    assert word is None, (
+        f"a number word outside the generated blocks: {word.group(0)!r}"
+    )
+    hit = TWO_BY_TWO_FORBIDDEN.search(flat)
     assert hit is None, f"the 2 × 2 subsection says {hit.group(0)!r}"
+    for name in ("contrasts", "reading"):
+        assert begin(name) in section, f"the 2 × 2 subsection lacks the {name!r} block"
 
 
 def check_bench_section(readme: str) -> None:
@@ -125,16 +167,26 @@ def test_readme_states_which_model_is_shipped():
     assert "holdout-informed" in text
 
 
+def test_readme_records_the_h3_twice_run_gate():
+    """Spec scenario "The h3 binaries passed the twice-run gate": recorded in the README."""
+    text = _flat(_readme())
+    assert "ran twice from the same clean commit" in text
+    assert "byte-identical" in text
+
+
 # --- Each guard can fail -------------------------------------------------------------------
 
 
 def _synthetic_two_by_two() -> str:
     return (
-        f"{TWO_BY_TWO_HEADING}\n\nThe larger network does at least as well on every seed. "
+        f"{TWO_BY_TWO_HEADING}\n\nThe three harmonics entry is read from the 2 × 2 (#195). "
         "Its learning rate is untuned, so every reading is conditional on it; the 2 × 2 "
         "does not separate width from depth. Read without the labelled holdouts, on "
-        "`rmse_frac_component_peak`; the interaction is descriptive.\n\n"
-        f"{begin('contrasts')}\n| a |\n| 0.5 |\n{end('contrasts')}\n\n## Next\n"
+        "`rmse_frac_component_peak`; the interaction is descriptive. A sign result reads "
+        "at least as well.\n\n"
+        f"{begin('contrasts')}\n| a |\n| 0.5 |\n{end('contrasts')}\n\n"
+        f"{begin('reading')}\n- higher on 4 of 5 seeds\n{end('reading')}\n\n"
+        "```bash\n# a comment in a fence is not a heading\n```\n\nEnd.\n\n## Next\n"
     )
 
 
@@ -142,22 +194,57 @@ def test_two_by_two_guard_accepts_a_correct_subsection():
     check_two_by_two(_synthetic_two_by_two())
 
 
+def test_two_by_two_guard_reads_past_a_fenced_comment():
+    """A ``# comment`` inside a code fence is not a heading: prose after it is still read."""
+    text = _synthetic_two_by_two().replace("End.", "On five faces.")
+    with pytest.raises(AssertionError, match="number word"):
+        check_two_by_two(text)
+
+
 @pytest.mark.parametrize(
-    "old, new",
+    "old, new, reason",
     [
-        ("at least as well", "much better"),
-        ("untuned", "tuned"),
-        ("conditional on it", "independent of it"),
-        ("does not separate width from depth", "separates width and depth"),
-        ("without the labelled holdouts", "on the holdouts"),
-        ("descriptive", "significant"),
-        ("on every seed", "on every seed and beats it by 0.003"),
+        ("at least as well", "much better", "does not say"),
+        ("untuned", "tuned", "does not say"),
+        ("conditional on it", "independent of it", "does not say"),
+        (
+            "does not separate width from depth",
+            "separates width and depth",
+            "does not say",
+        ),
+        ("without the labelled holdouts", "on the holdouts", "does not say"),
+        ("descriptive", "significant", "does not say"),
+        (
+            "reads at least as well",
+            "reads at least as well; it beats it",
+            "subsection says",
+        ),
+        (
+            "reads at least as well",
+            "reads at least as well; it helped",
+            "subsection says",
+        ),
+        (
+            "reads at least as well",
+            "reads at least as well; size accounts for the gain",
+            "subsection says",
+        ),
+        ("reads at least as well", "reads at least as well on 4 of 5 seeds", "a digit"),
+        (
+            "reads at least as well",
+            "reads at least as well on four faces",
+            "number word",
+        ),
+        ("reads at least as well", "reads at least as well by 0,5", "a digit"),
+        ("reads at least as well", "reads at least as well by 12 %", "a digit"),
+        ("reads at least as well", "reads at least as well (`4 of 5`)", "a digit"),
     ],
 )
-def test_two_by_two_guard_rejects_each_defect(old, new):
-    text = _synthetic_two_by_two().replace(old, new)
-    with pytest.raises(AssertionError):
-        check_two_by_two(text)
+def test_two_by_two_guard_rejects_each_defect(old, new, reason):
+    text = _synthetic_two_by_two()
+    assert old in text, old
+    with pytest.raises(AssertionError, match=reason):
+        check_two_by_two(text.replace(old, new, 1))
 
 
 def test_block_guard_rejects_an_edited_number():
@@ -166,9 +253,20 @@ def test_block_guard_rejects_an_edited_number():
     text = "\n".join(f"{begin(n)}\n{b}\n{end(n)}" for n, b in blocks.items())
     check_blocks(text, summary)
     digit = re.search(r"\d\.\d{3}(\d)", blocks["skill"])
+    assert digit, "no 4-decimal number to perturb"
     last = digit.group(1)
     edited = blocks["skill"].replace(
         digit.group(0), digit.group(0)[:-1] + str((int(last) + 1) % 10), 1
     )
     with pytest.raises(AssertionError):
         check_blocks(text.replace(blocks["skill"], edited), summary)
+
+
+def test_block_guard_rejects_an_edited_reading():
+    summary = json.loads(SUMMARY.read_text(encoding="utf-8"))
+    blocks = render_all(summary)
+    text = "\n".join(f"{begin(n)}\n{b}\n{end(n)}" for n, b in blocks.items())
+    assert "at least as well on every seed" in blocks["reading"]
+    edited = text.replace("at least as well on every seed", "lower on every seed", 1)
+    with pytest.raises(AssertionError):
+        check_blocks(edited, summary)

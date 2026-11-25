@@ -285,7 +285,8 @@ byte-identical. `metrics.json` differed only in the wall-clock fields of its `in
 and `run_metadata.json` only in `run_id`. This is the same gate as the shipped model's, and
 likewise an observed outcome on that host, not a bitwise-reproducibility claim. The committed
 copy is the first run. `figures_h3/run_metadata.json` names that run's scratch predictions file;
-its sha256 is the content link to `surrogate_h3/holdout_predictions.parquet`.
+its sha256 is the content link to `surrogate_h3/holdout_predictions.parquet`. The figure, like
+the shipped one, was drawn natively on Windows; the trainings ran under WSL2.
 
 ## Comparison bench (F3a)
 
@@ -366,7 +367,8 @@ show the range over 5 seeds, ridge entries their single fit:
 <!-- bench:skill end -->
 
 RMS error as a percentage of each target's peak, mean over the six targets per seed, on the
-interpolation holdouts and on each face with its labelled holdouts left out:
+interpolation holdouts, on the same holdouts for each control, and on each face with its labelled
+holdouts left out:
 
 <!-- bench:rmse begin (generated from bench/summary.json) -->
 | test set | `mlp_h1` | `mlp_h3` | `mlp_w256d5` | `mlp_w256d5_h3` | `ridge` | `ridge_fixed` |
@@ -378,24 +380,35 @@ interpolation holdouts and on each face with its labelled holdouts left out:
 | `face:frequency_fstar=1.15` without its 2 holdout(s) | 3.14 % to 4.55 % | 1.45 % to 2.22 % | 2.32 % to 4.39 % | 0.83 % to 1.45 % | 0.40 % | 0.40 % |
 | `face:pitch_amp_deg=30` | 5.72 % to 9.89 % | 8.23 % to 9.19 % | 3.96 % to 6.65 % | 4.64 % to 5.73 % | 7.02 % | 7.02 % |
 | `face:pitch_amp_deg=60` without its 3 holdout(s) | 8.43 % to 11.76 % | 9.08 % to 11.80 % | 5.26 % to 7.83 % | 7.31 % to 8.60 % | 7.05 % | 7.05 % |
+| `control:0` (the 6 holdouts) | 1.19 % to 2.03 % | 0.81 % to 1.78 % | 0.61 % to 1.60 % | 0.52 % to 1.15 % | 0.71 % | 0.34 % |
+| `control:1` (the 6 holdouts) | 1.03 % to 2.21 % | 0.78 % to 1.20 % | 0.60 % to 1.31 % | 0.47 % to 1.05 % | 0.69 % | 0.31 % |
+| `control:2` (the 6 holdouts) | 1.12 % to 2.31 % | 0.82 % to 1.20 % | 0.61 % to 1.37 % | 0.53 % to 0.93 % | 0.63 % | 0.31 % |
+| `control:3` (the 6 holdouts) | 1.06 % to 2.23 % | 0.77 % to 1.19 % | 0.60 % to 1.29 % | 0.47 % to 1.04 % | 0.65 % | 0.36 % |
+| `control:4` (the 6 holdouts) | 1.11 % to 2.09 % | 0.75 % to 1.66 % | 0.64 % to 1.63 % | 0.49 % to 1.20 % | 0.68 % | 0.33 % |
+| `control:5` (the 6 holdouts) | 1.18 % to 2.26 % | 0.87 % to 1.93 % | 0.61 % to 1.51 % | 0.64 % to 1.42 % | 0.70 % | 0.32 % |
+| `control:e4_seed0` (the 6 holdouts) | 1.12 % to 2.04 % | 0.84 % to 1.61 % | 0.70 % to 1.46 % | 0.53 % to 1.19 % | 0.67 % | 5.99 % |
 <!-- bench:rmse end -->
 
 How to read them, within the limits above:
 
 - **Interpolation.** Every entry has positive skill over the phase-only baseline on every seed.
   These are the labelled holdouts, so the scores of every holdout-informed entry are optimistic.
-- **Fewer training configurations, same test set.** On the random controls every entry keeps a
-  high skill. Training on 18 rather than 21 configurations costs these holdouts much less than
-  moving the test set to a face does.
+- **Fewer training configurations, same test set.** The control rows of the RMS table train on 18
+  of the 21 pool configurations and test on the same holdouts as `interpolation`, so they show
+  what the data cut alone costs; the face rows also move the test set to the edge of the grid.
 - **The E4 subset.** `ridge_fixed` collapses on `control:e4_seed0`, while the re-selected `ridge`
   on the same subset does not. The exploration's collapse came from the fixed hyperparameters on
   that subset, not from the subset alone.
-- **Extrapolation.** For every MLP entry the RMS error rises from `interpolation` on every face,
-  roughly two-fold or more. The ridge's error rises on the stroke and pitch faces but not on the
-  frequency faces, where it stays at its interpolation level or below. The ridge has the lowest
-  error on the frequency faces and is at or near the lowest on the stroke faces. On the pitch
-  faces `mlp_w256d5` reaches the lowest errors of any entry. `mlp_h1`'s seed spread is widest on the stroke faces, where
-  two of its five seeds fall below the phase-only baseline on each.
+- **Extrapolation.** For every MLP entry the RMS error is higher on every face than on
+  `interpolation`, on every seed. The interpolation side is the optimistic, holdout-informed
+  score, so the rise looks larger than it is for those entries. The re-selected `ridge`'s error rises on the
+  stroke and pitch faces but is below its interpolation error on the frequency faces;
+  `ridge_fixed`'s rises slightly there. The ridge has the lowest error on the frequency faces and
+  is at or near the lowest on the stroke faces. On the pitch faces `mlp_w256d5` has the lowest
+  best-seed error of any entry, though its seed range overlaps `mlp_w256d5_h3` at the lower pitch
+  and the ridge at the higher. With the labelled holdouts in the test set (the skill table),
+  two of `mlp_h1`'s five seeds fall below the phase-only baseline on each stroke face; without
+  them, one of five does.
 - **Holdout overlap.** The face rows of the RMS table leave out each face's labelled holdouts.
   `face:pitch_amp_deg=30` holds none, so it is the one face scored identically in both tables.
 
@@ -405,39 +418,27 @@ How to read them, within the limits above:
 
 `mlp_h1`, `mlp_h3`, `mlp_w256d5` and `mlp_w256d5_h3` form a 2 × 2 of model size by phase
 harmonics (#195). They are meant to show, descriptively, how much of a gain comes from the phase
-input and how much from size. Both the larger size and the three harmonics were chosen in the
-exploration on the labelled holdouts. The comparison is therefore read from the face metrics
-without the labelled holdouts. The `interpolation` row repeats the exploration's own runs and is
-not new evidence.
+input and how much from size. The larger size and the three harmonics were each chosen in the
+exploration on the labelled holdouts, so the comparison is read from the face metrics without
+the labelled holdouts. The `interpolation` row of the table repeats the exploration's own runs
+and is not new evidence.
 
-Each cell gives the paired per-seed differences in mean skill over the six targets, with seeds
-paired through the validation carve they share: how many of the 5 are positive, and their range.
-Skill is compared across a row, never down a column. A drop from `interpolation` to a face is
-read on `rmse_frac_component_peak` in the RMS table above.
-
-- **Three harmonics.** On the stroke and frequency faces the harmonics helped at both sizes, on all
-  5 seeds. On both pitch faces they did not. At the shipped size they were worse on 4 of 5 seeds
-  on each pitch face. At the larger size they were mixed at the lower pitch and worse on all 5
-  seeds at the higher.
-- **Larger size.** With one harmonic, the larger network did at least as well on four faces (5 of
-  5 seeds) and was ahead on 4 of 5 seeds on the other two. With three harmonics, it did at least as
-  well on five faces and was ahead on 4 of 5 seeds on the lower-frequency face.
-- **Size against harmonics.** On the stroke and frequency faces the three harmonics scored higher
-  than the larger size on 3 to 5 of the 5 seeds. On both pitch faces the larger network did at
-  least as well as the harmonics on every seed. Neither change alone accounts for the gain: which
-  one helps depends on which edge of the grid the test set sits on.
-- **Interaction.** The gain from harmonics at the large size minus that at the shipped size is
-  descriptive only. Its range includes zero on five of the six faces, and 5 seeds cannot resolve a
-  contrast smaller than the seed ranges.
+Each table cell gives the paired per-seed differences in mean skill over the targets, with seeds
+paired through the validation carve they share: how many are positive, and their range. Skill is
+compared across a row, never down a column; a drop from `interpolation` to a face is read on
+`rmse_frac_component_peak` in the RMS table above. A difference positive on every seed is a sign
+result and reads "at least as well", never a margin. The list below the table, generated from
+the same numbers, reads each contrast on the faces.
 
 What the 2 × 2 cannot show:
 
 - The larger entries use the shipped learning rate and epochs, untuned, at the corner of the
   exploration's size grid. Every reading of the large cells, the interaction included, is
   conditional on those settings.
-- The 2 × 2 does not separate width from depth: it changes both at one point.
-- Five seeds in one direction is a sign result. It supports "at least as well", not a size of
-  effect.
+- The 2 × 2 does not separate width from depth: it changes them together.
+- The interaction is descriptive only. The seeds cannot resolve a contrast smaller than the seed
+  ranges.
+- Which change scores higher depends on which edge of the grid the test set sits on.
 
 <!-- bench:contrasts begin (generated from bench/summary.json) -->
 | test set | three harmonics, shipped size (`mlp_h3` − `mlp_h1`) | three harmonics, larger size (`mlp_w256d5_h3` − `mlp_w256d5`) | larger size, one harmonic (`mlp_w256d5` − `mlp_h1`) | larger size, three harmonics (`mlp_w256d5_h3` − `mlp_h3`) | larger size minus three harmonics (`mlp_w256d5` − `mlp_h3`) | interaction (descriptive) |
@@ -451,14 +452,23 @@ What the 2 × 2 cannot show:
 | `face:pitch_amp_deg=60` without its 3 holdout(s) | 1/5 > 0; -0.2956 to +0.0096 | 0/5 > 0; -0.1096 to -0.0094 | 5/5 > 0; +0.0328 to +0.2219 | 5/5 > 0; +0.1027 to +0.3191 | 5/5 > 0; +0.2123 to +0.3548 | -0.1191 to +0.2862 |
 <!-- bench:contrasts end -->
 
+<!-- bench:reading begin (generated from bench/summary.json) -->
+- **three harmonics, shipped size** (`mlp_h3` − `mlp_h1`): at least as well on every seed on `face:stroke_amp_deg=35`, `face:stroke_amp_deg=55`, `face:frequency_fstar=0.85`, `face:frequency_fstar=1.15`; higher on 1 of 5 seeds on `face:pitch_amp_deg=30`, `face:pitch_amp_deg=60`.
+- **three harmonics, larger size** (`mlp_w256d5_h3` − `mlp_w256d5`): at least as well on every seed on `face:stroke_amp_deg=35`, `face:stroke_amp_deg=55`, `face:frequency_fstar=0.85`, `face:frequency_fstar=1.15`; higher on 2 of 5 seeds on `face:pitch_amp_deg=30`; lower on every seed on `face:pitch_amp_deg=60`.
+- **larger size, one harmonic** (`mlp_w256d5` − `mlp_h1`): at least as well on every seed on `face:stroke_amp_deg=35`, `face:stroke_amp_deg=55`, `face:frequency_fstar=0.85`, `face:pitch_amp_deg=60`; higher on 4 of 5 seeds on `face:frequency_fstar=1.15`, `face:pitch_amp_deg=30`.
+- **larger size, three harmonics** (`mlp_w256d5_h3` − `mlp_h3`): at least as well on every seed on `face:stroke_amp_deg=35`, `face:stroke_amp_deg=55`, `face:frequency_fstar=1.15`, `face:pitch_amp_deg=30`, `face:pitch_amp_deg=60`; higher on 4 of 5 seeds on `face:frequency_fstar=0.85`.
+- **larger size minus three harmonics** (`mlp_w256d5` − `mlp_h3`): higher on 2 of 5 seeds on `face:stroke_amp_deg=35`, `face:stroke_amp_deg=55`; higher on 1 of 5 seeds on `face:frequency_fstar=0.85`; lower on every seed on `face:frequency_fstar=1.15`; at least as well on every seed on `face:pitch_amp_deg=30`, `face:pitch_amp_deg=60`.
+- **interaction (descriptive)**: its range includes zero on 5 of 6 faces (`face:stroke_amp_deg=35`, `face:frequency_fstar=0.85`, `face:frequency_fstar=1.15`, `face:pitch_amp_deg=30`, `face:pitch_amp_deg=60`).
+<!-- bench:reading end -->
+
 ### Provisional hover gate
 
 The gate asks, per entry, force or moment component and yardstick, whether the model's error on
 the 6 `interpolation` holdouts lies inside a measure of the CFD's own uncertainty. The worst of
 the 5 seeds decides, and so does the worst holdout configuration. The margin in brackets is the
 yardstick divided by that worst error: above 1 is inside. It is **provisional**: there is no
-overall pass or fail. `summary.json` `gate.reasons` lists why, and every reason applies to every
-cell:
+overall pass or fail. `summary.json` `gate.reasons` lists why; each reason applies to every entry,
+and each to the yardsticks it names:
 
 - The grid band (`grid_gci`) is from one configuration outside this corpus's stroke range. It
   comes from a one-beat run, it refined grid and timestep together, and its boundary condition
@@ -469,8 +479,9 @@ cell:
 - `beat1_vs_beat2` includes the start-up beat of runs that have not settled. A settled-beat
   yardstick (`late_beat`) needs at least 4 beats, which this corpus does not have.
 - The converged beat is not periodic. The wrap jump between its first and last-but-one rows is
-  about the size of the grid band. Every f\* = 0.85 configuration also ends on an anomalous last row
-  ([#173](https://github.com/talmolab/mosquito-cfd/issues/173)).
+  about the size of the grid band. Separately, [#173](https://github.com/talmolab/mosquito-cfd/issues/173)
+  records that every f\* = 0.85 configuration ends on an anomalous last row (not among
+  `gate.reasons`).
 - No entry is known to be holdout-clean, so an inside verdict is not an unbiased estimate of the
   error on new configurations.
 
@@ -544,8 +555,10 @@ SURROGATE_BENCH_DIR=<scratch>/bench uv run --frozen pytest tests/test_surrogate_
 # with run A's outputs and --out-dir <scratch>/figures_h3.
 ```
 
-The README's bench tables are generated from `bench/summary.json` by `tests/_bench_readme.py`, and
-`tests/test_surrogate_bench_readme.py` fails if they differ.
+After copying a new `bench/` in, rewrite the README's generated blocks with
+`uv run python tests/_bench_readme.py`, then reread the prose around them;
+`tests/test_surrogate_bench_readme.py` fails if a block differs from `bench/summary.json`.
+`SURROGATE_BENCH_DIR` redirects only `tests/test_surrogate_bench_committed.py`.
 
 ## Field capture (CC-F1)
 

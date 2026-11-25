@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from _bench_readme import BLOCKS as BENCH_BLOCKS
-from _bench_readme import extract_block
+from _bench_readme import begin, end, strip_blocks
 from _stale_claims import python_prose, stale_claims
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -249,15 +249,11 @@ def _fine_readme() -> str:
 
 
 def _strip_bench_blocks(text: str) -> str:
-    for name in BENCH_BLOCKS:
-        text = text.replace(extract_block(text, name), "")
-    return text
+    return strip_blocks(text)
 
 
 def test_stripping_the_bench_blocks_keeps_every_line_of_prose():
     """A stale claim outside the generated blocks is still reported; one inside is not read."""
-    from _bench_readme import begin, end
-
     blocks = "\n".join(f"{begin(n)}\n| 0.43 % |\n{end(n)}" for n in BENCH_BLOCKS)
     clean = f"Intro.\n\n{blocks}\n\nOutro."
     assert stale_claims(_strip_bench_blocks(clean)) == []

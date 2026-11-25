@@ -1,20 +1,27 @@
 """Render the fine README's bench blocks from ``bench/summary.json`` (add-surrogate-comparison-bench).
 
-Every number in the README's bench section sits inside a generated block delimited by
+The README's bench tables and the 2 × 2 reading sit inside generated blocks delimited by
 :func:`begin` / :func:`end` markers, and ``tests/test_surrogate_bench_readme.py`` requires each
-block to equal its rendering here. The prose between the blocks carries no numbers, so the README
-cannot drift from ``summary.json``.
+block to equal its rendering here. The 2 × 2 subsection's hand-written prose may carry no digit
+and no number word, so every count in it is generated.
+
+To rewrite the blocks after a new bench run (from the repository root)::
+
+    uv run python tests/_bench_readme.py
 
 Conventions (design D8, tasks 11.2):
 
 - skill is compared across entries within one split, never across splits;
 - a drop from ``interpolation`` to a face is read on ``rmse_frac_component_peak``;
 - the 2 × 2 is read from the face metrics without the labelled holdouts, and every cell pair
-  cites its 5 paired per-seed differences, here as a sign count and a range; the interaction is
-  shown as a range only (descriptive, not tested).
+  cites its paired per-seed differences, here as a sign count and a range; a sign count of all
+  seeds reads "at least as well", never a margin; the interaction is a range only (descriptive,
+  not tested).
 """
 
-from collections.abc import Mapping, Sequence
+import json
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -33,7 +40,11 @@ CONTRASTS = (
 )
 INTERACTION_LABEL = "interaction (descriptive)"
 
-BLOCKS = ("skill", "rmse", "contrasts", "gate")
+BLOCKS = ("skill", "rmse", "contrasts", "reading", "gate")
+
+_REPO = Path(__file__).resolve().parents[1]
+README = _REPO / "examples" / "prelim_sweep_fine" / "README.md"
+SUMMARY = _REPO / "examples" / "prelim_sweep_fine" / "bench" / "summary.json"
 
 
 def begin(name: str) -> str:
@@ -44,8 +55,8 @@ def end(name: str) -> str:
     return f"<!-- bench:{name} end -->"
 
 
-def extract_block(text: str, name: str) -> str:
-    """The text strictly between the block's markers; raise ``AssertionError`` if absent."""
+def _bounds(text: str, name: str) -> tuple[int, int]:
+    """Start and stop of the block's body; raise ``AssertionError`` on bad markers."""
     head, tail = begin(name), end(name)
     assert text.count(head) == 1, (
         f"block {name!r}: begin marker found {text.count(head)} times"
@@ -56,14 +67,27 @@ def extract_block(text: str, name: str) -> str:
     start = text.index(head) + len(head)
     stop = text.index(tail)
     assert start <= stop, f"block {name!r}: end marker precedes begin marker"
+    return start, stop
+
+
+def extract_block(text: str, name: str) -> str:
+    """The text strictly between the block's markers."""
+    start, stop = _bounds(text, name)
     return text[start:stop].strip("\n")
 
 
+def strip_blocks(text: str) -> str:
+    """``text`` with every block's body removed (markers kept), cut by marker position."""
+    for name in BLOCKS:
+        if begin(name) in text or end(name) in text:
+            start, stop = _bounds(text, name)
+            text = text[:start] + "\n" + text[stop:]
+    return text
+
+
 def splice(text: str, name: str, body: str) -> str:
-    """Replace a block's body (used once to write the README; tests only read)."""
-    head, tail = begin(name), end(name)
-    start = text.index(head) + len(head)
-    stop = text.index(tail)
+    """Replace a block's body."""
+    start, stop = _bounds(text, name)
     return text[:start] + "\n" + body + "\n" + text[stop:]
 
 
@@ -82,8 +106,9 @@ def _signed(value: float) -> str:
     return "n/a" if not np.isfinite(value) else f"{value:+.4f}"
 
 
-def _range(values: Sequence[float], fmt) -> str:
+def _range(values: Sequence[float], fmt: Callable[[float], str]) -> str:
     arr = np.asarray(values, dtype=float)
+    assert arr.size > 0, "no values to show"
     if arr.size == 1:
         return fmt(float(arr[0]))
     if not np.all(np.isfinite(arr)):
@@ -105,7 +130,11 @@ def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
 
 
 def split_order(summary: Mapping[str, Any]) -> list[str]:
-    """The splits in run order (``holdout_overlap`` is built from the splits in order)."""
+    """The splits in run order.
+
+    ``holdout_overlap`` is built from the splits in order;
+    ``test_surrogate_bench_committed.check_summary`` asserts that order equals ``splits.json``'s.
+    """
     return list(summary["holdout_overlap"])
 
 
@@ -140,6 +169,11 @@ def _per_seed_skill_mean(
     }
 
 
+def _face_label(summary: Mapping[str, Any], split: str) -> str:
+    n_held = summary["holdout_overlap"][split]
+    return f"`{split}` without its {n_held} holdout(s)" if n_held else f"`{split}`"
+
+
 # --- Blocks --------------------------------------------------------------------------------------
 
 
@@ -158,34 +192,38 @@ def render_skill(summary: Mapping[str, Any]) -> str:
 
 
 def render_rmse(summary: Mapping[str, Any]) -> str:
-    """RMS error as a percentage of each target's peak, mean over targets, per seed: the
-    interpolation split, then each face with the labelled holdouts left out."""
+    """RMS error as a percentage of each target's peak, mean over targets, per seed, for every
+    split in run order: interpolation and the controls on the labelled holdouts, each face with
+    its labelled holdouts left out."""
     interp = per_seed_target_mean(summary["pooled"], "rmse_frac_component_peak")
     faces = per_seed_target_mean(
         summary["faces_without_holdouts"], "rmse_frac_component_peak"
     )
     entries = list(summary["entries"])
-    rows = [
-        [f"`{INTERPOLATION}` (the 6 holdouts)"]
-        + [_range(list(interp[(e, INTERPOLATION)].values()), _percent) for e in entries]
-    ]
+    n_holdouts = summary["holdout_overlap"][INTERPOLATION]
+    rows = []
     for split in split_order(summary):
-        if not split.startswith(FACE_PREFIX):
-            continue
-        n_held = summary["holdout_overlap"][split]
-        label = f"`{split}` without its {n_held} holdout(s)" if n_held else f"`{split}`"
+        if split == INTERPOLATION:
+            label, source = f"`{INTERPOLATION}` (the {n_holdouts} holdouts)", interp
+        elif split.startswith(FACE_PREFIX):
+            label, source = _face_label(summary, split), faces
+        else:  # a control: the same holdouts as interpolation
+            label, source = f"`{split}` (the {n_holdouts} holdouts)", interp
         rows.append(
             [label]
-            + [_range(list(faces[(e, split)].values()), _percent) for e in entries]
+            + [_range(list(source[(e, split)].values()), _percent) for e in entries]
         )
     return _table(["test set"] + [f"`{e}`" for e in entries], rows)
 
 
-def _contrast_sources(summary: Mapping[str, Any]) -> list[tuple[str, Any]]:
-    """Per row: label and ``{entry: {seed: mean skill}}`` for the four 2 × 2 entries."""
+def _contrast_sources(
+    summary: Mapping[str, Any],
+) -> list[tuple[str, str, dict[str, dict[int, float]]]]:
+    """Per row: split, label and ``{entry: {seed: mean skill}}`` for the four 2 × 2 entries."""
     faces = per_seed_target_mean(summary["faces_without_holdouts"], "skill")
     rows = [
         (
+            INTERPOLATION,
             f"`{INTERPOLATION}` (holdout-selected; not new evidence)",
             {e: _per_seed_skill_mean(summary, e, INTERPOLATION) for e in MLP_2X2},
         )
@@ -193,15 +231,26 @@ def _contrast_sources(summary: Mapping[str, Any]) -> list[tuple[str, Any]]:
     for split in split_order(summary):
         if not split.startswith(FACE_PREFIX):
             continue
-        n_held = summary["holdout_overlap"][split]
-        label = f"`{split}` without its {n_held} holdout(s)" if n_held else f"`{split}`"
-        rows.append((label, {e: faces[(e, split)] for e in MLP_2X2}))
+        rows.append(
+            (
+                split,
+                _face_label(summary, split),
+                {e: faces[(e, split)] for e in MLP_2X2},
+            )
+        )
     return rows
 
 
 def _paired(a: Mapping[int, float], b: Mapping[int, float]) -> list[float]:
     assert list(a) == list(b), f"seeds differ: {list(a)} vs {list(b)}"
     return [a[s] - b[s] for s in a]
+
+
+def _interaction(cells: Mapping[str, Mapping[int, float]]) -> np.ndarray:
+    return np.subtract(
+        _paired(cells["mlp_w256d5_h3"], cells["mlp_w256d5"]),
+        _paired(cells["mlp_h3"], cells["mlp_h1"]),
+    )
 
 
 def _sign_cell(diffs: Sequence[float]) -> str:
@@ -214,18 +263,54 @@ def _sign_cell(diffs: Sequence[float]) -> str:
 def render_contrasts(summary: Mapping[str, Any]) -> str:
     """Paired per-seed differences in mean skill between 2 × 2 cells, within each test set."""
     rows = []
-    for label, cells in _contrast_sources(summary):
+    for _, label, cells in _contrast_sources(summary):
         row = [label]
         for _, a, b in CONTRASTS:
             row.append(_sign_cell(_paired(cells[a], cells[b])))
-        interaction = np.subtract(
-            _paired(cells["mlp_w256d5_h3"], cells["mlp_w256d5"]),
-            _paired(cells["mlp_h3"], cells["mlp_h1"]),
-        )
-        row.append(_range(interaction, _signed))
+        row.append(_range(_interaction(cells), _signed))
         rows.append(row)
     header = ["test set"] + [f"{lab} (`{a}` − `{b}`)" for lab, a, b in CONTRASTS]
     return _table(header + [INTERACTION_LABEL], rows)
+
+
+def _sign_phrase(diffs: Sequence[float]) -> str:
+    """How a contrast's paired differences read (design D8)."""
+    arr = np.asarray(diffs, dtype=float)
+    if not np.all(np.isfinite(arr)):
+        return "not available (a seed is NaN)"
+    k, n = int((arr > 0).sum()), arr.size
+    if k == n:
+        return "at least as well on every seed"
+    if k == 0:
+        return "lower on every seed"
+    return f"higher on {k} of {n} seeds"
+
+
+def render_reading(summary: Mapping[str, Any]) -> str:
+    """The 2 × 2 read on the faces without their labelled holdouts: for each contrast, the faces
+    grouped by how its paired per-seed differences fall, and where the interaction's range
+    includes zero."""
+    faces = [row for row in _contrast_sources(summary) if row[0] != INTERPOLATION]
+    lines = []
+    for label, a, b in CONTRASTS:
+        groups: dict[str, list[str]] = {}
+        for split, _, cells in faces:
+            phrase = _sign_phrase(_paired(cells[a], cells[b]))
+            groups.setdefault(phrase, []).append(f"`{split}`")
+        parts = "; ".join(f"{p} on {', '.join(s)}" for p, s in groups.items())
+        lines.append(f"- **{label}** (`{a}` − `{b}`): {parts}.")
+    straddle = [
+        f"`{split}`"
+        for split, _, cells in faces
+        if (lambda r: np.all(np.isfinite(r)) and r.min() <= 0 <= r.max())(
+            _interaction(cells)
+        )
+    ]
+    lines.append(
+        f"- **{INTERACTION_LABEL}**: its range includes zero on {len(straddle)} of "
+        f"{len(faces)} faces ({', '.join(straddle) or 'none'})."
+    )
+    return "\n".join(lines)
 
 
 def _verdict_cell(record: Mapping[str, Any]) -> str:
@@ -250,7 +335,7 @@ def render_gate(summary: Mapping[str, Any]) -> str:
     # one available anywhere keeps all its rows.
     by_yardstick: dict[str, list[dict]] = {}
     for e in names:
-        for component, yardsticks in entries[e]["components"].items():
+        for yardsticks in entries[e]["components"].values():
             for yardstick, record in yardsticks.items():
                 by_yardstick.setdefault(yardstick, []).append(record)
     footnoted = {
@@ -282,9 +367,23 @@ RENDERERS = {
     "skill": render_skill,
     "rmse": render_rmse,
     "contrasts": render_contrasts,
+    "reading": render_reading,
     "gate": render_gate,
 }
 
 
 def render_all(summary: Mapping[str, Any]) -> dict[str, str]:
     return {name: RENDERERS[name](summary) for name in BLOCKS}
+
+
+def main() -> None:
+    """Rewrite every block of the fine README from the committed ``bench/summary.json``."""
+    summary = json.loads(SUMMARY.read_text(encoding="utf-8"))
+    text = README.read_text(encoding="utf-8")
+    for name, body in render_all(summary).items():
+        text = splice(text, name, body)
+    README.write_text(text, encoding="utf-8", newline="\n")
+
+
+if __name__ == "__main__":
+    main()

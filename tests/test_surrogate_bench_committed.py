@@ -1,28 +1,34 @@
 """The committed comparison-bench results are consistent with their inputs (F3a, PR 2).
 
-``examples/prelim_sweep_fine/bench/`` (or ``$SURROGATE_BENCH_DIR``, so the same checks can run
-against a scratch run before it is copied in) is checked on the CPU tier, without torch
-(spec: "Committed bench results are consistent with their inputs", "The interpolation MLP
-rows reproduce the shipped surrogate", "The committed recompute stays fast"; design D7):
+``examples/prelim_sweep_fine/bench/`` (or ``$SURROGATE_BENCH_DIR``, so these checks can run
+against a scratch run before it is copied in; the README and h3 tests always read the committed
+``bench/``) is checked on the CPU tier, without torch (spec: "Committed bench results are
+consistent with their inputs", "The interpolation MLP rows reproduce the shipped surrogate",
+"The committed recompute stays fast"; design D7):
 
-- every summary number derived from ``results.parquet`` (pooled metrics, seed ranges,
+- ``summary.json`` has exactly the runner's keys;
+- every summary block derived from ``results.parquet`` (pooled metrics, seed ranges,
   ``per_seed_skill``, the face metrics without holdouts, the like-for-like view, the holdout
   overlap) recomputes to ``1e-12``;
 - the splits and each seed's validation carve recompute from the dataset;
-- the ridge rows and selection records recompute on CPU from the dataset (``rtol = 1e-8``,
-  ``atol = 1e-9`` only where a value may be near zero; discrete outputs exactly; a fragile
-  selection is refitted at its committed point with ``SelectionNotRecheckedWarning``);
+- a ridge-only run of the bench on CPU (``run_bench``) recomputes, from the dataset, the ridge
+  rows and selection records (``rtol = 1e-8``, ``atol = 1e-9`` only where a value may be near
+  zero; discrete outputs exactly), the ridge entries' gate verdicts, the data-only wrap jumps,
+  normal-peak wrap distances and gate reasons. A split committed as fragile is refitted at its
+  committed point with ``SelectionNotRecheckedWarning`` (``ridge.recheck_split``);
+- every gate verdict agrees with its margin, and every entry's yardsticks equal the ridge's;
 - ``mlp_h1`` / ``interpolation`` reproduces the shipped ``metrics.json`` exactly, after its
   host, GPU, driver, ``torch`` and ``physicsnemo`` preconditions;
-- the metadata names the committed dataset, the corpus's digest, the six entries in run order
-  and ``runner.MLP_ENTRIES``.
+- the metadata names the committed fine and coarse datasets, the corpus's digest, the six entries
+  in run order and ``runner.MLP_ENTRIES``.
 
-The MLP rows and the gate's per-entry errors need the trained networks' grid predictions, which
+The MLP rows and the MLP entries' gate errors need the trained networks' grid predictions, which
 are not committed; they are not recomputed here (design D7: "MLP rows are not otherwise
 recomputed in CI").
 
 Each check is a ``check_*`` function raising ``AssertionError``; the negative tests feed it a
-perturbed copy of the committed artifacts against the one cached recompute.
+perturbed copy of the committed artifacts against the one cached recompute and name the reason
+the guard must give.
 """
 
 import copy
@@ -44,29 +50,36 @@ from mosquito_cfd.surrogate_bench import BENCH_SCOPE, BENCH_SEEDS, metrics
 from mosquito_cfd.surrogate_bench.ridge import (
     FRAGILE_MARGIN,
     SelectionNotRecheckedWarning,
-    fit_ridge_fixed,
     recheck_split,
-    select_ridge,
 )
 from mosquito_cfd.surrogate_bench.runner import (
     ENTRIES,
     HOLDOUT_STATUS,
     MLP_ENTRIES,
     TARGETS,
+    run_bench,
 )
 from mosquito_cfd.surrogate_bench.splits import BenchSplit, build_splits, carve_split
 
 REPO = Path(__file__).resolve().parents[1]
 FINE = REPO / "examples" / "prelim_sweep_fine"
-BENCH_DIR = Path(os.environ.get("SURROGATE_BENCH_DIR", FINE / "bench"))
+COARSE = REPO / "examples" / "prelim_sweep"
+# An empty value means "unset", never the current directory.
+BENCH_DIR = Path(os.environ.get("SURROGATE_BENCH_DIR") or FINE / "bench")
 RIDGE_ENTRIES = ("ridge", "ridge_fixed")
+DEFAULT_EPOCHS = 2000
 
 SUMMARY_RTOL = 1e-12
 RIDGE_RTOL = 1e-8
 RIDGE_ATOL = 1e-9
 RANK_TOL_RTOL = 1e-12
 DROPPED_SIGMA_CEILING = 1e-13
+SPEC_FRAGILE_MARGIN = 1e-6
 RECOMPUTE_LIMIT_S = 120.0
+EXPECTED_TARGET_BEAT = (
+    1  # the second beat of 2-beat runs (the corpus this bench is from)
+)
+MIN_PNG_BYTES = 10_000
 
 # Result columns compared exactly / to the ridge tolerance; the timing columns are not compared.
 _DISCRETE_RESULT_COLUMNS = (
@@ -101,6 +114,7 @@ _SELECTION_FLOATS = (
 )
 _SELECTION_NEAR_ZERO = ("selection_margin", "runner_up_gap")
 _SELECTION_DISCRETE = ("at_grid_edge", "star_at_grid_edge")
+_RIDGE_RECORD_KEYS = {"point", "rank", "n_params", "selection"}
 
 
 def _sha256(path: Path) -> str:
@@ -118,7 +132,7 @@ def _as_json(obj: Any) -> Any:
 
 @dataclass
 class Bench:
-    """The committed bench artifacts, loaded."""
+    """A bench run's artifacts, loaded."""
 
     results: pd.DataFrame
     summary: dict
@@ -156,7 +170,8 @@ def _close(got: float, want: float, *, rtol: float, atol: float) -> bool:
 def assert_tree_close(
     committed: Any, recomputed: Any, *, rtol: float, atol: float = 0.0, path: str = ""
 ) -> None:
-    """Equal structure and non-float leaves; float leaves within ``atol + rtol·|recomputed|``."""
+    """Equal structure and non-float leaves (type included); float leaves within
+    ``atol + rtol·|recomputed|``."""
     if isinstance(recomputed, dict):
         assert isinstance(committed, dict), f"{path}: {committed!r} is not an object"
         assert set(committed) == set(recomputed), (
@@ -175,15 +190,15 @@ def assert_tree_close(
         assert len(committed) == len(recomputed), f"{path}: length differs"
         for k, (c, r) in enumerate(zip(committed, recomputed, strict=True)):
             assert_tree_close(c, r, rtol=rtol, atol=atol, path=f"{path}[{k}]")
-    elif isinstance(recomputed, float) and not isinstance(committed, bool):
-        assert isinstance(committed, int | float), (
+    elif isinstance(recomputed, float):
+        assert isinstance(committed, int | float) and not isinstance(committed, bool), (
             f"{path}: {committed!r} is not a number"
         )
         assert _close(float(committed), recomputed, rtol=rtol, atol=atol), (
             f"{path}: committed {committed!r} != recomputed {recomputed!r}"
         )
     else:
-        assert committed == recomputed, (
+        assert type(committed) is type(recomputed) and committed == recomputed, (
             f"{path}: committed {committed!r} != {recomputed!r}"
         )
 
@@ -197,8 +212,21 @@ def bench() -> Bench:
 
 
 @pytest.fixture(scope="module")
-def target_frame() -> pd.DataFrame:
-    return metrics.target_beat_frame(pd.read_parquet(FINE / "dataset.parquet"))
+def dataset() -> pd.DataFrame:
+    return pd.read_parquet(FINE / "dataset.parquet")
+
+
+@pytest.fixture(scope="module")
+def target_frame(dataset) -> pd.DataFrame:
+    return metrics.target_beat_frame(dataset)
+
+
+@pytest.fixture(scope="module")
+def shipped() -> tuple[dict, dict]:
+    return (
+        _meta(FINE / "surrogate" / "metrics.json"),
+        _meta(FINE / "surrogate" / "run_metadata.json"),
+    )
 
 
 def _bench_splits(splits_json: dict) -> dict[str, BenchSplit]:
@@ -208,7 +236,7 @@ def _bench_splits(splits_json: dict) -> dict[str, BenchSplit]:
     }
 
 
-# --- Checks: metadata, scope, splits -----------------------------------------------------------
+# --- Checks: metadata, scope, splits, coverage ---------------------------------------------------
 
 
 def check_metadata(bench: Bench) -> None:
@@ -217,12 +245,14 @@ def check_metadata(bench: Bench) -> None:
     assert meta["mlp_hyperparameters"] == {
         e: dict(v) for e, v in MLP_ENTRIES.items()
     }, meta["mlp_hyperparameters"]
-    assert meta["inputs"]["dataset_sha256"] == _sha256(FINE / "dataset.parquet")
+    inputs = meta["inputs"]
+    assert inputs["dataset_sha256"] == _sha256(FINE / "dataset.parquet")
+    assert inputs["coarse_dataset_sha256"] == _sha256(COARSE / "dataset.parquet")
     assert meta["docker_image"] == _meta(FINE / "run_metadata.json")["docker_image"]
     assert "@sha256:" in meta["docker_image"]
     assert meta["seeds"] == list(BENCH_SEEDS)
     assert meta["device"] == "cuda"
-    assert meta["epochs"] == 2000
+    assert meta["epochs"] == DEFAULT_EPOCHS
     assert meta["git"]["dirty"] is False, meta["git"]
     assert isinstance(meta["timestamp"], str) and meta["timestamp"]
 
@@ -256,14 +286,18 @@ def check_results_coverage(bench: Bench) -> None:
     """One row per entry, split, seed, target and test configuration; nothing else."""
     rows = bench.results
     assert list(rows["entry"].unique()) == list(ENTRIES)
+    assert not rows.duplicated(
+        ["entry", "split", "seed", "target", "config_name"]
+    ).any(), "duplicated result rows"
+    for entry, group in rows.groupby("entry", sort=False):
+        assert set(group["split"]) == set(bench.splits), f"{entry}: splits differ"
     for (entry, split), group in rows.groupby(["entry", "split"], sort=False):
-        seeds = sorted(group["seed"].unique())
         want_seeds = list(BENCH_SEEDS) if entry in MLP_ENTRIES else [0]
-        assert seeds == want_seeds, (entry, split, seeds)
+        assert sorted(group["seed"].unique()) == want_seeds, (entry, split)
         test = sorted(bench.splits[split]["test"])
-        assert len(group) == len(want_seeds) * len(TARGETS) * len(test), (entry, split)
         assert sorted(group["config_name"].unique()) == test, (entry, split)
-    assert set(rows["split"]) == set(bench.splits)
+        for key, cell in group.groupby(["seed", "config_name"], sort=False):
+            assert sorted(cell["target"]) == sorted(TARGETS), (entry, split, key)
 
 
 # --- Checks: summary from results.parquet ------------------------------------------------------
@@ -275,20 +309,16 @@ def recompute_summary(bench: Bench) -> dict[str, Any]:
     splits = _bench_splits(bench.splits)
     holdouts = list(splits["interpolation"].test)
     pooled = metrics.pooled(table)
-    per_seed = {
-        entry: {
-            split: {
-                str(seed): {
-                    t: float(g.loc[g["target"] == t, "skill"].iloc[0]) for t in TARGETS
-                }
-                for seed, g in sg.groupby("seed", sort=True)
+    per_seed: dict[str, Any] = {e: {} for e in ENTRIES}
+    for (entry, split), group in pooled.groupby(["entry", "split"], sort=False):
+        if entry not in MLP_ENTRIES:
+            continue
+        per_seed[entry][split] = {
+            str(seed): {
+                t: float(g.loc[g["target"] == t, "skill"].iloc[0]) for t in TARGETS
             }
-            for split, sg in eg.groupby("split", sort=False)
+            for seed, g in group.groupby("seed", sort=True)
         }
-        for entry, eg in pooled[pooled["entry"].isin(list(MLP_ENTRIES))].groupby(
-            "entry", sort=False
-        )
-    }
     return _as_json(
         {
             "pooled": pooled.to_dict(orient="records"),
@@ -305,72 +335,109 @@ def recompute_summary(bench: Bench) -> dict[str, Any]:
 
 def check_summary(bench: Bench, recomputed: dict[str, Any]) -> None:
     for key, value in recomputed.items():
-        committed = bench.summary[key]
-        if key == "per_seed_skill":
-            # Ridge entries have no per-seed skill; the MLP entries' keys must match exactly.
-            committed = {e: v for e, v in committed.items() if v}
-        assert_tree_close(committed, value, rtol=SUMMARY_RTOL, atol=0.0, path=key)
+        assert_tree_close(
+            bench.summary[key], value, rtol=SUMMARY_RTOL, atol=0.0, path=key
+        )
+    assert list(bench.summary["holdout_overlap"]) == list(bench.splits), (
+        "holdout_overlap is not in split order"
+    )
 
 
-# --- Checks: the ridge rows from the dataset --------------------------------------------------
+def check_summary_keys(bench: Bench, fresh: Bench) -> None:
+    """Exactly the runner's top-level keys, the target beat and the beat count."""
+    assert set(bench.summary) == set(fresh.summary), (
+        f"summary keys differ: {sorted(set(bench.summary) ^ set(fresh.summary))}"
+    )
+    assert bench.summary["target_beat"] == fresh.summary["target_beat"]
+    assert bench.summary["target_beat"] == EXPECTED_TARGET_BEAT
+    assert bench.summary["n_beats"] == fresh.summary["n_beats"]
+
+
+# --- Checks: the ridge rows, records and gate from a ridge-only run ---------------------------
+
+
+def run_ridge_only(dataset: pd.DataFrame, out_dir: Path) -> Bench:
+    """The bench's own ridge entries, rerun on CPU from the committed datasets."""
+    run_bench(
+        frame=dataset,
+        coarse_frame=pd.read_parquet(COARSE / "dataset.parquet"),
+        out_dir=out_dir,
+        docker_image_digest=_meta(FINE / "run_metadata.json")["docker_image"],
+        timestamp="recompute",
+        dataset_sha256=_sha256(FINE / "dataset.parquet"),
+        git_state={"commit": "recompute", "branch": "recompute", "dirty": False},
+        hardware={},
+        device="cpu",
+        entries=list(RIDGE_ENTRIES),
+    )
+    return load_bench(out_dir)
+
+
+def _score(
+    model: Any, entry: str, name: str, split: BenchSplit, target_frame: pd.DataFrame
+) -> pd.DataFrame:
+    test = target_frame[target_frame["config_name"].isin(split.test)]
+    grid = metrics.grid_frame(target_frame, sorted(split.test))
+    grid_pred = model.predict(grid)
+    return metrics.score_split_seed(
+        entry=entry,
+        split=name,
+        seed=0,
+        target_frame=target_frame,
+        test_configs=split.test,
+        y_pred=model.predict(test),
+        predict_grid=lambda _g: grid_pred,
+        grid=grid,
+        baseline=metrics.split_baseline(target_frame, split.train, TARGETS),
+        truth=metrics.grid_truth(target_frame, TARGETS),
+        peaks=metrics.component_peaks(target_frame, TARGETS),
+        targets=TARGETS,
+        extra={"n_params": model.n_params},
+    )
+
+
+def fragile_refit(
+    bench: Bench, target_frame: pd.DataFrame, name: str
+) -> dict[str, Any]:
+    """``ridge`` on a split committed as fragile: refit at the committed point, with a warning."""
+    split = _bench_splits(bench.splits)[name]
+    committed = bench.summary["ridge"]["ridge"][name]["selection"]
+    with pytest.warns(SelectionNotRecheckedWarning):
+        model = recheck_split(target_frame, TARGETS, split.train, committed, name=name)
+    return {
+        "rows": _score(model, "ridge", name, split, target_frame),
+        "point": [model.n_harmonics, model.degree, model.alpha],
+        "rank": _as_json(model.rank),
+        "n_params": model.n_params,
+    }
 
 
 def recompute_ridge(
-    bench: Bench,
-    target_frame: pd.DataFrame,
-    *,
-    entries: tuple[str, ...] = RIDGE_ENTRIES,
-    only: tuple[str, ...] | None = None,
+    bench: Bench, target_frame: pd.DataFrame, fresh: Bench
 ) -> dict[str, Any]:
-    """Refit the ridge entries on every split (or ``only`` those) from the dataset."""
-    splits = _bench_splits(bench.splits)
-    truth = metrics.grid_truth(target_frame, TARGETS)
-    peaks = metrics.component_peaks(target_frame, TARGETS)
+    """Per ``"entry|split"``: the fresh run's rows and record, refitted where committed fragile."""
     out: dict[str, Any] = {}
-    for entry in entries:
-        for name, split in splits.items():
-            if only is not None and name not in only:
-                continue
-            train = target_frame[target_frame["config_name"].isin(split.train)]
-            test = target_frame[target_frame["config_name"].isin(split.test)]
-            selection = None
-            if entry == "ridge":
-                selected = select_ridge(target_frame, TARGETS, split.train)
-                selection = selected.selection
-                committed = bench.summary["ridge"]["ridge"][name]["selection"]
-                if committed["selection_fragile"]:
-                    with pytest.warns(SelectionNotRecheckedWarning):
-                        model = recheck_split(
-                            target_frame, TARGETS, split.train, committed, name=name
-                        )
-                else:
-                    model = selected
-            else:
-                model = fit_ridge_fixed(train, TARGETS)
-            grid = metrics.grid_frame(target_frame, sorted(split.test))
-            grid_pred = model.predict(grid)
-            rows = metrics.score_split_seed(
-                entry=entry,
-                split=name,
-                seed=0,
-                target_frame=target_frame,
-                test_configs=split.test,
-                y_pred=model.predict(test),
-                predict_grid=lambda _g, p=grid_pred: p,
-                grid=grid,
-                baseline=metrics.split_baseline(target_frame, split.train, TARGETS),
-                truth=truth,
-                peaks=peaks,
-                targets=TARGETS,
-                extra={"n_params": model.n_params},
-            )
-            out[f"{entry}|{name}"] = {
+    for entry in RIDGE_ENTRIES:
+        for name in bench.splits:
+            record = fresh.summary["ridge"][entry][name]
+            rows = fresh.results[
+                (fresh.results["entry"] == entry) & (fresh.results["split"] == name)
+            ]
+            item = {
                 "rows": rows,
-                "point": [model.n_harmonics, model.degree, model.alpha],
-                "rank": model.rank,
-                "n_params": model.n_params,
-                "selection": selection,
+                "point": record["point"],
+                "rank": record["rank"],
+                "n_params": record["n_params"],
+                "selection": record["selection"],
             }
+            committed = bench.summary["ridge"].get(entry, {}).get(name)
+            if (
+                entry == "ridge"
+                and committed
+                and committed["selection"]["selection_fragile"]
+            ):
+                item.update(fragile_refit(bench, target_frame, name))
+            out[f"{entry}|{name}"] = item
     return out
 
 
@@ -386,12 +453,15 @@ def _check_rank_record(committed: dict, recomputed: dict, where: str) -> None:
         rtol=RIDGE_RTOL,
         atol=0.0,
     ), (
-        f"{where}.sigma_retained {committed['sigma_retained']} != {recomputed['sigma_retained']}"
+        f"{where}.sigma_retained {committed['sigma_retained']} != "
+        f"{recomputed['sigma_retained']}"
     )
     # A dropped singular value is round-off: never compared by value (design D7).
     got, want = committed["sigma_dropped"], recomputed["sigma_dropped"]
     if want is None or got is None:
-        assert got is None and want is None, f"{where}.sigma_dropped {got} vs {want}"
+        assert got is None and want is None, (
+            f"{where}.sigma_dropped is null on one side only: {got} vs {want}"
+        )
     else:
         for side, value, tol in (
             ("committed", got, committed["tolerance"]),
@@ -422,6 +492,7 @@ def _check_selection(committed: dict, recomputed: dict, where: str) -> None:
         assert _close(
             committed[key], recomputed[key], rtol=RIDGE_RTOL, atol=RIDGE_ATOL
         ), f"{where}.{key} {committed[key]} != {recomputed[key]}"
+    assert set(committed) == set(recomputed), f"{where}: selection keys differ"
     ranks = _as_json(recomputed["ranks"])
     assert set(committed["ranks"]) == set(ranks), f"{where}.ranks keys"
     for d, record in ranks.items():
@@ -431,42 +502,95 @@ def _check_selection(committed: dict, recomputed: dict, where: str) -> None:
         _check_rank_record(old, record, f"{where}.ranks[{d}]")
 
 
+def _check_rows(
+    committed_rows: pd.DataFrame, fresh_rows: pd.DataFrame, where: str
+) -> None:
+    mine = committed_rows.sort_values(["target", "config_name"], kind="stable")
+    want = fresh_rows.sort_values(["target", "config_name"], kind="stable")
+    assert len(mine) == len(want), f"{where}: row count"
+    for col in _DISCRETE_RESULT_COLUMNS:
+        assert mine[col].tolist() == want[col].tolist(), f"{where}.{col}"
+    for cols, atol in (
+        (_FLOAT_RESULT_COLUMNS, 0.0),
+        (_NEAR_ZERO_RESULT_COLUMNS, RIDGE_ATOL),
+    ):
+        for col in cols:
+            for got, ref in zip(
+                mine[col].to_numpy(float), want[col].to_numpy(float), strict=True
+            ):
+                assert _close(got, ref, rtol=RIDGE_RTOL, atol=atol), (
+                    f"{where}.{col}: committed {got!r} != recomputed {ref!r}"
+                )
+
+
 def check_ridge(bench: Bench, recomputed: dict[str, Any]) -> None:
-    committed_rows = bench.results[bench.results["entry"].isin(RIDGE_ENTRIES)]
-    assert set(committed_rows["entry"]) == set(RIDGE_ENTRIES)
+    rows = bench.results
+    for entry in RIDGE_ENTRIES:
+        assert set(bench.summary["ridge"][entry]) == set(bench.splits), (
+            f"{entry}: ridge records do not cover exactly the splits"
+        )
     for key, fresh in recomputed.items():
         entry, name = key.split("|", 1)
         where = f"{entry}/{name}"
         record = bench.summary["ridge"][entry][name]
+        assert set(record) == _RIDGE_RECORD_KEYS, (
+            f"{where}: record keys {sorted(record)}"
+        )
         assert record["n_params"] == fresh["n_params"], f"{where}.n_params"
         if entry == "ridge":
             _check_selection(record["selection"], fresh["selection"], where)
-            if record["selection"]["selection_fragile"]:
-                # Refitted at the committed point by construction.
-                assert list(record["point"]) == list(record["selection"]["chosen"])
         else:
             assert record["selection"] is None, f"{where}: ridge_fixed has a selection"
         assert list(record["point"]) == list(fresh["point"]), f"{where}.point"
         _check_rank_record(record["rank"], fresh["rank"], f"{where}.rank")
+        mine = rows[(rows["entry"] == entry) & (rows["split"] == name)]
+        _check_rows(mine, fresh["rows"], where)
 
-        mine = committed_rows[
-            (committed_rows["entry"] == entry) & (committed_rows["split"] == name)
-        ].sort_values(["target", "config_name"], kind="stable")
-        want = fresh["rows"].sort_values(["target", "config_name"], kind="stable")
-        assert len(mine) == len(want), f"{where}: row count"
-        for col in _DISCRETE_RESULT_COLUMNS:
-            assert mine[col].tolist() == want[col].tolist(), f"{where}.{col}"
-        for cols, atol in (
-            (_FLOAT_RESULT_COLUMNS, 0.0),
-            (_NEAR_ZERO_RESULT_COLUMNS, RIDGE_ATOL),
-        ):
-            for col in cols:
-                for got, ref in zip(
-                    mine[col].to_numpy(float), want[col].to_numpy(float), strict=True
-                ):
-                    assert _close(got, ref, rtol=RIDGE_RTOL, atol=atol), (
-                        f"{where}.{col}: committed {got!r} != recomputed {ref!r}"
-                    )
+
+def _verdict_records(gate: dict):
+    for entry, block in gate["entries"].items():
+        for component, yardsticks in block["components"].items():
+            for yardstick, record in yardsticks.items():
+                yield entry, component, yardstick, record
+
+
+def check_gate(bench: Bench, fresh: Bench) -> None:
+    """The ridge entries' gate and every data-only gate input recompute; every verdict agrees
+    with its margin; every entry shares the ridge's yardsticks and its own holdout status."""
+    gate, new = bench.summary["gate"], fresh.summary["gate"]
+    assert gate["provisional"] is True
+    for key in ("reasons", "holdout_statement", "reason_notes"):
+        assert gate[key] == new[key], f"gate.{key} differs from the recompute"
+    assert set(gate) == set(new), f"gate keys {sorted(set(gate) ^ set(new))}"
+    assert list(gate["entries"]) == list(ENTRIES), "gate entries differ"
+    for entry in RIDGE_ENTRIES:
+        assert_tree_close(
+            gate["entries"][entry],
+            new["entries"][entry],
+            rtol=RIDGE_RTOL,
+            atol=RIDGE_ATOL,
+            path=f"gate.entries.{entry}",
+        )
+    for key in ("wrap_jumps", "peak_wrap_distance"):
+        assert_tree_close(
+            bench.summary[key], fresh.summary[key], rtol=SUMMARY_RTOL, path=key
+        )
+    reference = gate["entries"]["ridge"]["components"]
+    for entry, component, yardstick, record in _verdict_records(gate):
+        where = f"gate.{entry}.{component}.{yardstick}"
+        block = gate["entries"][entry]
+        for key in ("holdout_informed", "holdout_reason"):
+            assert block[key] == HOLDOUT_STATUS[entry][key], f"gate.{entry}.{key}"
+        assert record.get("yardstick") == reference[component][yardstick].get(
+            "yardstick"
+        ), f"{where}: yardstick differs from the ridge's"
+        margin = record.get("margin")
+        if margin == "inf":
+            assert record["verdict"] == "inside", where
+        elif isinstance(margin, int | float):
+            assert (record["verdict"] == "inside") == (margin >= 1.0), (
+                f"{where}: verdict {record['verdict']} with margin {margin}"
+            )
 
 
 # --- Checks: the mlp_h1 regression --------------------------------------------------------
@@ -478,6 +602,7 @@ def check_mlp_h1_regression(
     """Preconditions first, then exact equality with the shipped seed sweep."""
     mine, theirs = bench.metadata, shipped_meta
     assert mine["hardware"]["hostname"] == theirs["hardware"]["hostname"]
+    assert mine["hardware"]["gpus"] and theirs["hardware"]["gpus"], "no GPU recorded"
     for key in ("model", "driver_version"):
         assert [g[key] for g in mine["hardware"]["gpus"]] == [
             g[key] for g in theirs["hardware"]["gpus"]
@@ -487,7 +612,9 @@ def check_mlp_h1_regression(
     skills = bench.summary["per_seed_skill"]["mlp_h1"]["interpolation"]
     runs = {r["seed"]: r for r in shipped_metrics["seed_sweep"]["runs"]}
     assert sorted(runs) == list(BENCH_SEEDS)
+    assert sorted(skills, key=int) == [str(s) for s in BENCH_SEEDS]
     for seed in BENCH_SEEDS:
+        assert set(skills[str(seed)]) == set(TARGETS), seed
         for t in TARGETS:
             got = skills[str(seed)][t]
             want = runs[seed]["per_target"][t]["skill"]
@@ -498,11 +625,17 @@ def check_mlp_h1_regression(
 
 
 @pytest.fixture(scope="module")
-def recomputed(bench, target_frame) -> dict[str, Any]:
+def recomputed(bench, dataset, target_frame, tmp_path_factory) -> dict[str, Any]:
     t0 = time.perf_counter()
     summary = recompute_summary(bench)
-    ridge = recompute_ridge(bench, target_frame)
-    return {"summary": summary, "ridge": ridge, "seconds": time.perf_counter() - t0}
+    fresh = run_ridge_only(dataset, tmp_path_factory.mktemp("ridge_only") / "bench")
+    ridge = recompute_ridge(bench, target_frame, fresh)
+    return {
+        "summary": summary,
+        "fresh": fresh,
+        "ridge": ridge,
+        "seconds": time.perf_counter() - t0,
+    }
 
 
 def test_metadata_names_the_corpus_entries_and_architectures(bench):
@@ -525,16 +658,20 @@ def test_summary_recomputes_from_results(bench, recomputed):
     check_summary(bench, recomputed["summary"])
 
 
+def test_summary_has_exactly_the_runner_keys(bench, recomputed):
+    check_summary_keys(bench, recomputed["fresh"])
+
+
 def test_ridge_rows_recompute_from_the_dataset(bench, recomputed):
     check_ridge(bench, recomputed["ridge"])
 
 
-def test_mlp_h1_interpolation_reproduces_the_shipped_surrogate(bench):
-    check_mlp_h1_regression(
-        bench,
-        _meta(FINE / "surrogate" / "metrics.json"),
-        _meta(FINE / "surrogate" / "run_metadata.json"),
-    )
+def test_gate_recomputes_and_is_consistent(bench, recomputed):
+    check_gate(bench, recomputed["fresh"])
+
+
+def test_mlp_h1_interpolation_reproduces_the_shipped_surrogate(bench, shipped):
+    check_mlp_h1_regression(bench, *shipped)
 
 
 def test_the_committed_recompute_stays_fast(recomputed, record_property):
@@ -543,9 +680,13 @@ def test_the_committed_recompute_stays_fast(recomputed, record_property):
     assert recomputed["seconds"] <= RECOMPUTE_LIMIT_S, recomputed["seconds"]
 
 
+def test_the_fragility_threshold_is_the_spec_value():
+    assert FRAGILE_MARGIN == SPEC_FRAGILE_MARGIN
+
+
 def test_bench_binaries_exist_and_are_well_formed():
     png = (BENCH_DIR / "bench_summary.png").read_bytes()
-    assert png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > 10_000
+    assert png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > MIN_PNG_BYTES
 
 
 # --- Each guard rejects its defect ------------------------------------------------------------
@@ -555,6 +696,15 @@ def _first_ridge_split(bench: Bench, *, fragile: bool) -> str | None:
     for name, record in bench.summary["ridge"]["ridge"].items():
         if record["selection"]["selection_fragile"] == fragile:
             return name
+    return None
+
+
+def _first_dropped_sigma(bench: Bench) -> dict | None:
+    """The first ridge rank record with a dropped singular value (a rank-deficient fit)."""
+    for entry in RIDGE_ENTRIES:
+        for record in bench.summary["ridge"][entry].values():
+            if record["rank"]["sigma_dropped"] is not None:
+                return record["rank"]
     return None
 
 
@@ -586,7 +736,7 @@ def _sse(b: Bench) -> None:
     rows.loc[k, "sse"] = rows.loc[k, "sse"] * (1 + 1e-6)
 
 
-def _score(b: Bench) -> None:
+def _score_value(b: Bench) -> None:
     name = _first_ridge_split(b, fragile=False)
     selection = b.summary["ridge"]["ridge"][name]["selection"]
     selection["star_score"] = selection["star_score"] * (1 + 1e-6)
@@ -598,7 +748,7 @@ def _summary_value(b: Bench) -> None:
 
 
 def _dropped_sigma(b: Bench) -> None:
-    record = b.summary["ridge"]["ridge_fixed"]["interpolation"]["rank"]
+    record = _first_dropped_sigma(b)
     record["sigma_dropped"] = 10 * record["tolerance"]
 
 
@@ -607,60 +757,137 @@ def _split_list(b: Bench) -> None:
     b.splits[face]["test"] = b.splits[face]["test"][1:]
 
 
+def _gate_margin(b: Bench) -> None:
+    record = b.summary["gate"]["entries"]["ridge"]["components"]["CF_z"][
+        "coarse_vs_fine"
+    ]
+    record["margin"] = record["margin"] * (1 + 1e-6)
+
+
+def _gate_verdict(b: Bench) -> None:
+    record = b.summary["gate"]["entries"]["mlp_h1"]["components"]["CF_z"][
+        "coarse_vs_fine"
+    ]
+    record["verdict"] = "outside" if record["verdict"] == "inside" else "inside"
+
+
+def _wrap_jump(b: Bench) -> None:
+    config = next(iter(b.summary["wrap_jumps"]))
+    b.summary["wrap_jumps"][config] = _scale_floats(b.summary["wrap_jumps"][config], 10)
+
+
+def _scale_floats(tree: Any, factor: float) -> Any:
+    if isinstance(tree, dict):
+        return {k: _scale_floats(v, factor) for k, v in tree.items()}
+    if isinstance(tree, float):
+        return tree * factor
+    return tree
+
+
+def _extra_key(b: Bench) -> None:
+    b.summary["unexpected"] = 1
+
+
+def _mlp_yardstick(b: Bench) -> None:
+    record = b.summary["gate"]["entries"]["mlp_h3"]["components"]["CF_x"][
+        "coarse_vs_fine"
+    ]
+    config = next(iter(record["yardstick"]))
+    record["yardstick"][config] *= 2
+
+
+def _drop_entry_split(b: Bench) -> None:
+    rows = b.results
+    b.results = rows[
+        ~((rows["entry"] == "mlp_h1") & (rows["split"] == "face:pitch_amp_deg=30"))
+    ]
+
+
+def _relabel_target(b: Bench) -> None:
+    rows = b.results
+    k = rows.index[rows["entry"] == "mlp_h3"][0]
+    other = next(t for t in TARGETS if t != rows.loc[k, "target"])
+    rows.loc[k, "target"] = other
+
+
+# name: (mutate, guard, the reason the guard must give)
 _DEFECTS = {
-    "one-ulp skill": (_ulp_skill, "regression"),
-    "driver version": (_driver, "regression"),
-    "changed H": (_changed_h, "ridge"),
-    "fragile on a clear margin": (_false_fragile, "ridge"),
-    "sse 1e-6 relative": (_sse, "ridge"),
-    "score 1e-6 relative": (_score, "ridge"),
-    "summary value 1e-10 relative": (_summary_value, "summary"),
-    "dropped sigma above the rank tolerance": (_dropped_sigma, "ridge"),
-    "edited split list": (_split_list, "splits"),
+    "one-ulp skill": (_ulp_skill, "regression", "!= shipped"),
+    "driver version": (_driver, "regression", "driver_version"),
+    "changed H": (_changed_h, "ridge", "chosen"),
+    "fragile on a clear margin": (_false_fragile, "ridge", "selection_fragile"),
+    "sse 1e-6 relative": (_sse, "ridge", r"\.sse:"),
+    "score 1e-6 relative": (_score_value, "ridge", "star_score"),
+    "summary value 1e-10 relative": (
+        _summary_value,
+        "summary",
+        "rmse_frac_component_peak",
+    ),
+    "dropped sigma above the rank tolerance": (
+        _dropped_sigma,
+        "ridge",
+        "not below the rank tolerance",
+    ),
+    "edited split list": (_split_list, "splits", "differs from the dataset"),
+    "gate margin 1e-6 relative": (_gate_margin, "gate", "margin"),
+    "gate verdict flipped": (_gate_verdict, "gate", "verdict"),
+    "wrap jump scaled": (_wrap_jump, "gate", "wrap_jumps"),
+    "extra summary key": (_extra_key, "keys", "summary keys differ"),
+    "an MLP's yardstick edited": (_mlp_yardstick, "gate", "yardstick differs"),
+    "an entry missing a split": (_drop_entry_split, "coverage", "splits differ"),
+    "a target relabelled": (_relabel_target, "coverage", "duplicated result rows"),
 }
 
 
 @pytest.mark.parametrize("defect", list(_DEFECTS))
-def test_guards_reject_each_defect(defect, bench, recomputed, target_frame):
-    mutate, guard = _DEFECTS[defect]
+def test_guards_reject_each_defect(defect, bench, recomputed, target_frame, shipped):
+    mutate, guard, reason = _DEFECTS[defect]
     broken = _copy(bench)
     mutate(broken)
     checks = {
-        "regression": lambda b: check_mlp_h1_regression(
-            b,
-            _meta(FINE / "surrogate" / "metrics.json"),
-            _meta(FINE / "surrogate" / "run_metadata.json"),
-        ),
+        "regression": lambda b: check_mlp_h1_regression(b, *shipped),
         "ridge": lambda b: check_ridge(b, recomputed["ridge"]),
         "summary": lambda b: check_summary(b, recomputed["summary"]),
         "splits": lambda b: check_splits(b, target_frame),
+        "gate": lambda b: check_gate(b, recomputed["fresh"]),
+        "keys": lambda b: check_summary_keys(b, recomputed["fresh"]),
+        "coverage": check_results_coverage,
     }
     checks[guard](bench)  # the committed artifacts pass the same guard
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match=reason):
         checks[guard](broken)
 
 
-def test_a_fragile_record_is_refitted_at_its_committed_point(bench, target_frame):
-    """The fragile branch: ``recheck_split`` warns and refits at the committed point.
+def test_the_defects_have_a_record_to_hit(bench):
+    """Each ridge defect needs a record of its kind; a bench without one cannot test it."""
+    assert _first_ridge_split(bench, fragile=False) is not None
+    assert _first_dropped_sigma(bench) is not None
 
-    No committed split need be fragile, so the branch is forced on a copy; the refit's rows
-    must equal the committed ones, and the guard still rejects the false fragility flag.
+
+def test_a_fragile_record_is_refitted_at_its_committed_point(
+    bench, recomputed, target_frame
+):
+    """The fragile branch: ``recheck_split`` warns, refits at the committed point, and its rows
+    equal the committed ones; the guard still rejects the false fragility flag.
+
+    No committed split need be fragile, so the branch is forced on a copy.
     """
     name = "interpolation"
+    committed = bench.summary["ridge"]["ridge"][name]
+    if committed["selection"]["selection_fragile"]:
+        pytest.skip(
+            "interpolation is committed as fragile; the main recompute covers it"
+        )
     marked = _copy(bench)
     marked.summary["ridge"]["ridge"][name]["selection"]["selection_fragile"] = True
-    fresh = recompute_ridge(marked, target_frame, entries=("ridge",), only=(name,))
-    point = bench.summary["ridge"]["ridge"][name]["point"]
-    assert list(fresh[f"ridge|{name}"]["point"]) == list(point)
-    check_ridge(
-        bench, recompute_ridge(bench, target_frame, entries=("ridge",), only=(name,))
+    refit = fragile_refit(marked, target_frame, name)
+    assert list(refit["point"]) == list(committed["point"])
+    rows = bench.results
+    _check_rows(
+        rows[(rows["entry"] == "ridge") & (rows["split"] == name)],
+        refit["rows"],
+        f"ridge/{name} (fragile refit)",
     )
-    if not bench.summary["ridge"]["ridge"][name]["selection"]["selection_fragile"]:
-        with pytest.raises(AssertionError, match="selection_fragile"):
-            check_ridge(marked, fresh)
-
-
-def test_the_defects_hit_a_ridge_split_that_exists(bench):
-    """The ridge defects need a non-fragile split; a bench without one cannot test them."""
-    assert _first_ridge_split(bench, fragile=False) is not None
-    assert "interpolation" in bench.summary["ridge"]["ridge_fixed"]
+    _check_rank_record(committed["rank"], refit["rank"], f"ridge/{name}.rank")
+    with pytest.raises(AssertionError, match="selection_fragile"):
+        check_ridge(marked, recomputed["ridge"])

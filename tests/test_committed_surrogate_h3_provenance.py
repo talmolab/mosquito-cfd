@@ -33,13 +33,21 @@ from mosquito_cfd.force_surrogate.train import (
     make_config_splits,
     phase_harmonics_from_features,
 )
+from mosquito_cfd.surrogate_bench import BENCH_SEEDS
 
 REPO = Path(__file__).resolve().parents[1]
 FINE = REPO / "examples" / "prelim_sweep_fine"
 SURROGATE_H3 = FINE / "surrogate_h3"
 FIGURES_H3 = FINE / "figures_h3"
 BENCH = FINE / "bench"
-SEEDS = [1234, 1235, 1236, 1237, 1238]
+SEEDS = list(BENCH_SEEDS)  # the shipped surrogate's seeds: 1234, then 1235-1238
+EPOCHS = 2000
+N_HARMONICS = 3
+N_FEATURES = 3 + 2 * N_HARMONICS  # three kinematics knobs, sin/cos per harmonic
+N_HOLDOUTS = 6
+N_VAL_CONFIGS = 3
+MIN_PNG_BYTES = 100_000
+MIN_CHECKPOINT_BYTES = 10_000
 
 
 def _sha256(path: Path) -> str:
@@ -57,8 +65,8 @@ def _dataset() -> pd.DataFrame:
 def test_h3_features_are_three_harmonics_from_json():
     """The recorded feature list (run record and metrics) decodes to H = 3 with 9 entries."""
     features = _meta(SURROGATE_H3 / "run_metadata.json")["features"]
-    assert len(features) == 9
-    assert phase_harmonics_from_features(features) == 3
+    assert len(features) == N_FEATURES
+    assert phase_harmonics_from_features(features) == N_HARMONICS
     metrics = _meta(SURROGATE_H3 / "metrics.json")
     assert metrics["reproducibility"]["features"] == features
 
@@ -111,7 +119,7 @@ def test_h3_predictions_are_holdouts_only():
     held = set(dataset.loc[dataset["split"] == "holdout", "config_name"].astype(str))
     predicted = set(holdout["config_name"].astype(str))
     assert predicted == held
-    assert len(held) == 6
+    assert len(held) == N_HOLDOUTS
 
 
 def test_h3_trained_with_the_shipped_settings():
@@ -127,7 +135,7 @@ def test_h3_trained_with_the_shipped_settings():
     assert sweep["seeds"] == SEEDS
     assert [r["seed"] for r in sweep["runs"]] == SEEDS
     reproducibility = metrics["reproducibility"]
-    assert reproducibility["epochs"] == 2000
+    assert reproducibility["epochs"] == EPOCHS
     assert reproducibility["bitwise"] == "cpu_only"
     for key in (
         "bitwise",
@@ -139,7 +147,7 @@ def test_h3_trained_with_the_shipped_settings():
         assert reproducibility[key] == shipped["reproducibility"][key], key
     dataset = _dataset()
     for run in sweep["runs"]:
-        assert len(run["val_configs"]) == 3, run["seed"]
+        assert len(run["val_configs"]) == N_VAL_CONFIGS, run["seed"]
         split = make_config_splits(dataset, seed=run["seed"])
         assert run["val_configs"] == split.val_configs, run["seed"]
     # Same carve as the shipped model, seed by seed (the carve does not depend on features).
@@ -210,9 +218,9 @@ def test_h3_figure_is_tied_to_the_h3_surrogate():
 def test_h3_binaries_exist_and_are_well_formed():
     """The committed checkpoint and PNG exist and are not truncated or placeholder files."""
     png = (FIGURES_H3 / "evidence_figure.png").read_bytes()
-    assert png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > 100_000
+    assert png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > MIN_PNG_BYTES
     checkpoint = (SURROGATE_H3 / "surrogate.pt").read_bytes()
-    assert checkpoint[:2] == b"PK" and len(checkpoint) > 10_000
+    assert checkpoint[:2] == b"PK" and len(checkpoint) > MIN_CHECKPOINT_BYTES
 
 
 def test_h3_and_bench_were_produced_from_the_same_commit():
@@ -226,3 +234,22 @@ def test_h3_and_bench_were_produced_from_the_same_commit():
         )
     }
     assert len(commits) == 1, commits
+
+
+def test_bench_mlp_h3_interpolation_reproduces_the_committed_h3_model():
+    """The bench's ``mlp_h3`` / ``interpolation`` per-seed skills equal ``surrogate_h3/``'s exactly.
+
+    Both come from the same trainer, seeds, carve and ``compute_baseline_skill`` call on the same
+    host, so they tie the committed h3 model to the bench entry of the same recipe.
+    """
+    skills = _meta(BENCH / "summary.json")["per_seed_skill"]["mlp_h3"]["interpolation"]
+    runs = {
+        r["seed"]: r for r in _meta(SURROGATE_H3 / "metrics.json")["seed_sweep"]["runs"]
+    }
+    assert sorted(runs) == SEEDS
+    for seed in SEEDS:
+        for c in TARGET_COLUMNS:
+            assert skills[str(seed)][c] == runs[seed]["per_target"][c]["skill"], (
+                seed,
+                c,
+            )
