@@ -16,17 +16,24 @@ enabled** — this corpus produces AMReX plotfiles, not just force CSVs.
 | `run_metadata_<config>.json` | Per-config run-observed metadata (27 files) — see "Run-observed metadata" below. |
 | `dataset.parquet` / `dataset.units.json` / `run_metadata.json` | The extracted force dataset and its build provenance — same schema and conventions as the coarse corpus's (see its README's "Dataset" section): the coefficients are the IB force and moment on the wing and the raw `Fx..Mz` act on the fluid ([force and moment sign](../../docs/coordinate-convention.md#force-and-moment-sign)). |
 | `generate_full_corpus.py` | Thin driver over `mosquito_cfd.force_surrogate.sweep.generate_sweep()`. |
-| `surrogate/` | The force surrogate trained on this corpus (#110): `surrogate.pt` (seed 1234), `holdout_predictions.parquet`, `metrics.json` (with `phase_baseline_skill` and the 5-seed `seed_sweep`), `run_metadata.json`. Same trainer, flags and file layout as the coarse corpus's `surrogate/`. |
+| `surrogate/` | The shipped force surrogate trained on this corpus (#110), with one phase harmonic (`--phase-harmonics 1`, the trainer's default): `surrogate.pt` (seed 1234), `holdout_predictions.parquet`, `metrics.json` (with `phase_baseline_skill` and the 5-seed `seed_sweep`), `run_metadata.json`. Same trainer, flags and file layout as the coarse corpus's `surrogate/`. |
 | `figures/` | The evidence figure: `evidence_figure.png`, `evidence_figure_metrics.json` (every number on the figure), `run_metadata.json` (provenance, including the grid profile and the CFD cost per step). `figures/coarse_vs_fine/` holds the three coarse-vs-fine figures ([Comparison figures](#comparison-figures)). There is no separate `figures/README.md`; this file covers it. |
+| `surrogate_h3/` | An alternative surrogate with three phase harmonics (`--phase-harmonics 3`), otherwise trained with the shipped settings; same four files as `surrogate/`. Not the shipped model ([Three-harmonic surrogate](#three-harmonic-surrogate-surrogate_h3)). |
+| `figures_h3/` | The h3 model's evidence figure, from the same generator and `fine` profile; same three files as `figures/`. |
+| `bench/` | The comparison bench (F3a): `results.parquet`, `splits.json`, `summary.json`, `bench_summary.png`, `run_metadata.json` ([Comparison bench](#comparison-bench-f3a)). `run_metadata.json`'s `mlp_hyperparameters` records the `hidden`, `num_layers`, `lr` and `phase_harmonics` passed to the trainer for each MLP entry. The `mlp_h1` regression against `surrogate/` compares host, GPU driver, `torch` and `physicsnemo` only: the shipped run records neither the numpy version nor `CUBLAS_WORKSPACE_CONFIG`, and `surrogate_h3/` records numpy but not `CUBLAS_WORKSPACE_CONFIG` (the bench records both). |
 
 The surrogate and its figure are described in [Surrogate and evidence figure](#surrogate-and-evidence-figure)
 below.
 
 ## Surrogate and evidence figure
 
-The surrogate is the coarse corpus's, retrained here with no functional change: the same trainer
-(`scripts/train_surrogate.py`), the same flags (2000 epochs, primary seed 1234, sweep seeds
-1235–1238, 3 validation configurations) and the same holdout split; only the dataset differs. The
+The shipped surrogate is the `phase_harmonics = 1` model; the `h3` model in `surrogate_h3/` is an
+alternative, trained on the same 2-beat corpus. The surrogate is the coarse corpus's, retrained
+here with no functional change: the same trainer (`scripts/train_surrogate.py`), the same flags
+(2000 epochs, primary seed 1234, sweep seeds 1235–1238, 3 validation configurations) and the same
+holdout split; only the dataset differs. The trainer has since gained `--phase-harmonics`, whose
+default of 1 is the behaviour this model was trained with. The MLP's activation is not set by the
+trainer: it is PhysicsNeMo 2.1.1's `FullyConnected` default, SiLU (pinning it is #199). The
 figure comes from the same generator with its `fine` grid profile. Background that is the same for
 both corpora is in the coarse README's
 [honest reading of the figure](../prelim_sweep/README.md#honest-reading-of-the-figure-cc-4) and is
@@ -260,6 +267,285 @@ The committed surrogate was trained twice from the same commit before it was com
 checkpoint and predictions were byte-identical and `metrics.json` differed only in its wall-clock
 inference timing (an observed outcome on that host, not a bitwise-reproducibility claim;
 `reproducibility.bitwise` stays `cpu_only`).
+
+### Three-harmonic surrogate (`surrogate_h3/`)
+
+`surrogate_h3/` is the same MLP trained with `--phase-harmonics 3`: the phase enters as
+`sin`/`cos` of 2πh·phase for h = 1, 2, 3 (9 inputs instead of 5). Everything else is the shipped
+model's: trainer, 2000 epochs, seeds 1234–1238, the same 3 validation configurations per seed,
+the same holdout split, this corpus's image digest. It is not the shipped model. Its harmonic
+count was chosen in the exploration after holdout scores had been seen (holdout-informed), so its
+result on the labelled holdouts is optimistic; the [comparison bench](#comparison-bench-f3a) reads
+it on test sets without the holdouts as well. `figures_h3/` is its evidence figure, from the same
+generator, `fine` profile and CFD cost as `figures/`.
+
+Before it was committed, the full 5-seed h3 training ran twice from the same clean commit on
+`main`, into two scratch directories with the same timestamp. The checkpoint and predictions were
+byte-identical. `metrics.json` differed only in the wall-clock fields of its `inference` block,
+and `run_metadata.json` only in `run_id`. This is the same gate as the shipped model's, and
+likewise an observed outcome on that host, not a bitwise-reproducibility claim. The committed
+copy is the first run. `figures_h3/run_metadata.json` names that run's scratch predictions file;
+its sha256 is the content link to `surrogate_h3/holdout_predictions.parquet`.
+
+## Comparison bench (F3a)
+
+`bench/` scores six force-surrogate entries on one set of 14 splits of this corpus, so each
+family's limits are recorded on the same data and metrics
+([`docs/field_surrogate/roadmap.md`](../../docs/field_surrogate/roadmap.md), F3a; OpenSpec change
+`add-surrogate-comparison-bench`). Every number below is from this 2-beat corpus and is to be
+recomputed after the corpus is regenerated (#192). The bench's own statement of what no result
+here may claim (`BENCH_SCOPE`, also in `bench/summary.json`):
+
+> Interpolation inside, and extrapolation to a held-out outer layer of, a 3 × 3 × 3 grid of
+> configurations; second-beat data from 2-beat runs that has not settled; generic sinusoidal
+> validation kinematics, not van Veen's and not a mosquito's (#142).
+
+### Entries
+
+- `mlp_h1`: the shipped MLP (`surrogate/`'s recipe), 5 seeds.
+- `mlp_h3`: the same with three phase harmonics (`surrogate_h3/`'s recipe), 5 seeds.
+- `mlp_w256d5`, `mlp_w256d5_h3`: the same two at width 256 and depth 5 (#195), 5 seeds, with the
+  shipped learning rate and epochs, untuned.
+- `ridge`: a Fourier × polynomial ridge reference, its harmonics, degree and strength re-selected on
+  each split by leave-one-configuration-out cross-validation inside the training configurations
+  (one-standard-error rule); one deterministic fit per split.
+- `ridge_fixed`: the same ridge at the exploration's fixed point (16 harmonics, degree 3,
+  strength 1e-6).
+
+Holdout status: no entry is known to be clean of the 6 labelled holdouts. `mlp_h1`'s
+hyperparameters have unrecorded provenance; every other entry was chosen, or its grid widened,
+after holdout scores had been seen (`summary.json` `holdout_status` gives each reason). Scores on
+test sets that contain the holdouts are therefore optimistic for those entries.
+
+### Splits: what each tests
+
+- `interpolation`: the shipped split, 21 training configurations (3 carved for validation per
+  seed), the 6 labelled holdouts as the test set.
+- `face:<setting>=<value>` (6): extrapolation. Every configuration on one outer face of the
+  3 × 3 × 3 grid is held out (9 configurations) and the other 18 train. Five faces contain some of
+  the labelled holdouts; `face:pitch_amp_deg=30` contains none.
+- `control:0`–`control:5`: 18 configurations drawn at random from the 21-configuration pool,
+  tested on the 6 holdouts. They show how much is lost from training on 18 configurations rather
+  than 21 without moving the test set; a face also moves the test set to the edge of the grid.
+- `control:e4_seed0`: the exploration's E4 18-configuration subset, on which the ridge at its
+  fixed point collapsed. `ridge_fixed` against the re-selected `ridge` on it separates the subset
+  from the hyperparameters.
+
+Each split has its own phase-only baseline (the mean training waveform of that split), so skill
+is compared between entries within a split, never across splits. A drop from `interpolation` to a
+face is read on `rmse_frac_component_peak` (RMS error over the phase grid as a fraction of each
+target's largest magnitude in the corpus).
+
+The like-for-like view in `summary.json` (`like_for_like`) scores each face model beside the
+random controls on that face's labelled holdouts; it separates "fewer training configurations"
+from "a test set at the edge" only on those holdouts, which are optimistic for every
+holdout-informed entry.
+
+### Results
+
+Skill over each split's phase-only baseline, mean over the six targets per seed; learned entries
+show the range over 5 seeds, ridge entries their single fit:
+
+<!-- bench:skill begin (generated from bench/summary.json) -->
+| split | `mlp_h1` | `mlp_h3` | `mlp_w256d5` | `mlp_w256d5_h3` | `ridge` | `ridge_fixed` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `interpolation` | 0.9861 to 0.9914 | 0.9929 to 0.9958 | 0.9951 to 0.9972 | 0.9963 to 0.9985 | 0.9958 | 0.9991 |
+| `face:stroke_amp_deg=35` | -0.2134 to 0.8081 | 0.6951 to 0.8997 | 0.7338 to 0.8897 | 0.9033 to 0.9598 | 0.9698 | 0.9698 |
+| `face:stroke_amp_deg=55` | -0.7519 to 0.7373 | 0.6591 to 0.9058 | 0.4670 to 0.8674 | 0.9075 to 0.9695 | 0.9574 | 0.9573 |
+| `face:frequency_fstar=0.85` | 0.7949 to 0.9279 | 0.9439 to 0.9848 | 0.8700 to 0.9534 | 0.9812 to 0.9938 | 0.9987 | 0.9987 |
+| `face:frequency_fstar=1.15` | 0.8335 to 0.9263 | 0.9582 to 0.9846 | 0.8597 to 0.9598 | 0.9836 to 0.9945 | 0.9988 | 0.9988 |
+| `face:pitch_amp_deg=30` | 0.7262 to 0.9113 | 0.7274 to 0.8132 | 0.8683 to 0.9518 | 0.8935 to 0.9386 | 0.8504 | 0.8504 |
+| `face:pitch_amp_deg=60` | 0.6348 to 0.7883 | 0.4634 to 0.6692 | 0.8273 to 0.9102 | 0.7335 to 0.8136 | 0.8101 | 0.8100 |
+| `control:0` | 0.9721 to 0.9907 | 0.9792 to 0.9957 | 0.9823 to 0.9976 | 0.9911 to 0.9982 | 0.9963 | 0.9992 |
+| `control:1` | 0.9589 to 0.9916 | 0.9878 to 0.9950 | 0.9855 to 0.9971 | 0.9905 to 0.9982 | 0.9957 | 0.9991 |
+| `control:2` | 0.9597 to 0.9908 | 0.9889 to 0.9951 | 0.9857 to 0.9972 | 0.9933 to 0.9979 | 0.9968 | 0.9992 |
+| `control:3` | 0.9447 to 0.9880 | 0.9842 to 0.9937 | 0.9808 to 0.9961 | 0.9878 to 0.9976 | 0.9949 | 0.9984 |
+| `control:4` | 0.9695 to 0.9918 | 0.9813 to 0.9963 | 0.9816 to 0.9973 | 0.9904 to 0.9983 | 0.9966 | 0.9992 |
+| `control:5` | 0.9684 to 0.9914 | 0.9769 to 0.9951 | 0.9850 to 0.9977 | 0.9873 to 0.9974 | 0.9965 | 0.9992 |
+| `control:e4_seed0` | 0.9706 to 0.9915 | 0.9828 to 0.9951 | 0.9855 to 0.9968 | 0.9895 to 0.9980 | 0.9966 | 0.7127 |
+<!-- bench:skill end -->
+
+RMS error as a percentage of each target's peak, mean over the six targets per seed, on the
+interpolation holdouts and on each face with its labelled holdouts left out:
+
+<!-- bench:rmse begin (generated from bench/summary.json) -->
+| test set | `mlp_h1` | `mlp_h3` | `mlp_w256d5` | `mlp_w256d5_h3` | `ridge` | `ridge_fixed` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `interpolation` (the 6 holdouts) | 1.01 % to 1.29 % | 0.71 % to 0.93 % | 0.58 % to 0.75 % | 0.43 % to 0.66 % | 0.67 % | 0.30 % |
+| `face:stroke_amp_deg=35` without its 1 holdout(s) | 6.02 % to 14.15 % | 4.43 % to 6.90 % | 4.65 % to 7.18 % | 2.80 % to 4.35 % | 2.33 % | 2.33 % |
+| `face:stroke_amp_deg=55` without its 2 holdout(s) | 6.55 % to 16.65 % | 3.85 % to 7.17 % | 4.71 % to 9.40 % | 2.23 % to 3.93 % | 2.36 % | 2.36 % |
+| `face:frequency_fstar=0.85` without its 3 holdout(s) | 2.98 % to 4.88 % | 1.43 % to 2.56 % | 2.44 % to 4.03 % | 0.90 % to 1.48 % | 0.41 % | 0.41 % |
+| `face:frequency_fstar=1.15` without its 2 holdout(s) | 3.14 % to 4.55 % | 1.45 % to 2.22 % | 2.32 % to 4.39 % | 0.83 % to 1.45 % | 0.40 % | 0.40 % |
+| `face:pitch_amp_deg=30` | 5.72 % to 9.89 % | 8.23 % to 9.19 % | 3.96 % to 6.65 % | 4.64 % to 5.73 % | 7.02 % | 7.02 % |
+| `face:pitch_amp_deg=60` without its 3 holdout(s) | 8.43 % to 11.76 % | 9.08 % to 11.80 % | 5.26 % to 7.83 % | 7.31 % to 8.60 % | 7.05 % | 7.05 % |
+<!-- bench:rmse end -->
+
+How to read them, within the limits above:
+
+- **Interpolation.** Every entry has positive skill over the phase-only baseline on every seed.
+  These are the labelled holdouts, so the scores of every holdout-informed entry are optimistic.
+- **Fewer training configurations, same test set.** On the random controls every entry keeps a
+  high skill. Training on 18 rather than 21 configurations costs these holdouts much less than
+  moving the test set to a face does.
+- **The E4 subset.** `ridge_fixed` collapses on `control:e4_seed0`, while the re-selected `ridge`
+  on the same subset does not. The exploration's collapse came from the fixed hyperparameters on
+  that subset, not from the subset alone.
+- **Extrapolation.** For every MLP entry the RMS error rises from `interpolation` on every face,
+  roughly two-fold or more. The ridge's error rises on the stroke and pitch faces but not on the
+  frequency faces, where it stays at its interpolation level or below. The ridge has the lowest
+  error on the frequency faces and is at or near the lowest on the stroke faces. On the pitch
+  faces `mlp_w256d5` reaches the lowest errors of any entry. `mlp_h1`'s seed spread is widest on the stroke faces, where
+  two of its five seeds fall below the phase-only baseline on each.
+- **Holdout overlap.** The face rows of the RMS table leave out each face's labelled holdouts.
+  `face:pitch_amp_deg=30` holds none, so it is the one face scored identically in both tables.
+
+`bench_summary.png` draws the skill table (seed range as error bars).
+
+### Model size and phase harmonics (2 × 2)
+
+`mlp_h1`, `mlp_h3`, `mlp_w256d5` and `mlp_w256d5_h3` form a 2 × 2 of model size by phase
+harmonics (#195). They are meant to show, descriptively, how much of a gain comes from the phase
+input and how much from size. Both the larger size and the three harmonics were chosen in the
+exploration on the labelled holdouts. The comparison is therefore read from the face metrics
+without the labelled holdouts. The `interpolation` row repeats the exploration's own runs and is
+not new evidence.
+
+Each cell gives the paired per-seed differences in mean skill over the six targets, with seeds
+paired through the validation carve they share: how many of the 5 are positive, and their range.
+Skill is compared across a row, never down a column. A drop from `interpolation` to a face is
+read on `rmse_frac_component_peak` in the RMS table above.
+
+- **Three harmonics.** On the stroke and frequency faces the harmonics helped at both sizes, on all
+  5 seeds. On both pitch faces they did not. At the shipped size they were worse on 4 of 5 seeds
+  on each pitch face. At the larger size they were mixed at the lower pitch and worse on all 5
+  seeds at the higher.
+- **Larger size.** With one harmonic, the larger network did at least as well on four faces (5 of
+  5 seeds) and was ahead on 4 of 5 seeds on the other two. With three harmonics, it did at least as
+  well on five faces and was ahead on 4 of 5 seeds on the lower-frequency face.
+- **Size against harmonics.** On the stroke and frequency faces the three harmonics scored higher
+  than the larger size on 3 to 5 of the 5 seeds. On both pitch faces the larger network did at
+  least as well as the harmonics on every seed. Neither change alone accounts for the gain: which
+  one helps depends on which edge of the grid the test set sits on.
+- **Interaction.** The gain from harmonics at the large size minus that at the shipped size is
+  descriptive only. Its range includes zero on five of the six faces, and 5 seeds cannot resolve a
+  contrast smaller than the seed ranges.
+
+What the 2 × 2 cannot show:
+
+- The larger entries use the shipped learning rate and epochs, untuned, at the corner of the
+  exploration's size grid. Every reading of the large cells, the interaction included, is
+  conditional on those settings.
+- The 2 × 2 does not separate width from depth: it changes both at one point.
+- Five seeds in one direction is a sign result. It supports "at least as well", not a size of
+  effect.
+
+<!-- bench:contrasts begin (generated from bench/summary.json) -->
+| test set | three harmonics, shipped size (`mlp_h3` − `mlp_h1`) | three harmonics, larger size (`mlp_w256d5_h3` − `mlp_w256d5`) | larger size, one harmonic (`mlp_w256d5` − `mlp_h1`) | larger size, three harmonics (`mlp_w256d5_h3` − `mlp_h3`) | larger size minus three harmonics (`mlp_w256d5` − `mlp_h3`) | interaction (descriptive) |
+| --- | --- | --- | --- | --- | --- | --- |
+| `interpolation` (holdout-selected; not new evidence) | 5/5 > 0; +0.0028 to +0.0094 | 5/5 > 0; +0.0006 to +0.0016 | 5/5 > 0; +0.0058 to +0.0105 | 5/5 > 0; +0.0024 to +0.0039 | 5/5 > 0; +0.0011 to +0.0030 | -0.0081 to -0.0020 |
+| `face:stroke_amp_deg=35` without its 1 holdout(s) | 5/5 > 0; +0.0427 to +0.8346 | 5/5 > 0; +0.0601 to +0.1602 | 5/5 > 0; +0.0764 to +0.8682 | 5/5 > 0; +0.0038 to +0.1938 | 2/5 > 0; -0.0563 to +0.0337 | -0.6744 to +0.0198 |
+| `face:stroke_amp_deg=55` without its 2 holdout(s) | 5/5 > 0; +0.0936 to +1.2141 | 5/5 > 0; +0.0865 to +0.3982 | 5/5 > 0; +0.1139 to +1.0506 | 5/5 > 0; +0.0008 to +0.2346 | 2/5 > 0; -0.1635 to +0.0330 | -0.8159 to -0.0071 |
+| `face:frequency_fstar=0.85` without its 3 holdout(s) | 5/5 > 0; +0.0160 to +0.1458 | 5/5 > 0; +0.0228 to +0.0889 | 5/5 > 0; +0.0048 to +0.1273 | 4/5 > 0; -0.0022 to +0.0362 | 1/5 > 0; -0.0911 to +0.0020 | -0.1230 to +0.0182 |
+| `face:frequency_fstar=1.15` without its 2 holdout(s) | 5/5 > 0; +0.0517 to +0.1313 | 5/5 > 0; +0.0208 to +0.1140 | 4/5 > 0; -0.0109 to +0.1128 | 5/5 > 0; +0.0023 to +0.0260 | 0/5 > 0; -0.1088 to -0.0049 | -0.1105 to +0.0161 |
+| `face:pitch_amp_deg=30` | 1/5 > 0; -0.1508 to +0.0012 | 2/5 > 0; -0.0575 to +0.0596 | 4/5 > 0; -0.0202 to +0.2015 | 5/5 > 0; +0.1147 to +0.1938 | 5/5 > 0; +0.0552 to +0.2003 | -0.0077 to +0.1349 |
+| `face:pitch_amp_deg=60` without its 3 holdout(s) | 1/5 > 0; -0.2956 to +0.0096 | 0/5 > 0; -0.1096 to -0.0094 | 5/5 > 0; +0.0328 to +0.2219 | 5/5 > 0; +0.1027 to +0.3191 | 5/5 > 0; +0.2123 to +0.3548 | -0.1191 to +0.2862 |
+<!-- bench:contrasts end -->
+
+### Provisional hover gate
+
+The gate asks, per entry, force or moment component and yardstick, whether the model's error on
+the 6 `interpolation` holdouts lies inside a measure of the CFD's own uncertainty. The worst of
+the 5 seeds decides, and so does the worst holdout configuration. The margin in brackets is the
+yardstick divided by that worst error: above 1 is inside. It is **provisional**: there is no
+overall pass or fail. `summary.json` `gate.reasons` lists why, and every reason applies to every
+cell:
+
+- The grid band (`grid_gci`) is from one configuration outside this corpus's stroke range. It
+  comes from a one-beat run, it refined grid and timestep together, and its boundary condition
+  differs from the corpus's. It applies only to the body-frame peaks (`normal_peak`, `chord_peak`).
+- `coarse_vs_fine` covers spatial error only, and bounds the fine grid's error rather than
+  estimating it. `coarse_vs_fine_scaled` divides it by the Richardson factor, with the order of
+  convergence borrowed from T3c.
+- `beat1_vs_beat2` includes the start-up beat of runs that have not settled. A settled-beat
+  yardstick (`late_beat`) needs at least 4 beats, which this corpus does not have.
+- The converged beat is not periodic. The wrap jump between its first and last-but-one rows is
+  about the size of the grid band. Every f\* = 0.85 configuration also ends on an anomalous last row
+  ([#173](https://github.com/talmolab/mosquito-cfd/issues/173)).
+- No entry is known to be holdout-clean, so an inside verdict is not an unbiased estimate of the
+  error on new configurations.
+
+On these terms the stand-in yardsticks do not separate the entries much: most cells are inside
+for every entry. Three are outside for every entry except `ridge_fixed`:
+
+- `CF_z` against `coarse_vs_fine_scaled`;
+- `CF_mx` against `coarse_vs_fine_scaled`;
+- `chord_peak` against `beat1_vs_beat2`.
+
+`mlp_h1` is also outside on `CF_my` against `coarse_vs_fine_scaled`. `ridge_fixed`'s point was
+fixed after the exploration had seen holdout scores, so its inside verdicts on these holdouts are
+optimistic. The corpus's own CFD uncertainty is still to be measured after regeneration.
+
+<!-- bench:gate begin (generated from bench/summary.json) -->
+| component | yardstick | `mlp_h1` | `mlp_h3` | `mlp_w256d5` | `mlp_w256d5_h3` | `ridge` | `ridge_fixed` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `CF_x` | `coarse_vs_fine` | inside (12.46) | inside (20.96) | inside (27.19) | inside (27.87) | inside (39.72) | inside (98.91) |
+| `CF_x` | `coarse_vs_fine_scaled` | inside (2.17) | inside (3.65) | inside (4.73) | inside (4.85) | inside (6.91) | inside (17.21) |
+| `CF_x` | `beat1_vs_beat2` | inside (2.13) | inside (3.66) | inside (5.00) | inside (4.61) | inside (6.32) | inside (18.02) |
+| `CF_y` | `coarse_vs_fine` | inside (22.25) | inside (30.75) | inside (39.40) | inside (45.77) | inside (75.04) | inside (116.55) |
+| `CF_y` | `coarse_vs_fine_scaled` | inside (3.87) | inside (5.35) | inside (6.85) | inside (7.96) | inside (13.05) | inside (20.27) |
+| `CF_y` | `beat1_vs_beat2` | inside (2.64) | inside (4.25) | inside (4.32) | inside (6.70) | inside (8.46) | inside (14.92) |
+| `CF_z` | `coarse_vs_fine` | inside (2.27) | inside (2.63) | inside (3.29) | inside (4.07) | inside (2.91) | inside (10.58) |
+| `CF_z` | `coarse_vs_fine_scaled` | outside (0.39) | outside (0.46) | outside (0.57) | outside (0.71) | outside (0.51) | inside (1.84) |
+| `CF_z` | `beat1_vs_beat2` | inside (6.09) | inside (7.99) | inside (9.66) | inside (11.18) | inside (10.68) | inside (20.37) |
+| `CF_mx` | `coarse_vs_fine` | inside (1.92) | inside (2.68) | inside (3.02) | inside (4.56) | inside (3.76) | inside (8.62) |
+| `CF_mx` | `coarse_vs_fine_scaled` | outside (0.33) | outside (0.47) | outside (0.52) | outside (0.79) | outside (0.65) | inside (1.50) |
+| `CF_mx` | `beat1_vs_beat2` | inside (3.97) | inside (4.84) | inside (6.90) | inside (9.26) | inside (8.45) | inside (13.96) |
+| `CF_my` | `coarse_vs_fine` | inside (5.54) | inside (9.14) | inside (10.21) | inside (12.70) | inside (7.42) | inside (21.86) |
+| `CF_my` | `coarse_vs_fine_scaled` | outside (0.96) | inside (1.59) | inside (1.78) | inside (2.21) | inside (1.29) | inside (3.80) |
+| `CF_my` | `beat1_vs_beat2` | inside (5.36) | inside (6.90) | inside (8.47) | inside (11.17) | inside (7.53) | inside (15.72) |
+| `CF_mz` | `coarse_vs_fine` | inside (17.74) | inside (22.63) | inside (28.60) | inside (29.00) | inside (45.33) | inside (87.31) |
+| `CF_mz` | `coarse_vs_fine_scaled` | inside (3.09) | inside (3.94) | inside (4.98) | inside (5.05) | inside (7.89) | inside (15.19) |
+| `CF_mz` | `beat1_vs_beat2` | inside (2.61) | inside (3.20) | inside (4.04) | inside (4.10) | inside (6.19) | inside (13.23) |
+| `normal_peak` | `grid_gci` | inside (1.16) | inside (2.11) | inside (2.36) | inside (4.14) | inside (7.98) | inside (21.54) |
+| `normal_peak` | `coarse_vs_fine` | inside (7.75) | inside (14.23) | inside (15.78) | inside (26.85) | inside (51.74) | inside (146.27) |
+| `normal_peak` | `coarse_vs_fine_scaled` | inside (1.35) | inside (2.47) | inside (2.74) | inside (4.67) | inside (9.00) | inside (25.44) |
+| `normal_peak` | `beat1_vs_beat2` | inside (2.92) | inside (5.49) | inside (5.94) | inside (10.20) | inside (31.57) | inside (55.11) |
+| `chord_peak` | `grid_gci` | inside (4.57) | inside (4.88) | inside (10.48) | inside (12.29) | inside (10.50) | inside (42.94) |
+| `chord_peak` | `coarse_vs_fine` | inside (19.21) | inside (18.29) | inside (46.28) | inside (47.38) | inside (43.13) | inside (170.77) |
+| `chord_peak` | `coarse_vs_fine_scaled` | inside (3.41) | inside (3.24) | inside (8.21) | inside (8.40) | inside (7.65) | inside (30.28) |
+| `chord_peak` | `beat1_vs_beat2` | outside (0.09) | outside (0.10) | outside (0.12) | outside (0.12) | outside (0.11) | inside (1.22) |
+
+`late_beat`: unavailable for every entry and component (fewer than 4 beats).
+<!-- bench:gate end -->
+
+### Regenerating the bench and the h3 surrogate
+
+Both run under WSL2 on the shipped surrogate's host, from a clean tree at a commit on `main`, in
+the environment of [Regenerating](#regenerating) step 1 (`uv sync --frozen --all-groups`; the bench
+also reads the coarse corpus and needs `scipy`). Check that the GPU is idle first. The exact
+`mlp_h1` regression in `tests/test_surrogate_bench_committed.py` holds only on that host, with the
+recorded GPU driver, `torch` and `physicsnemo`; the bench fits `mlp_h1` / `interpolation` first
+in its process for the same reason.
+
+```bash
+digest="$(python -c 'import json;print(json.load(open("examples/prelim_sweep_fine/run_metadata.json"))["docker_image"])')"
+
+# The bench (about an hour on the A5000): all six entries, 14 splits, 5 seeds per MLP entry
+uv run --frozen --all-groups python scripts/run_surrogate_bench.py \
+    --dataset examples/prelim_sweep_fine/dataset.parquet \
+    --coarse-dataset examples/prelim_sweep/dataset.parquet \
+    --out-dir <scratch>/bench --docker-digest "$digest" --timestamp <iso-8601-utc> --device cuda
+
+# Check it before copying it in (CPU, any host for everything but the mlp_h1 regression)
+SURROGATE_BENCH_DIR=<scratch>/bench uv run --frozen pytest tests/test_surrogate_bench_committed.py
+
+# The h3 surrogate: step 1 above with --phase-harmonics 3, twice, with the same --timestamp,
+# into <scratch>/surrogate_h3_A and _B; compare them under the twice-run gate; then step 3
+# with run A's outputs and --out-dir <scratch>/figures_h3.
+```
+
+The README's bench tables are generated from `bench/summary.json` by `tests/_bench_readme.py`, and
+`tests/test_surrogate_bench_readme.py` fails if they differ.
 
 ## Field capture (CC-F1)
 

@@ -420,10 +420,14 @@ outer layer of the grid, on the unsettled 2-beat corpus with generic sinusoidal 
   records `mlp_hyperparameters`: the `hidden`, `num_layers`, `lr` and `phase_harmonics` passed to the
   trainer for each MLP entry that ran.
 
-The committed bench results land in PR 2. When they do, the exact `mlp_h1` / `interpolation`
-regression against the shipped `metrics.json` holds only on the shipped run's host (talmo-lab-02
-under WSL2), with the same `torch` and `physicsnemo` versions, and with `mlp_h1` / `interpolation`
-fitted first in the process. That test lands in PR 2. See OpenSpec change
+The committed results are in `examples/prelim_sweep_fine/bench/`, beside a three-harmonic surrogate
+in `surrogate_h3/` and its evidence figure in `figures_h3/`; the fine README's bench section reads
+them. `tests/test_surrogate_bench_committed.py` recomputes the summary from `results.parquet` and
+the splits and ridge rows from the dataset on CPU (`SURROGATE_BENCH_DIR` points it at a scratch
+run instead). Its exact `mlp_h1` / `interpolation` regression against the shipped `metrics.json`
+holds only on the shipped run's host (talmo-lab-02 under WSL2), with the same GPU driver, `torch`
+and `physicsnemo` versions, and with `mlp_h1` / `interpolation` fitted first in the process; the
+test asserts the recorded host, driver and versions first. See OpenSpec change
 `add-surrogate-comparison-bench`.
 
 ### Visualization Tooling

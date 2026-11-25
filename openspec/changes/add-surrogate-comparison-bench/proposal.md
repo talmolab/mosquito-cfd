@@ -1,7 +1,6 @@
 # Add a surrogate comparison bench (F3a)
 
-> **Delivered as PR 1 (#188, merged `e1e6105`), PR 1b (larger-MLP entries, #195) and PR 2
-> (results). Archive this change only after PR 2 merges.**
+> **PR 2 merged: archive this change.**
 
 ## Why
 
@@ -249,3 +248,79 @@ as clean.
 
 - `--out-dir` and `--docker-digest` are required flags, as in `extract_forces.py` and
   `make_comparison_figure.py`. A missing digest was already a refusal.
+
+## Reconciliation with the implementation (PR 2)
+
+PR 2 changes no code under `src/` or `scripts/`; the D0 diff `M..origin/main` over `src/`,
+`scripts/`, `pyproject.toml`, `uv.lock` and the fine dataset was empty when checked. Decisions taken
+with the user before the runs (2026-11-25): run now on the 2-beat corpus, with every number to be
+recomputed after #192's regeneration, as Risk "2-beat data" foresaw; and run without #199 (pinning
+the MLP activation), which #197 ordered before PR 2. On the locked `physicsnemo` 2.1.1 the
+`FullyConnected` default is already SiLU, so the results are unaffected; the fine README names the
+activation as that default and links #199.
+
+### Why are the README's numbers in generated blocks?
+
+Task 11.1 asks for a test that every README number equals `summary.json`, including every number in
+the 2 × 2 paragraph. Every number in the bench section is therefore rendered from `summary.json` by
+`tests/_bench_readme.py` into blocks between `<!-- bench:<name> begin/end -->` markers, and
+`tests/test_surrogate_bench_readme.py` requires each block to equal its rendering. The 2 × 2
+subsection's prose carries no decimal number, must state D8's limits ("at least as well",
+untuned, "conditional on", "does not separate width from depth", read "without the labelled
+holdouts", `rmse_frac_component_peak`, "descriptive") and may not say "beats" or "outperform". Beside
+the results table (skill per split) there are three more generated tables: RMS error on the
+interpolation holdouts and on each face without its holdouts; the 2 × 2 paired per-seed
+differences (sign count and range, interaction as a range only); and the provisional gate. A
+yardstick unavailable for every entry and component (`late_beat`) is one footnote, not a row each.
+
+### Why does the recompute not cover the MLP rows or the gate's per-entry errors?
+
+They need the trained networks' grid predictions, which are not committed (D7: "MLP rows are not
+otherwise recomputed in CI"). "Every summary number recomputes from `results.parquet`" is
+implemented as every summary block that `results.parquet` and the splits determine: `pooled`,
+`seed_ranges`, `per_seed_skill`, `holdout_overlap`, `faces_without_holdouts` and `like_for_like`.
+`per_seed_skill` is recomputed from the pooled per-seed sums, a different summation order from the
+runner's single `compute_baseline_skill` call; its largest `|Δ| / (rtol·|ref|)` is 0.445 at
+`rtol = 1e-12`, identical natively and under WSL2 (so arithmetic-path, not platform), and the
+other summary blocks are exact. The data-only gate inputs are checked by PR 1's unit tests, not
+recomputed here.
+
+### Why does the T4 stale-claim guard skip the generated bench tables?
+
+`tests/test_t4_stale_claims.py` reports any bare `0.43`, a retired van Veen model number, in the
+fine README. The full suite failed on the RMS table, where one cell is `0.43 %`, a bench value.
+The README's loader now removes only the generated bench blocks before the guard reads it, as the
+aerodynamics roadmap's loader already removes its dated log. Every line of prose is still read; a
+new test shows that a stale claim placed outside the blocks is still reported. The blocks are
+checked against `summary.json` instead.
+
+### Why row 19 of the force-surrogate roadmap instead of row 17?
+
+Task 11.3 said "the next free row (17 on today's `main`)". Rows 17 (`fix-stale-spec-claims`) and 18
+(`add-real-comparison-figures`) were added before PR 2, so the next free row is 19.
+
+### Other PR 2 notes
+
+- **What `surrogate_h3/` records.** Task 11.2 says the numpy version and `CUBLAS_WORKSPACE_CONFIG`
+  are unrecorded for the shipped run and for `surrogate_h3/`. Since #130 (PR #183) the trainer
+  records numpy, so `surrogate_h3/run_metadata.json` has it; only `CUBLAS_WORKSPACE_CONFIG` is
+  unrecorded there. The README says so.
+
+- **Bench run time.** 57 min 43 s wall clock for the full bench, against the ~90 min estimate.
+- **The 9.2 checks.** `mlp_h1` / `interpolation`: 30 of 30 per-seed, per-target skills equal the
+  shipped `metrics.json` exactly. `mlp_w256d5` / `interpolation` against design D8's E4 table:
+  largest per-seed `|Δ|` 4.7e-5, within 1e-3 and at the table's 4-decimal rounding. The 5 paired
+  differences `mlp_w256d5 − mlp_h3` on `interpolation`, from the bench's own `per_seed_skill`, are
+  all positive.
+- **The h3 figure's input path.** D0 makes the figure from run A's scratch outputs before any
+  commit, so `figures_h3/run_metadata.json` `inputs.file` names a scratch path rather than a
+  repository path; the sha256 is the content link, and the test checks it against the committed
+  `surrogate_h3/holdout_predictions.parquet`.
+- **Extra checks beyond the tasks.** The bench and both h3 records name one commit; the results
+  cover exactly every entry, split, seed, target and test configuration; the fragile-selection
+  branch of the recompute is forced on a copy (no committed split is fragile; the smallest margin
+  is about 9e-3); the h3 figure uses the shipped figure's CFD cost per step.
+- **Mutation check.** Thirteen mutants of the committed h3 and bench-metadata files (a holdout
+  value, a dropped holdout, `inputs.hash`, the feature list, `dirty`, a validation carve, epochs,
+  a skill, the figure grid and commit, the bench image, an MLP learning rate, a holdout status)
+  were each killed; every file was restored from its saved bytes.
