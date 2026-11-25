@@ -1,0 +1,86 @@
+{
+  "surrogate_rmse": {
+    "CF_x": 0.022046655161373566,
+    "CF_z": 0.014194690485732705,
+    "CF_my": 0.011561185365318758
+  },
+  "primary_seed": 1234,
+  "n_seeds": 5,
+  "skill": {
+    "CF_x": {
+      "committed": 0.9952472672665158,
+      "min": 0.9951451457195216,
+      "max": 0.9962668097601497
+    },
+    "CF_y": {
+      "committed": 0.9944879929748839,
+      "min": 0.9932897131678652,
+      "max": 0.997370129312524
+    },
+    "CF_z": {
+      "committed": 0.9909856623601683,
+      "min": 0.9909856623601683,
+      "max": 0.9959652274992428
+    },
+    "CF_mx": {
+      "committed": 0.988233225381302,
+      "min": 0.988233225381302,
+      "max": 0.9944294596818624
+    },
+    "CF_my": {
+      "committed": 0.9922234237438217,
+      "min": 0.9922234237438217,
+      "max": 0.9961444334397808
+    },
+    "CF_mz": {
+      "committed": 0.9959836887903623,
+      "min": 0.9953851182939726,
+      "max": 0.9966360951888765
+    }
+  },
+  "pointwise_r2": {
+    "CF_x": 0.9996800321817026,
+    "CF_y": 0.9996814110083857,
+    "CF_z": 0.9991639624686283,
+    "CF_mx": 0.9991177065982505,
+    "CF_my": 0.999563933711506,
+    "CF_mz": 0.9997593871968248
+  },
+  "phase_baseline_pointwise_r2": {
+    "CF_x": 0.9326770857441565,
+    "CF_y": 0.9422009097298724,
+    "CF_z": 0.907254690829693,
+    "CF_mx": 0.9250182458370986,
+    "CF_my": 0.9439256718986668,
+    "CF_mz": 0.9400910958797649
+  },
+  "skill_floor": {
+    "value": 0.988233225381302,
+    "targets_below_phase_baseline": []
+  },
+  "quasi_steady_reference": {
+    "baseline_rmse_cf_z": 0.47824943997814506,
+    "overshoot_factor": 1.4074274138248275,
+    "note": "uncalibrated translational Sane-Dickinson quasi-steady CF_z; NOT overlaid on the figure — translational-only (omits rotational/added-mass/LEV lift), a poor fit to the fine-grid CFD lift, so not a quantitative baseline here"
+  },
+  "speedup": {
+    "throughput_speedup": 112511716.24641281,
+    "latency_speedup": 13431.687966689937,
+    "batch_size": 12535,
+    "parallelism_factor": 8376.588000364325,
+    "cfd_rows_per_s": 0.4664074024406598,
+    "cfd_seconds_per_wingbeat": 4288.096607245543,
+    "rows_per_wingbeat": 2000,
+    "surrogate_throughput_rows_per_s": 52476297.31862999,
+    "surrogate_latency_ms": 0.15962612509611063,
+    "cfd_rate_is_sequential": true
+  },
+  "rows_per_wingbeat_per_config": {
+    "s35_f085_p45": 2353,
+    "s45_f085_p60": 2353,
+    "s45_f100_p60": 2000,
+    "s45_f115_p60": 1738,
+    "s55_f085_p45": 2353,
+    "s55_f115_p45": 1738
+  }
+}
