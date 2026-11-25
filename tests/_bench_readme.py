@@ -281,7 +281,7 @@ def _sign_phrase(diffs: Sequence[float]) -> str:
     k, n = int((arr > 0).sum()), arr.size
     if k == n:
         return "at least as well on every seed"
-    if k == 0:
+    if int((arr < 0).sum()) == n:
         return "lower on every seed"
     return f"higher on {k} of {n} seeds"
 
@@ -299,16 +299,29 @@ def render_reading(summary: Mapping[str, Any]) -> str:
             groups.setdefault(phrase, []).append(f"`{split}`")
         parts = "; ".join(f"{p} on {', '.join(s)}" for p, s in groups.items())
         lines.append(f"- **{label}** (`{a}` − `{b}`): {parts}.")
-    straddle = [
-        f"`{split}`"
-        for split, _, cells in faces
-        if (lambda r: np.all(np.isfinite(r)) and r.min() <= 0 <= r.max())(
-            _interaction(cells)
-        )
-    ]
-    lines.append(
+    straddle, missing = [], []
+    for split, _, cells in faces:
+        r = _interaction(cells)
+        if not np.all(np.isfinite(r)):
+            missing.append(f"`{split}`")
+        elif r.min() <= 0 <= r.max():
+            straddle.append(f"`{split}`")
+    line = (
         f"- **{INTERACTION_LABEL}**: its range includes zero on {len(straddle)} of "
-        f"{len(faces)} faces ({', '.join(straddle) or 'none'})."
+        f"{len(faces)} faces ({', '.join(straddle) or 'none'})"
+    )
+    if missing:
+        line += f"; not available (a seed is NaN) on {', '.join(missing)}"
+    lines.append(line + ".")
+    # Which change scores higher, by face: the last contrast column, read the same way.
+    _, a, b = CONTRASTS[-1]
+    lines.append(
+        f"- **which change scores higher** (`{a}` − `{b}`, by face): "
+        + "; ".join(
+            f"`{split}`: {_sign_phrase(_paired(cells[a], cells[b]))}"
+            for split, _, cells in faces
+        )
+        + "."
     )
     return "\n".join(lines)
 
@@ -360,7 +373,27 @@ def render_gate(summary: Mapping[str, Any]) -> str:
         f"`{y}`: unavailable for every entry and component ({'; '.join(reasons)})."
         for y, reasons in footnoted.items()
     ]
-    return table + ("\n\n" + "\n".join(notes) if notes else "")
+    outside = []
+    for component, yardsticks in first.items():
+        for yardstick in yardsticks:
+            verdicts = {
+                e: entries[e]["components"][component][yardstick]["verdict"]
+                for e in names
+            }
+            out = [f"`{e}`" for e, v in verdicts.items() if v == "outside"]
+            if not out:
+                continue
+            others = [f"`{e}`" for e, v in verdicts.items() if v != "outside"]
+            outside.append(
+                f"- `{component}` against `{yardstick}`: outside for {', '.join(out)}"
+                + (f"; not outside for {', '.join(others)}" if others else "")
+                + "."
+            )
+    text = table
+    if notes:
+        text += "\n\n" + "\n".join(notes)
+    text += "\n\nOutside verdicts:\n\n" + ("\n".join(outside) or "- none.")
+    return text
 
 
 RENDERERS = {

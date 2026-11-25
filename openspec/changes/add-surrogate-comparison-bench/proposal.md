@@ -370,3 +370,35 @@ every entry, not every cell; #173 is cited as the issue's own record.
 
 Mutation check of the fixes: twelve guard mutants (each check removed in turn, in the test code
 and in the reading renderer) were each killed; every file was restored from its saved bytes.
+
+### Changes from the re-review of the fix commit (`ee0289e`)
+
+Two fresh reviewers re-read the fix commit: one tried to break the revised guards, one re-checked
+every hand-written README claim against the data. Neither found a blocking issue. Fixed:
+
+- `check_gate` constrained the MLP records only loosely: a deleted component, an invented verdict
+  on an `unavailable` yardstick or an `inside` without a margin passed. Every entry must now have
+  the ridge's components and yardsticks, records with no margin must equal the ridge's, a missing
+  margin needs a reason, and every entry's lab-component margins against `coarse_vs_fine` and
+  `coarse_vs_fine_scaled` recompute from `results.parquet` (to `1e-12`; the gate's "full" error
+  is `rmse_frac_component_peak`).
+- The wrap jumps go through trig whose last bits depend on the CPU's SIMD path (Windows against
+  WSL2: 3.6e-13 relative, 36 % of `1e-12`), so they are compared at the ridge tolerance.
+- The 2 × 2 prose guard: more number words ("pair", "few", "several", "zero", "all but", …), issue
+  numbers only as `(#N)` or a link, "2 × 2" only after "the" or "a", and only inline code naming an
+  entry, a split or a metric is exempt. The reading block's "lower on every seed" now needs every
+  difference below zero (exact zeros read "higher on 0 of 5"), a NaN face is named apart on the
+  interaction line, and the "which change scores higher" line and the gate's outside verdicts are
+  generated instead of hand-written.
+- README: the pitch-face overlaps name every overlapping entry; `ridge` and `ridge_fixed` have
+  equal face errors, so their frequency-face contrast is in the interpolation error; the
+  stroke-face sign counts are said to be on different test sets; the gate lists T3c's smaller
+  timestep and the holdout statement as such; the twice-run paragraph says run B and the
+  comparison are not committed artifacts and names the recorded branch; the E4 sentence is no
+  longer causal; `ridge_fixed`'s holdout status uses the runner's wording; the bench records that
+  `CUBLAS_WORKSPACE_CONFIG` was unset.
+
+Mutation check: the earlier twelve guard mutants and eight new ones (component set, no-margin
+records, missing-margin reason, the margin recompute, the zero rule, the identifier exemption,
+the issue-number form, the NaN face) were each killed after two defect tests were corrected so
+that they reach the guard they name.

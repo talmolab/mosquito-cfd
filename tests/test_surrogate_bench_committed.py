@@ -554,9 +554,36 @@ def _verdict_records(gate: dict):
                 yield entry, component, yardstick, record
 
 
+_NO_MARGIN_VERDICTS = ("not_applicable", "unavailable")
+# Lab-component yardsticks whose error is the full-grid RMS over the target peak, i.e. the
+# committed ``rmse_frac_component_peak`` (gate.config_errors "full"), so every entry's margin
+# against them recomputes from ``results.parquet`` without grid predictions.
+_RMS_YARDSTICKS = ("coarse_vs_fine", "coarse_vs_fine_scaled")
+
+
+def _rms_margin(
+    results: pd.DataFrame, entry: str, target: str, yardstick: dict[str, float]
+) -> tuple[float, bool]:
+    """Recomputed ``(margin, inside)`` of an entry's lab component on ``interpolation``."""
+    rows = results[
+        (results["entry"] == entry)
+        & (results["split"] == "interpolation")
+        & (results["target"] == target)
+    ]
+    worst = rows.groupby("config_name")["rmse_frac_component_peak"].max()
+    assert set(worst.index) == set(yardstick), (
+        f"{entry}.{target}: configurations differ"
+    )
+    ratios = [yardstick[c] / worst[c] for c in yardstick if worst[c] > 0]
+    inside = all(worst[c] <= yardstick[c] for c in yardstick)
+    return (min(ratios) if ratios else math.inf), inside
+
+
 def check_gate(bench: Bench, fresh: Bench) -> None:
-    """The ridge entries' gate and every data-only gate input recompute; every verdict agrees
-    with its margin; every entry shares the ridge's yardsticks and its own holdout status."""
+    """The ridge entries' gate and every data-only gate input recompute; every entry has the
+    ridge's components and yardsticks, with the same records where no margin applies; every
+    verdict agrees with its margin; the lab-component margins against the coarse-vs-fine
+    yardsticks recompute from ``results.parquet`` for every entry."""
     gate, new = bench.summary["gate"], fresh.summary["gate"]
     assert gate["provisional"] is True
     for key in ("reasons", "holdout_statement", "reason_notes"):
@@ -571,25 +598,62 @@ def check_gate(bench: Bench, fresh: Bench) -> None:
             atol=RIDGE_ATOL,
             path=f"gate.entries.{entry}",
         )
+    # Data-only, but through trig whose last bits depend on the CPU's SIMD path (measured
+    # Windows vs WSL2: 3.6e-13 relative), so the ridge tolerance, not the summary one.
     for key in ("wrap_jumps", "peak_wrap_distance"):
         assert_tree_close(
-            bench.summary[key], fresh.summary[key], rtol=SUMMARY_RTOL, path=key
+            bench.summary[key], fresh.summary[key], rtol=RIDGE_RTOL, path=key
         )
     reference = gate["entries"]["ridge"]["components"]
-    for entry, component, yardstick, record in _verdict_records(gate):
-        where = f"gate.{entry}.{component}.{yardstick}"
-        block = gate["entries"][entry]
+    for entry, block in gate["entries"].items():
         for key in ("holdout_informed", "holdout_reason"):
             assert block[key] == HOLDOUT_STATUS[entry][key], f"gate.{entry}.{key}"
-        assert record.get("yardstick") == reference[component][yardstick].get(
-            "yardstick"
-        ), f"{where}: yardstick differs from the ridge's"
+        assert set(block) == {"holdout_informed", "holdout_reason", "components"}, entry
+        assert set(block["components"]) == set(reference), (
+            f"gate.{entry}: components differ from the ridge's"
+        )
+        for component, yardsticks in block["components"].items():
+            assert set(yardsticks) == set(reference[component]), (
+                f"gate.{entry}.{component}: yardsticks differ from the ridge's"
+            )
+    for entry, component, yardstick, record in _verdict_records(gate):
+        where = f"gate.{entry}.{component}.{yardstick}"
+        ref = reference[component][yardstick]
+        if (
+            ref["verdict"] in _NO_MARGIN_VERDICTS
+            or record["verdict"] in _NO_MARGIN_VERDICTS
+        ):
+            assert record == ref, f"{where}: record differs from the ridge's {ref}"
+            continue
+        assert record.get("yardstick") == ref.get("yardstick"), (
+            f"{where}: yardstick differs from the ridge's"
+        )
+        assert record["verdict"] in ("inside", "outside"), where
         margin = record.get("margin")
-        if margin == "inf":
-            assert record["verdict"] == "inside", where
-        elif isinstance(margin, int | float):
+        if margin is None:  # only a NaN error or an all-zero comparison has no margin
+            assert "reason" in record, (
+                f"{where}: verdict {record['verdict']} with no margin and no reason"
+            )
+        elif margin == "inf":
+            assert record["verdict"] == "inside", f"{where}: verdict with margin inf"
+        else:
+            assert isinstance(margin, int | float) and not isinstance(margin, bool), (
+                where
+            )
             assert (record["verdict"] == "inside") == (margin >= 1.0), (
                 f"{where}: verdict {record['verdict']} with margin {margin}"
+            )
+        if component in TARGETS and yardstick in _RMS_YARDSTICKS:
+            want, inside = _rms_margin(
+                bench.results, entry, component, record["yardstick"]
+            )
+            assert (record["verdict"] == "inside") == inside, (
+                f"{where}: verdict {record['verdict']} but the recomputed errors say "
+                f"{'inside' if inside else 'outside'}"
+            )
+            got = math.inf if margin == "inf" else float(margin)
+            assert _close(got, want, rtol=SUMMARY_RTOL, atol=0.0), (
+                f"{where}: margin {margin} != recomputed {want}"
             )
 
 
@@ -765,8 +829,9 @@ def _gate_margin(b: Bench) -> None:
 
 
 def _gate_verdict(b: Bench) -> None:
-    record = b.summary["gate"]["entries"]["mlp_h1"]["components"]["CF_z"][
-        "coarse_vs_fine"
+    # A peak component: only the verdict-margin rule covers it (its errors need grid predictions).
+    record = b.summary["gate"]["entries"]["mlp_h1"]["components"]["normal_peak"][
+        "grid_gci"
     ]
     record["verdict"] = "outside" if record["verdict"] == "inside" else "inside"
 
@@ -810,6 +875,35 @@ def _relabel_target(b: Bench) -> None:
     rows.loc[k, "target"] = other
 
 
+def _mlp_gate(b: Bench) -> dict:
+    return b.summary["gate"]["entries"]["mlp_h3"]["components"]
+
+
+def _drop_component(b: Bench) -> None:
+    del _mlp_gate(b)["chord_peak"]
+
+
+def _invent_verdict(b: Bench) -> None:
+    _mlp_gate(b)["CF_x"]["late_beat"] = {"verdict": "inside", "margin": 5.0}
+
+
+def _inside_without_margin(b: Bench) -> None:
+    record = _mlp_gate(b)["CF_z"]["coarse_vs_fine_scaled"]
+    record["verdict"] = "inside"
+    del record["margin"]
+
+
+def _outside_without_margin(b: Bench) -> None:
+    record = _mlp_gate(b)["CF_z"]["coarse_vs_fine_scaled"]
+    assert record["verdict"] == "outside"
+    del record["margin"]
+
+
+def _mlp_margin(b: Bench) -> None:
+    record = _mlp_gate(b)["CF_y"]["coarse_vs_fine"]
+    record["margin"] = record["margin"] * (1 + 1e-9)
+
+
 # name: (mutate, guard, the reason the guard must give)
 _DEFECTS = {
     "one-ulp skill": (_ulp_skill, "regression", "!= shipped"),
@@ -834,6 +928,15 @@ _DEFECTS = {
     "wrap jump scaled": (_wrap_jump, "gate", "wrap_jumps"),
     "extra summary key": (_extra_key, "keys", "summary keys differ"),
     "an MLP's yardstick edited": (_mlp_yardstick, "gate", "yardstick differs"),
+    "an MLP gate component deleted": (_drop_component, "gate", "components differ"),
+    "an unavailable verdict made inside": (
+        _invent_verdict,
+        "gate",
+        "differs from the ridge",
+    ),
+    "inside with no margin": (_inside_without_margin, "gate", "no margin"),
+    "outside with no margin": (_outside_without_margin, "gate", "no margin"),
+    "an MLP margin 1e-9 relative": (_mlp_margin, "gate", "recomputed"),
     "an entry missing a split": (_drop_entry_split, "coverage", "splits differ"),
     "a target relabelled": (_relabel_target, "coverage", "duplicated result rows"),
 }

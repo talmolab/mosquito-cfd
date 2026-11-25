@@ -26,6 +26,7 @@ from _bench_readme import (
 )
 
 from mosquito_cfd.surrogate_bench import BENCH_SCOPE
+from mosquito_cfd.surrogate_bench.runner import ENTRIES
 
 README = (
     Path(__file__).resolve().parents[1] / "examples" / "prelim_sweep_fine" / "README.md"
@@ -35,16 +36,25 @@ BENCH_HEADING = "## Comparison bench (F3a)"
 TWO_BY_TWO_HEADING = "### Model size and phase harmonics (2 × 2)"
 
 # In the 2 × 2 prose: "2 × 2" and issue references are the only digits allowed.
-_ALLOWED_DIGITS = re.compile(r"2 × 2|#\d+")
+# "the/a 2 × 2" names the design; an issue number only as "(#N)" or a link "[#N](...)".
+_ALLOWED_DIGITS = re.compile(r"\b(the|a) 2 × 2|\(#\d+\)|\[#\d+\]", re.IGNORECASE)
 _DIGIT = re.compile(r"\d")
 _NUMBER_WORD = re.compile(
-    r"\b(one|two|three|four|five|six|seven|eight|nine|ten|twice|half|single|both|"
-    r"none|most|majority)\b",
+    r"\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|dozen|twice|half|single|"
+    r"both|none|most|majority|pair|couple|few|several)\b|\ball but\b|\bbut one\b",
     re.IGNORECASE,
 )
 # Entry labels, not counts: "one harmonic", "three harmonics", "three phase harmonics".
 _ALLOWED_WORDS = re.compile(
     r"\bthree (phase )?harmonics\b|\bone harmonic\b", re.IGNORECASE
+)
+
+# Inline code that names an entry, a split or a metric is an identifier, never a count.
+_IDENTIFIER = re.compile(
+    r"`(?:"
+    + "|".join(re.escape(e) for e in ENTRIES)
+    + r"|interpolation|face:\w+=[\d.]+|control:\w+|rmse_frac_component_peak"
+    + r"|per_seed_skill|faces_without_holdouts)`"
 )
 
 # Phrases the 2 × 2 subsection must carry (design D8's limits).
@@ -112,7 +122,7 @@ def check_two_by_two(readme: str) -> None:
         assert phrase in flat, f"the 2 × 2 subsection does not say {phrase!r}"
     # Inline code is an identifier (`mlp_w256d5`), never a count; fenced code is not prose.
     words = re.sub(r"```.*?```", "", prose, flags=re.S)
-    words = re.sub(r"`[A-Za-z_][^`\n]*`", "", words)
+    words = _IDENTIFIER.sub("", words.replace(TWO_BY_TWO_HEADING, ""))
     words = _ALLOWED_WORDS.sub("", _ALLOWED_DIGITS.sub("", words))
     digit = _DIGIT.search(words)
     assert digit is None, (
@@ -170,7 +180,7 @@ def test_readme_states_which_model_is_shipped():
 def test_readme_records_the_h3_twice_run_gate():
     """Spec scenario "The h3 binaries passed the twice-run gate": recorded in the README."""
     text = _flat(_readme())
-    assert "ran twice from the same clean commit" in text
+    assert "training ran twice from one clean commit" in text
     assert "byte-identical" in text
 
 
@@ -238,6 +248,28 @@ def test_two_by_two_guard_reads_past_a_fenced_comment():
         ("reads at least as well", "reads at least as well by 0,5", "a digit"),
         ("reads at least as well", "reads at least as well by 12 %", "a digit"),
         ("reads at least as well", "reads at least as well (`4 of 5`)", "a digit"),
+        (
+            "reads at least as well",
+            "reads at least as well (`seeds_4_of_5`)",
+            "a digit",
+        ),
+        ("reads at least as well", "reads at least as well on #4 faces", "a digit"),
+        ("reads at least as well", "reads at least as well on 2 × 2 faces", "a digit"),
+        (
+            "reads at least as well",
+            "reads at least as well on all but a pair of seeds",
+            "number word",
+        ),
+        (
+            "reads at least as well",
+            "reads at least as well on several faces",
+            "number word",
+        ),
+        (
+            "reads at least as well",
+            "reads at least as well on zero faces",
+            "number word",
+        ),
     ],
 )
 def test_two_by_two_guard_rejects_each_defect(old, new, reason):
@@ -270,3 +302,32 @@ def test_block_guard_rejects_an_edited_reading():
     edited = text.replace("at least as well on every seed", "lower on every seed", 1)
     with pytest.raises(AssertionError):
         check_blocks(edited, summary)
+
+
+@pytest.mark.parametrize(
+    "diffs, phrase",
+    [
+        ([0.1, 0.2, 0.3, 0.4, 0.5], "at least as well on every seed"),
+        ([-0.1, -0.2, -0.3, -0.4, -0.5], "lower on every seed"),
+        ([0.0, 0.0, 0.0, 0.0, 0.0], "higher on 0 of 5 seeds"),
+        ([0.0, 0.0, -1.0, -1.0, -1.0], "higher on 0 of 5 seeds"),
+        ([0.1, 0.0, 0.1, 0.1, 0.1], "higher on 4 of 5 seeds"),
+        ([0.1, float("nan"), 0.1, 0.1, 0.1], "not available (a seed is NaN)"),
+    ],
+)
+def test_sign_phrase_reads_each_case(diffs, phrase):
+    """A zero difference is neither "at least as well" nor "lower" (design D8)."""
+    from _bench_readme import _sign_phrase
+
+    assert _sign_phrase(diffs) == phrase
+
+
+def test_reading_names_a_nan_face_apart():
+    """A face whose interaction is NaN is named, never counted as excluding zero."""
+    summary = json.loads(SUMMARY.read_text(encoding="utf-8"))
+    face = next(r for r in summary["faces_without_holdouts"] if r["entry"] == "mlp_h3")
+    face["skill"] = None
+    reading = render_all(summary)["reading"]
+    line = next(ln for ln in reading.splitlines() if ln.startswith("- **interaction"))
+    assert f"not available (a seed is NaN) on `{face['split']}`" in line
+    assert f"`{face['split']}`" not in line.split(";")[0]
