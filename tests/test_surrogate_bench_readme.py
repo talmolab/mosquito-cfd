@@ -41,7 +41,7 @@ _ALLOWED_DIGITS = re.compile(r"\b(the|a) 2 × 2|\(#\d+\)|\[#\d+\]", re.IGNORECAS
 _DIGIT = re.compile(r"\d")
 _NUMBER_WORD = re.compile(
     r"\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|dozen|twice|half|single|"
-    r"both|none|most|majority|pair|couple|few|several)\b|\ball but\b|\bbut one\b",
+    r"both|none|most|majority|pair|couple|few|several|many|minority|fewer|except|first|second|third|last)\b|\ball but\b|\bbut one\b",
     re.IGNORECASE,
 )
 # Entry labels, not counts: "one harmonic", "three harmonics", "three phase harmonics".
@@ -268,6 +268,26 @@ def test_two_by_two_guard_reads_past_a_fenced_comment():
         (
             "reads at least as well",
             "reads at least as well on zero faces",
+            "number word",
+        ),
+        (
+            "reads at least as well",
+            "reads at least as well on many faces",
+            "number word",
+        ),
+        (
+            "reads at least as well",
+            "reads at least as well on a minority of seeds",
+            "number word",
+        ),
+        (
+            "reads at least as well",
+            "reads at least as well on every face except pitch",
+            "number word",
+        ),
+        (
+            "reads at least as well",
+            "reads at least as well on the first and second seeds",
             "number word",
         ),
     ],

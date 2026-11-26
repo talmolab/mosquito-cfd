@@ -47,6 +47,7 @@ import pytest
 
 from mosquito_cfd.force_surrogate.train import _json_safe
 from mosquito_cfd.surrogate_bench import BENCH_SCOPE, BENCH_SEEDS, metrics
+from mosquito_cfd.surrogate_bench.gate import ALL_ZERO_REASON
 from mosquito_cfd.surrogate_bench.ridge import (
     FRAGILE_MARGIN,
     SelectionNotRecheckedWarning,
@@ -76,6 +77,9 @@ RANK_TOL_RTOL = 1e-12
 DROPPED_SIGMA_CEILING = 1e-13
 SPEC_FRAGILE_MARGIN = 1e-6
 RECOMPUTE_LIMIT_S = 120.0
+# Reason prefixes of gate.verdict's no-margin outcomes (pinned by a test below).
+NAN_ERROR_REASON = "a seed's error is NaN"
+NAN_YARDSTICK_REASON = "the yardstick is NaN"
 EXPECTED_TARGET_BEAT = (
     1  # the second beat of 2-beat runs (the corpus this bench is from)
 )
@@ -563,20 +567,37 @@ _RMS_YARDSTICKS = ("coarse_vs_fine", "coarse_vs_fine_scaled")
 
 def _rms_margin(
     results: pd.DataFrame, entry: str, target: str, yardstick: dict[str, float]
-) -> tuple[float, bool]:
-    """Recomputed ``(margin, inside)`` of an entry's lab component on ``interpolation``."""
+) -> tuple[float | None, str, str | None]:
+    """Recomputed ``(margin, verdict, reason prefix)`` of an entry's lab component on
+    ``interpolation``, following ``gate.verdict``: a NaN seed or yardstick is outside with no
+    margin; all configurations 0/0 has no margin; otherwise the minimum of yardstick / worst
+    error, ``inf`` where the worst error is 0."""
     rows = results[
         (results["entry"] == entry)
         & (results["split"] == "interpolation")
         & (results["target"] == target)
     ]
-    worst = rows.groupby("config_name")["rmse_frac_component_peak"].max()
-    assert set(worst.index) == set(yardstick), (
-        f"{entry}.{target}: configurations differ"
-    )
-    ratios = [yardstick[c] / worst[c] for c in yardstick if worst[c] > 0]
-    inside = all(worst[c] <= yardstick[c] for c in yardstick)
-    return (min(ratios) if ratios else math.inf), inside
+    groups = dict(tuple(rows.groupby("config_name")["rmse_frac_component_peak"]))
+    assert set(groups) == set(yardstick), f"{entry}.{target}: configurations differ"
+    worst = {}
+    for c, values in groups.items():
+        arr = values.to_numpy(dtype=float)
+        if np.isnan(arr).any():  # the gate's worst seed is NaN, never skipped
+            return None, "outside", NAN_ERROR_REASON
+        worst[c] = float(arr.max())
+    for c in worst:
+        if yardstick[c] is None or math.isnan(float(yardstick[c])):
+            return None, "outside", NAN_YARDSTICK_REASON
+    inside = all(worst[c] <= yardstick[c] for c in worst)
+    terms = [
+        math.inf if worst[c] == 0.0 else yardstick[c] / worst[c]
+        for c in worst
+        if not (worst[c] == 0.0 and yardstick[c] == 0.0)
+    ]
+    verdict = "inside" if inside else "outside"
+    if not terms:
+        return None, verdict, ALL_ZERO_REASON
+    return min(terms), verdict, None
 
 
 def check_gate(bench: Bench, fresh: Bench) -> None:
@@ -631,8 +652,12 @@ def check_gate(bench: Bench, fresh: Bench) -> None:
         assert record["verdict"] in ("inside", "outside"), where
         margin = record.get("margin")
         if margin is None:  # only a NaN error or an all-zero comparison has no margin
-            assert "reason" in record, (
-                f"{where}: verdict {record['verdict']} with no margin and no reason"
+            reason = str(record.get("reason", ""))
+            assert reason == ALL_ZERO_REASON or (
+                record["verdict"] == "outside"
+                and reason.startswith((NAN_ERROR_REASON, NAN_YARDSTICK_REASON))
+            ), (
+                f"{where}: verdict {record['verdict']} with no margin and reason {reason!r}"
             )
         elif margin == "inf":
             assert record["verdict"] == "inside", f"{where}: verdict with margin inf"
@@ -644,17 +669,22 @@ def check_gate(bench: Bench, fresh: Bench) -> None:
                 f"{where}: verdict {record['verdict']} with margin {margin}"
             )
         if component in TARGETS and yardstick in _RMS_YARDSTICKS:
-            want, inside = _rms_margin(
+            want, verdict, reason = _rms_margin(
                 bench.results, entry, component, record["yardstick"]
             )
-            assert (record["verdict"] == "inside") == inside, (
+            assert record["verdict"] == verdict, (
                 f"{where}: verdict {record['verdict']} but the recomputed errors say "
-                f"{'inside' if inside else 'outside'}"
+                f"{verdict}"
             )
-            got = math.inf if margin == "inf" else float(margin)
-            assert _close(got, want, rtol=SUMMARY_RTOL, atol=0.0), (
-                f"{where}: margin {margin} != recomputed {want}"
-            )
+            if want is None:
+                assert margin is None and str(record.get("reason", "")).startswith(
+                    reason
+                ), f"{where}: margin {margin} but recomputed none ({reason})"
+            else:
+                got = math.inf if margin == "inf" else float(margin)
+                assert _close(got, want, rtol=SUMMARY_RTOL, atol=0.0), (
+                    f"{where}: margin {margin} != recomputed {want}"
+                )
 
 
 # --- Checks: the mlp_h1 regression --------------------------------------------------------
@@ -994,3 +1024,42 @@ def test_a_fragile_record_is_refitted_at_its_committed_point(
     _check_rank_record(committed["rank"], refit["rank"], f"ridge/{name}.rank")
     with pytest.raises(AssertionError, match="selection_fragile"):
         check_ridge(marked, recomputed["ridge"])
+
+
+def test_the_no_margin_reasons_are_gate_verdicts():
+    """The reason prefixes the guard accepts are the ones ``gate.verdict`` writes."""
+    from mosquito_cfd.surrogate_bench.gate import verdict
+
+    assert verdict({"c": [float("nan")]}, {"c": 1.0})["reason"].startswith(
+        NAN_ERROR_REASON
+    )
+    assert verdict({"c": [0.1]}, {"c": float("nan")})["reason"].startswith(
+        NAN_YARDSTICK_REASON
+    )
+    assert verdict({"c": [0.0]}, {"c": 0.0})["reason"] == ALL_ZERO_REASON
+
+
+def test_gate_guard_accepts_a_diverged_seed(bench, recomputed):
+    """A NaN seed (the spec's diverged-seed path) is outside with no margin, and accepted."""
+    broken = _copy(bench)
+    rows = broken.results
+    k = rows.index[
+        (rows["entry"] == "mlp_h3")
+        & (rows["split"] == "interpolation")
+        & (rows["target"] == "CF_z")
+    ][0]
+    config = rows.loc[k, "config_name"]
+    rows.loc[k, "rmse_frac_component_peak"] = float("nan")
+    component = broken.summary["gate"]["entries"]["mlp_h3"]["components"]["CF_z"]
+    for yardstick in (
+        "coarse_vs_fine",
+        "coarse_vs_fine_scaled",
+    ):  # both read these rows
+        component[yardstick].update(
+            verdict="outside", margin=None, reason=f"{NAN_ERROR_REASON} for {config}"
+        )
+    record = component["coarse_vs_fine"]
+    check_gate(broken, recomputed["fresh"])
+    record["verdict"] = "inside"
+    with pytest.raises(AssertionError, match="no margin"):
+        check_gate(broken, recomputed["fresh"])

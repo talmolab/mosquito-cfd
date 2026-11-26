@@ -402,3 +402,15 @@ Mutation check: the earlier twelve guard mutants and eight new ones (component s
 records, missing-margin reason, the margin recompute, the zero rule, the identifier exemption,
 the issue-number form, the NaN face) were each killed after two defect tests were corrected so
 that they reach the guard they name.
+
+### Changes from the re-review of `1c8109c`
+
+No blocking finding. The margin recompute skipped a NaN seed (pandas `max`), where `gate.verdict`
+reports outside with no margin, so a correct diverged-seed record would have failed, and a record
+with no margin could crash `float(None)`. The recompute now follows `gate.verdict` (NaN error or
+yardstick: outside, no margin; all 0/0: no margin, `ALL_ZERO_REASON`), a missing margin is accepted
+only with one of those reasons (pinned to `gate.verdict`'s own output), and a test shows a correct
+diverged-seed record is accepted and an inside one with no margin rejected. The prose guard adds
+"many", "minority", "fewer", "except", "first", "second", "third" and "last"; the README's "how
+many are positive" became "the count that is positive". The "which change scores higher" line
+names the entry its sign phrase refers to. Both new guards were mutated and killed.

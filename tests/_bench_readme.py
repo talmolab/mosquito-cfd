@@ -318,7 +318,7 @@ def render_reading(summary: Mapping[str, Any]) -> str:
     lines.append(
         f"- **which change scores higher** (`{a}` − `{b}`, by face): "
         + "; ".join(
-            f"`{split}`: {_sign_phrase(_paired(cells[a], cells[b]))}"
+            f"`{split}`: `{a}` {_sign_phrase(_paired(cells[a], cells[b]))}"
             for split, _, cells in faces
         )
         + "."
