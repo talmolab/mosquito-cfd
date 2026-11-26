@@ -414,3 +414,15 @@ diverged-seed record is accepted and an inside one with no margin rejected. The 
 "many", "minority", "fewer", "except", "first", "second", "third" and "last"; the README's "how
 many are positive" became "the count that is positive". The "which change scores higher" line
 names the entry its sign phrase refers to. Both new guards were mutated and killed.
+
+### Changes from the re-review of `873bcbe`
+
+No blocking finding. The margin recompute checked every configuration's seed errors before any
+yardstick, where `gate.verdict` checks each configuration's seed errors and then its yardstick in
+the record's own configuration order, so a mixed NaN case would have rejected a correct record.
+The recompute now calls `gate.verdict` itself on the committed per-seed errors in the record's
+yardstick order, which makes its NaN precedence and 0/0 rule `verdict`'s own; unit cases pin the
+order. A no-margin record with the all-0/0 reason must be inside, as `verdict` makes it. The
+"which change" line reads "`mlp_w256d5` scores …", and the README's cell description was made
+grammatical. Both new guards were mutated and killed (the ordering mutant only after a case with
+non-sorted configuration order was added).

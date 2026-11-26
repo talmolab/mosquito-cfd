@@ -430,7 +430,7 @@ the labelled holdouts. The `interpolation` row of the table repeats the explorat
 and is not new evidence.
 
 Each table cell gives the paired per-seed differences in mean skill over the targets, with seeds
-paired through the validation carve they share: the count that is positive, and their range. Skill is
+paired through the validation carve they share: the count of positive differences, and the differences' range. Skill is
 compared across a row, never down a column; a drop from `interpolation` to a face is read on
 `rmse_frac_component_peak` in the RMS table above. A difference positive on every seed is a sign
 result and reads "at least as well", never a margin. The list below the table, generated from
@@ -464,7 +464,7 @@ What the 2 × 2 cannot show:
 - **larger size, three harmonics** (`mlp_w256d5_h3` − `mlp_h3`): at least as well on every seed on `face:stroke_amp_deg=35`, `face:stroke_amp_deg=55`, `face:frequency_fstar=1.15`, `face:pitch_amp_deg=30`, `face:pitch_amp_deg=60`; higher on 4 of 5 seeds on `face:frequency_fstar=0.85`.
 - **larger size minus three harmonics** (`mlp_w256d5` − `mlp_h3`): higher on 2 of 5 seeds on `face:stroke_amp_deg=35`, `face:stroke_amp_deg=55`; higher on 1 of 5 seeds on `face:frequency_fstar=0.85`; lower on every seed on `face:frequency_fstar=1.15`; at least as well on every seed on `face:pitch_amp_deg=30`, `face:pitch_amp_deg=60`.
 - **interaction (descriptive)**: its range includes zero on 5 of 6 faces (`face:stroke_amp_deg=35`, `face:frequency_fstar=0.85`, `face:frequency_fstar=1.15`, `face:pitch_amp_deg=30`, `face:pitch_amp_deg=60`).
-- **which change scores higher** (`mlp_w256d5` − `mlp_h3`, by face): `face:stroke_amp_deg=35`: `mlp_w256d5` higher on 2 of 5 seeds; `face:stroke_amp_deg=55`: `mlp_w256d5` higher on 2 of 5 seeds; `face:frequency_fstar=0.85`: `mlp_w256d5` higher on 1 of 5 seeds; `face:frequency_fstar=1.15`: `mlp_w256d5` lower on every seed; `face:pitch_amp_deg=30`: `mlp_w256d5` at least as well on every seed; `face:pitch_amp_deg=60`: `mlp_w256d5` at least as well on every seed.
+- **which change scores higher** (`mlp_w256d5` − `mlp_h3`, by face): `face:stroke_amp_deg=35`: `mlp_w256d5` scores higher on 2 of 5 seeds; `face:stroke_amp_deg=55`: `mlp_w256d5` scores higher on 2 of 5 seeds; `face:frequency_fstar=0.85`: `mlp_w256d5` scores higher on 1 of 5 seeds; `face:frequency_fstar=1.15`: `mlp_w256d5` scores lower on every seed; `face:pitch_amp_deg=30`: `mlp_w256d5` scores at least as well on every seed; `face:pitch_amp_deg=60`: `mlp_w256d5` scores at least as well on every seed.
 <!-- bench:reading end -->
 
 ### Provisional hover gate
