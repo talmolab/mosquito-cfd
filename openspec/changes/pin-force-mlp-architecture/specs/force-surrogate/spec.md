@@ -90,7 +90,7 @@ written, and pass it explicitly (also at the default) to every per-seed fit, whi
 #### Scenario: The fine README states the architecture from the code (CPU tier)
 
 - **Given** the committed `examples/prelim_sweep_fine/README.md` and its "Model architecture" subsection
-- **When** the README test parses the subsection's two tables with the repository's README table helpers
+- **When** the README test finds the subsection with the README guards' section helper and parses its two tables by their header rows
 - **Then** the argument table maps each `MLP_ARCHITECTURE` key, in backticks, to its value in backticks (`` `"silu"` ``, `` `False` ``), equal to `dict(MLP_ARCHITECTURE)` with no extra rows, and the subsection text contains `FullyConnected` and "linear output"
 - **And** the entry table has exactly one row per comparison-bench `MLP_ENTRIES` entry, first cell the entry name, whose inputs equal `3 + 2H`, hidden width and hidden-layer count equal that entry's values, and outputs equal 6
 - **And** after collapsing whitespace, the README contains neither "is not set by the trainer" nor "pinning it is #199"

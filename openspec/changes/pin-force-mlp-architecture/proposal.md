@@ -50,6 +50,17 @@ The approved bit-identity scenario said the final layer's activation "is `torch.
 correct code. The test instead checks behaviour: the final layer's `activation_fn` returns a
 tensor with negative and positive entries unchanged.
 
+### Implementation notes (reconciled after apply)
+
+- The README test locates the subsection with `_readme_guards._section` and parses its tables with
+  a small local parser, because `_readme_guards.parse_table` accepts only `CF_*` rows.
+- The committed-record helper compares a present field as sorted JSON text rather than with `==`,
+  so `0` cannot pass for `False`. This is stricter than design D4 first showed, and D4 is updated.
+- The doctored-copy tests are in `tests/test_committed_mlp_architecture.py` and run the helper on
+  all four committed records. The bench's `check_metadata` call is load-bearing through two new
+  `_DEFECTS` entries. The calls added to the two surrogate provenance tests are redundant with that
+  file: removing them fails nothing. They are kept so each provenance test states the rule.
+
 ## Impact
 
 - Specs: `force-surrogate` (MODIFIED "PhysicsNeMo force-coefficient regressor", MODIFIED "Training
@@ -59,7 +70,8 @@ tensor with negative and positive entries unchanged.
   `model_architecture`, `build_model`, `build_training_metadata`, `run_training`, module docstring);
   `src/mosquito_cfd/force_surrogate/__init__.py`; `src/mosquito_cfd/surrogate_bench/runner.py`.
 - Tests:
-  - New: `tests/test_force_surrogate_architecture.py` and `tests/_mlp_architecture.py`.
+  - New: `tests/test_force_surrogate_architecture.py`, `tests/test_committed_mlp_architecture.py`
+    and `tests/_mlp_architecture.py`.
   - Updated for the new argument: `tests/test_force_surrogate_train.py`,
     `tests/test_force_surrogate_seed_sweep.py`, `tests/test_force_surrogate_train_gpu.py`.
   - Extended: `tests/test_surrogate_bench_runner.py`, `tests/test_committed_surrogate_provenance.py`,

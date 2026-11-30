@@ -47,7 +47,9 @@ The math reviewer verified the following in the 2.1.1 source:
 ```python
 def check_recorded_architecture(meta, key, expected):
     if key in meta:
-        assert meta[key] == expected, f"{key} {meta[key]!r} != {expected!r}"
+        got = json.dumps(meta[key], sort_keys=True)  # JSON text, so 0 cannot pass for False
+        want = json.dumps(dict(expected), sort_keys=True)
+        assert got == want, f"{key}: recorded {got}, expected {want}"
     else:
         version = (meta.get("library_versions") or {}).get("physicsnemo")
         assert version == "2.1.1", f"{key} absent and physicsnemo={version!r}"
