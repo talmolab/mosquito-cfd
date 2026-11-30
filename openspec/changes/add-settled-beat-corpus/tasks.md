@@ -406,6 +406,28 @@ ones) in the same commit as its code.
       - E0b provenance (one week earlier, another machine, uncommitted tree);
       - domain caveat: the 2.5–3 time units is an estimate, and the periodic span and grid
         resolution are named as alternatives.
+  - [x] 13.0.5 Fixes from the focused re-review of 13.0.4 (tests first, every guard
+    mutation-checked).
+    - The figure driver now works out which runs are missing itself instead of trusting
+      `data_missing`. A run dropped from the report, or one shorter than the manifest declares,
+      must be listed there. Every listed name must be a manifest run. The status must be one the
+      report builder writes, and not `complete` when a run is missing. The decision must then be
+      `null`.
+    - Malformed fields raise a `ValueError` naming the run and the field: a `null` or text number,
+      or a missing key.
+    - Each trace sidecar holds only its own grid's runs.
+    - Metadata files are moved into place last.
+    - The beat-1 factor is shown to one decimal place.
+    - The trace caption's reading matches the rule (a steady or falling shrink factor). It no
+      longer claims to tell drift from variation.
+    - `DECISION.md`:
+      - fine `s55` CF_my contracts (ρ 0.85);
+      - late `s55` steps are 0.1–0.9% of peak, the same size as `s35`'s;
+      - correlation alone does not separate the runs;
+      - the domain caveat names the x outflow, and the periodic neighbour is the next wing's root;
+      - the `s35` factor is 0.6–0.9.
+
+      In the CHANGELOG, the E0b match is stated as bit for bit in all but two values.
 - [x] 13.1 Commit the Stage 1 datasets, `records/`, `settling_report.json`, the figures and
   `DECISION.md`. `DECISION.md` covers:
   - the rule applied and `N*`;

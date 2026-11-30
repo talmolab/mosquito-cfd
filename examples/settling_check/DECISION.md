@@ -36,22 +36,24 @@ settled beat:
 | `fine_s55_f115_p30` | none | not contracting in 5 of 6 targets (ρ 1.18–1.93); CF_my bound 1.50% |
 
 **How to read the two failure modes.** In every run, each late beat changes the force waveform in
-nearly the same shape as the beat before: successive step waveforms (beats 6→7 and 7→8) correlate
-at 0.66–1.00. So every run is drifting in a fixed direction. The runs differ in how fast that drift
-shrinks.
+a similar shape to the beat before: successive step waveforms (beats 6→7 and 7→8) correlate at
+0.66–1.00, and above 0.9 in most targets. So every run is drifting in a fairly fixed direction.
+The runs differ in how fast that drift shrinks. The correlation alone does not separate them: the
+coarse `s45` run, which settles, goes down to 0.72.
 - **`s35_f085_p30` is drifting and converging slowly.** Its steps shrink by a factor of about
-  0.6–0.8 per beat. If those ratios held, it would pass at about 9–10 beats, but `s55` would
+  0.6–0.9 per beat. If those ratios held, it would pass at about 9–10 beats, but `s55` would
   still block the count. The drift is mostly a uniform offset for CF_z, CF_mx and CF_y (the mean
   lift is still falling) and a change of shape for CF_x, CF_my and CF_mz.
 - **`s55_f115_p30` is "not contracting" by the rule's definition, ρ = largest ratio + rise ≥ 1.**
   - **Coarse:** in 4 of 6 targets (CF_x, CF_y, CF_my, CF_mz) a step at beats 6–8 is larger than
-    the one before (ratios up to 1.43). In CF_z the steps shrink but more slowly each beat, and the
-    slowdown penalty takes ρ to 1.16.
-  - **Fine:** most targets shrink every beat, but CF_x and CF_mz grow at beat 8 (ratios 1.16 and
-    1.03), and the penalty takes the others past 1.
-  - Either way the waveform keeps changing shape in the same direction, about 1% of peak per
-    beat on the coarse grid, while the mean lift changes little (below). More beats are not
-    guaranteed to pass it.
+    the one before (ratios up to 1.43). In CF_z the step ratio rose from 0.69 to about 0.93 and
+    stayed there, and the slowdown penalty takes ρ to 1.16.
+  - **Fine:** CF_x and CF_mz grow at beat 8 (ratios 1.16 and 1.03). The slowdown penalty takes
+    CF_y, CF_z and CF_mx past 1 (ρ 1.18, 1.40, 1.22) although their steps shrink every beat.
+    CF_my contracts (ρ 0.85) but too slowly: its bound is the 1.50% in the table.
+  - The late steps are 0.1–0.9% of peak (RMS) on the coarse grid, the same size as `s35`'s. What
+    sets `s55` apart is that they are not shrinking steadily, while the mean lift changes little
+    (below). More beats are not guaranteed to pass it.
 
 ## Noise floors
 
@@ -106,10 +108,14 @@ Mean CF_z is about 0.28–0.34.
   `s35`'s drift but larger than `s45`'s beat-8 drift, so "settled mean" is too strong for the
   coarse run.
 
-**Domain caveat (#204).** The z boundaries are slip walls 4 units below the hinge. The span is
-periodic with period 4 for a wing 3 units long, so the wing tip is about 1 unit from its periodic
-image. A momentum-theory estimate (#204, `design.md` D11; not a measurement) puts the downwash at
-the walls within 2.5–3 time units. "Settled" here may therefore mean settled into a confined
+**Domain caveat (#204).** The domain confines the flow in three ways:
+- **Walls:** the z boundaries are slip walls 4 units below the hinge.
+- **Outflow:** the x outflow boundary is 1.5 units past the tip's reach.
+- **Periodic span:** the span is periodic with period 4 for a wing 3 units long, so near
+  mid-stroke the tip is about 1 unit from the root of the neighbouring periodic image.
+
+A momentum-theory estimate (#204; not a measurement) puts the downwash at the walls within 2.5–3
+time units. "Settled" here may therefore mean settled into a confined
 state. `s55_f115_p30` has the largest stroke and highest frequency, so it has the strongest
 downwash. Its persistent shape drift is consistent with a wake interacting with the walls or its
 periodic images, but this check cannot show that.
@@ -133,8 +139,8 @@ only.
 - **Analysis code.** `settling.py` is byte-identical to the version every run record pins.
 - **External reference.** The coarse `s45_f100_p30` long run reproduces the exploration study's
   E0b 6-beat run of the same configuration and image (`tests/fixtures/settling/`). That run was
-  made a week earlier (2026-11-18) on a different machine (a local RTX A5000, not gh-04), from an
-  uncommitted working tree. All 12,000 rows of beats 1–6 agree, bit for bit in all but two
+  made a week earlier (record written 2026-11-18 UTC) on a different machine with the same GPU
+  model and image (a local RTX A5000, not gh-04), from an uncommitted working tree. All 12,000 rows of beats 1–6 agree, bit for bit in all but two
   values at step 1 (≤ 7e-16). The fixture holds `CF_*` columns only, so this compares
   coefficients, not raw forces.
 

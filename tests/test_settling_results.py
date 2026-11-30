@@ -300,12 +300,12 @@ def test_committed_figures_match_the_committed_data_and_code(prepared_real, stem
     A later edit to the renderers, ``settling.py`` or the report fails here until the figures
     are re-rendered with ``scripts/make_settling_figure.py``.
     """
-    want = (
-        json.dumps(
-            getattr(prepared_real, key), indent=2, sort_keys=True, allow_nan=False
-        )
-        + "\n"
-    )
+    from mosquito_cfd.force_surrogate import settling_figure
+
+    metrics = getattr(prepared_real, key)
+    if key == "trace":
+        metrics = settling_figure.trace_for_grid(metrics, stem.rsplit("_", 1)[1])
+    want = json.dumps(metrics, indent=2, sort_keys=True, allow_nan=False) + "\n"
     assert (SETTLING / f"{stem}_metrics.json").read_bytes().decode("utf-8") == want
     meta = json.loads(
         (SETTLING / f"{stem}_run_metadata.json").read_text(encoding="utf-8")

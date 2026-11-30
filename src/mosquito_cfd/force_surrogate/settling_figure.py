@@ -72,6 +72,14 @@ BEAT_RAMP = ("#b7d3f2", "#1f4f8c")
 DEFAULT_TRACE_TARGETS: tuple[str, ...] = ("CF_z", "CF_my")
 REL = 1e-12
 NOT_CONTRACTING_GID = "not-contracting"
+# The statuses build_settling_report writes.
+REPORT_STATUSES = (
+    "controls_incomplete",
+    "control_failed",
+    "precedence_failed",
+    "data_incomplete",
+    "complete",
+)
 # Horizontal spacing (in units of N) between runs' not-contracting markers at one N.
 MARKER_SPREAD = 0.07
 # Rule-figure y range: the smallest finite v over this, the largest times this (the top is where
@@ -186,14 +194,51 @@ def check_report(inputs: SettlingInputs) -> None:
     constants = report.get("constants", {})
     for constant in PREREGISTERED_NAMES:
         want = float(getattr(settling, constant))
-        if constant not in constants or float(constants[constant]) != want:
+        got = _number(constants.get(constant), f"constant {constant}")
+        if got != want:
             raise ValueError(
-                f"settling figures: constant {constant} is {constants.get(constant)} in the "
-                f"report, {want} in settling.py"
+                f"settling figures: constant {constant} is {got} in the report, {want} in "
+                "settling.py"
             )
+    status = report.get("status")
+    if status not in REPORT_STATUSES:
+        raise ValueError(
+            f"settling figures: report status {status!r} is not one of {REPORT_STATUSES}"
+        )
+    # build_settling_report lists a run in data_missing (as "<name>: <cause>") when it has no
+    # rows, too few beats or a dataset from another CSV, and then makes no decision.
+    data_missing = report.get("data_missing") or []
+    known = set(inputs.entries) | set(inputs.omitted)
+    listed: set[str] = set()
+    for item in data_missing:
+        run_name = str(item).split(":", 1)[0]
+        if run_name not in known:
+            raise ValueError(
+                f"settling figures: data_missing entry {item!r} names no manifest run"
+            )
+        listed.add(run_name)
+    for name in inputs.omitted:
+        if name not in listed:
+            raise ValueError(
+                f"settling figures: {name}: absent from the report's runs but not listed in "
+                "data_missing"
+            )
+    if status == "complete" and data_missing:
+        raise ValueError(
+            f"settling figures: report status 'complete' with missing data: {data_missing}"
+        )
     verdicts = []
     for name, entry in inputs.entries.items():
         run = report["runs"][name]
+        for key in ("grid", "config", "b_last", "n_star", "passes", "targets"):
+            if key not in run:
+                raise ValueError(f"settling figures: {name}: the report has no {key}")
+        for t in TARGETS:
+            for key in ("noise_floor", "steps", "steps_max_abs", "estimate"):
+                if key not in run["targets"].get(t, {}):
+                    raise ValueError(
+                        f"settling figures: {name}: the report has no {t} {key}"
+                    )
         for key in ("grid", "config"):
             if run.get(key) != entry[key]:
                 raise ValueError(
@@ -210,6 +255,16 @@ def check_report(inputs: SettlingInputs) -> None:
         )
         verdicts.append(verdict)
         full = verdict.settling
+        declared = entry.get("n_wingbeats")
+        if declared is None:
+            raise ValueError(
+                f"settling figures: {name}: the manifest entry has no n_wingbeats"
+            )
+        if full.b_last != int(declared) and name not in listed:
+            raise ValueError(
+                f"settling figures: {name}: {full.b_last} complete beats, the manifest "
+                f"declares {declared}, but the report does not list it in data_missing"
+            )
         if run.get("b_last") != full.b_last:
             raise ValueError(
                 f"settling figures: {name}: b_last is {run.get('b_last')} in the report, "
@@ -222,7 +277,8 @@ def check_report(inputs: SettlingInputs) -> None:
             )
         for t in TARGETS:
             reported, target = run["targets"][t], full.targets[t]
-            if not _close(target.noise_floor, float(reported["noise_floor"])):
+            floor = _number(reported["noise_floor"], f"{name}: {t} noise floor")
+            if not _close(target.noise_floor, floor):
                 raise ValueError(
                     f"settling figures: {name}: {t} noise floor is {reported['noise_floor']} "
                     f"in the report, {target.noise_floor!r} recomputed"
@@ -238,13 +294,15 @@ def check_report(inputs: SettlingInputs) -> None:
                     )
                 for b, value in values.items():
                     want = reported[key][str(b)]
-                    if want is None or not _close(value, float(want)):
+                    if not isinstance(want, int | float) or not _close(
+                        value, float(want)
+                    ):
                         raise ValueError(
                             f"settling figures: {name} beat {b}: {t} {key} is {want} in the "
                             f"report, {value!r} recomputed"
                         )
     expected = None
-    if verdicts and not report.get("data_missing"):
+    if verdicts and not data_missing:
         d = decide_beat_count(verdicts)
         expected = {
             "action": d.action,
@@ -259,6 +317,13 @@ def check_report(inputs: SettlingInputs) -> None:
             f"settling figures: the report's decision {report.get('decision')} differs from "
             f"the recomputed decision {expected}"
         )
+
+
+def _number(value: object, where: str) -> float:
+    """``value`` as a float, or a ``ValueError`` naming ``where`` (``None``, text, bools fail)."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"settling figures: {where} is {value!r}, not a number")
+    return float(value)
 
 
 def _close(got: float, want: float) -> bool:
@@ -567,6 +632,15 @@ def trace_metrics(
         "runs": runs,
     }
     return sidecar, curves
+
+
+def trace_for_grid(trace: dict[str, Any], grid: str) -> dict[str, Any]:
+    """The trace sidecar of one grid's figure: only the runs that figure draws."""
+    return {
+        **trace,
+        "grid": grid,
+        "runs": {n: r for n, r in trace["runs"].items() if r["grid"] == grid},
+    }
 
 
 # --------------------------------------------------------------------------- all checks
@@ -932,7 +1006,7 @@ def render_traces(
         for t in targets
     ]
     startup_note = (
-        f"Beat 1, the start-up transient (its peak up to {max(startup):.0f} times P), is left "
+        f"Beat 1, the start-up transient (its peak up to {max(startup):.1f} times P), is left "
         "out. "
         if startup
         else "Beat 1, the start-up transient, is left out. "
@@ -942,9 +1016,9 @@ def render_traces(
         0.01,
         "Coefficients are dimensionless; P is the peak |value| of the run's last beat. "
         + startup_note
-        + "\nSame-shape changes that shrink beat by beat are a drift that is settling; "
-        "same-shape changes that do not shrink are a drift that is not settling; changes "
-        "whose shape differs from beat to beat would be beat-to-beat variation.",
+        + "\nChanges of one shape that shrink by a steady or falling factor are a drift the "
+        "rule can call settling; changes that shrink more slowly each beat, or not at all, "
+        "are not. Whether a run passes is in settling_rule_figure.png.",
         color=MUTED,
         fontsize=8,
         ha="left",

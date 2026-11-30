@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - every report number;
   - the `DECISION.md` tables;
   - that the committed figures still match the code;
-  - that one run is bit-identical to the exploration study's E0b run.
+  - that the coarse `s45_f100_p30` run matches the exploration study's E0b run over beats 1–6, bit for bit in all but two values (≤ 7e-16).
 - Settling figures that show what the rule tests (`add-settled-beat-corpus` task 13.0, #192). `scripts/make_settling_figure.py --settling-dir` now draws three kinds of figure:
   - a rule figure, `v(N) = max(T_trunc(N), E_N)` against the 1% tolerance, with not-contracting points marked and their side and cause in the sidecar;
   - one trace figure per grid, showing each beat and each beat-to-beat change for `CF_z` and `CF_my`;

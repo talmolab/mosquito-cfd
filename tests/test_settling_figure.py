@@ -684,6 +684,23 @@ TAMPERS = {
         r"coarse_s55_f115_p30.*N = 6",
     ),
     "decision": (_set(("decision", "run"), "bogus"), r"decision"),
+    "noise floor null": (
+        _set((*S45, "targets", "CF_y", "noise_floor"), None),
+        r"coarse_s45_f100_p30: CF_y noise floor is None, not a number",
+    ),
+    "constant as text": (
+        _set(("constants", "MAX_NOISE"), "0.0006"),
+        r"constant MAX_NOISE is '0.0006', not a number",
+    ),
+    "missing passes": (
+        _delete((*S45, "passes")),
+        r"coarse_s45_f100_p30: the report has no passes",
+    ),
+    "unknown status": (_set(("status",), "totally_fine"), r"status 'totally_fine'"),
+    "unknown data_missing entry": (
+        _set(("data_missing",), ["bogus: no rows"]),
+        r"data_missing entry 'bogus: no rows' names no manifest run",
+    ),
     "constants": (
         _set(("constants", "SETTLED_TOLERANCE"), 0.02),
         r"SETTLED_TOLERANCE",
@@ -734,6 +751,47 @@ def test_inconsistent_inputs_name_the_run(copy_dir, edit, message):
     _edit_manifest(copy_dir, edit)
     with pytest.raises(ValueError, match=message):
         sf.prepare_figures(copy_dir)
+
+
+def test_a_run_dropped_from_the_report_must_be_listed_as_missing(copy_dir):
+    """A run can only leave the report as a ``data_missing`` run, and then no decision is made."""
+    report = _read_report(copy_dir)
+    del report["runs"]["coarse_s35_f085_p30"]
+    _write_report(
+        copy_dir, report
+    )  # data_missing still [], decision still the 6-run one
+    with pytest.raises(
+        ValueError, match=r"coarse_s35_f085_p30.*not listed in data_missing"
+    ):
+        sf.prepare_figures(copy_dir)
+
+
+def test_a_short_run_must_be_listed_as_missing(copy_dir):
+    """Fewer complete beats than the manifest declares is data_missing, as in the report."""
+    _edit_manifest(
+        copy_dir, lambda m: _entry(m, "fine_s45_f100_p30").update(n_wingbeats=9)
+    )
+    with pytest.raises(
+        ValueError, match=r"fine_s45_f100_p30.*declares 9.*data_missing"
+    ):
+        sf.prepare_figures(copy_dir)
+
+
+def test_a_complete_status_with_a_missing_run_is_refused(copy_dir):
+    _omit_fine_s35(copy_dir)
+    report = _read_report(copy_dir)
+    report["status"] = "complete"
+    _write_report(copy_dir, report)
+    with pytest.raises(ValueError, match=r"status 'complete'.*missing"):
+        sf.prepare_figures(copy_dir)
+
+
+def test_each_trace_sidecar_holds_only_its_grid(prepared):
+    for grid in sf.GRIDS:
+        sidecar = sf.trace_for_grid(prepared.trace, grid)
+        assert sidecar["runs"], grid
+        assert {run["grid"] for run in sidecar["runs"].values()} == {grid}
+        assert sidecar["grid"] == grid
 
 
 def test_two_runs_in_one_trace_row_are_refused(copy_dir):
@@ -908,7 +966,7 @@ def test_trace_figure_lines_colours_and_colourbar(prepared, grid):
             if run["grid"] == grid
             for t in prepared.trace["targets"]
         )
-        assert f"up to {worst:.0f} times P" in caption
+        assert f"up to {worst:.1f} times P" in caption
     finally:
         plt.close(fig)
 

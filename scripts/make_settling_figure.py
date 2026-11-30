@@ -97,7 +97,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for grid in settling_figure.GRIDS:
         figures[f"settling_traces_{grid}"] = (
             settling_figure.render_traces(prepared.trace, prepared.curves, grid),
-            prepared.trace,
+            settling_figure.trace_for_grid(prepared.trace, grid),
         )
     outputs: dict[str, tuple[bytes, str]] = {}
     for stem, (fig, metrics) in figures.items():
@@ -111,6 +111,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         rel: _sha(path.read_bytes()) for rel, path in _renderer_paths().items()
     }
     files: dict[str, bytes] = {}
+    metadata: dict[str, bytes] = {}
     for stem, (png, metrics_text) in outputs.items():
         meta = {
             "inputs_sha256": prepared.inputs.inputs_sha256,
@@ -123,9 +124,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         # LF on every platform: *.json is eol=lf in .gitattributes, so the bytes written here
         # are the bytes every checkout has.
         files[f"{stem}_metrics.json"] = metrics_text.encode("utf-8")
-        files[f"{stem}_run_metadata.json"] = (
+        metadata[f"{stem}_run_metadata.json"] = (
             json.dumps(meta, indent=2, sort_keys=True) + "\n"
         ).encode("utf-8")
+    # Metadata last: a failure part-way leaves old metadata, never metadata whose PNG hash
+    # describes a PNG that was not written.
+    files.update(metadata)
     _write_all(args.out_dir, files)
     # After every write, and ASCII-safe: a console that cannot encode the path must not
     # abort the run half-way.
