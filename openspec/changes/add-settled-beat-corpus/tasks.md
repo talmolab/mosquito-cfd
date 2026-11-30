@@ -428,6 +428,15 @@ ones) in the same commit as its code.
       - the `s35` factor is 0.6–0.9.
 
       In the CHANGELOG, the E0b match is stated as bit for bit in all but two values.
+  - [x] 13.0.6 Fixes from the focused re-review of 13.0.5 (tests first, mutation-checked).
+    - The report's `status` must equal the status its own `missing` / `failed` / `precedence` /
+      `data_missing` lists give, in the builder's precedence. A forged `complete` would otherwise
+      hide a "controls incomplete" note in every title.
+    - Text estimates and step values are rejected.
+    - Each trace figure's sidecar and title list only that grid's omitted runs.
+    - The trace caption states how the rule uses step sizes (the last three ratios, ρ, the
+      noise floor) instead of a reading of shapes. The rule never looks at shape, and slowly
+      rising ratios or noise-floor steps can still pass.
 - [x] 13.1 Commit the Stage 1 datasets, `records/`, `settling_report.json`, the figures and
   `DECISION.md`. `DECISION.md` covers:
   - the rule applied and `N*`;

@@ -394,8 +394,8 @@ as `build_settling_report` does, and compare:
   - a manifest run absent from the report's runs, or with fewer complete beats than the
     manifest declares, SHALL be listed there;
   - every listed name SHALL be a manifest run;
-- the status, which SHALL be one that `build_settling_report` writes and SHALL NOT be `complete`
-  when a run is missing;
+- the status, which SHALL equal the one `build_settling_report` derives from the report's own
+  `missing`, `failed`, `precedence` and `data_missing` lists, in its order of precedence;
 - the decision, which is `null` when a run is missing.
 
 A report run absent from the manifest, a manifest entry without `stop_time`, and a configuration
@@ -523,8 +523,9 @@ for every target.
 Beats SHALL be coloured by one single-hue sequential ramp shared by every run in the figure,
 light (early) to dark (late), with a colour bar naming the beats, so a beat has the same colour
 in every row. `P` and the phase unit SHALL be defined in the figure. A trace figure SHALL refuse
-two runs with the same grid and configuration, and its sidecar SHALL hold only the runs it
-draws. The sidecar SHALL record, per run, target and beat, the RMS and the
+two runs with the same grid and configuration. Its sidecar and title SHALL hold only its own
+grid's runs and omitted runs. The caption SHALL state how the rule uses the step sizes (the last
+three ratios, `ρ`, the noise floor), not read meaning into the waveform shapes. The sidecar SHALL record, per run, target and beat, the RMS and the
 maximum absolute value of each step waveform. Each SHALL equal the report's `steps[b]` and
 `steps_max_abs[b]` to `rel = 1e-12`, or the driver fails as above. The waveforms are not in the
 sidecar: they are recomputed from the parquet whose hash the metadata records.

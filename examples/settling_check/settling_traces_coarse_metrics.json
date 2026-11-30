@@ -1,6 +1,7 @@
 {
   "grid": "coarse",
   "omitted": [],
+  "omitted_grids": {},
   "runs": {
     "coarse_s35_f085_p30": {
       "b_last": 8,

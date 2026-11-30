@@ -1,6 +1,7 @@
 {
   "grid": "fine",
   "omitted": [],
+  "omitted_grids": {},
   "runs": {
     "fine_s35_f085_p30": {
       "b_last": 8,

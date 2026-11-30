@@ -97,6 +97,7 @@ class SettlingInputs:
     frames: dict[str, pd.DataFrame]
     omitted: list[str]
     inputs_sha256: dict[str, str]
+    omitted_grids: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -147,9 +148,11 @@ def load_inputs(settling_dir: Path | str) -> SettlingInputs:
     entries: dict[str, dict[str, Any]] = {}
     frames: dict[str, pd.DataFrame] = {}
     omitted: list[str] = []
+    omitted_grids: dict[str, str] = {}
     for name, entry in manifest_runs.items():
         if name not in report.get("runs", {}):
             omitted.append(name)
+            omitted_grids[name] = entry["grid"]
             continue
         if "stop_time" not in entry:
             raise ValueError(
@@ -170,7 +173,7 @@ def load_inputs(settling_dir: Path | str) -> SettlingInputs:
             )
         entries[name] = entry
         frames[name] = frame
-    return SettlingInputs(report, entries, frames, omitted, hashes)
+    return SettlingInputs(report, entries, frames, omitted, hashes, omitted_grids)
 
 
 def _estimate_matches(reported: float | None, recomputed: float) -> bool:
@@ -205,6 +208,28 @@ def check_report(inputs: SettlingInputs) -> None:
         raise ValueError(
             f"settling figures: report status {status!r} is not one of {REPORT_STATUSES}"
         )
+    for key in ("missing", "failed", "precedence", "data_missing"):
+        if not isinstance(report.get(key, []), list):
+            raise ValueError(f"settling figures: the report's {key} is not a list")
+    # The status build_settling_report derives from its own lists, in its precedence.
+    implied = next(
+        (
+            s
+            for s, key in (
+                ("controls_incomplete", "missing"),
+                ("control_failed", "failed"),
+                ("precedence_failed", "precedence"),
+                ("data_incomplete", "data_missing"),
+            )
+            if report.get(key)
+        ),
+        "complete",
+    )
+    if status != implied:
+        raise ValueError(
+            f"settling figures: report status {status!r}, but its missing, failed, "
+            f"precedence and data_missing lists give {implied!r}"
+        )
     # build_settling_report lists a run in data_missing (as "<name>: <cause>") when it has no
     # rows, too few beats or a dataset from another CSV, and then makes no decision.
     data_missing = report.get("data_missing") or []
@@ -223,10 +248,6 @@ def check_report(inputs: SettlingInputs) -> None:
                 f"settling figures: {name}: absent from the report's runs but not listed in "
                 "data_missing"
             )
-    if status == "complete" and data_missing:
-        raise ValueError(
-            f"settling figures: report status 'complete' with missing data: {data_missing}"
-        )
     verdicts = []
     for name, entry in inputs.entries.items():
         run = report["runs"][name]
@@ -267,7 +288,7 @@ def check_report(inputs: SettlingInputs) -> None:
             )
         if run.get("b_last") != full.b_last:
             raise ValueError(
-                f"settling figures: {name}: b_last is {run.get('b_last')} in the report, "
+                f"settling figures: {name}: b_last is {run.get('b_last')!r} in the report, "
                 f"{full.b_last} in the data"
             )
         if run.get("n_star") != verdict.n_star:
@@ -479,6 +500,8 @@ def rule_metrics(inputs: SettlingInputs) -> dict[str, Any]:
                         f"settling figures: {name} N = {n}: {t} has no estimate in the report"
                     )
                 reported = estimates[n_key]
+                if reported is not None:
+                    reported = _number(reported, f"{name} N = {n}: {t} estimate")
                 if not _estimate_matches(reported, e_n):
                     raise ValueError(
                         f"settling figures: {name} N = {n}: {t} estimate is {reported} in "
@@ -607,8 +630,10 @@ def trace_metrics(
                     ("RMS", rms, "steps"),
                     ("max-abs", max_abs, "steps_max_abs"),
                 ):
-                    want = reported[key].get(str(b))
-                    if want is None or not _close(got, float(want)):
+                    want = _number(
+                        reported[key].get(str(b)), f"{name} beat {b}: {t} step {label}"
+                    )
+                    if not _close(got, want):
                         raise ValueError(
                             f"settling figures: {name} beat {b}: {t} step {label} is {want} "
                             f"in the report, {got!r} recomputed"
@@ -629,6 +654,7 @@ def trace_metrics(
         "targets": list(targets),
         "status": report.get("status"),
         "omitted": list(inputs.omitted),
+        "omitted_grids": dict(inputs.omitted_grids),
         "runs": runs,
     }
     return sidecar, curves
@@ -640,6 +666,9 @@ def trace_for_grid(trace: dict[str, Any], grid: str) -> dict[str, Any]:
         **trace,
         "grid": grid,
         "runs": {n: r for n, r in trace["runs"].items() if r["grid"] == grid},
+        "omitted": [
+            n for n in trace["omitted"] if trace.get("omitted_grids", {}).get(n) == grid
+        ],
     }
 
 
@@ -1016,9 +1045,10 @@ def render_traces(
         0.01,
         "Coefficients are dimensionless; P is the peak |value| of the run's last beat. "
         + startup_note
-        + "\nChanges of one shape that shrink by a steady or falling factor are a drift the "
-        "rule can call settling; changes that shrink more slowly each beat, or not at all, "
-        "are not. Whether a run passes is in settling_rule_figure.png.",
+        + "\nThe rule uses only the sizes of these changes, through the last three step "
+        "ratios r: rho = largest r + any rise from first to last. Below 1 the run counts as "
+        "contracting and its remaining change is bounded; steps at the noise floor are "
+        "bounded directly. Whether a run passes is in settling_rule_figure.png.",
         color=MUTED,
         fontsize=8,
         ha="left",
@@ -1026,7 +1056,7 @@ def render_traces(
     )
     fig.suptitle(
         f"Force traces per beat, {grid} grid"
-        + _status_note(trace.get("status"), trace.get("omitted", ())),
+        + _status_note(trace.get("status"), trace_for_grid(trace, grid)["omitted"]),
         color=INK,
         fontsize=12,
         x=0.01,

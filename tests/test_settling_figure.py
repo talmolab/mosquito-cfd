@@ -577,7 +577,7 @@ def _omit_fine_s35(settling_dir: Path) -> None:
     report = _read_report(settling_dir)
     del report["runs"]["fine_s35_f085_p30"]
     report["data_missing"] = ["fine_s35_f085_p30: no dataset rows"]
-    report["status"] = "data_incomplete"
+    # No run records in this fixture, so the builder's precedence keeps controls_incomplete.
     report["decision"] = (
         None  # build_settling_report decides only when no data is missing
     )
@@ -597,28 +597,30 @@ def test_missing_run_through_the_driver_is_omitted_in_every_sidecar(copy_dir, tm
     out = tmp_path / "out"
     proc = _driver(copy_dir, out)
     assert proc.returncode == 0, proc.stdout + proc.stderr
+    # A trace figure lists only its own grid's omitted runs; the others list every one.
+    expected = {stem: ["fine_s35_f085_p30"] for stem in PNGS}
+    expected["settling_traces_coarse"] = []
     for stem in PNGS:
         metrics = json.loads((out / f"{stem}_metrics.json").read_text(encoding="utf-8"))
-        assert metrics["omitted"] == ["fine_s35_f085_p30"], stem
+        assert metrics["omitted"] == expected[stem], stem
 
 
 def test_incomplete_status_is_stated_in_every_title(copy_dir):
     _omit_fine_s35(copy_dir)
     prepared = sf.prepare_figures(copy_dir)
-    figs = [
-        sf.render(prepared.inputs.report, omitted=prepared.step["omitted"]),
-        sf.render_rule(prepared.rule),
-        *(sf.render_traces(prepared.trace, prepared.curves, g) for g in sf.GRIDS),
-    ]
+    figs = {
+        "step": sf.render(prepared.inputs.report, omitted=prepared.step["omitted"]),
+        "rule": sf.render_rule(prepared.rule),
+        **{g: sf.render_traces(prepared.trace, prepared.curves, g) for g in sf.GRIDS},
+    }
     try:
-        for fig in figs:
+        for key, fig in figs.items():
             title = fig._suptitle.get_text()
-            assert "[report status: data_incomplete]" in title
-            assert (
-                "fine_s35_f085_p30" in title
-            )  # the omitted run is named, not only in sidecars
+            assert "[report status: controls_incomplete]" in title, key
+            # The omitted run is named in each figure that would have drawn it.
+            assert ("fine_s35_f085_p30" in title) == (key != "coarse"), key
     finally:
-        for fig in figs:
+        for fig in figs.values():
             plt.close(fig)
 
 
@@ -697,6 +699,26 @@ TAMPERS = {
         r"coarse_s45_f100_p30: the report has no passes",
     ),
     "unknown status": (_set(("status",), "totally_fine"), r"status 'totally_fine'"),
+    # The status must be the one the report's own lists give, in the builder's precedence.
+    "forged complete": (
+        _set(("status",), "complete"),
+        r"status 'complete'.*give 'controls_incomplete'",
+    ),
+    "forged complete over precedence": (
+        lambda r: r.update(missing=[], failed=[], precedence=["x"], status="complete"),
+        r"status 'complete'.*give 'precedence_failed'",
+    ),
+    "data_incomplete with nothing missing": (
+        lambda r: r.update(missing=[], status="data_incomplete"),
+        r"status 'data_incomplete'.*give 'complete'",
+    ),
+    "estimate as text": (
+        _set(
+            ("runs", "fine_s45_f100_p30", "targets", "CF_z", "estimate", "6"),
+            lambda v: str(v),
+        ),
+        r"fine_s45_f100_p30 N = 6: CF_z estimate is '.*', not a number",
+    ),
     "unknown data_missing entry": (
         _set(("data_missing",), ["bogus: no rows"]),
         r"data_missing entry 'bogus: no rows' names no manifest run",
@@ -959,6 +981,11 @@ def test_trace_figure_lines_colours_and_colourbar(prepared, grid):
         caption = " ".join(t.get_text() for t in fig.texts)
         assert "beat 1" in caption.lower() and "left out" in caption
         assert "P is" in caption
+        # The caption states the rule (ratios, rho, the noise floor), not a reading of shapes.
+        flat = " ".join(caption.split())
+        for needle in ("last three step ratios", "rho = largest r", "noise floor"):
+            assert needle in flat, needle
+        assert "shape" not in flat
         # The start-up factor is measured, not a fixed claim: the largest |beat 1| / P drawn.
         worst = max(
             run["values"][t]["beat1_peak_over_p"]

@@ -1,16 +1,16 @@
 {
-  "git_commit": "9cf7535a382991fe973ea728ccae2f6705dccd40",
+  "git_commit": "7bf87e701933ba264b24d2e47e798ef374da1f70",
   "inputs_sha256": {
     "coarse/dataset.parquet": "be9596df969d782059d41201e2c494b17f06e19ad71cb537e585e5a445821052",
     "fine/dataset.parquet": "15dd7a31299b010338e5d14a71aa0ced3c4ff0f628061cb632b4cbe5b0369f32",
     "settling_manifest.json": "56a9c521c2ad967481d8ee92d833b2f744140f1473ebff9d34c9539f6581f8e7",
     "settling_report.json": "ea2f7ce41fe1d72fe17e9f65439b4ce5d814cf3f9497758c1a19d4cae08850ba"
   },
-  "png_sha256": "e66eacaafb0fd287aeda7c08b6c18bb4f70df5a8fafbe1cd1b802a8f24731a61",
+  "png_sha256": "96facc6268079bc4ecf9a63984a75aaa9ab99df267dd1d04b211390514b2d0a7",
   "renderer_sha256": {
     "scripts/make_settling_figure.py": "1f3315d67924f12d235848b011c542df48ea42fcf74412fd3e0506bb0c237395",
     "src/mosquito_cfd/force_surrogate/settling.py": "1bcd0181547e3780be25ca1566173c217fe9a2c881152ac908d95fa2059ecf1c",
-    "src/mosquito_cfd/force_surrogate/settling_figure.py": "02b95ff39ea5771663b63069a14b66fc36ce9ae8f92ec944ccf362628ebcfeb4"
+    "src/mosquito_cfd/force_surrogate/settling_figure.py": "e195f71bd429b211b3e8bc3b460ccc7c786202e574bcb86dbad4f16c56d7ca78"
   },
-  "timestamp": "2026-11-30T20:58:30+00:00"
+  "timestamp": "2026-11-30T21:13:27+00:00"
 }
