@@ -219,6 +219,10 @@ TRACKED = [
     "examples/settling_check/records/fine_s35_f085_p30.json",
     "examples/settling_check/settling_report.json",
     "examples/settling_check/settling_figure.png",
+    "examples/settling_check/settling_rule_figure.png",
+    "examples/settling_check/settling_traces_coarse.png",
+    "examples/settling_check/settling_traces_fine.png",
+    "examples/settling_check/settling_rule_figure_metrics.json",
     "examples/settling_check/DECISION.md",
 ]
 

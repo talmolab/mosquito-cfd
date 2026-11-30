@@ -157,7 +157,8 @@ Rules:
   `scripts/make_settling_figure.py`: step change per beat on a log axis, one panel per target, six
   runs, with the tolerance line (the per-run, per-coefficient noise floors are in the metrics
   sidecar, not drawn: 36 lines would hide the data), following the project's figure-sidecar
-  convention.
+  convention. Task 13.0 later dropped the tolerance line from this figure, because it invited
+  comparing steps with the tolerance; the tested value has its own figure.
 - [x] 5.5 Finish `examples/settling_check/README.md`: commands, file map, controls per run, the
   data location on the share. It links to `PREREGISTRATION.md` without restating it.
 
@@ -326,7 +327,7 @@ ones) in the same commit as its code.
   tolerance", "The trace figures show each beat and each beat-to-beat change" and "The step figure
   does not compare steps with the tolerance". Reported only; the gated files are not touched.
   Tests and implementation land in one commit (rule above); the tests are first seen to fail.
-  - [ ] 13.0.1 Tests first (`tests/test_settling_figure.py`). A module-scoped fixture writes a
+  - [x] 13.0.1 Tests first (`tests/test_settling_figure.py`). A module-scoped fixture writes a
     settling directory (manifest and both grids' `dataset.parquet`, the three real configuration
     names, no records) and calls `build_settling_report(dir, repo_root=REPO, ...)`. Its runs:
     - f* = 0.85 runs whose last row is a clamped step with a spike of +10 in every `CF_*`, one with
@@ -366,7 +367,7 @@ ones) in the same commit as its code.
     Mutation-check each guard (PYTHONDONTWRITEBYTECODE=1, restore from saved bytes): `E_N` check
     removed; `passes` check one-sided; RMS or max-abs check removed; `drop_clamped_rows` skipped
     in the traces; a write before the checks; `max` changed to `min` or to one side.
-  - [ ] 13.0.2 Implement `rule_metrics`, `trace_metrics`, `render_rule` and `render_traces` in
+  - [x] 13.0.2 Implement `rule_metrics`, `trace_metrics`, `render_rule` and `render_traces` in
     `force_surrogate/settling_figure.py`; retitle the step figure and drop its tolerance line;
     change the driver to `--settling-dir` and `--trace-targets` (keeping `--git-commit` and
     `--timestamp`). Update both module docstrings to point at the requirements rather than restate

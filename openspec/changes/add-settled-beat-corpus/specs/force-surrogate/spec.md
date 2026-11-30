@@ -452,7 +452,8 @@ for every target.
 
 #### Scenario: Non-contraction names its side and cause
 
-- **Given** one run whose step changes are constant from beat 3 (`ρ ≥ 1` on the full run), and one
+- **Given** one run whose step changes stop shrinking from beat 3 (each ratio about 1.02, so
+  `ρ ≥ 1` on the full run), and one
   whose full run contracts but whose cut at `N = 5` has `ρ ≥ 1`
 - **When** the rule figure is rendered
 - **Then** the first run's `v(B)` is `null` with a reason naming the full run and `rho >= 1`, and

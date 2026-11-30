@@ -321,7 +321,8 @@ Their run records say `git_dirty: true`, which the fixture README notes. The tes
 - `records/<grid>_<config>.json` and `records/<grid>_c1_<config>.json` (outside the ignored
   `runs/`);
 - `settling_report.json`;
-- `settling_figure.png` with its sidecar;
+- the settling figures with their sidecars: `settling_figure.png`, `settling_rule_figure.png` and
+  `settling_traces_<grid>.png` (task 13.0);
 - `DECISION.md`.
 
 ## D5. New corpus directories

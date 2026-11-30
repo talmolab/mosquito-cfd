@@ -1,19 +1,44 @@
-"""The settling figure: step change per wingbeat, one panel per coefficient (add-settled-beat-corpus).
+"""Settling figures (OpenSpec change add-settled-beat-corpus, tasks 5.4 and 13.0).
 
-Reads only ``settling_report.json`` (built by :func:`.settling.build_settling_report`), so every
-plotted number is a recomputed, committed one. :func:`figure_metrics` returns exactly what is
-plotted; the driver writes it beside the PNG as the figure's table view.
+Four figures, specified by the force-surrogate requirements "The settling figure driver
+cross-checks the report before writing", "The rule figure plots the value the rule compares with
+the tolerance", "The trace figures show each beat and each beat-to-beat change" and "The step
+figure does not compare steps with the tolerance":
 
-Encoding: colour is the configuration (fixed categorical order), line style is the grid (solid
-fine, dashed coarse), every point has a marker, and a legend names all six series. The
-tolerance is a grey reference line; each run's noise floor is reported in the sidecar.
+- the step figure: ``s_b`` per beat, the rule's inputs;
+- the rule figure: ``v(N) = max(T_trunc(N), E_N)``, the value the rule compares with the
+  tolerance;
+- one trace figure per grid: each beat's forces and each beat-to-beat change.
+
+:func:`prepare_figures` recomputes every plotted number from the datasets with ``settling.py`` as
+committed (including its private ``_split_beats`` and ``_dist``, whose bytes the run records pin)
+and checks it against ``settling_report.json``, raising :class:`ValueError` on any mismatch, before
+anything is drawn or written. Reported only: nothing here enters the decision.
 """
 
 from __future__ import annotations
 
+import json
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
 from typing import Any
 
-from mosquito_cfd.force_surrogate.settling import TARGETS
+import numpy as np
+import pandas as pd
+
+from mosquito_cfd.force_surrogate.constants import DT
+from mosquito_cfd.force_surrogate.settling import (
+    FIRST_RATIO_BEAT,
+    MIN_BEATS,
+    SETTLED_TOLERANCE,
+    TARGETS,
+    _split_beats,
+    drop_clamped_rows,
+    settling_metrics,
+)
 
 # Categorical slots 1-3 of the reference palette, validated on the light surface (worst adjacent
 # CVD Delta E 9.2; aqua is below 3:1 contrast, so the legend and the metrics sidecar carry
@@ -24,26 +49,107 @@ CONFIG_COLORS = {
     "s55_f115_p30": "#1baf7a",
 }
 GRID_STYLES = {"fine": "-", "coarse": "--"}
+GRIDS = ("coarse", "fine")
 SURFACE = "#fcfcfb"
 INK = "#2b2b29"
 MUTED = "#6b6a64"
 TOLERANCE_GREY = "#8a8983"
+GRIDLINE = "#e4e3df"
+SPINE = "#c9c8c2"
+# Single-hue sequential ramp (blue), light (early beats) to dark (late beats).
+BEAT_RAMP = ("#b7d3f2", "#1f4f8c")
+DEFAULT_TRACE_TARGETS: tuple[str, ...] = ("CF_z", "CF_my")
+REL = 1e-12
+NOT_CONTRACTING_GID = "not-contracting"
+# Horizontal spacing (in units of N) between runs' not-contracting markers at one N.
+MARKER_SPREAD = 0.07
+
+INPUT_FILES = (
+    "settling_report.json",
+    "settling_manifest.json",
+    "coarse/dataset.parquet",
+    "fine/dataset.parquet",
+)
 
 
-def figure_metrics(report: dict[str, Any]) -> dict[str, Any]:
-    """Every number the figure plots, keyed by run and target.
+@dataclass(frozen=True)
+class SettlingInputs:
+    """What the driver reads from ``--settling-dir``."""
+
+    report: dict[str, Any]
+    entries: dict[str, dict[str, Any]]
+    frames: dict[str, pd.DataFrame]
+    omitted: list[str]
+    inputs_sha256: dict[str, str]
+
+
+@dataclass(frozen=True)
+class PreparedFigures:
+    """Every checked number the four figures plot, plus the waveforms the traces draw."""
+
+    inputs: SettlingInputs
+    step: dict[str, Any]
+    rule: dict[str, Any]
+    trace: dict[str, Any]
+    curves: dict[str, dict[str, Any]]
+
+
+# --------------------------------------------------------------------------- inputs
+
+
+def load_inputs(settling_dir: Path | str) -> SettlingInputs:
+    """Read the report, the manifest and each grid's dataset, and hash every file read."""
+    settling_dir = Path(settling_dir)
+    hashes: dict[str, str] = {}
+    blobs: dict[str, bytes] = {}
+    for rel in INPUT_FILES:
+        path = settling_dir / rel
+        if path.exists():
+            blobs[rel] = path.read_bytes()
+            hashes[rel] = sha256(blobs[rel]).hexdigest()
+    for rel in ("settling_report.json", "settling_manifest.json"):
+        if rel not in blobs:
+            raise ValueError(f"settling figures: {settling_dir / rel} does not exist")
+    report = json.loads(blobs["settling_report.json"])
+    manifest = json.loads(blobs["settling_manifest.json"])
+    datasets: dict[str, pd.DataFrame] = {}
+    entries: dict[str, dict[str, Any]] = {}
+    frames: dict[str, pd.DataFrame] = {}
+    omitted: list[str] = []
+    for entry in manifest.get("runs", []):
+        name, grid = entry["name"], entry["grid"]
+        if name not in report.get("runs", {}):
+            omitted.append(name)
+            continue
+        if grid not in datasets:
+            path = settling_dir / grid / "dataset.parquet"
+            if not path.exists():
+                raise ValueError(f"settling figures: {name}: {path} does not exist")
+            datasets[grid] = pd.read_parquet(path)
+        data = datasets[grid]
+        entries[name] = entry
+        frames[name] = data[data["config_name"] == entry["config"]]
+    return SettlingInputs(report, entries, frames, omitted, hashes)
+
+
+def _close(got: float, want: float) -> bool:
+    return math.isclose(got, want, rel_tol=REL, abs_tol=0.0)
+
+
+# --------------------------------------------------------------------------- step figure
+
+
+def figure_metrics(
+    report: dict[str, Any], omitted: Sequence[str] = ()
+) -> dict[str, Any]:
+    """Every number the step figure plots, keyed by run and target.
 
     Raises:
         ValueError: If a run's configuration or grid has no assigned colour or line style.
     """
     series: dict[str, dict[str, Any]] = {}
     for name, run in sorted(report["runs"].items()):
-        if run["config"] not in CONFIG_COLORS:
-            raise ValueError(
-                f"settling figure: no colour for configuration {run['config']!r}"
-            )
-        if run["grid"] not in GRID_STYLES:
-            raise ValueError(f"settling figure: no line style for grid {run['grid']!r}")
+        _check_style(run)
         series[name] = {
             target: {
                 "steps": dict(run["targets"][target]["steps"]),
@@ -54,11 +160,22 @@ def figure_metrics(report: dict[str, Any]) -> dict[str, Any]:
     return {
         "tolerance": report["constants"]["SETTLED_TOLERANCE"],
         "decision": report.get("decision"),
+        "status": report.get("status"),
+        "omitted": list(omitted),
         "series": series,
     }
 
 
-def _legend_order(runs: dict[str, Any]) -> list[tuple[str, Any]]:
+def _check_style(run: Mapping[str, Any]) -> None:
+    if run["config"] not in CONFIG_COLORS:
+        raise ValueError(
+            f"settling figure: no colour for configuration {run['config']!r}"
+        )
+    if run["grid"] not in GRID_STYLES:
+        raise ValueError(f"settling figure: no line style for grid {run['grid']!r}")
+
+
+def _legend_order(runs: Mapping[str, Any]) -> list[tuple[str, Any]]:
     """Runs ordered by configuration (fixed colour order), then fine before coarse."""
     config_rank = {c: i for i, c in enumerate(CONFIG_COLORS)}
     grid_rank = {g: i for i, g in enumerate(GRID_STYLES)}
@@ -68,23 +185,303 @@ def _legend_order(runs: dict[str, Any]) -> list[tuple[str, Any]]:
     )
 
 
-def render(report: dict[str, Any]):
-    """Draw the figure; returns the matplotlib ``Figure``."""
+# --------------------------------------------------------------------------- rule figure
+
+
+def _reason(cut_ok: bool, full_ok: bool, cut, full) -> str | None:
+    """Which side is not contracting, and why (``rho >= 1`` or growth from the noise floor)."""
+    if cut_ok and full_ok:
+        return None
+    sides = []
+    for label, ok, target in (("cut run", cut_ok, cut), ("full run", full_ok, full)):
+        if not ok:
+            cause = "growth from the noise floor" if target.rho is None else "rho >= 1"
+            sides.append(f"{label}: {cause}")
+    side = "both" if len(sides) == 2 else sides[0].split(":")[0]
+    return f"not contracting ({side}; " + "; ".join(sides) + ")"
+
+
+def rule_values(frame: pd.DataFrame, entry: Mapping[str, Any]) -> dict[str, Any]:
+    """``T_trunc(N)``, ``E_N`` and ``v(N)`` for one run, cut exactly as ``evaluate_run`` cuts it.
+
+    Returns:
+        ``{"full": RunSettling, "values": {target: {N: {...}}}}`` with infinite values as
+        ``math.inf`` (the sidecar writes them as ``None``).
+    """
+    name = entry["name"]
+    f_star = float(frame["frequency_fstar"].iloc[0])
+    full = settling_metrics(
+        frame,
+        config_name=name,
+        frequency_fstar=f_star,
+        dt=DT,
+        stop_time=float(entry["stop_time"]),
+    )
+    values: dict[str, dict[int, dict[str, Any]]] = {t: {} for t in TARGETS}
+    for n in range(MIN_BEATS, full.b_last + 1):
+        if n == full.b_last:
+            cut = full
+        else:
+            cut = settling_metrics(
+                frame[frame["wingbeat"] < n],
+                config_name=name,
+                frequency_fstar=f_star,
+                dt=DT,
+                stop_time=n / f_star,
+            )
+        for t in TARGETS:
+            c, g = cut.targets[t], full.targets[t]
+            e_n = g.estimate[n]
+            v = max(c.tail, e_n)
+            values[t][n] = {
+                "v": v,
+                "t_trunc": c.tail,
+                "e_n": e_n,
+                # At N = B the cut run is the full run: name one side, not "both".
+                "reason": _reason(
+                    c.contracting or n == full.b_last, g.contracting, c, g
+                ),
+            }
+    return {"full": full, "values": values}
+
+
+def _json_number(value: float) -> float | None:
+    return float(value) if math.isfinite(value) else None
+
+
+def rule_metrics(inputs: SettlingInputs) -> dict[str, Any]:
+    """Every number the rule figure plots, checked against the report.
+
+    Raises:
+        ValueError: If a recomputed ``E_N`` differs from the report's ``estimate`` (a ``null``
+            matches only an infinite value), or ``v(N) <= SETTLED_TOLERANCE`` for every target
+            disagrees with the report's ``passes[N]``; the message names the run and ``N``.
+    """
+    report = inputs.report
+    runs: dict[str, Any] = {}
+    for name, run in report["runs"].items():
+        _check_style(run)
+        computed = rule_values(inputs.frames[name], inputs.entries[name])
+        values = computed["values"]
+        passes = run["passes"]
+        if sorted(passes, key=int) != [str(n) for n in sorted(values[TARGETS[0]])]:
+            raise ValueError(
+                f"settling figures: {name}: the report evaluates N = {sorted(passes)}, "
+                f"the data give {sorted(values[TARGETS[0]])}"
+            )
+        for n_key, reported_pass in passes.items():
+            n = int(n_key)
+            for t in TARGETS:
+                e_n = values[t][n]["e_n"]
+                reported = run["targets"][t]["estimate"].get(n_key)
+                if reported is None:
+                    ok = not math.isfinite(e_n)
+                else:
+                    ok = math.isfinite(e_n) and _close(e_n, float(reported))
+                if not ok:
+                    raise ValueError(
+                        f"settling figures: {name} N = {n}: {t} estimate is {reported} in "
+                        f"the report, {e_n!r} recomputed"
+                    )
+            passed = all(values[t][n]["v"] <= SETTLED_TOLERANCE for t in TARGETS)
+            if passed != reported_pass:
+                raise ValueError(
+                    f"settling figures: {name} N = {n}: the report says pass = "
+                    f"{reported_pass}, the plotted values give {passed}"
+                )
+        runs[name] = {
+            "grid": run["grid"],
+            "config": run["config"],
+            "n_star": run["n_star"],
+            "values": {
+                t: {
+                    str(n): {
+                        "v": _json_number(item["v"]),
+                        "t_trunc": _json_number(item["t_trunc"]),
+                        "e_n": _json_number(item["e_n"]),
+                        "reason": item["reason"],
+                    }
+                    for n, item in sorted(values[t].items())
+                }
+                for t in TARGETS
+            },
+        }
+    return {
+        "tolerance": SETTLED_TOLERANCE,
+        "decision": report.get("decision"),
+        "status": report.get("status"),
+        "omitted": list(inputs.omitted),
+        "runs": runs,
+    }
+
+
+# --------------------------------------------------------------------------- trace figures
+
+
+def step_waveforms(
+    frame: pd.DataFrame, entry: Mapping[str, Any], targets: Sequence[str]
+) -> dict[str, dict[str, Any]]:
+    """Each beat's forces and each beat-to-beat change, from the beats ``settling_metrics`` uses.
+
+    Beats come from ``_split_beats`` after ``drop_clamped_rows`` with the manifest's
+    ``stop_time`` and ``DT``; the step waveform of beat ``b`` is beat ``b`` minus beat ``b - 1``
+    periodically interpolated at beat ``b``'s phases (``_dist``'s interpolation), over ``P``, the
+    peak of ``|w_B|``.
+
+    Returns:
+        ``{target: {"peak": P, "b_last": B, "beats": {b: (phase, w_b)}, "steps": {b: (phase,
+        (w_b - L_{b-1}) / P)}}}`` with beats ``2 .. B`` and steps ``FIRST_RATIO_BEAT - 1 .. B``.
+    """
+    name = entry.get("name", "run")
+    f_star = float(frame["frequency_fstar"].iloc[0])
+    kept = drop_clamped_rows(frame, stop_time=float(entry["stop_time"]), dt=DT)
+    beats, _ = _split_beats(kept, name, f_star, DT)
+    b_last = len(beats)
+    out: dict[str, dict[str, Any]] = {}
+    for target in targets:
+        last = beats[-1][target].to_numpy(dtype=float)
+        peak = float(np.max(np.abs(last)))
+        curves: dict[str, Any] = {
+            "peak": peak,
+            "b_last": b_last,
+            "beats": {},
+            "steps": {},
+        }
+        for b in range(2, b_last + 1):
+            beat = beats[b - 1]
+            curves["beats"][b] = (
+                beat["phase"].to_numpy(dtype=float),
+                beat[target].to_numpy(dtype=float),
+            )
+        for b in range(FIRST_RATIO_BEAT - 1, b_last + 1):
+            a, c = beats[b - 1], beats[b - 2]
+            phase_a = a["phase"].to_numpy(dtype=float)
+            interp = np.interp(
+                phase_a,
+                c["phase"].to_numpy(dtype=float),
+                c[target].to_numpy(dtype=float),
+                period=1.0,
+            )
+            diff = a[target].to_numpy(dtype=float) - interp
+            curves["steps"][b] = (phase_a, diff / peak)
+        out[target] = curves
+    return out
+
+
+def trace_metrics(
+    inputs: SettlingInputs, targets: Sequence[str]
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """The trace sidecar and the waveforms, each step's RMS and max-abs checked against the report.
+
+    Raises:
+        ValueError: If a step waveform's RMS or max-abs differs from the report's ``steps[b]``
+            or ``steps_max_abs[b]`` by more than ``rel = 1e-12``; the message names the run and
+            the beat.
+    """
+    report = inputs.report
+    runs: dict[str, Any] = {}
+    curves: dict[str, dict[str, Any]] = {}
+    for name, run in report["runs"].items():
+        _check_style(run)
+        waves = step_waveforms(inputs.frames[name], inputs.entries[name], targets)
+        curves[name] = waves
+        values: dict[str, Any] = {}
+        for t in targets:
+            reported = run["targets"][t]
+            steps: dict[str, Any] = {}
+            for b, (_, d) in sorted(waves[t]["steps"].items()):
+                rms = float(np.sqrt(np.mean(d**2)))
+                max_abs = float(np.max(np.abs(d)))
+                for label, got, key in (
+                    ("RMS", rms, "steps"),
+                    ("max-abs", max_abs, "steps_max_abs"),
+                ):
+                    want = reported[key].get(str(b))
+                    if want is None or not _close(got, float(want)):
+                        raise ValueError(
+                            f"settling figures: {name} beat {b}: {t} step {label} is {want} "
+                            f"in the report, {got!r} recomputed"
+                        )
+                steps[str(b)] = {"rms": rms, "max_abs": max_abs}
+            values[t] = {"peak": waves[t]["peak"], "steps": steps}
+        runs[name] = {
+            "grid": run["grid"],
+            "config": run["config"],
+            "b_last": run["b_last"],
+            "values": values,
+        }
+    sidecar = {
+        "targets": list(targets),
+        "status": report.get("status"),
+        "omitted": list(inputs.omitted),
+        "runs": runs,
+    }
+    return sidecar, curves
+
+
+# --------------------------------------------------------------------------- all checks
+
+
+def prepare_figures(
+    settling_dir: Path | str, trace_targets: Sequence[str] = DEFAULT_TRACE_TARGETS
+) -> PreparedFigures:
+    """Load the inputs and run every cross-check; nothing is drawn or written.
+
+    Raises:
+        ValueError: On an unknown trace target or any disagreement with the report.
+    """
+    unknown = [t for t in trace_targets if t not in TARGETS]
+    if unknown:
+        raise ValueError(
+            f"settling figures: unknown trace target(s) {unknown}; valid: {list(TARGETS)}"
+        )
+    inputs = load_inputs(settling_dir)
+    step = figure_metrics(inputs.report, inputs.omitted)
+    rule = rule_metrics(inputs)
+    trace, curves = trace_metrics(inputs, trace_targets)
+    return PreparedFigures(inputs, step, rule, trace, curves)
+
+
+# --------------------------------------------------------------------------- drawing
+
+
+def _style_axes(ax) -> None:
+    ax.set_facecolor(SURFACE)
+    ax.grid(True, which="major", color=GRIDLINE, linewidth=0.6)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color(SPINE)
+    ax.tick_params(colors=MUTED, labelsize=9)
+
+
+def _status_note(status: str | None) -> str:
+    return "" if status == "complete" else f" [report status: {status}]"
+
+
+def _decision_text(decision: Mapping[str, Any] | None) -> str:
+    if not decision:
+        return "decision: not computed"
+    n_star = decision.get("n_star")
+    return f"decision: {decision.get('action')}, N* = {'none' if n_star is None else n_star}"
+
+
+def render(report: dict[str, Any], omitted: Sequence[str] = ()):
+    """Draw the step figure (the rule's inputs); returns the matplotlib ``Figure``."""
     import matplotlib.pyplot as plt
 
-    metrics = figure_metrics(report)
+    metrics = figure_metrics(report, omitted)
     fig, axes = plt.subplots(
         2, 3, figsize=(12, 7), sharex=True, sharey=True, facecolor=SURFACE
     )
     for ax, target in zip(axes.flat, TARGETS, strict=True):
-        ax.set_facecolor(SURFACE)
+        _style_axes(ax)
         for name, run in _legend_order(report["runs"]):
             steps = metrics["series"][name][target]["steps"]
             beats = sorted(int(b) for b in steps)
-            values = [steps[str(b)] for b in beats]
             ax.plot(
                 beats,
-                values,
+                [steps[str(b)] for b in beats],
                 color=CONFIG_COLORS[run["config"]],
                 linestyle=GRID_STYLES[run["grid"]],
                 linewidth=2,
@@ -94,21 +491,8 @@ def render(report: dict[str, Any]):
                 markeredgewidth=1,
                 label=f"{run['config']} ({run['grid']})",
             )
-        ax.axhline(
-            metrics["tolerance"],
-            color=TOLERANCE_GREY,
-            linewidth=1,
-            linestyle=":",
-            label="1% tolerance",
-        )
         ax.set_yscale("log")
         ax.set_title(target, color=INK, fontsize=11, loc="left")
-        ax.grid(True, which="major", color="#e4e3df", linewidth=0.6)
-        for side in ("top", "right"):
-            ax.spines[side].set_visible(False)
-        for side in ("left", "bottom"):
-            ax.spines[side].set_color("#c9c8c2")
-        ax.tick_params(colors=MUTED, labelsize=9)
     for ax in axes[1]:
         ax.set_xlabel("wingbeat b", color=MUTED)
     fig.supylabel(
@@ -122,24 +506,265 @@ def render(report: dict[str, Any]):
         handles,
         labels,
         loc="lower center",
-        ncol=4,
+        ncol=3,
         frameon=False,
         fontsize=9,
         labelcolor=INK,
         handlelength=4.5,
     )
-    decision = metrics.get("decision") or {}
-    subtitle = (
-        f"decision: {decision.get('action')}, N* = {decision.get('n_star')}"
-        if decision
-        else "decision: not computed"
-    )
     fig.suptitle(
-        "Beat-to-beat step change per coefficient (8-beat settling runs)\n" + subtitle,
+        "Step change per beat: the rule's inputs, not what it tests"
+        + _status_note(metrics["status"])
+        + "\nThe rule extrapolates these steps; the value it compares with 1% is in "
+        "settling_rule_figure.png. " + _decision_text(metrics["decision"]),
         color=INK,
         fontsize=12,
         x=0.01,
         ha="left",
     )
-    fig.tight_layout(rect=(0, 0.08, 1, 0.94))
+    fig.tight_layout(rect=(0, 0.08, 1, 0.92))
+    return fig
+
+
+def render_rule(rule: dict[str, Any]):
+    """Draw the rule figure: ``v(N)`` per run against the tolerance; returns the ``Figure``."""
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    runs = rule["runs"]
+    finite = [
+        item["v"]
+        for run in runs.values()
+        for per_target in run["values"].values()
+        for item in per_target.values()
+        if item["v"] is not None and item["v"] > 0
+    ]
+    low = min([*finite, rule["tolerance"]]) / 3
+    high = max([*finite, rule["tolerance"]]) * 6
+    fig, axes = plt.subplots(
+        2, 3, figsize=(12, 7.6), sharex=True, sharey=True, facecolor=SURFACE
+    )
+    n_values = sorted(
+        {int(n) for run in runs.values() for n in run["values"][TARGETS[0]]}
+    )
+    for ax, target in zip(axes.flat, TARGETS, strict=True):
+        _style_axes(ax)
+        ax.set_yscale("log")
+        ax.set_ylim(low, high)
+        ax.axhline(
+            rule["tolerance"],
+            color=TOLERANCE_GREY,
+            linewidth=1.2,
+            linestyle=":",
+            label="1% tolerance",
+        )
+        ordered = _legend_order(runs)
+        for index, (_, run) in enumerate(ordered):
+            items = run["values"][target]
+            ns = sorted(int(n) for n in items)
+            ys = [items[str(n)]["v"] for n in ns]
+            color = CONFIG_COLORS[run["config"]]
+            n_star = "none" if run["n_star"] is None else run["n_star"]
+            ax.plot(
+                ns,
+                [np.nan if y is None else y for y in ys],
+                color=color,
+                linestyle=GRID_STYLES[run["grid"]],
+                linewidth=2,
+                marker="o",
+                markersize=5,
+                markeredgecolor=SURFACE,
+                markeredgewidth=1,
+                label=f"{run['config']} ({run['grid']}): N* = {n_star}",
+            )
+            nulls = [n for n, y in zip(ns, ys, strict=True) if y is None]
+            if nulls:
+                # One small x offset per run so six runs' markers at one N stay visible;
+                # filled for fine, hollow for coarse (the grid's line style cannot show here).
+                offset = (index - (len(ordered) - 1) / 2) * MARKER_SPREAD
+                fine = run["grid"] == "fine"
+                ax.plot(
+                    [n + offset for n in nulls],
+                    [high] * len(nulls),
+                    linestyle="none",
+                    marker="^",
+                    markersize=7,
+                    color=color,
+                    markerfacecolor=color if fine else SURFACE,
+                    markeredgecolor=color,
+                    markeredgewidth=1.4,
+                    clip_on=False,
+                    gid=NOT_CONTRACTING_GID,
+                )
+        # Padded so the not-contracting markers at the top do not hit the title.
+        ax.set_title(target, color=INK, fontsize=11, loc="left", pad=16)
+        ax.set_xticks(n_values)
+    for ax in axes[1]:
+        ax.set_xlabel("candidate beat count N", color=MUTED)
+    fig.supylabel(
+        "v(N): the rule's estimated bound on the distance to the periodic state\n"
+        "(fraction of peak; an extrapolation, not a measured change)",
+        color=MUTED,
+        fontsize=10,
+    )
+    handles, labels = axes.flat[0].get_legend_handles_labels()
+    handles.append(
+        Line2D([], [], linestyle="none", marker="^", markersize=7, color=MUTED)
+    )
+    labels.append("not contracting: v infinite (filled fine, hollow coarse)")
+    fig.legend(
+        handles,
+        labels,
+        loc="lower center",
+        ncol=3,
+        frameon=False,
+        fontsize=9,
+        labelcolor=INK,
+        handlelength=4.5,
+        bbox_to_anchor=(0.5, 0.045),
+    )
+    fig.text(
+        0.01,
+        0.008,
+        "v(N) = max(T on the first N beats only, E_N on the full run); pass(N) needs "
+        "v(N) <= 1% for all six targets. T = s * rho/(1 - rho), rho = largest of the last "
+        "step ratios plus their rise.\nIt is an extrapolation, not a measured change, and "
+        "v(N) need not decrease with N. Each not-contracting point's reason (which side, "
+        "and why) is in settling_rule_figure_metrics.json.",
+        color=MUTED,
+        fontsize=8,
+        ha="left",
+        va="bottom",
+    )
+    decision = rule.get("decision") or {}
+    decided_by = (
+        f"; first deciding run in manifest order: {decision.get('run')}, beat "
+        f"{decision.get('beat')}, {decision.get('target')}"
+        if decision
+        else ""
+    )
+    fig.suptitle(
+        "What the rule tests: v(N) per candidate beat count against the 1% tolerance"
+        + _status_note(rule.get("status"))
+        + "\n"
+        + _decision_text(decision)
+        + decided_by,
+        color=INK,
+        fontsize=12,
+        x=0.01,
+        ha="left",
+    )
+    fig.tight_layout(rect=(0, 0.13, 1, 0.92))
+    return fig
+
+
+def _beat_colors(beats: Sequence[int]):
+    from matplotlib.colors import LinearSegmentedColormap
+
+    cmap = LinearSegmentedColormap.from_list("beats", list(BEAT_RAMP))
+    lo, hi = min(beats), max(beats)
+    span = max(hi - lo, 1)
+    return cmap, {b: cmap((b - lo) / span) for b in beats}
+
+
+def render_traces(
+    trace: dict[str, Any], curves: Mapping[str, Mapping[str, Any]], grid: str
+):
+    """Draw one grid's trace figure; returns the matplotlib ``Figure``."""
+    import matplotlib.pyplot as plt
+    from matplotlib.cm import ScalarMappable
+    from matplotlib.colors import BoundaryNorm
+
+    targets = trace["targets"]
+    by_config = {
+        run["config"]: name
+        for name, run in trace["runs"].items()
+        if run["grid"] == grid
+    }
+    configs = list(CONFIG_COLORS)
+    ncols = 2 * len(targets)
+    fig, axes = plt.subplots(
+        len(configs),
+        ncols,
+        figsize=(3.6 * ncols, 2.6 * len(configs) + 1.2),
+        sharex=True,
+        squeeze=False,
+        facecolor=SURFACE,
+    )
+    all_beats: set[int] = set()
+    for row, config in enumerate(configs):
+        name = by_config.get(config)
+        for j, target in enumerate(targets):
+            ax_force, ax_step = axes[row][2 * j], axes[row][2 * j + 1]
+            for ax in (ax_force, ax_step):
+                _style_axes(ax)
+            ax_force.set_gid("force")
+            ax_step.set_gid("step")
+            if row == 0:
+                ax_force.set_title(
+                    f"{target}: beats", color=INK, fontsize=10, loc="left"
+                )
+                ax_step.set_title(
+                    f"{target}: change from previous beat / P",
+                    color=INK,
+                    fontsize=10,
+                    loc="left",
+                )
+            if name is None:
+                for ax in (ax_force, ax_step):
+                    ax.text(
+                        0.5,
+                        0.5,
+                        "no run",
+                        transform=ax.transAxes,
+                        ha="center",
+                        color=MUTED,
+                    )
+                continue
+            wave = curves[name][target]
+            beats = sorted(set(wave["beats"]) | set(wave["steps"]))
+            all_beats.update(beats)
+            _, colors = _beat_colors(range(2, wave["b_last"] + 1))
+            for b, (phase, values) in sorted(wave["beats"].items()):
+                ax_force.plot(
+                    phase, values, color=colors[b], linewidth=1.1, gid=f"beat-{b}"
+                )
+            for b, (phase, values) in sorted(wave["steps"].items()):
+                ax_step.plot(
+                    phase, values, color=colors[b], linewidth=1.1, gid=f"beat-{b}"
+                )
+        axes[row][0].set_ylabel(config, color=INK, fontsize=10)
+    for ax in axes[-1]:
+        ax.set_xlabel("phase", color=MUTED)
+    if all_beats:
+        beats = sorted(b for b in all_beats if b >= 2)
+        cmap, _ = _beat_colors(beats)
+        bounds = [b - 0.5 for b in beats] + [beats[-1] + 0.5]
+        norm = BoundaryNorm(bounds, cmap.N)
+        bar = fig.colorbar(
+            ScalarMappable(norm=norm, cmap=cmap),
+            ax=axes.ravel().tolist(),
+            ticks=beats,
+            fraction=0.025,
+            pad=0.02,
+        )
+        bar.set_label("beat", color=MUTED)
+    fig.text(
+        0.01,
+        0.01,
+        "Beat 1, the start-up transient (peaks up to 50 times the settled peak), is left out. "
+        "Shrinking curves of one shape are a drift that is settling; curves that do not shrink "
+        "are beat-to-beat variation.",
+        color=MUTED,
+        fontsize=8,
+        ha="left",
+        va="bottom",
+    )
+    fig.suptitle(
+        f"Force traces per beat, {grid} grid" + _status_note(trace.get("status")),
+        color=INK,
+        fontsize=12,
+        x=0.01,
+        ha="left",
+    )
     return fig
