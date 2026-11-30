@@ -159,7 +159,7 @@
 - [x] 5.5 `docs/CHANGELOG.md` Unreleased: add an entry (no values; closes #199).
 - [x] 5.6 `docs/force_surrogate/roadmap.md` change table: add row 20 in row 19's style. Link to the
   README subsection rather than repeating the arguments.
-- [ ] 5.7 After the PR opens, comment on #199 correcting the shape: "5 inputs, 3 × 64" is `mlp_h1`
+- [x] 5.7 After the PR opens, comment on #199 correcting the shape: "5 inputs, 3 × 64" is `mlp_h1`
   only.
 
 ## 6. Verify
