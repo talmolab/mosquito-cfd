@@ -633,7 +633,10 @@ It SHALL write into `--out-dir`:
   relative to the repository when inside it, the git commit, branch and dirty flag, the hardware block, the seeds,
   the device, the entries and epochs, `mlp_hyperparameters` (for each MLP entry that ran, its
   `hidden`, `num_layers`, `lr` and `phase_harmonics`, the values passed to `fit_seed`; an empty
-  object for a ridge-only run), the `CUBLAS_WORKSPACE_CONFIG` environment value (or `null`),
+  object for a ridge-only run), `mlp_architecture` (the class's dotted path under `class` and the
+  trainer's `MLP_ARCHITECTURE` arguments, shared by every MLP entry; `null` for a ridge-only run,
+  because no model was built, whereas `mlp_hyperparameters` stays an object keyed by entry), the
+  `CUBLAS_WORKSPACE_CONFIG` environment value (or `null`),
   and a `library_versions` block (`numpy`, plus `torch` and `physicsnemo` when installed) in the same
   shape the trainer's `run_metadata.json` uses.
 
@@ -665,7 +668,11 @@ and keeps what was written in a staging directory named in the error, so a finis
 deleted. An `--out-dir` under a path that is not a writable directory is refused up front. Every check that depends only on the data
 (splits, target beat, yardsticks, wrap jumps) SHALL run before the first fit, so a bad corpus is
 refused before any GPU time is spent. The committed copy SHALL live in `examples/prelim_sweep_fine/bench/` and
-SHALL be produced from a clean tree whose commit is on `main`.
+SHALL be produced from a clean tree whose commit is on `main`. A committed bench `run_metadata.json`
+without `mlp_architecture` (written before the field existed) SHALL be read as the
+`nvidia-physicsnemo` 2.1.1 defaults, and only when its `library_versions.physicsnemo` is `"2.1.1"` and
+its `git` block names the clean commit that trained it; it SHALL NOT be rewritten. A present `mlp_architecture` in a committed record SHALL equal
+`{"class": "physicsnemo.models.mlp.FullyConnected", **MLP_ARCHITECTURE}` exactly.
 
 #### Scenario: Summary carries scope and provenance
 
@@ -680,6 +687,27 @@ SHALL be produced from a clean tree whose commit is on `main`.
 - **Then** `mlp_hyperparameters` has exactly the keys `mlp_h1`, `mlp_h3`, `mlp_w256d5` and `mlp_w256d5_h3`, each with `hidden`, `num_layers`, `lr` and `phase_harmonics` equal to the values the recorded `fit_seed` calls received for that entry
 - **And** for a run with `--entries mlp_h1,ridge_fixed` it has only the key `mlp_h1`
 - **And** for `--entries ridge,ridge_fixed` the key is present and its value is an empty object
+
+#### Scenario: The metadata records the MLP class and pinned arguments
+
+- **Given** a completed bench run with every entry, one with `--entries mlp_h1,ridge_fixed`, and one with `--entries ridge,ridge_fixed` (CPU tier, `fit_seed` and `predict_frame` recorded)
+- **When** `run_metadata.json` is read back from disk
+- **Then** in the first two `mlp_architecture` equals `{"class": "physicsnemo.models.mlp.FullyConnected", **MLP_ARCHITECTURE}` and in the third it is `null`
+- **And** `mlp_hyperparameters` is unchanged by this field: each entry still has exactly the keys `hidden`, `num_layers`, `lr` and `phase_harmonics`
+
+#### Scenario: The committed bench record without the field is read as the 2.1.1 defaults
+
+- **Given** the committed `examples/prelim_sweep_fine/bench/run_metadata.json`, which has no `mlp_architecture`
+- **When** the committed-bench metadata check runs
+- **Then** it passes because `library_versions.physicsnemo` is `"2.1.1"` and it was trained at a known clean pre-pin commit
+- **And** a parametrized test over in-memory copies, after first checking the undoctored copy passes, fails with `AssertionError` on each of: `physicsnemo` set to `"2.2.0"`; `physicsnemo` removed; `library_versions` removed; `library_versions` a list; `git.commit` set to a commit after the pin; `git.dirty` true; `git.dirty` removed; an `mlp_architecture` with `activation_fn` changed; an `mlp_architecture` missing `weight_fact`; `mlp_architecture: null`
+- **And** the bench guard's own defect list fails a copy whose `physicsnemo` is changed after its `mlp_architecture` is removed, so the defect still bites on a bench record that carries the field
+
+#### Scenario: Committed MLP parameter counts match the recorded shapes (CPU tier)
+
+- **Given** the committed `bench/results.parquet` and `MLP_ENTRIES`
+- **When** each MLP entry's `n_params` values are read
+- **Then** every value equals the closed-form `FullyConnected` count for that entry, `(n_in·h + h) + (L − 1)(h² + h) + (6h + 6)` with `n_in = 3 + 2H`, `h = hidden` and `L = num_layers`, so the committed bench's shapes are checked from its own output and not only from the code's table
 
 #### Scenario: The scope names all three limits
 
