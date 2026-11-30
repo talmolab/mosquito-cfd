@@ -1,0 +1,993 @@
+{
+  "decision": {
+    "action": "stop",
+    "beat": 8,
+    "n_star": null,
+    "reason": "coarse_s35_f085_p30: no settled beat (worst at beat 8, CF_z)",
+    "run": "coarse_s35_f085_p30",
+    "target": "CF_z"
+  },
+  "omitted": [],
+  "runs": {
+    "coarse_s35_f085_p30": {
+      "config": "s35_f085_p30",
+      "grid": "coarse",
+      "n_star": null,
+      "values": {
+        "CF_mx": {
+          "5": {
+            "e_n": 0.02720985319184391,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "6": {
+            "e_n": 0.019556009112179692,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.01420409642600592,
+            "reason": null,
+            "t_trunc": 0.022860533227547532,
+            "v": 0.022860533227547532
+          },
+          "8": {
+            "e_n": 0.010734011627641125,
+            "reason": null,
+            "t_trunc": 0.010734011627641125,
+            "v": 0.010734011627641125
+          }
+        },
+        "CF_my": {
+          "5": {
+            "e_n": 0.02117194448365591,
+            "reason": null,
+            "t_trunc": 0.06286873643836959,
+            "v": 0.06286873643836959
+          },
+          "6": {
+            "e_n": 0.014982835772006178,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.010618722023673623,
+            "reason": null,
+            "t_trunc": 0.01819860723346769,
+            "v": 0.01819860723346769
+          },
+          "8": {
+            "e_n": 0.007788310953337135,
+            "reason": null,
+            "t_trunc": 0.007788310953337135,
+            "v": 0.007788310953337135
+          }
+        },
+        "CF_mz": {
+          "5": {
+            "e_n": 0.005065674323536404,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "6": {
+            "e_n": 0.0039049905681352035,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.003030777068861718,
+            "reason": null,
+            "t_trunc": 0.005759207105020913,
+            "v": 0.005759207105020913
+          },
+          "8": {
+            "e_n": 0.002409682919976668,
+            "reason": null,
+            "t_trunc": 0.002409682919976668,
+            "v": 0.002409682919976668
+          }
+        },
+        "CF_x": {
+          "5": {
+            "e_n": 0.004669066327958545,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "6": {
+            "e_n": 0.003461368781019709,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.002587405519761869,
+            "reason": null,
+            "t_trunc": 0.00292515187457041,
+            "v": 0.00292515187457041
+          },
+          "8": {
+            "e_n": 0.001991877163861541,
+            "reason": null,
+            "t_trunc": 0.001991877163861541,
+            "v": 0.001991877163861541
+          }
+        },
+        "CF_y": {
+          "5": {
+            "e_n": 0.00696554448659538,
+            "reason": null,
+            "t_trunc": 0.0019970265575279017,
+            "v": 0.00696554448659538
+          },
+          "6": {
+            "e_n": 0.00592344648228158,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.005047355578750775,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "8": {
+            "e_n": 0.004347254701927185,
+            "reason": null,
+            "t_trunc": 0.004347254701927185,
+            "v": 0.004347254701927185
+          }
+        },
+        "CF_z": {
+          "5": {
+            "e_n": 0.0311989863996733,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "6": {
+            "e_n": 0.021569478850626544,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.014995866736282615,
+            "reason": null,
+            "t_trunc": 0.01697802768320834,
+            "v": 0.01697802768320834
+          },
+          "8": {
+            "e_n": 0.010826463399428441,
+            "reason": null,
+            "t_trunc": 0.010826463399428441,
+            "v": 0.010826463399428441
+          }
+        }
+      }
+    },
+    "coarse_s45_f100_p30": {
+      "config": "s45_f100_p30",
+      "grid": "coarse",
+      "n_star": 7,
+      "values": {
+        "CF_mx": {
+          "5": {
+            "e_n": 0.011445608997459592,
+            "reason": null,
+            "t_trunc": 0.019080491200282827,
+            "v": 0.019080491200282827
+          },
+          "6": {
+            "e_n": 0.006514245739796589,
+            "reason": null,
+            "t_trunc": 0.010480351383525988,
+            "v": 0.010480351383525988
+          },
+          "7": {
+            "e_n": 0.003808685724860836,
+            "reason": null,
+            "t_trunc": 0.005798057309034625,
+            "v": 0.005798057309034625
+          },
+          "8": {
+            "e_n": 0.0022206767566122295,
+            "reason": null,
+            "t_trunc": 0.0022206767566122295,
+            "v": 0.0022206767566122295
+          }
+        },
+        "CF_my": {
+          "5": {
+            "e_n": 0.009760450305329495,
+            "reason": null,
+            "t_trunc": 0.027778450229118633,
+            "v": 0.027778450229118633
+          },
+          "6": {
+            "e_n": 0.005037061320714256,
+            "reason": null,
+            "t_trunc": 0.012450096256449333,
+            "v": 0.012450096256449333
+          },
+          "7": {
+            "e_n": 0.0028247903638080993,
+            "reason": null,
+            "t_trunc": 0.004045419963715974,
+            "v": 0.004045419963715974
+          },
+          "8": {
+            "e_n": 0.0016249814750521378,
+            "reason": null,
+            "t_trunc": 0.0016249814750521378,
+            "v": 0.0016249814750521378
+          }
+        },
+        "CF_mz": {
+          "5": {
+            "e_n": 0.0024718676269612,
+            "reason": null,
+            "t_trunc": 0.006749282777201418,
+            "v": 0.006749282777201418
+          },
+          "6": {
+            "e_n": 0.0014506676652190373,
+            "reason": null,
+            "t_trunc": 0.003434073539226369,
+            "v": 0.003434073539226369
+          },
+          "7": {
+            "e_n": 0.0008846759864475559,
+            "reason": null,
+            "t_trunc": 0.0007866487074945442,
+            "v": 0.0008846759864475559
+          },
+          "8": {
+            "e_n": 0.0005448380650099919,
+            "reason": null,
+            "t_trunc": 0.0005448380650099919,
+            "v": 0.0005448380650099919
+          }
+        },
+        "CF_x": {
+          "5": {
+            "e_n": 0.002239621413605088,
+            "reason": null,
+            "t_trunc": 0.008719357770615796,
+            "v": 0.008719357770615796
+          },
+          "6": {
+            "e_n": 0.001286735482618852,
+            "reason": null,
+            "t_trunc": 0.003833869461318504,
+            "v": 0.003833869461318504
+          },
+          "7": {
+            "e_n": 0.000754157678682899,
+            "reason": null,
+            "t_trunc": 0.0008637900073141836,
+            "v": 0.0008637900073141836
+          },
+          "8": {
+            "e_n": 0.00044119526428792506,
+            "reason": null,
+            "t_trunc": 0.00044119526428792506,
+            "v": 0.00044119526428792506
+          }
+        },
+        "CF_y": {
+          "5": {
+            "e_n": 0.002156480990467233,
+            "reason": null,
+            "t_trunc": 0.002514032359838154,
+            "v": 0.002514032359838154
+          },
+          "6": {
+            "e_n": 0.0011722256397826004,
+            "reason": null,
+            "t_trunc": 0.0023647997262562963,
+            "v": 0.0023647997262562963
+          },
+          "7": {
+            "e_n": 0.0006349715244606253,
+            "reason": null,
+            "t_trunc": 0.0008423250118742806,
+            "v": 0.0008423250118742806
+          },
+          "8": {
+            "e_n": 0.0003446449239916042,
+            "reason": null,
+            "t_trunc": 0.0003446449239916042,
+            "v": 0.0003446449239916042
+          }
+        },
+        "CF_z": {
+          "5": {
+            "e_n": 0.01384128190978691,
+            "reason": null,
+            "t_trunc": 0.02136010077594812,
+            "v": 0.02136010077594812
+          },
+          "6": {
+            "e_n": 0.007586611593405701,
+            "reason": null,
+            "t_trunc": 0.011679326217088054,
+            "v": 0.011679326217088054
+          },
+          "7": {
+            "e_n": 0.0041982749222725345,
+            "reason": null,
+            "t_trunc": 0.006377651406602867,
+            "v": 0.006377651406602867
+          },
+          "8": {
+            "e_n": 0.002441671129815606,
+            "reason": null,
+            "t_trunc": 0.002441671129815606,
+            "v": 0.002441671129815606
+          }
+        }
+      }
+    },
+    "coarse_s55_f115_p30": {
+      "config": "s55_f115_p30",
+      "grid": "coarse",
+      "n_star": null,
+      "values": {
+        "CF_mx": {
+          "5": {
+            "e_n": 0.14913355309491372,
+            "reason": null,
+            "t_trunc": 0.008606934455806408,
+            "v": 0.14913355309491372
+          },
+          "6": {
+            "e_n": 0.14446537310117707,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.13995398771185152,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "8": {
+            "e_n": 0.1360676523568488,
+            "reason": null,
+            "t_trunc": 0.1360676523568488,
+            "v": 0.1360676523568488
+          }
+        },
+        "CF_my": {
+          "5": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.00876138338206701,
+            "v": null
+          },
+          "6": {
+            "e_n": null,
+            "reason": "not contracting (both; cut run: rho >= 1; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": null,
+            "reason": "not contracting (both; cut run: rho >= 1; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "8": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          }
+        },
+        "CF_mz": {
+          "5": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.0006407414830832554,
+            "v": null
+          },
+          "6": {
+            "e_n": null,
+            "reason": "not contracting (both; cut run: rho >= 1; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": null,
+            "reason": "not contracting (both; cut run: rho >= 1; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "8": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          }
+        },
+        "CF_x": {
+          "5": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.0008923046208029971,
+            "v": null
+          },
+          "6": {
+            "e_n": null,
+            "reason": "not contracting (both; cut run: rho >= 1; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": null,
+            "reason": "not contracting (both; cut run: rho >= 1; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "8": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          }
+        },
+        "CF_y": {
+          "5": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.0017700312208856915,
+            "v": null
+          },
+          "6": {
+            "e_n": null,
+            "reason": "not contracting (both; cut run: rho >= 1; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": null,
+            "reason": "not contracting (both; cut run: rho >= 1; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "8": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          }
+        },
+        "CF_z": {
+          "5": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.01362061072883927,
+            "v": null
+          },
+          "6": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.01116672752461498,
+            "v": null
+          },
+          "7": {
+            "e_n": null,
+            "reason": "not contracting (both; cut run: rho >= 1; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "8": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          }
+        }
+      }
+    },
+    "fine_s35_f085_p30": {
+      "config": "s35_f085_p30",
+      "grid": "fine",
+      "n_star": null,
+      "values": {
+        "CF_mx": {
+          "5": {
+            "e_n": 0.02228119147755661,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "6": {
+            "e_n": 0.017291159198115223,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.013669553843481622,
+            "reason": null,
+            "t_trunc": 0.06433822775815419,
+            "v": 0.06433822775815419
+          },
+          "8": {
+            "e_n": 0.011307148153070887,
+            "reason": null,
+            "t_trunc": 0.011307148153070887,
+            "v": 0.011307148153070887
+          }
+        },
+        "CF_my": {
+          "5": {
+            "e_n": 0.019531205869470908,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "6": {
+            "e_n": 0.014712754669261023,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.011180229561620438,
+            "reason": null,
+            "t_trunc": 0.017229642638950642,
+            "v": 0.017229642638950642
+          },
+          "8": {
+            "e_n": 0.008879363157990249,
+            "reason": null,
+            "t_trunc": 0.008879363157990249,
+            "v": 0.008879363157990249
+          }
+        },
+        "CF_mz": {
+          "5": {
+            "e_n": 0.008240120848789988,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "6": {
+            "e_n": 0.00677062551417869,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.005660270732940354,
+            "reason": null,
+            "t_trunc": 0.16774788950032246,
+            "v": 0.16774788950032246
+          },
+          "8": {
+            "e_n": 0.0048922395625275936,
+            "reason": null,
+            "t_trunc": 0.0048922395625275936,
+            "v": 0.0048922395625275936
+          }
+        },
+        "CF_x": {
+          "5": {
+            "e_n": 0.0064082716646618725,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "6": {
+            "e_n": 0.0049370960205964345,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.003862124823621325,
+            "reason": null,
+            "t_trunc": 0.008176640666807395,
+            "v": 0.008176640666807395
+          },
+          "8": {
+            "e_n": 0.003141753057525207,
+            "reason": null,
+            "t_trunc": 0.003141753057525207,
+            "v": 0.003141753057525207
+          }
+        },
+        "CF_y": {
+          "5": {
+            "e_n": 0.010439669494682668,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "6": {
+            "e_n": 0.00868155429656656,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.007339063498376064,
+            "reason": null,
+            "t_trunc": 0.010117774291519608,
+            "v": 0.010117774291519608
+          },
+          "8": {
+            "e_n": 0.006377471218303838,
+            "reason": null,
+            "t_trunc": 0.006377471218303838,
+            "v": 0.006377471218303838
+          }
+        },
+        "CF_z": {
+          "5": {
+            "e_n": 0.024227834175467217,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "6": {
+            "e_n": 0.017567726093328816,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.012862061330501523,
+            "reason": null,
+            "t_trunc": 0.01579535038140309,
+            "v": 0.01579535038140309
+          },
+          "8": {
+            "e_n": 0.009833870380163317,
+            "reason": null,
+            "t_trunc": 0.009833870380163317,
+            "v": 0.009833870380163317
+          }
+        }
+      }
+    },
+    "fine_s45_f100_p30": {
+      "config": "s45_f100_p30",
+      "grid": "fine",
+      "n_star": 8,
+      "values": {
+        "CF_mx": {
+          "5": {
+            "e_n": 0.010767351331916458,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "6": {
+            "e_n": 0.006615520570843464,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.004287220714655513,
+            "reason": null,
+            "t_trunc": 0.051967894247170854,
+            "v": 0.051967894247170854
+          },
+          "8": {
+            "e_n": 0.0028401484471486777,
+            "reason": null,
+            "t_trunc": 0.0028401484471486777,
+            "v": 0.0028401484471486777
+          }
+        },
+        "CF_my": {
+          "5": {
+            "e_n": 0.008405148690399655,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "6": {
+            "e_n": 0.004938523151081431,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.0031070196044468814,
+            "reason": null,
+            "t_trunc": 0.00797011340879031,
+            "v": 0.00797011340879031
+          },
+          "8": {
+            "e_n": 0.00201173940329229,
+            "reason": null,
+            "t_trunc": 0.00201173940329229,
+            "v": 0.00201173940329229
+          }
+        },
+        "CF_mz": {
+          "5": {
+            "e_n": 0.004641670245764663,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "6": {
+            "e_n": 0.002917427098501645,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.0019244050507105839,
+            "reason": null,
+            "t_trunc": 0.015557938630434249,
+            "v": 0.015557938630434249
+          },
+          "8": {
+            "e_n": 0.0013284721564803923,
+            "reason": null,
+            "t_trunc": 0.0013284721564803923,
+            "v": 0.0013284721564803923
+          }
+        },
+        "CF_x": {
+          "5": {
+            "e_n": 0.0035598502212683086,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "6": {
+            "e_n": 0.0021329801269189225,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.00136087770323384,
+            "reason": null,
+            "t_trunc": 0.00599270758776348,
+            "v": 0.00599270758776348
+          },
+          "8": {
+            "e_n": 0.0008936344179843564,
+            "reason": null,
+            "t_trunc": 0.0008936344179843564,
+            "v": 0.0008936344179843564
+          }
+        },
+        "CF_y": {
+          "5": {
+            "e_n": 0.0047341234262297666,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "6": {
+            "e_n": 0.002888889799615515,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.001799776998550117,
+            "reason": null,
+            "t_trunc": 0.005511375291558167,
+            "v": 0.005511375291558167
+          },
+          "8": {
+            "e_n": 0.0011656905520075625,
+            "reason": null,
+            "t_trunc": 0.0011656905520075625,
+            "v": 0.0011656905520075625
+          }
+        },
+        "CF_z": {
+          "5": {
+            "e_n": 0.010416292402189718,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "6": {
+            "e_n": 0.006059483180484434,
+            "reason": null,
+            "t_trunc": 0.06318672881435157,
+            "v": 0.06318672881435157
+          },
+          "7": {
+            "e_n": 0.0037826263063236104,
+            "reason": null,
+            "t_trunc": 0.010826196313376802,
+            "v": 0.010826196313376802
+          },
+          "8": {
+            "e_n": 0.002371715473917457,
+            "reason": null,
+            "t_trunc": 0.002371715473917457,
+            "v": 0.002371715473917457
+          }
+        }
+      }
+    },
+    "fine_s55_f115_p30": {
+      "config": "s55_f115_p30",
+      "grid": "fine",
+      "n_star": null,
+      "values": {
+        "CF_mx": {
+          "5": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.052096646650314396,
+            "v": null
+          },
+          "6": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.0077171824830563965,
+            "v": null
+          },
+          "7": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.005289191242769775,
+            "v": null
+          },
+          "8": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          }
+        },
+        "CF_my": {
+          "5": {
+            "e_n": 0.02531471224041499,
+            "reason": null,
+            "t_trunc": 0.0275783313606204,
+            "v": 0.0275783313606204
+          },
+          "6": {
+            "e_n": 0.021065866503749548,
+            "reason": "not contracting (cut run; cut run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "7": {
+            "e_n": 0.01760696655050634,
+            "reason": null,
+            "t_trunc": 0.5858851681052206,
+            "v": 0.5858851681052206
+          },
+          "8": {
+            "e_n": 0.015033661807314132,
+            "reason": null,
+            "t_trunc": 0.015033661807314132,
+            "v": 0.015033661807314132
+          }
+        },
+        "CF_mz": {
+          "5": {
+            "e_n": null,
+            "reason": "not contracting (both; cut run: rho >= 1; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          },
+          "6": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.002963500301579712,
+            "v": null
+          },
+          "7": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.0016029610651212937,
+            "v": null
+          },
+          "8": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          }
+        },
+        "CF_x": {
+          "5": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.01276582942494001,
+            "v": null
+          },
+          "6": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.0014054055942526965,
+            "v": null
+          },
+          "7": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.0021060389065685864,
+            "v": null
+          },
+          "8": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          }
+        },
+        "CF_y": {
+          "5": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.004269965146298642,
+            "v": null
+          },
+          "6": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.001535759168763407,
+            "v": null
+          },
+          "7": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.0006875397627153778,
+            "v": null
+          },
+          "8": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          }
+        },
+        "CF_z": {
+          "5": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.010754228799844529,
+            "v": null
+          },
+          "6": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.0043264158084994715,
+            "v": null
+          },
+          "7": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": 0.006622829072542064,
+            "v": null
+          },
+          "8": {
+            "e_n": null,
+            "reason": "not contracting (full run; full run: rho >= 1)",
+            "t_trunc": null,
+            "v": null
+          }
+        }
+      }
+    }
+  },
+  "status": "complete",
+  "tolerance": 0.01
+}

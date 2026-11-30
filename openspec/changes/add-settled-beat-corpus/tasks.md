@@ -157,7 +157,8 @@ Rules:
   `scripts/make_settling_figure.py`: step change per beat on a log axis, one panel per target, six
   runs, with the tolerance line (the per-run, per-coefficient noise floors are in the metrics
   sidecar, not drawn: 36 lines would hide the data), following the project's figure-sidecar
-  convention.
+  convention. Task 13.0 later dropped the tolerance line from this figure, because it invited
+  comparing steps with the tolerance; the tested value has its own figure.
 - [x] 5.5 Finish `examples/settling_check/README.md`: commands, file map, controls per run, the
   data location on the share. It links to `PREREGISTRATION.md` without restating it.
 
@@ -318,9 +319,125 @@ ones) in the same commit as its code.
 - [ ] 12.5 `/review-pr`, re-review of fix commits, `/pre-merge-check`. Then **HUMAN GATE before
   pushing**; the merge waits for 13.2.
 
-## PR 3 — Stage 1 results, decision, corpus decks (branch `add-settled-beat-corpus-results`)
+## PR 3 — Stage 1 results, decision, corpus decks (branch `settling-check-results`)
 
-- [ ] 13.1 Commit the Stage 1 datasets, `records/`, `settling_report.json`, the figure and
+- [ ] 13.0 Settling figures that show what the rule tests (added 2026-11-30, after the step
+  figure's 1% line was read as the test). Requirements "The settling figure driver cross-checks
+  the report before writing", "The rule figure plots the value the rule compares with the
+  tolerance", "The trace figures show each beat and each beat-to-beat change" and "The step figure
+  does not compare steps with the tolerance". Reported only; the gated files are not touched.
+  Tests and implementation land in one commit (rule above); the tests are first seen to fail.
+  - [x] 13.0.1 Tests first (`tests/test_settling_figure.py`). A module-scoped fixture writes a
+    settling directory (manifest and both grids' `dataset.parquet`, the three real configuration
+    names, no records) and calls `build_settling_report(dir, repo_root=REPO, ...)`. Its runs:
+    - f* = 0.85 runs whose last row is a clamped step with a spike of +10 in every `CF_*`, one with
+      a trailing incomplete beat;
+    - a run with a rising step ratio (assert on the fixture: `T_trunc(N) > 1.1 · E_N` for some
+      `(N, target)`, and some case with `E_N > T_trunc(N)`);
+    - a run whose perturbation grows linearly with the beat (constant steps; assert on the fixture:
+      `contracting is False`, `rho >= 1`, steps above `2ν`);
+    - a run whose full run contracts but whose cut at `N = 5` has `ρ ≥ 1`;
+    - a run whose ratio beats are all skipped as noise (AT_FLOOR);
+    - a 6-beat run (`v(5)`, `v(6)` only, no KeyError).
+
+    Tests, one or more per scenario of the four requirements:
+    - rule metrics: `v(N) = max(T_trunc(N), E_N)` to `rel = 1e-12` against `settling_metrics` on
+      the cut and full frames; `T_trunc(6)` of the f085 run against the cut frame, not the full
+      run's steps; `null` exactly when either side is not contracting, with the side and cause in
+      `reason`; keys follow the report's `passes`;
+    - cross-checks: `passes[7]` flipped true→false and false→true, `estimate` finite→`null`,
+      `null`→finite, and a changed `steps[b]` or `steps_max_abs[b]` each make the driver exit
+      non-zero naming the run and the `N` or beat, with none of the 4 PNGs or 8 sidecars written;
+      the unmodified fixture (with non-contracting runs) exits 0;
+    - trace metrics: RMS and max-abs equal `steps[b]` and `steps_max_abs[b]` to `rel = 1e-12` on
+      the clamped-spike run; beats `3 .. B` only, no beat after `B`; the phase-alignment known
+      answer at `φ = 0.25`;
+    - rendering: the step figure has no Line2D or collection at `SETTLED_TOLERANCE`, and its title
+      names the rule's inputs and `settling_rule_figure.png`; the rule figure has a tolerance
+      line in every panel, one `gid = "not-contracting"` point per `null` at the panel top, an
+      ordinary point for the AT_FLOOR run, and a title with the action, run, beat and target of a
+      `stop` decision; the trace figure has `B − 1` force lines and `B − 2` step lines per panel,
+      ordered light to dark, and a colour bar;
+    - driver: `--settling-dir` (rewriting the `--report` test); 4 PNGs and 8 sidecars; each
+      metadata file hashes its own PNG, the report, the manifest, each parquet and the three
+      renderers; `--trace-targets CF_x` changes the panels and sidecar keys; `CF_q` exits
+      non-zero naming the valid targets and writes nothing; a `data_missing` run is listed under
+      `omitted`.
+
+    Mutation-check each guard (PYTHONDONTWRITEBYTECODE=1, restore from saved bytes): `E_N` check
+    removed; `passes` check one-sided; RMS or max-abs check removed; `drop_clamped_rows` skipped
+    in the traces; a write before the checks; `max` changed to `min` or to one side.
+  - [x] 13.0.2 Implement `rule_metrics`, `trace_metrics`, `render_rule` and `render_traces` in
+    `force_surrogate/settling_figure.py`; retitle the step figure and drop its tolerance line;
+    change the driver to `--settling-dir` and `--trace-targets` (keeping `--git-commit` and
+    `--timestamp`). Update both module docstrings to point at the requirements rather than restate
+    them.
+  - [x] 13.0.3 Render from the Stage 1 data: the driver exits 0 on the real report, and every PNG
+    is looked at. Check `git diff --exit-code origin/main --` on the three gated files and that
+    `check_precedence` on `examples/settling_check` is empty. Update the docs that name the figure
+    or its command: `examples/settling_check/README.md` (file map, step 6 command), `design.md`
+    (Stage 1 deliverables), a note on task 5.4 that 13.0 dropped the tolerance line, and
+    `docs/CHANGELOG.md`. Extend `TRACKED` in `tests/test_settling_decks.py` with the new PNGs.
+  - [x] 13.0.4 PR-review fixes (`/review-pr`, 2026-11-30). Tests first: the new tests were seen to
+    fail, and each guard was mutation-checked.
+    - Every copied report field is checked against an `evaluate_run` / `decide_beat_count`
+      recomputation. That covers all targets' steps, noise floors, `N*`, `B`, grid,
+      configuration, constants and the decision. It closes the gap where 4 of 6 step panels,
+      beat 2 and several copied fields were never checked.
+    - Inconsistent inputs raise `ValueError` naming the run, not `KeyError` or `IndexError`.
+    - The bytes hashed are the bytes parsed.
+    - A `null` estimate matches only an infinite value, never NaN, and a missing estimate key
+      fails.
+    - Trace figures: one beat ramp per figure, so lines match the colour bar when `B` differs;
+      a duplicate (grid, configuration) is refused; `P` and the phase unit are defined; the
+      beat-1 factor is measured, not stated.
+    - The figure titles name a non-complete status and any run not drawn. Repeated trace targets
+      are refused.
+    - The driver writes through a staging directory after every render and prints ASCII-safe
+      text. A non-ASCII `--out-dir` on a cp1252 console no longer aborts half-way.
+    - `tests/test_settling_results.py` now checks that the committed figures match the current
+      code and data, checks the `DECISION.md` noise, drift and field tables against the report,
+      and rejects a malformed or duplicate-key decision block.
+    - `DECISION.md` corrections:
+      - `s55_f115_p30` is a coherent shape drift (successive steps correlate at 0.66–0.98), not
+        beat-to-beat variation;
+      - noise is "4.8 times" below `MAX_NOISE`, not five;
+      - field-change and ρ rounding fixed;
+      - E0b provenance (one week earlier, another machine, uncommitted tree);
+      - domain caveat: the 2.5–3 time units is an estimate, and the periodic span and grid
+        resolution are named as alternatives.
+  - [x] 13.0.5 Fixes from the focused re-review of 13.0.4 (tests first, every guard
+    mutation-checked).
+    - The figure driver now works out which runs are missing itself instead of trusting
+      `data_missing`. A run dropped from the report, or one shorter than the manifest declares,
+      must be listed there. Every listed name must be a manifest run. The status must be one the
+      report builder writes, and not `complete` when a run is missing. The decision must then be
+      `null`.
+    - Malformed fields raise a `ValueError` naming the run and the field: a `null` or text number,
+      or a missing key.
+    - Each trace sidecar holds only its own grid's runs.
+    - Metadata files are moved into place last.
+    - The beat-1 factor is shown to one decimal place.
+    - The trace caption's reading matches the rule (a steady or falling shrink factor). It no
+      longer claims to tell drift from variation.
+    - `DECISION.md`:
+      - fine `s55` CF_my contracts (ρ 0.85);
+      - late `s55` steps are 0.1–0.9% of peak, the same size as `s35`'s;
+      - correlation alone does not separate the runs;
+      - the domain caveat names the x outflow, and the periodic neighbour is the next wing's root;
+      - the `s35` factor is 0.6–0.9.
+
+      In the CHANGELOG, the E0b match is stated as bit for bit in all but two values.
+  - [x] 13.0.6 Fixes from the focused re-review of 13.0.5 (tests first, mutation-checked).
+    - The report's `status` must equal the status its own `missing` / `failed` / `precedence` /
+      `data_missing` lists give, in the builder's precedence. A forged `complete` would otherwise
+      hide a "controls incomplete" note in every title.
+    - Text estimates and step values are rejected.
+    - Each trace figure's sidecar and title list only that grid's omitted runs.
+    - The trace caption states how the rule uses step sizes (the last three ratios, ρ, the
+      noise floor) instead of a reading of shapes. The rule never looks at shape, and slowly
+      rising ratios or noise-floor steps can still pass.
+- [x] 13.1 Commit the Stage 1 datasets, `records/`, `settling_report.json`, the figures and
   `DECISION.md`. `DECISION.md` covers:
   - the rule applied and `N*`;
   - the jitter values;
@@ -336,11 +453,15 @@ ones) in the same commit as its code.
   - external reference: the coarse `s45_f100_p30` run's raw forces over beats 1–6 match the E0b
     fixture of the same configuration and image within the C1 comparison tolerance. If the
     comparison fails there, the difference is reported and the user decides.
-- [ ] 13.2 **HUMAN GATE: the user confirms the outcome.**
+- [x] 13.2 **HUMAN GATE: the user confirms the outcome.** Confirmed `stop` on 2026-11-30.
   - On `regenerate` or `regenerate_needs_cost_approval`: confirm `N` and the cost, then merge PR 2.
-  - On `stop`: report, close the PR 2 branch, merge PR 3 and archive (D1).
-- [ ] 13.3 Record the chosen `N` in `proposal.md`, `design.md` and this file. Record any deviation
-  in a `### Why … instead of …?` section and in `deviations.json`.
+  - On `stop`: report, close the PR 2 branch, merge PR 3 and archive (D1). PR 2 was never
+    written, so there is no branch to close.
+- [x] 13.3 Record the chosen `N` in `proposal.md`, `design.md` and this file. Record any deviation
+  in a `### Why … instead of …?` section and in `deviations.json`. Recorded: `stop`, no `N`
+  (proposal "Outcome", design D1). No deviation: no pinned file changed, so there is no
+  `deviations.json`.
+- Not done on `stop`: 13.4, the cluster runs (14.x), PR 2 (8.x–12.x) and PR 4 (15.x).
 - [ ] 13.4 Generate `examples/settled_sweep` and `examples/settled_sweep_fine` with `N`, 20 frames
   and 1 checkpoint per beat. Commit:
   - the decks, the manifests and the fine `cluster_sizing.json`;

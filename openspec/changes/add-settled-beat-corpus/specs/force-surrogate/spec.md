@@ -365,3 +365,196 @@ change and the mean-lift drift SHALL be reported and SHALL NOT enter the decisio
 - **Given** two velocity arrays differing everywhere by `0.12 · u_ref` in one component
 - **When** the field change is computed
 - **Then** the median is `0.12` to `rel = 1e-12` and the fraction above 0.1 is 1
+
+### Requirement: The settling figure driver cross-checks the report before writing
+
+The settling figure driver SHALL check every plotted number against the report before it writes
+any file. `scripts/make_settling_figure.py --settling-dir <dir> --out-dir <out> --git-commit <sha>
+--timestamp <iso>` SHALL read `settling_report.json`, `settling_manifest.json` and each
+`<grid>/dataset.parquet` from `<dir>`. It SHALL write four figures, `settling_figure.png`,
+`settling_rule_figure.png`, `settling_traces_coarse.png` and `settling_traces_fine.png`, each with
+a `<stem>_metrics.json` sidecar (every plotted number, the figure's table view) and a
+`<stem>_run_metadata.json` sidecar. The metadata SHALL record the SHA-256 of the report, the
+manifest and each parquet it read, of the renderers (`scripts/make_settling_figure.py`,
+`src/mosquito_cfd/force_surrogate/settling_figure.py` and `settling.py`), the caller's git commit
+and timestamp, and that figure's own PNG. Sidecars SHALL be written with `allow_nan=False`.
+
+The figures are reported only and SHALL NOT enter the decision. The hash-pinned files of the
+pre-registration requirement SHALL NOT change; the figures call `settling.py` as committed,
+including its private `_split_beats` and `_dist` (their bytes are pinned by the run records).
+
+Besides the per-figure checks below, the driver SHALL check every report field a figure copies.
+It SHALL recompute each run with `evaluate_run` and the decision with `decide_beat_count`, exactly
+as `build_settling_report` does, and compare:
+- per run: grid and configuration (against the manifest), `b_last`, `N*_run`, and every target's
+  `steps`, `steps_max_abs` and noise floor at every beat;
+- the pre-registered constants (each a number);
+- the missing runs:
+  - a run is missing when the report's `data_missing` lists it as `<name>: <cause>`;
+  - a manifest run absent from the report's runs, or with fewer complete beats than the
+    manifest declares, SHALL be listed there;
+  - every listed name SHALL be a manifest run;
+- the status, which SHALL equal the one `build_settling_report` derives from the report's own
+  `missing`, `failed`, `precedence` and `data_missing` lists, in its order of precedence;
+- the decision, which is `null` when a run is missing.
+
+A report run absent from the manifest, a manifest entry without `stop_time`, and a configuration
+with no dataset rows SHALL each raise `ValueError` naming the run.
+
+Every cross-check SHALL run before any file is written. A failed check SHALL raise `ValueError`
+naming the run and the beat or `N` (or the constant or the decision), the driver SHALL exit
+non-zero, and no figure or sidecar SHALL be written. The files SHALL be written only after every
+figure is rendered, through a staging directory in `--out-dir`, so a failure cannot leave a
+half-written file. An unknown `--trace-targets` name SHALL fail the same way, naming the
+valid targets. A manifest run absent from the report's `runs` (a `data_missing` run) is not drawn
+and is listed under `omitted` in every metrics sidecar. A report whose `status` is not `complete`
+is drawn, and every title states the status.
+
+#### Scenario: A report that disagrees with the data stops the driver
+
+- **Given** a report whose `passes[7]` for one run was flipped, in either direction, after it was
+  built
+- **When** the driver runs into an empty output directory
+- **Then** it exits non-zero with a message naming the run and `N = 7`
+- **And** none of the four PNGs or eight sidecars exists
+
+#### Scenario: A copied report field that disagrees with the data stops the driver
+
+- **Given** a report in which one of these was changed after it was built: a step of a target
+  not drawn in the traces, a beat-2 step, a noise floor, `N*_run`, `b_last`, the grid, the
+  configuration, a constant, or the decision
+- **When** the driver runs
+- **Then** it raises `ValueError` naming the run and the field (or the constant, or the decision),
+  and writes nothing
+
+#### Scenario: Each metadata file hashes its own figure and every input
+
+- **Given** a settling directory and a successful driver run
+- **When** each `_run_metadata.json` is read
+- **Then** its PNG hash equals that PNG's SHA-256, and its input hashes equal the SHA-256 of the
+  report, the manifest and each parquet
+
+#### Scenario: An unknown trace target is refused
+
+- **Given** `--trace-targets CF_q`
+- **When** the driver runs
+- **Then** it exits non-zero naming `CF_q` and the six valid targets, and writes nothing
+
+### Requirement: The rule figure plots the value the rule compares with the tolerance
+
+`settling_rule_figure.png` SHALL plot, for each run, target and candidate `N` in the report's
+`passes` keys (`MIN_BEATS .. B`), `v(N)`, the larger of the two quantities that clauses (a)
+and (b) of the decision rule bound: `T_trunc(N)`, the tail bound of the run cut at its first `N`
+beats exactly as `evaluate_run` cuts it, and the full run's `E_N`. `v(N)` is infinite exactly
+when either side is not contracting, so `pass(N)` holds exactly when `v(N) ≤ SETTLED_TOLERANCE`
+for every target.
+
+- **Cross-checks.** For every run and `N`, a recomputed `E_N` SHALL equal the report's
+  `estimate[N]`: a `null` estimate matches only a non-finite `E_N`, and a finite one matches to
+  `rel = 1e-12`. `v(N) ≤ SETTLED_TOLERANCE` for every target SHALL hold exactly when the report's
+  `passes[N]` is true.
+- **Drawing.** One panel per target, `N` on the x axis, a log y axis and a horizontal line at
+  `SETTLED_TOLERANCE`. An infinite `v(N)` SHALL be drawn as a marker artist with
+  `gid = "not-contracting"` at the top of the panel. In the sidecar it is `null`, with a `reason`
+  naming the side (`cut run`, `full run` or `both`) and the cause (`rho >= 1`, or `growth from the
+  noise floor` when a step rises from below `ν` to above `2ν`).
+- **Wording.** The y label SHALL call `v(N)` the rule's estimated bound, not a measured change. The
+  caption SHALL say that `ρ` is the largest step ratio plus the rise of the ratios, that
+  `T_trunc(N)` uses only the first `N` beats, and that `v(N)` need not decrease with `N`.
+- **Title.** The title SHALL state the action and `N*`, and the run, beat and target the decision
+  names, called the first deciding run in manifest order. Each run's legend entry SHALL state its
+  `N*_run`, or `none`.
+
+#### Scenario: The plotted value is the larger of the two bounds
+
+- **Given** a synthetic report in which one run has a rising step ratio, so that
+  `T_trunc(N) > 1.1 · E_N` for some `N` and target, and another case where `E_N > T_trunc(N)`
+- **When** the rule metrics are computed
+- **Then** each `v(N)` equals `max(T_trunc(N), E_N)` to `rel = 1e-12`, with `T_trunc(N)` from
+  `settling_metrics` on `frame[wingbeat < N]` with `stop_time = N / frequency_fstar`
+
+#### Scenario: The cut run is not a shortcut over the full run's steps
+
+- **Given** an 8-beat run at `frequency_fstar = 0.85`
+- **When** the rule metrics are computed
+- **Then** `T_trunc(6)` equals the tail of `settling_metrics` on the cut frame to `rel = 1e-12`
+
+#### Scenario: Non-contraction names its side and cause
+
+- **Given** one run whose step changes stop shrinking from beat 3 (each ratio about 1.02, so
+  `ρ ≥ 1` on the full run), and one
+  whose full run contracts but whose cut at `N = 5` has `ρ ≥ 1`
+- **When** the rule figure is rendered
+- **Then** the first run's `v(B)` is `null` with a reason naming the full run and `rho >= 1`, and
+  the second run's `v(5)` is `null` with a reason naming the cut run, and its `v(B)` is finite
+- **And** each `null` has exactly one `not-contracting` marker point at the top of its panel
+
+#### Scenario: A null estimate matches only an infinite recomputation
+
+- **Given** a report for a run that is not contracting on its full run
+- **When** one of its `null` estimates is replaced by a finite number, or one finite estimate of
+  another run by `null`
+- **Then** the driver exits non-zero naming the run and `N`; unmodified, it exits zero
+
+#### Scenario: A bound at the noise floor is a point, not a marker
+
+- **Given** a run whose ratio beats are all skipped as noise
+- **When** the rule figure is rendered
+- **Then** `v(B) = max(T, E_B)` with `T = AT_FLOOR_FACTOR · max s_b` is drawn as an ordinary point
+
+#### Scenario: The rule figure shows the tolerance and the decision
+
+- **Given** a report whose decision is `stop` with `N* = null`
+- **When** the rule figure is rendered
+- **Then** every panel has a horizontal line at `SETTLED_TOLERANCE`, and the title contains the
+  action, the run, the beat and the target from the decision
+
+### Requirement: The trace figures show each beat and each beat-to-beat change
+
+`settling_traces_<grid>.png` SHALL have one row per configuration and, for each target in
+`--trace-targets` (default `CF_z CF_my`), two panels against `phase`:
+- the forces of beats `2 .. B`; beat 1, the start-up transient, is left out, and the caption
+  says so, with the largest drawn `max |w_1| / P` (recorded per run and target in the sidecar);
+- the step waveform of beats `FIRST_RATIO_BEAT − 1 .. B`: beat `b` minus beat `b − 1`
+  interpolated at beat `b`'s phases, over `P`, computed with the beats `settling_metrics` uses
+  (`_split_beats` after `drop_clamped_rows` with the manifest's `stop_time` and `DT`) and with
+  `_dist`'s interpolation.
+
+Beats SHALL be coloured by one single-hue sequential ramp shared by every run in the figure,
+light (early) to dark (late), with a colour bar naming the beats, so a beat has the same colour
+in every row. `P` and the phase unit SHALL be defined in the figure. A trace figure SHALL refuse
+two runs with the same grid and configuration. Its sidecar and title SHALL hold only its own
+grid's runs and omitted runs. The caption SHALL state how the rule uses the step sizes (the last
+three ratios, `ρ`, the noise floor), not read meaning into the waveform shapes. The sidecar SHALL record, per run, target and beat, the RMS and the
+maximum absolute value of each step waveform. Each SHALL equal the report's `steps[b]` and
+`steps_max_abs[b]` to `rel = 1e-12`, or the driver fails as above. The waveforms are not in the
+sidecar: they are recomputed from the parquet whose hash the metadata records.
+
+#### Scenario: The step waveform reproduces the reported step
+
+- **Given** a report built from an `f085` run whose last row is a clamped step carrying a spike,
+  with a trailing incomplete beat
+- **When** the trace metrics are computed
+- **Then** every RMS and max-abs equals the report's `steps[b]` and `steps_max_abs[b]` to
+  `rel = 1e-12`, and only beats up to `B` appear
+
+#### Scenario: The step waveform is aligned in phase
+
+- **Given** synthetic beats `w_b = w_∞ + a · r^b · sin(2π φ)` sampled on identical phases
+- **When** the trace metrics are computed
+- **Then** the step waveform of beat `b` at `φ = 0.25` equals `a · r^{b−1} · (r − 1) / P` to
+  `rel = 1e-12`
+
+### Requirement: The step figure does not compare steps with the tolerance
+
+`settling_figure.png` SHALL plot the step change `s_b` per beat, one panel per target. Its title
+SHALL say that the steps are the rule's inputs and that the tested value is in
+`settling_rule_figure.png`. It SHALL NOT draw any line or band at `SETTLED_TOLERANCE`, because
+`s_b` is never compared with the tolerance.
+
+#### Scenario: The step figure draws no tolerance line
+
+- **Given** a report whose steps stay away from `SETTLED_TOLERANCE`
+- **When** the step figure is rendered
+- **Then** no line or collection in any panel lies at `SETTLED_TOLERANCE`, and the title names the
+  steps as the rule's inputs and names `settling_rule_figure.png`

@@ -219,6 +219,19 @@ TRACKED = [
     "examples/settling_check/records/fine_s35_f085_p30.json",
     "examples/settling_check/settling_report.json",
     "examples/settling_check/settling_figure.png",
+    "examples/settling_check/settling_rule_figure.png",
+    "examples/settling_check/settling_traces_coarse.png",
+    "examples/settling_check/settling_traces_fine.png",
+    *(
+        f"examples/settling_check/{stem}{suffix}"
+        for stem in (
+            "settling_figure",
+            "settling_rule_figure",
+            "settling_traces_coarse",
+            "settling_traces_fine",
+        )
+        for suffix in ("_metrics.json", "_run_metadata.json")
+    ),
     "examples/settling_check/DECISION.md",
 ]
 

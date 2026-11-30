@@ -11,6 +11,14 @@ grid), beat 2 differs from beat 6 by 0.8–5.0% of peak at 30° pitch (RMS, phas
 surrogate's held-out error, measured the same way in exploration study E1, is 1.1–1.8% of peak. No
 fine-grid run longer than 2 beats exists, so the fine grid's settling rate is unknown.
 
+## Outcome (confirmed by the user, 2026-11-30)
+
+**`stop`, with no beat count N.** Stage 1 found no settled beat within 8 on every run; the reasons
+per run are in `examples/settling_check/DECISION.md`. Only PR 1 and PR 3 are delivered. PR 2 was
+never written, Stage 2 (the regenerated corpora, PR 4 and the cluster sweeps) is not done, and the
+change is archived with the Stage 1 delta only (`design.md` D1). The plan below is kept as
+approved.
+
 ## What changes
 
 This is one OpenSpec change delivered in four pull requests. Every run needs the user's explicit
@@ -132,8 +140,8 @@ misses by 25% (CF_my 1.245%). With 8 beats the likely results are N = 7–8, whi
     supersession writer and cluster sizing.
   - PR 2 also modifies eleven requirements, named exactly in `stage2-spec-draft.md`.
   - `run-metadata`, `field-surrogate` and `visualization-tooling` need no delta: their
-    requirements are field-level, the plotfile reader finds steps from disk, and the figure
-    follows the existing sidecar convention.
+    requirements are field-level, the plotfile reader finds steps from disk, and the figures
+    follow the existing sidecar convention.
 - **BREAKING (cluster tooling):**
   - `submit_workflow.sh full` always computes the deadline from the manifest's step counts and
     `cluster_sizing.json`;
@@ -148,6 +156,16 @@ misses by 25% (CF_my 1.245%). With 8 beats the likely results are N = 7–8, whi
   only), both corpus drivers, `cluster/argo/scripts/submit_workflow.sh`,
   `cluster/argo/workflows/*.yaml`, `cluster/argo/workflow-templates/force-surrogate-single-config.yaml`,
   `.gitignore`, `.github/workflows/ci.yml` (ruff paths).
+- **Added 2026-11-30 (PR 3, task 13.0):** two new settling figures and a changed step figure.
+  - The rule figure plots the value the rule tests.
+  - The trace figures (one per grid) plot forces and beat-to-beat changes per beat.
+  - The step figure no longer draws the tolerance line, because it invited comparing steps with
+    the tolerance.
+  - The figures are reported only. The hash-pinned files are unchanged.
+  - Files: `force_surrogate/settling_figure.py`, `scripts/make_settling_figure.py`,
+    `tests/test_settling_figure.py`, `tests/test_settling_decks.py`,
+    `examples/settling_check/README.md`.
+  - The driver's `--report` becomes `--settling-dir`. Only this change's docs use it.
 - **Not touched:** `src/mosquito_cfd/surrogate_bench/`, the `add-surrogate-comparison-bench`
   change, PR #198.
 - **Docs:**

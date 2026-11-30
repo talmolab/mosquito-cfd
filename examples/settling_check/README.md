@@ -20,7 +20,9 @@ does not restate it.
 | `records/<run>.json` | one record per run and control (schema below) | `scripts/record_settling_run.py` |
 | `<grid>/dataset.parquet` (+ units, run metadata) | the extracted forces of each grid's three long runs | `scripts/extract_forces.py` |
 | `settling_report.json` | every force-derived number, the controls and the decision | `scripts/check_settling.py` |
-| `settling_figure.png` (+ `_metrics.json`, `_run_metadata.json`) | step change per beat, one panel per coefficient | `scripts/make_settling_figure.py` |
+| `settling_figure.png` (+ `_metrics.json`, `_run_metadata.json`) | step change `s_b` per beat: the rule's inputs, not what it tests | `scripts/make_settling_figure.py` |
+| `settling_rule_figure.png` (+ sidecars) | `v(N)`, the value the rule compares with the 1% tolerance, per candidate beat count | `scripts/make_settling_figure.py` |
+| `settling_traces_<grid>.png` (+ sidecars) | each beat's forces and each beat-to-beat change, for `CF_z` and `CF_my` | `scripts/make_settling_figure.py` |
 | `DECISION.md` | the rule applied, `N*`, the field change, the mean-lift drift, the domain caveat, the downstream reruns | hand, from the report |
 | `deviations.json` | any edit to a hash-pinned file after the runs started | hand, only if needed |
 
@@ -94,12 +96,14 @@ Each launch needs the user's explicit go-ahead. One run per GPU at a time: every
    ```
    The report checks that each dataset was extracted from the CSV its record hashes
    (`run_metadata.json` → `extraction_inputs.csv_sha256`).
-6. **Report and figure:**
+6. **Report and figures:**
    ```bash
    uv run python scripts/check_settling.py --git-commit "$(git rev-parse HEAD)"
-   uv run python scripts/make_settling_figure.py --report examples/settling_check/settling_report.json \
+   uv run python scripts/make_settling_figure.py --settling-dir examples/settling_check \
        --out-dir examples/settling_check --git-commit "$(git rev-parse HEAD)" --timestamp <ISO-8601>
    ```
+   The figure script recomputes every plotted number from the datasets and refuses, writing
+   nothing, if any disagrees with the report.
    `check_settling.py` exits non-zero unless the status is `complete`:
    - every declared record is present and valid, and every control passed;
    - the precedence check passes;
