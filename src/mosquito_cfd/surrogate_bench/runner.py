@@ -27,6 +27,8 @@ from mosquito_cfd.force_surrogate.train import (
     DEFAULT_HIDDEN,
     DEFAULT_LR,
     DEFAULT_NUM_LAYERS,
+    MLP_ARCHITECTURE,
+    MLP_CLASS,
     TARGET_COLUMNS,
     fit_seed,
     predict_frame,
@@ -731,6 +733,12 @@ def run_bench(
         "mlp_hyperparameters": {
             e: dict(MLP_ENTRIES[e]) for e in chosen if e in MLP_ENTRIES
         },
+        # The class and pinned arguments every MLP entry shares (#199); null when no MLP ran.
+        "mlp_architecture": (
+            {"class": MLP_CLASS, **MLP_ARCHITECTURE}
+            if any(e in MLP_ENTRIES for e in chosen)
+            else None
+        ),
         "cublas_workspace_config": os.environ.get("CUBLAS_WORKSPACE_CONFIG"),
         "library_versions": _library_versions(),
         "settings_columns": list(SETTINGS),
