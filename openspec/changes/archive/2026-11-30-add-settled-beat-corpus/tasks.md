@@ -168,8 +168,8 @@ Rules:
 - [x] 6.2 Add a short top-of-file entry in `docs/CHANGELOG.md`. In `openspec/project.md`: add
   `settling_check/` to the directory tree, and one Verification Principle ("pre-register a
   criterion before the data that judge it exist, and say which data it predates").
-- [ ] 6.3 `/review-pr`, a focused re-review of each fix commit, then `/pre-merge-check` (no
-  Copilot review). **HUMAN GATE: approval before pushing.**
+- [x] 6.3 `/review-pr`, a focused re-review of each fix commit, then `/pre-merge-check` (no
+  Copilot review). **HUMAN GATE: approval before pushing.** Done for PR 1 (#215, merged as `6f104f1`).
 - [x] 6.4 PR-review fixes (tests first, in `tests/test_settling_hardening.py`), each reproduced
   before it was fixed:
   - a NaN/inf force now fails C1/C3, and a missing column is a failure, not a crash;
@@ -207,16 +207,16 @@ Rules:
 
 ## Stage 1 runs on gh-04 (after PR 1 is merged)
 
-- [ ] 7.1 Prepare (read-only):
+- [x] 7.1 Prepare (read-only):
   - check out the merged `main` SHA on gh-04 and verify it is an ancestor of `origin/main`, with a
     clean tree;
   - pull both images by digest and record their IAMReX labels;
   - check free disk and that the GPU is idle;
   - nothing to copy: the control references are the committed `dataset.parquet` rows.
-- [ ] 7.2 **HUMAN GATE: go-ahead for the controls.** Run C1 on both grids. Record the results and
-  seconds per step.
-- [ ] 7.3 Report C1 and the projected wall time for the six runs. Stop if C1 fails.
-- [ ] 7.4 **HUMAN GATE: go-ahead for the long runs.**
+- [x] 7.2 **HUMAN GATE: go-ahead for the controls.** Run C1 on both grids. Record the results and
+  seconds per step. C1 passed on both grids (400/400 steps, 0 failures); fine 2.16 s/step, coarse 0.092 s/step.
+- [x] 7.3 Report C1 and the projected wall time for the six runs. Stop if C1 fails.
+- [x] 7.4 **HUMAN GATE: go-ahead for the long runs.** All six ran on gh-04 (2026-11-25/26), the three coarse runs first, then the fine ones; every run passed C3 and C4.
   - Run fine `s35_f085_p30`, `s45_f100_p30`, `s55_f115_p30`, then the three coarse runs, 8 beats
     each, one at a time.
   - Before each run: `scripts/record_settling_run.py launch --run-dir <dir>`. After it:
@@ -224,6 +224,8 @@ Rules:
     Then `scp` to the share (layout `<grid>/<config>`), verify the file count and CSV hash, and
     extract.
   - Stop on any failed control.
+
+**Not done (outcome `stop`, confirmed 2026-11-30):** PR 2 (8.x–12.x), 13.4, the cluster runs (14.x) and PR 4 (15.1–15.5) depend on a `regenerate` decision and were never started. They stay unticked on purpose.
 
 ## PR 2 — regeneration tooling (branch `add-settled-beat-corpus-tooling`; written while 7.x runs, **merged only after 13.2 says `regenerate`**)
 
@@ -321,7 +323,7 @@ ones) in the same commit as its code.
 
 ## PR 3 — Stage 1 results, decision, corpus decks (branch `settling-check-results`)
 
-- [ ] 13.0 Settling figures that show what the rule tests (added 2026-11-30, after the step
+- [x] 13.0 Settling figures that show what the rule tests (added 2026-11-30, after the step
   figure's 1% line was read as the test). Requirements "The settling figure driver cross-checks
   the report before writing", "The rule figure plots the value the rule compares with the
   tolerance", "The trace figures show each beat and each beat-to-beat change" and "The step figure
@@ -473,8 +475,8 @@ ones) in the same commit as its code.
   - the deck guards and the CFL, `prescribed_vel` and `num_steps` lints pass;
   - for the three settling configurations, each corpus deck equals its settling deck except
     `max_step`, `stop_time` and the arena key.
-- [ ] 13.5 `/review-pr`, re-review of fix commits, `/pre-merge-check`. **HUMAN GATE before
-  pushing.**
+- [x] 13.5 `/review-pr`, re-review of fix commits, `/pre-merge-check`. **HUMAN GATE before
+  pushing.** Done for PR 3 (#226, merged as `53087f2`).
 
 ## Cluster runs (after PR 3 is merged)
 
@@ -524,4 +526,4 @@ ones) in the same commit as its code.
 - [ ] 15.4 File the D10 issues that do not exist yet. Tick #197.
 - [ ] 15.5 Reconcile `proposal.md`, `design.md` and the delta with what was built. Then
   `/review-pr`, re-review of fix commits and `/pre-merge-check`. **HUMAN GATE before pushing.**
-- [ ] 15.6 After merge: archive the change with the openspec CLI.
+- [x] 15.6 After merge: archive the change with the openspec CLI. Archived after PR 3, with the Stage 1 delta only (D1).

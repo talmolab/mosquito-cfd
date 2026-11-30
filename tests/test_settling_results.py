@@ -35,7 +35,19 @@ from mosquito_cfd.force_surrogate.settling import (
 
 REPO = Path(__file__).resolve().parents[1]
 SETTLING = REPO / "examples" / "settling_check"
-DESIGN = REPO / "openspec" / "changes" / "add-settled-beat-corpus" / "design.md"
+_CHANGES = REPO / "openspec" / "changes"
+# The change's design.md, active or (after archiving) under archive/<date>-add-settled-beat-corpus.
+DESIGN = next(
+    (
+        p
+        for p in (
+            _CHANGES / "add-settled-beat-corpus" / "design.md",
+            *sorted(_CHANGES.glob("archive/*-add-settled-beat-corpus/design.md")),
+        )
+        if p.exists()
+    ),
+    _CHANGES / "add-settled-beat-corpus" / "design.md",
+)
 E0B = REPO / "tests" / "fixtures" / "settling" / "e0b_s45_f100_p30_6beat.parquet"
 _BLOCK = re.compile(
     r"<!-- settling-decision:start -->(.*?)<!-- settling-decision:end -->", re.S
