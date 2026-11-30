@@ -11,6 +11,14 @@ grid), beat 2 differs from beat 6 by 0.8–5.0% of peak at 30° pitch (RMS, phas
 surrogate's held-out error, measured the same way in exploration study E1, is 1.1–1.8% of peak. No
 fine-grid run longer than 2 beats exists, so the fine grid's settling rate is unknown.
 
+## Outcome (confirmed by the user, 2026-11-30)
+
+**`stop`, with no beat count N.** Stage 1 found no settled beat within 8 on every run; the reasons
+per run are in `examples/settling_check/DECISION.md`. Only PR 1 and PR 3 are delivered. PR 2 was
+never written, Stage 2 (the regenerated corpora, PR 4 and the cluster sweeps) is not done, and the
+change is archived with the Stage 1 delta only (`design.md` D1). The plan below is kept as
+approved.
+
 ## What changes
 
 This is one OpenSpec change delivered in four pull requests. Every run needs the user's explicit

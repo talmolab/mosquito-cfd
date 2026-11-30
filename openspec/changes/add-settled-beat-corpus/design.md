@@ -67,6 +67,10 @@ These facts were measured or read from the code; sources are in parentheses.
   - Either way the effective spec (live specs plus active deltas) is never ahead of `main`.
 - **Branches.** PR 1 uses the existing branch. PRs 2–4 each start on a fresh branch from
   `origin/main`.
+- **Outcome (confirmed 2026-11-30): `stop`.** Stage 1 gave no beat count N
+  (`examples/settling_check/DECISION.md`). PR 2 was never written, so there is no branch to close.
+  PR 3 (branch `settling-check-results`) lands the results, and the change is then archived with
+  the Stage 1 delta only. D5–D9 describe Stage 2 and were not built.
 
 ## D2. The settling metric
 

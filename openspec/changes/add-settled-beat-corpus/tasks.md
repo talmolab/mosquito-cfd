@@ -319,7 +319,7 @@ ones) in the same commit as its code.
 - [ ] 12.5 `/review-pr`, re-review of fix commits, `/pre-merge-check`. Then **HUMAN GATE before
   pushing**; the merge waits for 13.2.
 
-## PR 3 — Stage 1 results, decision, corpus decks (branch `add-settled-beat-corpus-results`)
+## PR 3 — Stage 1 results, decision, corpus decks (branch `settling-check-results`)
 
 - [ ] 13.0 Settling figures that show what the rule tests (added 2026-11-30, after the step
   figure's 1% line was read as the test). Requirements "The settling figure driver cross-checks
@@ -394,11 +394,15 @@ ones) in the same commit as its code.
   - external reference: the coarse `s45_f100_p30` run's raw forces over beats 1–6 match the E0b
     fixture of the same configuration and image within the C1 comparison tolerance. If the
     comparison fails there, the difference is reported and the user decides.
-- [ ] 13.2 **HUMAN GATE: the user confirms the outcome.**
+- [x] 13.2 **HUMAN GATE: the user confirms the outcome.** Confirmed `stop` on 2026-11-30.
   - On `regenerate` or `regenerate_needs_cost_approval`: confirm `N` and the cost, then merge PR 2.
-  - On `stop`: report, close the PR 2 branch, merge PR 3 and archive (D1).
-- [ ] 13.3 Record the chosen `N` in `proposal.md`, `design.md` and this file. Record any deviation
-  in a `### Why … instead of …?` section and in `deviations.json`.
+  - On `stop`: report, close the PR 2 branch, merge PR 3 and archive (D1). PR 2 was never
+    written, so there is no branch to close.
+- [x] 13.3 Record the chosen `N` in `proposal.md`, `design.md` and this file. Record any deviation
+  in a `### Why … instead of …?` section and in `deviations.json`. Recorded: `stop`, no `N`
+  (proposal "Outcome", design D1). No deviation: no pinned file changed, so there is no
+  `deviations.json`.
+- Not done on `stop`: 13.4, the cluster runs (14.x), PR 2 (8.x–12.x) and PR 4 (15.x).
 - [ ] 13.4 Generate `examples/settled_sweep` and `examples/settled_sweep_fine` with `N`, 20 frames
   and 1 checkpoint per beat. Commit:
   - the decks, the manifests and the fine `cluster_sizing.json`;

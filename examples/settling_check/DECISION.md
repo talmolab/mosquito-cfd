@@ -138,4 +138,6 @@ change regenerates the corpora, each needs the code listed first (`design.md` D1
 
 ## Outcome confirmation
 
-Pending: the user confirms the outcome (task 13.2).
+Confirmed by the user on 2026-11-30 (task 13.2): `stop`. The corpora are not regenerated in this
+change. A larger-domain study of `s55_f115_p30` (#204) and realistic *Anopheles* kinematics (#217)
+would each be a separate change.
