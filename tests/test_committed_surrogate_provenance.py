@@ -234,7 +234,7 @@ def test_surrogate_trained_with_the_coarse_settings(corpus):
         surrogate_meta["docker_image"]
         == _meta(corpus / "run_metadata.json")["docker_image"]
     )
-    # The pinned architecture, or a 2.1.1 record written before it was recorded (#199).
+    # The pinned architecture, or absent from a known clean pre-pin 2.1.1 record (#199).
     check_recorded_architecture(
         surrogate_meta,
         "model_architecture",

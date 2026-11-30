@@ -95,8 +95,8 @@ its `git` block names the clean commit that trained it; it SHALL NOT be rewritte
 
 - **Given** the committed `examples/prelim_sweep_fine/bench/run_metadata.json`, which has no `mlp_architecture`
 - **When** the committed-bench metadata check runs
-- **Then** it passes because `library_versions.physicsnemo` is `"2.1.1"`
-- **And** a parametrized test over in-memory copies, after first checking the undoctored copy passes, fails with `AssertionError` on each of: `physicsnemo` set to `"2.2.0"`; `physicsnemo` removed; `library_versions` removed; `library_versions` a list; `git.commit` set to a commit after the pin; `git.dirty` true; an `mlp_architecture` with `activation_fn` changed; an `mlp_architecture` missing `weight_fact`; `mlp_architecture: null`
+- **Then** it passes because `library_versions.physicsnemo` is `"2.1.1"` and it was trained at a known clean pre-pin commit
+- **And** a parametrized test over in-memory copies, after first checking the undoctored copy passes, fails with `AssertionError` on each of: `physicsnemo` set to `"2.2.0"`; `physicsnemo` removed; `library_versions` removed; `library_versions` a list; `git.commit` set to a commit after the pin; `git.dirty` true; `git.dirty` removed; an `mlp_architecture` with `activation_fn` changed; an `mlp_architecture` missing `weight_fact`; `mlp_architecture: null`
 - **And** the bench guard's own defect list fails a copy whose `physicsnemo` is changed after its `mlp_architecture` is removed, so the defect still bites on a bench record that carries the field
 
 #### Scenario: Committed MLP parameter counts match the recorded shapes (CPU tier)

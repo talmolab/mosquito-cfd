@@ -108,6 +108,7 @@ def test_absent_from_a_pre_pin_2_1_1_record_passes():
         _synthetic(git={"commit": PRE_PIN_COMMIT, "dirty": True}),
         _synthetic(git={"commit": PRE_PIN_COMMIT}),
         _synthetic(git=None),
+        _synthetic(git={"commit": [PRE_PIN_COMMIT], "dirty": False}),
         {"library_versions": {"physicsnemo": DEFAULTS_VERSION}},
     ],
     ids=[
@@ -125,6 +126,7 @@ def test_absent_from_a_pre_pin_2_1_1_record_passes():
         "dirty",
         "dirty-unknown",
         "null-git",
+        "list-commit",
         "no-git",
     ],
 )

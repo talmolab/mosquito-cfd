@@ -200,8 +200,8 @@ failure SHALL NOT block or truncate the committed `metrics.json`.
 
 - **Given** the committed `examples/prelim_sweep/surrogate/`, `examples/prelim_sweep_fine/surrogate/` and `examples/prelim_sweep_fine/surrogate_h3/` `run_metadata.json` files, none of which has `model_architecture`
 - **When** the committed-artifact provenance tests run
-- **Then** each passes because its `library_versions.physicsnemo` is `"2.1.1"`
-- **And** a parametrized test over in-memory copies of each record, after first checking the undoctored copy passes, fails with `AssertionError` on each of: `physicsnemo` set to `"2.2.0"`; `physicsnemo` removed; `library_versions` removed; `library_versions` a list; `git.commit` set to a commit after the pin; `git.dirty` true; a `model_architecture` with `activation_fn` changed; a `model_architecture` missing `weight_fact`; `model_architecture: null`
+- **Then** each passes because its `library_versions.physicsnemo` is `"2.1.1"` and it was trained at a known clean pre-pin commit
+- **And** a parametrized test over in-memory copies of each record, after first checking the undoctored copy passes, fails with `AssertionError` on each of: `physicsnemo` set to `"2.2.0"`; `physicsnemo` removed; `library_versions` removed; `library_versions` a list; `git.commit` set to a commit after the pin; `git.dirty` true; `git.dirty` removed; a `model_architecture` with `activation_fn` changed; a `model_architecture` missing `weight_fact`; `model_architecture: null`
 
 #### Scenario: Mutable image tag rejected
 

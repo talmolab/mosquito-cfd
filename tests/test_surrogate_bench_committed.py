@@ -251,7 +251,7 @@ def check_metadata(bench: Bench) -> None:
     assert meta["mlp_hyperparameters"] == {
         e: dict(v) for e, v in MLP_ENTRIES.items()
     }, meta["mlp_hyperparameters"]
-    # The pinned architecture, or a 2.1.1 record written before it was recorded (#199).
+    # The pinned architecture, or absent from a known clean pre-pin 2.1.1 record (#199).
     check_recorded_architecture(meta, "mlp_architecture", expected_bench_architecture())
     inputs = meta["inputs"]
     assert inputs["dataset_sha256"] == _sha256(FINE / "dataset.parquet")

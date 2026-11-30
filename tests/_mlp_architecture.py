@@ -69,7 +69,8 @@ def check_recorded_architecture(
     )
     git = _mapping(meta.get("git"))
     commit, dirty = git.get("commit"), git.get("dirty")
-    assert commit in PRE_PIN_TRAINING_COMMITS and dirty is False, (
+    known = isinstance(commit, str) and commit in PRE_PIN_TRAINING_COMMITS
+    assert known and dirty is False, (
         f"{key} absent from a record trained at commit={commit!r} (dirty={dirty!r}): only "
         "the known clean pre-pin training commits may omit it"
     )
@@ -134,6 +135,10 @@ def _dirty_tree(meta: dict, key: str, expected: Mapping[str, Any]) -> None:
     _absent(meta, key)["git"]["dirty"] = True
 
 
+def _dirty_unknown(meta: dict, key: str, expected: Mapping[str, Any]) -> None:
+    _absent(meta, key)["git"].pop("dirty")
+
+
 def _changed_activation(meta: dict, key: str, expected: Mapping[str, Any]) -> None:
     meta[key] = {**expected, "activation_fn": "gelu"}
 
@@ -154,6 +159,7 @@ DOCTORINGS: dict[str, Callable[[dict, str, Mapping[str, Any]], None]] = {
     "library-versions-list": _library_versions_list,
     "post-pin-commit": _post_pin_commit,
     "dirty-tree": _dirty_tree,
+    "dirty-unknown": _dirty_unknown,
     "activation-changed": _changed_activation,
     "weight-fact-missing": _missing_weight_fact,
     "field-null": _field_null,

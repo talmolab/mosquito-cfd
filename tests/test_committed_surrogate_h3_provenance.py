@@ -135,7 +135,7 @@ def test_h3_trained_with_the_shipped_settings():
     shipped = _meta(FINE / "surrogate" / "metrics.json")
     h3_meta = _meta(SURROGATE_H3 / "run_metadata.json")
     seeds = h3_meta["seeds"]
-    # The pinned architecture, or a 2.1.1 record written before it was recorded (#199).
+    # The pinned architecture, or absent from a known clean pre-pin 2.1.1 record (#199).
     check_recorded_architecture(
         h3_meta, "model_architecture", expected_surrogate_architecture(h3_meta)
     )
