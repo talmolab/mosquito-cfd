@@ -31,6 +31,7 @@ from mosquito_cfd.force_surrogate.train import (
     filter_converged_beat_report_holdout,
     log_to_wandb,
     make_config_splits,
+    model_architecture,
     run_training,
     write_json,
 )
@@ -459,6 +460,8 @@ def test_pure_helpers_import_without_torch():
 # --- Phase 6: evaluation, artifacts, provenance, wandb (CPU tier) -------------------------
 
 DIGEST = "ghcr.io/talmolab/mosquito-cfd@sha256:" + "a" * 64
+# The shipped architecture, passed to every direct build_training_metadata call (#199).
+ARCH = model_architecture(5, 6, hidden=64, num_layers=3)
 TIMESTAMP = "2026-06-18T12:00:00Z"
 
 
@@ -545,6 +548,7 @@ def test_provenance_cpu_tier_digest_timestamp_seeds(tmp_path):
         timestamp=TIMESTAMP,
         seeds={"global": 1234},
         feature_names=list(FEATURE_COLUMNS),
+        model_architecture=ARCH,
     )
     assert meta["docker_image"] == DIGEST
     assert meta["timestamp"] == TIMESTAMP
@@ -565,6 +569,7 @@ def test_provenance_records_the_python_data_stack():
         timestamp=TIMESTAMP,
         seeds={"global": 1234},
         feature_names=list(FEATURE_COLUMNS),
+        model_architecture=ARCH,
     )
     versions = meta["library_versions"]
     assert versions["python"] == platform.python_version()
@@ -594,6 +599,7 @@ def test_provenance_records_an_uninstalled_package_as_null(monkeypatch):
         timestamp=TIMESTAMP,
         seeds={"global": 1234},
         feature_names=list(FEATURE_COLUMNS),
+        model_architecture=ARCH,
     )
     versions = meta["library_versions"]
     assert versions["pyarrow"] is None
@@ -613,6 +619,7 @@ def test_provenance_records_the_training_dataset(tmp_path):
         timestamp=TIMESTAMP,
         seeds={"global": 1234},
         feature_names=list(FEATURE_COLUMNS),
+        model_architecture=ARCH,
         dataset_path=dataset,
     )
     assert meta["inputs"]["file"] == str(dataset)
@@ -627,6 +634,7 @@ def test_provenance_rejects_a_missing_training_dataset(tmp_path):
             timestamp=TIMESTAMP,
             seeds={"global": 1},
             feature_names=list(FEATURE_COLUMNS),
+            model_architecture=ARCH,
             dataset_path=tmp_path / "nowhere.parquet",
         )
 
@@ -646,6 +654,7 @@ def test_provenance_rejects_a_dataset_that_changed_after_it_was_loaded(tmp_path)
             timestamp=TIMESTAMP,
             seeds={"global": 1},
             feature_names=list(FEATURE_COLUMNS),
+            model_architecture=ARCH,
             dataset_path=dataset,
             dataset_sha256=loaded,
         )
@@ -659,6 +668,7 @@ def test_provenance_rejects_a_directory_as_the_training_dataset(tmp_path):
             timestamp=TIMESTAMP,
             seeds={"global": 1},
             feature_names=list(FEATURE_COLUMNS),
+            model_architecture=ARCH,
             dataset_path=tmp_path,
         )
 
@@ -671,6 +681,7 @@ def test_provenance_rejects_mutable_tag():
             timestamp=TIMESTAMP,
             seeds={"global": 1},
             feature_names=list(FEATURE_COLUMNS),
+            model_architecture=ARCH,
         )
 
 

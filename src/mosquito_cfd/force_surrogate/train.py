@@ -11,7 +11,9 @@ DoMINO/latent-dynamics, no RL.
 import **no** torch, so this module imports cleanly on the CPU-only CI runner without the optional
 ``train`` dependency-group; they gate CI. The model + training functions (:func:`build_model`,
 :func:`train_model`, :func:`predict`) import ``torch``/``physicsnemo`` **lazily inside themselves**
-and are exercised only by the GPU/torch test tier (``@pytest.mark.gpu``) on the local RTX A5000.
+and are exercised only by the torch test tier on the local RTX A5000 (``@pytest.mark.gpu``, or
+``pytest.importorskip("physicsnemo")`` for CPU-device checks). The model's pinned architecture (:data:`MLP_CLASS`, :data:`MLP_ARCHITECTURE`,
+:func:`model_architecture`) is plain module-level data and is torch-free.
 
 **Reproducibility (design D6).** Seeds are explicit; the torch-free CPU helper chain is
 bitwise-reproducible (CI-tested). The seeded ``train_model`` step is determinism-tested on the CPU
@@ -29,9 +31,10 @@ import json
 import logging
 import platform
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -474,12 +477,58 @@ def compute_metrics(
 # PhysicsNeMo model ships — there is no PyTorch fallback (design D1). These are exercised by the
 # GPU/torch test tier (``@pytest.mark.gpu``) and the operator's A5000 run.
 
-# PhysicsNeMo MLP defaults for this small kinematics->coefficients regression.
+# Trainer defaults for this small kinematics->coefficients regression. These are this repo's
+# choices, not PhysicsNeMo's own defaults; the arguments that are PhysicsNeMo defaults are
+# pinned in MLP_ARCHITECTURE below.
 DEFAULT_HIDDEN = 64
 DEFAULT_NUM_LAYERS = 3
 DEFAULT_LR = 1e-3
 DEFAULT_EPOCHS = 2000
 DEFAULT_N_VAL_CONFIGS = 3
+
+# The model class, and every FullyConnected argument other than the four shape arguments, pinned
+# explicitly so no part of the architecture rests on an upstream default (#199). The values are
+# nvidia-physicsnemo 2.1.1's defaults, so models trained before the pin have this architecture.
+# Torch-free: importable and recordable without the ``train`` group.
+MLP_CLASS = "physicsnemo.models.mlp.FullyConnected"
+MLP_ARCHITECTURE: Mapping[str, Any] = MappingProxyType(
+    {
+        "activation_fn": "silu",
+        "skip_connections": False,
+        "adaptive_activations": False,
+        "weight_norm": False,
+        "weight_fact": False,
+    }
+)
+
+
+def model_architecture(
+    n_in: int, n_out: int, *, hidden: int, num_layers: int
+) -> dict[str, Any]:
+    """Return the force MLP's full constructor call, as recorded in ``run_metadata.json``.
+
+    :func:`build_model` constructs the model from exactly these arguments (minus ``class``), so
+    the record and the construction cannot differ. The keys are ``FullyConnected``'s own
+    parameter names (``layer_size`` is the hidden width). Torch-free.
+
+    Args:
+        n_in: Number of input features.
+        n_out: Number of outputs.
+        hidden: Hidden layer width.
+        num_layers: Number of hidden layers.
+
+    Returns:
+        A new plain dict: ``class`` (the dotted class path), the four shape arguments and the
+        :data:`MLP_ARCHITECTURE` items.
+    """
+    return {
+        "class": MLP_CLASS,
+        "in_features": n_in,
+        "out_features": n_out,
+        "num_layers": num_layers,
+        "layer_size": hidden,
+        **MLP_ARCHITECTURE,
+    }
 
 
 def set_seeds(seed: int) -> None:
@@ -507,9 +556,9 @@ def build_model(
 ) -> torch.nn.Module:
     """Construct the seeded PhysicsNeMo fully-connected regressor (``n_in`` -> ``n_out``).
 
-    PhysicsNeMo-only — no PyTorch fallback model (design D1). The exact PhysicsNeMo MLP class is
-    confirmed against the installed API by the de-risk task on the A5000; this uses the
-    documented ``physicsnemo.models.mlp.FullyConnected``.
+    PhysicsNeMo-only — no PyTorch fallback model (design D1). The model is :data:`MLP_CLASS`,
+    built with every argument from :func:`model_architecture` (the shape plus the pinned
+    :data:`MLP_ARCHITECTURE`), so nothing depends on an upstream default (#199).
 
     Args:
         n_in: Number of input features: ``3 + 2H`` for ``H`` phase harmonics (5, i.e.
@@ -525,12 +574,9 @@ def build_model(
     set_seeds(seed)
     from physicsnemo.models.mlp import FullyConnected
 
-    return FullyConnected(
-        in_features=n_in,
-        out_features=n_out,
-        num_layers=num_layers,
-        layer_size=hidden,
-    )
+    kwargs = model_architecture(n_in, n_out, hidden=hidden, num_layers=num_layers)
+    del kwargs["class"]
+    return FullyConnected(**kwargs)
 
 
 def train_model(
@@ -1066,14 +1112,15 @@ def build_training_metadata(
     timestamp: str,
     seeds: dict[str, int | list[int]],
     feature_names: list[str],
+    model_architecture: Mapping[str, Any],
     dataset_path: Path | str | None = None,
     dataset_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Capture training-run provenance (CC-1): pinned digest, timestamp, seeds, lib versions.
 
     Wraps :func:`capture_surrogate_run_metadata` (which requires a pinned ``sha256:`` digest and
-    accepts a caller-supplied timestamp). The seeds and feature list are added via ``extra``
-    (top-level), and ``library_versions`` records the resolved ``torch``/``physicsnemo``,
+    accepts a caller-supplied timestamp). The seeds, feature list and model architecture are
+    added via ``extra`` (top-level), and ``library_versions`` records the resolved ``torch``/``physicsnemo``,
     ``python`` (``platform.python_version()``), ``numpy``, ``pandas`` and ``pyarrow`` versions
     (pyarrow affects the parquet bytes, #130). Package versions are read from installed-package
     metadata (no import) and are ``None`` when not installed, so ``torch``/``physicsnemo`` are
@@ -1086,6 +1133,11 @@ def build_training_metadata(
         seeds: The run seeds (``{"global": <primary>, "sweep": [<sweep seeds>]}`` from
             :func:`run_training`).
         feature_names: The input feature list.
+        model_architecture: The model's full constructor call, from :func:`model_architecture`
+            for the input width, hidden width and depth the run's seeds were built with;
+            recorded (as a copy) at top level. Required: an unrecorded architecture is #199.
+            The parameter shares the module function's name so the keyword matches the JSON
+            key; inside this function the name is the mapping, not the function.
         dataset_path: The dataset parquet the run consumed, recorded as ``inputs.file`` /
             ``inputs.hash`` (sha256) so a committed surrogate names the corpus it came from.
         dataset_sha256: The sha256 taken when the dataset was read. When given, the recorded
@@ -1093,8 +1145,8 @@ def build_training_metadata(
             rather than recorded as the bytes the model trained on.
 
     Returns:
-        The provenance dict with ``seeds``, ``features``, and ``library_versions`` at top level,
-        and ``inputs`` when ``dataset_path`` is given.
+        The provenance dict with ``seeds``, ``features``, ``model_architecture`` and
+        ``library_versions`` at top level, and ``inputs`` when ``dataset_path`` is given.
 
     Raises:
         FileNotFoundError: If ``dataset_path`` is given but is not a regular file (the base
@@ -1123,6 +1175,7 @@ def build_training_metadata(
         extra={
             "seeds": dict(seeds),
             "features": list(feature_names),
+            "model_architecture": dict(model_architecture),
             "library_versions": library_versions,
         },
     )
@@ -1618,6 +1671,12 @@ def run_training(
         timestamp=timestamp,
         seeds={"global": seed, "sweep": sweep},
         feature_names=list(feature_names),
+        model_architecture=model_architecture(
+            len(feature_names),
+            len(TARGET_COLUMNS),
+            hidden=hidden,
+            num_layers=num_layers,
+        ),
         dataset_path=dataset_path,
         dataset_sha256=dataset_sha256,
     )

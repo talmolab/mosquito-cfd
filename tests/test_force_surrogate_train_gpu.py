@@ -21,6 +21,7 @@ from mosquito_cfd.force_surrogate.train import (
     TARGET_COLUMNS,
     build_model,
     build_training_metadata,
+    model_architecture,
     predict,
     run_training,
     train_model,
@@ -31,6 +32,8 @@ pytestmark = pytest.mark.gpu
 N_IN = 5
 N_OUT = 6
 DIGEST = "ghcr.io/talmolab/mosquito-cfd@sha256:" + "b" * 64
+# The shipped architecture, passed to every direct build_training_metadata call (#199).
+ARCH = model_architecture(5, 6, hidden=64, num_layers=3)
 HOLDOUT = ["s35_f085_p45", "s45_f085_p60"]
 
 
@@ -199,6 +202,7 @@ def test_provenance_records_library_versions():
         timestamp="2026-06-18T00:00:00Z",
         seeds={"global": 1},
         feature_names=["a"],
+        model_architecture=ARCH,
     )
     assert meta["library_versions"]["torch"] is not None
     assert meta["library_versions"]["physicsnemo"] is not None

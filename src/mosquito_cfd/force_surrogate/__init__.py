@@ -77,6 +77,8 @@ from mosquito_cfd.force_surrogate.sweep import (
 )
 from mosquito_cfd.force_surrogate.train import (
     FEATURE_COLUMNS,
+    MLP_ARCHITECTURE,
+    MLP_CLASS,
     TARGET_COLUMNS,
     SeedFit,
     SplitAssignment,
@@ -93,6 +95,7 @@ from mosquito_cfd.force_surrogate.train import (
     fit_seed,
     log_to_wandb,
     make_config_splits,
+    model_architecture,
     phase_harmonics_from_features,
     predict,
     predict_frame,
@@ -157,6 +160,8 @@ __all__ = [
     "run_config",
     "run_sweep",
     "FEATURE_COLUMNS",
+    "MLP_ARCHITECTURE",
+    "MLP_CLASS",
     "TARGET_COLUMNS",
     "SplitAssignment",
     "Standardizer",
@@ -173,6 +178,7 @@ __all__ = [
     "fit_seed",
     "log_to_wandb",
     "make_config_splits",
+    "model_architecture",
     "phase_harmonics_from_features",
     "predict",
     "predict_frame",
