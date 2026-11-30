@@ -167,6 +167,11 @@ def check_surrogate_inputs_hash(corpus: Path, *, stale: bool, pinned: str) -> No
         pytest.param(FINE / "run_metadata.json", id="fine-corpus"),
         pytest.param(FINE / "surrogate" / "run_metadata.json", id="fine-surrogate"),
         pytest.param(FINE / "figures" / "run_metadata.json", id="fine-figure"),
+        pytest.param(FINE / "bench" / "run_metadata.json", id="fine-bench"),
+        pytest.param(
+            FINE / "surrogate_h3" / "run_metadata.json", id="fine-surrogate-h3"
+        ),
+        pytest.param(FINE / "figures_h3" / "run_metadata.json", id="fine-figure-h3"),
     ],
 )
 def test_regenerated_records_carry_a_clean_git_commit(record):

@@ -1,7 +1,6 @@
 # Tasks
 
-> **Delivered as PR 1 (#188, merged `e1e6105`), PR 1b (larger-MLP entries, #195) and PR 2
-> (results). Archive this change only after PR 2 merges.**
+> **PR 2 merged: archive this change.**
 
 **Rules for every task:**
 
@@ -463,7 +462,7 @@ change is not archived after this PR. Each task's box is ticked in the commit th
 
 ### 9. Runs (with the user's go-ahead; before any commit on the branch; no commit)
 
-- [ ] 9.1 Set up the branch and check the host. Precondition: PR 1b is merged, so the runner at
+- [x] 9.1 Set up the branch and check the host. Precondition: PR 1b is merged, so the runner at
   `M` has six entries; if not, halt.
   - `git fetch`; from the Windows main checkout, `git worktree add` a worktree on the new branch
     `add-surrogate-comparison-bench-results` at `origin/main` (commit `M`, recorded in the PR body);
@@ -477,7 +476,7 @@ change is not archived after this PR. Each task's box is ticked in the commit th
   - under WSL2, confirm that the host, driver, `torch` and `physicsnemo` match the shipped
     `surrogate/run_metadata.json`;
   - check the A5000 is idle.
-- [ ] 9.2 Run the full bench under WSL2 (README "Regenerating" step 1 environment) into a scratch
+- [x] 9.2 Run the full bench under WSL2 (README "Regenerating" step 1 environment) into a scratch
   directory outside the repository (`--device cuda`, the fine corpus's digest; all six entries,
   280 MLP fits = 14 splits × 4 entries × 5 seeds, about 90 min). Check that:
   - the `mlp_h1` / `interpolation` per-seed skills equal the shipped `metrics.json` exactly. If
@@ -489,7 +488,7 @@ change is not archived after this PR. Each task's box is ticked in the commit th
     difference against three harmonics (0.0011), so re-check the 5 paired signs `mlp_w256d5`
     minus `mlp_h3` from the bench's own `per_seed_skill`; any statement about them uses the
     bench's values, never E4's.
-- [ ] 9.3 Run the h3 trainings and the gate:
+- [x] 9.3 Run the h3 trainings and the gate:
   - check the A5000 is idle;
   - train `surrogate_h3/` twice under WSL2 (runs A and B) into scratch directories, with no fetch,
     pull or rebase in between;
@@ -500,7 +499,7 @@ change is not archived after this PR. Each task's box is ticked in the commit th
 
 ### 10. Commit the results
 
-- [ ] 10.1 **Tests first** (red, files absent):
+- [x] 10.1 **Tests first** (red, files absent):
   - `tests/test_committed_surrogate_h3_provenance.py`:
     - features from JSON on CPU, `.pt` on GPU;
     - dataset reconciliation;
@@ -527,19 +526,19 @@ change is not archived after this PR. Each task's box is ticked in the commit th
   - The bench, `surrogate_h3/` and `figures_h3/` `run_metadata.json` files added to the clean-commit
     parametrisation in
     `tests/test_committed_surrogate_provenance.py`.
-- [ ] 10.2 Before 10.3, run the recompute test against the scratch outputs natively on Windows and
+- [x] 10.2 Before 10.3, run the recompute test against the scratch outputs natively on Windows and
   under WSL2. Record, for each check, the largest `|Δ| / (atol + rtol·|ref|)` under the spec's rule.
   If any exceeds 1, halt for a decision; do not loosen. Record the recompute's duration against
   the spec's 120 s limit; the larger entries double the MLP rows.
-- [ ] 10.3 Copy `bench/`, `surrogate_h3/` and `figures_h3/` in; tests green. Shipped-artifact check.
+- [x] 10.3 Copy `bench/`, `surrogate_h3/` and `figures_h3/` in; tests green. Shipped-artifact check.
   Commit: `feat(force-surrogate): committed bench results and phase-harmonics surrogate`.
 
 ### 11. Documentation for PR 2
 
-- [ ] 11.1 **Tests first** (red): the README-equals-`summary.json` test, which also covers every
+- [x] 11.1 **Tests first** (red): the README-equals-`summary.json` test, which also covers every
   number in the README's 2 × 2 paragraph (against `seed_ranges` and `per_seed_skill`), and the
   spec's "The README quotes the scope" scenario.
-- [ ] 11.2 `examples/prelim_sweep_fine/README.md`:
+- [x] 11.2 `examples/prelim_sweep_fine/README.md`:
   - the shipped-model sentence the `h3` requirement specifies;
   - the `surrogate/` row and the sentence saying the surrogate was retrained "with no functional
     change" updated: the trainer now has `--phase-harmonics`, defaulting to the shipped behaviour;
@@ -574,7 +573,7 @@ change is not archived after this PR. Each task's box is ticked in the commit th
 
   Also update the `openspec/project.md` bench subsection: drop the "test lands in PR 2" marker and
   point to `bench/`, `surrogate_h3/` and `figures_h3/`. Tests green.
-- [ ] 11.3 Roadmaps and changelog (re-read the merged roadmap first, since #171 may have changed):
+- [x] 11.3 Roadmaps and changelog (re-read the merged roadmap first, since #171 may have changed):
   - `docs/field_surrogate/roadmap.md`:
     - row F3a → ✅:
       - "provisional per-component, per-yardstick gate; no overall verdict";
@@ -602,7 +601,7 @@ change is not archived after this PR. Each task's box is ticked in the commit th
     shipped one; values live in the fine README", with all three PR links.
   - `docs/CHANGELOG.md` entry for the committed artifacts.
   - No bench results in the roadmaps or the changelog.
-- [ ] 11.4 Before merging:
+- [x] 11.4 Before merging:
   - the pre-merge diff of design D0 is empty, or the user's re-run decision is recorded;
   - reconcile;
   - `openspec validate --strict`;
