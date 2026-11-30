@@ -41,6 +41,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from _mlp_architecture import (
+    check_recorded_architecture,
+    expected_surrogate_architecture,
+)
 from _readme_guards import (
     COMPARISON_HEADER,
     COMPARISON_HEADING,
@@ -225,8 +229,17 @@ def test_surrogate_trained_with_the_coarse_settings(corpus):
     assert reproducibility["bitwise"] == "cpu_only"
     for run in sweep["runs"]:
         assert len(run["val_configs"]) == 3, run["seed"]
-    surrogate_image = _meta(corpus / "surrogate" / "run_metadata.json")["docker_image"]
-    assert surrogate_image == _meta(corpus / "run_metadata.json")["docker_image"]
+    surrogate_meta = _meta(corpus / "surrogate" / "run_metadata.json")
+    assert (
+        surrogate_meta["docker_image"]
+        == _meta(corpus / "run_metadata.json")["docker_image"]
+    )
+    # The pinned architecture, or a 2.1.1 record written before it was recorded (#199).
+    check_recorded_architecture(
+        surrogate_meta,
+        "model_architecture",
+        expected_surrogate_architecture(surrogate_meta),
+    )
 
 
 @_corpora()

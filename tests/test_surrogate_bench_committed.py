@@ -44,6 +44,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from _mlp_architecture import check_recorded_architecture, expected_bench_architecture
 
 from mosquito_cfd.force_surrogate.train import _json_safe
 from mosquito_cfd.surrogate_bench import BENCH_SCOPE, BENCH_SEEDS, metrics
@@ -250,6 +251,8 @@ def check_metadata(bench: Bench) -> None:
     assert meta["mlp_hyperparameters"] == {
         e: dict(v) for e, v in MLP_ENTRIES.items()
     }, meta["mlp_hyperparameters"]
+    # The pinned architecture, or a 2.1.1 record written before it was recorded (#199).
+    check_recorded_architecture(meta, "mlp_architecture", expected_bench_architecture())
     inputs = meta["inputs"]
     assert inputs["dataset_sha256"] == _sha256(FINE / "dataset.parquet")
     assert inputs["coarse_dataset_sha256"] == _sha256(COARSE / "dataset.parquet")
@@ -944,8 +947,30 @@ def _mlp_margin(b: Bench) -> None:
     record["margin"] = record["margin"] * (1 + 1e-9)
 
 
+def _physicsnemo_bumped(b: Bench) -> None:
+    # The record has no mlp_architecture, so its version is the only evidence (#199).
+    b.metadata["library_versions"]["physicsnemo"] = "2.2.0"
+
+
+def _activation_recorded_as_gelu(b: Bench) -> None:
+    b.metadata["mlp_architecture"] = {
+        **expected_bench_architecture(),
+        "activation_fn": "gelu",
+    }
+
+
 # name: (mutate, guard, the reason the guard must give)
 _DEFECTS = {
+    "physicsnemo bumped on a record without mlp_architecture": (
+        _physicsnemo_bumped,
+        "metadata",
+        "mlp_architecture absent",
+    ),
+    "mlp_architecture with another activation": (
+        _activation_recorded_as_gelu,
+        "metadata",
+        "mlp_architecture: recorded",
+    ),
     "one-ulp skill": (_ulp_skill, "regression", "!= shipped"),
     "driver version": (_driver, "regression", "driver_version"),
     "changed H": (_changed_h, "ridge", "chosen"),
@@ -997,6 +1022,7 @@ def test_guards_reject_each_defect(defect, bench, recomputed, target_frame, ship
         "gate": lambda b: check_gate(b, recomputed["fresh"]),
         "keys": lambda b: check_summary_keys(b, recomputed["fresh"]),
         "coverage": check_results_coverage,
+        "metadata": check_metadata,
     }
     checks[guard](bench)  # the committed artifacts pass the same guard
     with pytest.raises(AssertionError, match=reason):
