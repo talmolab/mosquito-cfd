@@ -222,7 +222,16 @@ TRACKED = [
     "examples/settling_check/settling_rule_figure.png",
     "examples/settling_check/settling_traces_coarse.png",
     "examples/settling_check/settling_traces_fine.png",
-    "examples/settling_check/settling_rule_figure_metrics.json",
+    *(
+        f"examples/settling_check/{stem}{suffix}"
+        for stem in (
+            "settling_figure",
+            "settling_rule_figure",
+            "settling_traces_coarse",
+            "settling_traces_fine",
+        )
+        for suffix in ("_metrics.json", "_run_metadata.json")
+    ),
     "examples/settling_check/DECISION.md",
 ]
 

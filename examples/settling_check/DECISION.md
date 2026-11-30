@@ -29,22 +29,29 @@ settled beat:
 | run | `N*_run` | outcome at beat 8 |
 |---|---|---|
 | `coarse_s35_f085_p30` | none | contracting (ρ 0.72–0.86) but too slowly: bound 1.083% CF_z, 1.073% CF_mx |
-| `fine_s35_f085_p30` | none | contracting (ρ 0.77–0.87) but too slowly: bound 1.131% CF_mx (CF_z 0.983%) |
+| `fine_s35_f085_p30` | none | contracting (ρ 0.76–0.87) but too slowly: bound 1.131% CF_mx (CF_z 0.983%) |
 | `coarse_s45_f100_p30` | **7** | settles; every bound ≤ 0.25% at beat 8 |
 | `fine_s45_f100_p30` | **8** | settles; every bound ≤ 0.29% at beat 8 |
 | `coarse_s55_f115_p30` | none | not contracting in 5 of 6 targets (ρ 1.16–1.64); CF_mx bound 13.6% |
 | `fine_s55_f115_p30` | none | not contracting in 5 of 6 targets (ρ 1.18–1.93); CF_my bound 1.50% |
 
-**How to read the two failure modes:**
-- **`s35_f085_p30` is converging slowly.** Its step changes shrink by a factor of about 0.7–0.85
-  per beat. Extrapolating, it would pass at about 9–10 beats. The trace figures show its
-  beat-to-beat change is mostly a uniform offset, the mean lift still drifting down.
+**How to read the two failure modes.** In every run, each late beat changes the force waveform in
+nearly the same shape as the beat before: successive step waveforms (beats 6→7 and 7→8) correlate
+at 0.66–1.00. So every run is drifting in a fixed direction. The runs differ in how fast that drift
+shrinks.
+- **`s35_f085_p30` is drifting and converging slowly.** Its steps shrink by a factor of about
+  0.6–0.8 per beat. If those ratios held, it would pass at about 9–10 beats, but `s55` would
+  still block the count. The drift is mostly a uniform offset for CF_z, CF_mx and CF_y (the mean
+  lift is still falling) and a change of shape for CF_x, CF_my and CF_mz.
 - **`s55_f115_p30` is "not contracting" by the rule's definition, ρ = largest ratio + rise ≥ 1.**
-  For most of its targets the steps still get smaller every beat, but they shrink more slowly
-  each beat, and the pre-registered slowdown penalty pushes ρ past 1. The trace figures show the
-  late-beat changes swinging around zero at roughly ±1% of peak (coarse) without shrinking:
-  variation from one beat to the next, not a drift. Its mean lift has stopped drifting (below).
-  More beats are not guaranteed to pass it.
+  - **Coarse:** in 4 of 6 targets (CF_x, CF_y, CF_my, CF_mz) a step at beats 6–8 is larger than
+    the one before (ratios up to 1.43). In CF_z the steps shrink but more slowly each beat, and the
+    slowdown penalty takes ρ to 1.16.
+  - **Fine:** most targets shrink every beat, but CF_x and CF_mz grow at beat 8 (ratios 1.16 and
+    1.03), and the penalty takes the others past 1.
+  - Either way the waveform keeps changing shape in the same direction, about 1% of peak per
+    beat on the coarse grid, while the mean lift changes little (below). More beats are not
+    guaranteed to pass it.
 
 ## Noise floors
 
@@ -53,14 +60,14 @@ beat. The decision requires `ν ≤ MAX_NOISE = 6e-4` for every target. The larg
 
 | run | largest `ν` (target) |
 |---|---|
-| `coarse_s35_f085_p30` | 4.9e-5 (CF_mx) |
-| `coarse_s45_f100_p30` | 7.4e-5 (CF_mx) |
-| `coarse_s55_f115_p30` | 1.0e-4 (CF_mx) |
-| `fine_s35_f085_p30` | 4.9e-5 (CF_y) |
-| `fine_s45_f100_p30` | 7.9e-5 (CF_y) |
-| `fine_s55_f115_p30` | 1.2e-4 (CF_y) |
+| `coarse_s35_f085_p30` | 4.9e-05 (CF_mx) |
+| `coarse_s45_f100_p30` | 7.4e-05 (CF_mx) |
+| `coarse_s55_f115_p30` | 1.0e-04 (CF_mx) |
+| `fine_s35_f085_p30` | 4.9e-05 (CF_y) |
+| `fine_s45_f100_p30` | 7.8e-05 (CF_y) |
+| `fine_s55_f115_p30` | 1.2e-04 (CF_y) |
 
-All are at least five times below `MAX_NOISE`. Noise did not decide anything.
+All are at least 4.8 times below `MAX_NOISE`. Noise did not decide anything.
 
 ## Near-wing velocity field (fine runs; reported, not gated)
 
@@ -69,13 +76,14 @@ each beat's 20 frames:
 
 | beat | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 |---|---|---|---|---|---|---|---|
-| `s35_f085_p30` | 5.05% | 3.64% | 2.58% | 1.70% | 1.05% | 0.59% | 0.25% |
+| `s35_f085_p30` | 5.05% | 3.64% | 2.58% | 1.69% | 1.05% | 0.59% | 0.25% |
 | `s45_f100_p30` | 4.98% | 3.29% | 1.92% | 1.14% | 0.66% | 0.35% | 0.14% |
 | `s55_f115_p30` | 5.21% | 3.38% | 1.88% | 1.24% | 0.77% | 0.42% | 0.20% |
 
-The near-wing field approaches beat 8 at roughly ×0.5–0.6 per beat on all three runs, including
-`s55_f115_p30`. From beat 4 on, no frame has more than 0.12% of the box changing by more than
-`0.1 u_ref` (from beat 5 on, none at all).
+The near-wing field approaches beat 8 by a factor of 0.4–0.7 per beat on all three runs,
+including `s55_f115_p30`. Because this is a distance to beat 8, it must reach zero at beat 8 and
+says less about settling than the force steps do. From beat 4 on, no frame has more than 0.13%
+of the box changing by more than `0.1 u_ref`, and from beat 5 on, none has more than 0.005%.
 
 ## Mean lift drift and the domain caveat
 
@@ -83,27 +91,37 @@ Mean CF_z per beat changes by:
 
 | run | beat 6 | beat 7 | beat 8 |
 |---|---|---|---|
-| `coarse_s35_f085_p30` | −7.3e-3 | −5.0e-3 | −3.3e-3 |
-| `fine_s35_f085_p30` | −5.0e-3 | −3.6e-3 | −2.5e-3 |
-| `coarse_s45_f100_p30` | −4.4e-3 | −2.3e-3 | −1.0e-3 |
-| `fine_s45_f100_p30` | −2.9e-3 | −1.4e-3 | −0.9e-3 |
-| `coarse_s55_f115_p30` | +1.2e-3 | +1.4e-3 | −0.3e-3 |
-| `fine_s55_f115_p30` | −0.04e-3 | +0.03e-3 | −0.4e-3 |
+| `coarse_s35_f085_p30` | −7.3e−03 | −5.0e−03 | −3.3e−03 |
+| `fine_s35_f085_p30` | −5.0e−03 | −3.6e−03 | −2.5e−03 |
+| `coarse_s45_f100_p30` | −4.4e−03 | −2.3e−03 | −1.0e−03 |
+| `fine_s45_f100_p30` | −2.9e−03 | −1.4e−03 | −8.5e−04 |
+| `coarse_s55_f115_p30` | 1.2e−03 | 1.4e−03 | −2.8e−04 |
+| `fine_s55_f115_p30` | −4.3e−05 | 3.4e−05 | −4.4e−04 |
 
-Mean CF_z is about 0.28–0.34. For `s35` and `s45` the drift at beats 6–8 is 0.3–2.6% of the mean
-per beat, still losing lift every beat. For `s55` it is at most 0.4% and changes sign: its mean
-lift has stopped drifting while its waveform keeps varying.
+Mean CF_z is about 0.28–0.34.
+- **`s35` and `s45`:** the drift at beats 6–8 is 0.3–2.6% of the mean per beat, and they are
+  still losing lift every beat.
+- **`s55` fine:** the mean lift has essentially stopped drifting (at most 0.13% of the mean).
+- **`s55` coarse:** the drift changes sign and is at most 0.4% of the mean. That is smaller than
+  `s35`'s drift but larger than `s45`'s beat-8 drift, so "settled mean" is too strong for the
+  coarse run.
 
-**Domain caveat (#204).** The z boundaries are slip walls 4 units below the hinge, and the
-downwash reaches them within 2.5–3 time units. "Settled" here may mean settled into a confined,
-wall-affected state. `s55_f115_p30` has the largest stroke and highest frequency, so the strongest
-downwash. Its beat-to-beat variation with a steady mean is consistent with a wake interacting with
-the walls, but this check cannot tell that apart from cycle-to-cycle variation that would occur
-in an open domain.
+**Domain caveat (#204).** The z boundaries are slip walls 4 units below the hinge. The span is
+periodic with period 4 for a wing 3 units long, so the wing tip is about 1 unit from its periodic
+image. A momentum-theory estimate (#204, `design.md` D11; not a measurement) puts the downwash at
+the walls within 2.5–3 time units. "Settled" here may therefore mean settled into a confined
+state. `s55_f115_p30` has the largest stroke and highest frequency, so it has the strongest
+downwash. Its persistent shape drift is consistent with a wake interacting with the walls or its
+periodic images, but this check cannot show that.
 
-These are the corpus kinematics, not measured mosquito flight: the stroke is 2–3 times a
-mosquito's, and the motion is sinusoidal (`docs/future-work.md` item 1, #217). The result applies
-to these kinematics only.
+There is also an alternative explanation. `s55` behaves differently on the two grids: coarse
+steps grow in 4 of 6 targets, while fine steps mostly shrink. Grid resolution, not only the
+domain, may be part of the cause.
+
+These are the corpus kinematics, not measured mosquito flight. The total stroke sweep is 1.8–2.8
+times the 39° measured in male *Culex* (the *Anopheles* value is still to be sourced, #217). The
+stroke and pitch are sinusoidal with no deviation (#142). The result applies to these kinematics
+only.
 
 ## Checks
 
@@ -114,9 +132,11 @@ to these kinematics only.
 - **Precedence.** No pinned file changed after the runs started.
 - **Analysis code.** `settling.py` is byte-identical to the version every run record pins.
 - **External reference.** The coarse `s45_f100_p30` long run reproduces the exploration study's
-  E0b 6-beat run of the same configuration and image (`tests/fixtures/settling/`), made months
-  earlier on another machine: all 12,000 rows of beats 1–6 agree, bit for bit in all but two
-  values (≤ 7e-16).
+  E0b 6-beat run of the same configuration and image (`tests/fixtures/settling/`). That run was
+  made a week earlier (2026-11-18) on a different machine (a local RTX A5000, not gh-04), from an
+  uncommitted working tree. All 12,000 rows of beats 1–6 agree, bit for bit in all but two
+  values at step 1 (≤ 7e-16). The fixture holds `CF_*` columns only, so this compares
+  coefficients, not raw forces.
 
 ## What this means downstream
 

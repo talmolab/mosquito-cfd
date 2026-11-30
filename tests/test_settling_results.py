@@ -13,6 +13,7 @@ The committed report, decision and data must agree with each other and with an e
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -65,6 +66,8 @@ def parse_decision_block(text: str) -> dict[str, str]:
         key, sep, value = line.partition("=")
         if not sep:
             raise ValueError(f"not a key = value line: {line!r}")
+        if key.strip() in out:
+            raise ValueError(f"duplicate key {key.strip()!r} in the decision block")
         out[key.strip()] = value.strip()
     return out
 
@@ -91,11 +94,19 @@ def test_decision_block_equals_the_recomputed_decision(recomputed):
     assert block == _as_block(_committed_report()["decision"])
 
 
-def test_decision_block_parser_rejects_a_second_block():
-    one = "<!-- settling-decision:start -->\naction = stop\n<!-- settling-decision:end -->"
+def _block(body: str) -> str:
+    return f"<!-- settling-decision:start -->\n{body}\n<!-- settling-decision:end -->"
+
+
+def test_decision_block_parser_rejects_malformed_blocks():
+    one = _block("action = stop")
     assert parse_decision_block(one) == {"action": "stop"}
     with pytest.raises(ValueError, match="found 2"):
         parse_decision_block(one + "\n" + one)
+    with pytest.raises(ValueError, match="not a key = value"):
+        parse_decision_block(_block("action stop"))
+    with pytest.raises(ValueError, match="duplicate key 'action'"):
+        parse_decision_block(_block("action = regenerate\naction = stop"))
 
 
 def _assert_same(got, want, path="report"):
@@ -195,14 +206,114 @@ def test_decision_lists_every_downstream_rerun():
         assert rerun in decision, rerun
 
 
+def _decision_text() -> str:
+    return (SETTLING / "DECISION.md").read_text(encoding="utf-8")
+
+
 def test_decision_states_the_caveats():
-    decision = (SETTLING / "DECISION.md").read_text(encoding="utf-8")
+    decision = " ".join(_decision_text().split())
     for needle in (
         "#204",
+        "#217",
         "Noise floors",
         "Near-wing velocity field",
         "Mean lift drift",
         "PREREGISTRATION.md",
-        "first** run in\nmanifest order",
+        "first** run in manifest order",
     ):
         assert needle in decision, needle
+
+
+def _section_rows(heading: str) -> dict[str, list[str]]:
+    """Table rows of one ``DECISION.md`` section, keyed by the first cell without backticks."""
+    section = _decision_text().split(f"## {heading}", 1)[1].split("\n## ", 1)[0]
+    rows = {}
+    for line in section.splitlines():
+        if not line.startswith("| `"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        rows[cells[0].strip("`")] = cells[1:]
+    return rows
+
+
+def _number(cell: str) -> str:
+    return cell.replace("−", "-").replace("%", "").split(" ")[0]
+
+
+def test_decision_noise_table_is_the_report():
+    report = _committed_report()
+    rows = _section_rows("Noise floors")
+    assert set(rows) == set(report["runs"])
+    for name, run in report["runs"].items():
+        value, target = rows[name][0].split(" ")
+        assert value == f"{run['max_noise']:.1e}", name
+        assert target == f"({run['noise_target']})", name
+    worst = min(
+        report["constants"]["MAX_NOISE"] / run["max_noise"]
+        for run in report["runs"].values()
+    )
+    stated = f"at least {math.floor(worst * 10) / 10:.1f} times below"
+    assert stated in " ".join(_decision_text().split())
+
+
+def test_decision_drift_table_is_the_report():
+    report = _committed_report()
+    rows = _section_rows("Mean lift drift")
+    assert set(rows) == set(report["runs"])
+    for name, cells in rows.items():
+        drift = report["runs"][name]["mean_cf_z_drift"]
+        assert [_number(c) for c in cells] == [
+            f"{drift[b]:.1e}" for b in ("6", "7", "8")
+        ], name
+
+
+def test_decision_field_table_is_the_records():
+    report = _committed_report()
+    rows = _section_rows("Near-wing velocity field")
+    fine = {r["config"]: r for r in report["runs"].values() if r["grid"] == "fine"}
+    assert set(rows) == set(fine)
+    for config, cells in rows.items():
+        beats = fine[config]["field_change"]["beats"]
+        want = [f"{100 * np.median(beats[str(b)]['median']):.2f}" for b in range(1, 8)]
+        assert [_number(c) for c in cells] == want, config
+
+
+@pytest.fixture(scope="module")
+def prepared_real():
+    from mosquito_cfd.force_surrogate import settling_figure
+
+    return settling_figure.prepare_figures(SETTLING)
+
+
+@pytest.mark.parametrize(
+    "stem, key",
+    [
+        ("settling_figure", "step"),
+        ("settling_rule_figure", "rule"),
+        ("settling_traces_coarse", "trace"),
+        ("settling_traces_fine", "trace"),
+    ],
+)
+def test_committed_figures_match_the_committed_data_and_code(prepared_real, stem, key):
+    """The committed sidecars are what the current code gives on the committed inputs.
+
+    A later edit to the renderers, ``settling.py`` or the report fails here until the figures
+    are re-rendered with ``scripts/make_settling_figure.py``.
+    """
+    want = (
+        json.dumps(
+            getattr(prepared_real, key), indent=2, sort_keys=True, allow_nan=False
+        )
+        + "\n"
+    )
+    assert (SETTLING / f"{stem}_metrics.json").read_bytes().decode("utf-8") == want
+    meta = json.loads(
+        (SETTLING / f"{stem}_run_metadata.json").read_text(encoding="utf-8")
+    )
+    assert meta["inputs_sha256"] == prepared_real.inputs.inputs_sha256
+    for rel, sha in prepared_real.inputs.inputs_sha256.items():
+        assert sha == hashlib.sha256((SETTLING / rel).read_bytes()).hexdigest(), rel
+    for rel, sha in meta["renderer_sha256"].items():
+        assert sha == hashlib.sha256((REPO / rel).read_bytes()).hexdigest(), rel
+    png = (SETTLING / f"{stem}.png").read_bytes()
+    assert meta["png_sha256"] == hashlib.sha256(png).hexdigest()

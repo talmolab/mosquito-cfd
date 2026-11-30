@@ -10,35 +10,46 @@ figure does not compare steps with the tolerance":
   tolerance;
 - one trace figure per grid: each beat's forces and each beat-to-beat change.
 
-:func:`prepare_figures` recomputes every plotted number from the datasets with ``settling.py`` as
-committed (including its private ``_split_beats`` and ``_dist``, whose bytes the run records pin)
-and checks it against ``settling_report.json``, raising :class:`ValueError` on any mismatch, before
-anything is drawn or written. Reported only: nothing here enters the decision.
+:func:`prepare_figures` recomputes every plotted number and every report field a figure copies
+(steps, noise floors, estimates, passes, ``N*``, ``B``, grid, configuration, constants and the
+decision) from the datasets with ``settling.py`` as committed, including its private
+``_split_beats`` (whose bytes the run records pin). It raises :class:`ValueError` on any mismatch
+before anything is drawn or written. Reported only: nothing here enters the decision.
 """
 
 from __future__ import annotations
 
+import io
 import json
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
 
+from mosquito_cfd.force_surrogate import settling
 from mosquito_cfd.force_surrogate.constants import DT
 from mosquito_cfd.force_surrogate.settling import (
     FIRST_RATIO_BEAT,
     MIN_BEATS,
+    PREREGISTERED_NAMES,
     SETTLED_TOLERANCE,
     TARGETS,
+    TargetSettling,
     _split_beats,
+    decide_beat_count,
     drop_clamped_rows,
+    evaluate_run,
     settling_metrics,
 )
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+    from matplotlib.figure import Figure
 
 # Categorical slots 1-3 of the reference palette, validated on the light surface (worst adjacent
 # CVD Delta E 9.2; aqua is below 3:1 contrast, so the legend and the metrics sidecar carry
@@ -63,13 +74,10 @@ REL = 1e-12
 NOT_CONTRACTING_GID = "not-contracting"
 # Horizontal spacing (in units of N) between runs' not-contracting markers at one N.
 MARKER_SPREAD = 0.07
-
-INPUT_FILES = (
-    "settling_report.json",
-    "settling_manifest.json",
-    "coarse/dataset.parquet",
-    "fine/dataset.parquet",
-)
+# Rule-figure y range: the smallest finite v over this, the largest times this (the top is where
+# the not-contracting markers sit).
+YLIM_PAD_LOW = 3.0
+YLIM_PAD_HIGH = 6.0
 
 
 @dataclass(frozen=True)
@@ -97,39 +105,160 @@ class PreparedFigures:
 # --------------------------------------------------------------------------- inputs
 
 
+def _read_hashed(settling_dir: Path, rel: str, hashes: dict[str, str]) -> bytes:
+    """Read one input once, record its SHA-256 under ``rel``, and return the bytes parsed."""
+    path = settling_dir / rel
+    if not path.is_file():
+        raise ValueError(f"settling figures: {path} does not exist")
+    blob = path.read_bytes()
+    hashes[rel] = sha256(blob).hexdigest()
+    return blob
+
+
 def load_inputs(settling_dir: Path | str) -> SettlingInputs:
-    """Read the report, the manifest and each grid's dataset, and hash every file read."""
+    """Read the report, the manifest and each grid's dataset, and hash exactly the bytes parsed.
+
+    Args:
+        settling_dir: The settling directory (``examples/settling_check``).
+
+    Raises:
+        ValueError: If a file is missing, a report run is not in the manifest, a manifest entry
+            lacks ``stop_time``, or a run's configuration has no dataset rows.
+    """
     settling_dir = Path(settling_dir)
     hashes: dict[str, str] = {}
-    blobs: dict[str, bytes] = {}
-    for rel in INPUT_FILES:
-        path = settling_dir / rel
-        if path.exists():
-            blobs[rel] = path.read_bytes()
-            hashes[rel] = sha256(blobs[rel]).hexdigest()
-    for rel in ("settling_report.json", "settling_manifest.json"):
-        if rel not in blobs:
-            raise ValueError(f"settling figures: {settling_dir / rel} does not exist")
-    report = json.loads(blobs["settling_report.json"])
-    manifest = json.loads(blobs["settling_manifest.json"])
+    report = json.loads(_read_hashed(settling_dir, "settling_report.json", hashes))
+    manifest = json.loads(_read_hashed(settling_dir, "settling_manifest.json", hashes))
+    manifest_runs = {e["name"]: e for e in manifest.get("runs", [])}
+    stray = [name for name in report.get("runs", {}) if name not in manifest_runs]
+    if stray:
+        raise ValueError(
+            f"settling figures: {', '.join(stray)}: in the report but not in the manifest"
+        )
     datasets: dict[str, pd.DataFrame] = {}
     entries: dict[str, dict[str, Any]] = {}
     frames: dict[str, pd.DataFrame] = {}
     omitted: list[str] = []
-    for entry in manifest.get("runs", []):
-        name, grid = entry["name"], entry["grid"]
+    for name, entry in manifest_runs.items():
         if name not in report.get("runs", {}):
             omitted.append(name)
             continue
+        if "stop_time" not in entry:
+            raise ValueError(
+                f"settling figures: {name}: the manifest entry has no stop_time"
+            )
+        grid = entry["grid"]
         if grid not in datasets:
-            path = settling_dir / grid / "dataset.parquet"
-            if not path.exists():
-                raise ValueError(f"settling figures: {name}: {path} does not exist")
-            datasets[grid] = pd.read_parquet(path)
+            rel = f"{grid}/dataset.parquet"
+            datasets[grid] = pd.read_parquet(
+                io.BytesIO(_read_hashed(settling_dir, rel, hashes))
+            )
         data = datasets[grid]
+        frame = data[data["config_name"] == entry["config"]]
+        if frame.empty:
+            raise ValueError(
+                f"settling figures: {name}: no rows for config {entry['config']!r} in "
+                f"{grid}/dataset.parquet"
+            )
         entries[name] = entry
-        frames[name] = data[data["config_name"] == entry["config"]]
+        frames[name] = frame
     return SettlingInputs(report, entries, frames, omitted, hashes)
+
+
+def _estimate_matches(reported: float | None, recomputed: float) -> bool:
+    """A ``null`` estimate matches only an infinite recomputation; a number matches to ``REL``."""
+    if reported is None:
+        return math.isinf(recomputed)
+    return math.isfinite(recomputed) and _close(recomputed, float(reported))
+
+
+def check_report(inputs: SettlingInputs) -> None:
+    """Check every report field a figure copies against the data and ``settling.py``.
+
+    Recomputes each run with :func:`settling.evaluate_run` and the decision with
+    :func:`settling.decide_beat_count`, exactly as ``build_settling_report`` does.
+
+    Raises:
+        ValueError: Naming the constant, the decision, or the run and the field (and the beat)
+            that disagree.
+    """
+    report = inputs.report
+    constants = report.get("constants", {})
+    for constant in PREREGISTERED_NAMES:
+        want = float(getattr(settling, constant))
+        if constant not in constants or float(constants[constant]) != want:
+            raise ValueError(
+                f"settling figures: constant {constant} is {constants.get(constant)} in the "
+                f"report, {want} in settling.py"
+            )
+    verdicts = []
+    for name, entry in inputs.entries.items():
+        run = report["runs"][name]
+        for key in ("grid", "config"):
+            if run.get(key) != entry[key]:
+                raise ValueError(
+                    f"settling figures: {name}: {key} is {run.get(key)!r} in the report, "
+                    f"{entry[key]!r} in the manifest"
+                )
+        frame = inputs.frames[name]
+        verdict = evaluate_run(
+            name,
+            frame,
+            frequency_fstar=float(frame["frequency_fstar"].iloc[0]),
+            dt=DT,
+            stop_time=float(entry["stop_time"]),
+        )
+        verdicts.append(verdict)
+        full = verdict.settling
+        if run.get("b_last") != full.b_last:
+            raise ValueError(
+                f"settling figures: {name}: b_last is {run.get('b_last')} in the report, "
+                f"{full.b_last} in the data"
+            )
+        if run.get("n_star") != verdict.n_star:
+            raise ValueError(
+                f"settling figures: {name}: N* is {run.get('n_star')} in the report, "
+                f"{verdict.n_star} recomputed"
+            )
+        for t in TARGETS:
+            reported, target = run["targets"][t], full.targets[t]
+            if not _close(target.noise_floor, float(reported["noise_floor"])):
+                raise ValueError(
+                    f"settling figures: {name}: {t} noise floor is {reported['noise_floor']} "
+                    f"in the report, {target.noise_floor!r} recomputed"
+                )
+            for key, values in (
+                ("steps", target.steps),
+                ("steps_max_abs", target.steps_max_abs),
+            ):
+                if sorted(reported[key], key=int) != [str(b) for b in sorted(values)]:
+                    raise ValueError(
+                        f"settling figures: {name}: {t} {key} has beats "
+                        f"{sorted(reported[key], key=int)}, the data give {sorted(values)}"
+                    )
+                for b, value in values.items():
+                    want = reported[key][str(b)]
+                    if want is None or not _close(value, float(want)):
+                        raise ValueError(
+                            f"settling figures: {name} beat {b}: {t} {key} is {want} in the "
+                            f"report, {value!r} recomputed"
+                        )
+    expected = None
+    if verdicts and not report.get("data_missing"):
+        d = decide_beat_count(verdicts)
+        expected = {
+            "action": d.action,
+            "n_star": d.n_star,
+            "run": d.run,
+            "beat": d.beat,
+            "target": d.target,
+            "reason": d.reason,
+        }
+    if report.get("decision") != expected:
+        raise ValueError(
+            f"settling figures: the report's decision {report.get('decision')} differs from "
+            f"the recomputed decision {expected}"
+        )
 
 
 def _close(got: float, want: float) -> bool:
@@ -188,7 +317,9 @@ def _legend_order(runs: Mapping[str, Any]) -> list[tuple[str, Any]]:
 # --------------------------------------------------------------------------- rule figure
 
 
-def _reason(cut_ok: bool, full_ok: bool, cut, full) -> str | None:
+def _reason(
+    cut_ok: bool, full_ok: bool, cut: TargetSettling, full: TargetSettling
+) -> str | None:
     """Which side is not contracting, and why (``rho >= 1`` or growth from the noise floor)."""
     if cut_ok and full_ok:
         return None
@@ -204,9 +335,13 @@ def _reason(cut_ok: bool, full_ok: bool, cut, full) -> str | None:
 def rule_values(frame: pd.DataFrame, entry: Mapping[str, Any]) -> dict[str, Any]:
     """``T_trunc(N)``, ``E_N`` and ``v(N)`` for one run, cut exactly as ``evaluate_run`` cuts it.
 
+    Args:
+        frame: One run's dataset rows.
+        entry: Its settling-manifest entry (``name``, ``stop_time``).
+
     Returns:
-        ``{"full": RunSettling, "values": {target: {N: {...}}}}`` with infinite values as
-        ``math.inf`` (the sidecar writes them as ``None``).
+        ``{"values": {target: {N: {"v", "t_trunc", "e_n", "reason"}}}}`` with infinite values
+        as ``math.inf`` (the sidecar writes them as ``None``).
     """
     name = entry["name"]
     f_star = float(frame["frequency_fstar"].iloc[0])
@@ -242,7 +377,7 @@ def rule_values(frame: pd.DataFrame, entry: Mapping[str, Any]) -> dict[str, Any]
                     c.contracting or n == full.b_last, g.contracting, c, g
                 ),
             }
-    return {"full": full, "values": values}
+    return {"values": values}
 
 
 def _json_number(value: float) -> float | None:
@@ -266,19 +401,20 @@ def rule_metrics(inputs: SettlingInputs) -> dict[str, Any]:
         passes = run["passes"]
         if sorted(passes, key=int) != [str(n) for n in sorted(values[TARGETS[0]])]:
             raise ValueError(
-                f"settling figures: {name}: the report evaluates N = {sorted(passes)}, "
-                f"the data give {sorted(values[TARGETS[0]])}"
+                f"settling figures: {name}: the report evaluates N = "
+                f"{sorted(passes, key=int)}, the data give {sorted(values[TARGETS[0]])}"
             )
         for n_key, reported_pass in passes.items():
             n = int(n_key)
             for t in TARGETS:
                 e_n = values[t][n]["e_n"]
-                reported = run["targets"][t]["estimate"].get(n_key)
-                if reported is None:
-                    ok = not math.isfinite(e_n)
-                else:
-                    ok = math.isfinite(e_n) and _close(e_n, float(reported))
-                if not ok:
+                estimates = run["targets"][t]["estimate"]
+                if n_key not in estimates:
+                    raise ValueError(
+                        f"settling figures: {name} N = {n}: {t} has no estimate in the report"
+                    )
+                reported = estimates[n_key]
+                if not _estimate_matches(reported, e_n):
                     raise ValueError(
                         f"settling figures: {name} N = {n}: {t} estimate is {reported} in "
                         f"the report, {e_n!r} recomputed"
@@ -329,8 +465,9 @@ def step_waveforms(
     peak of ``|w_B|``.
 
     Returns:
-        ``{target: {"peak": P, "b_last": B, "beats": {b: (phase, w_b)}, "steps": {b: (phase,
-        (w_b - L_{b-1}) / P)}}}`` with beats ``2 .. B`` and steps ``FIRST_RATIO_BEAT - 1 .. B``.
+        ``{target: {"peak": P, "b_last": B, "beat1_peak": max |w_1|, "beats": {b: (phase,
+        w_b)}, "steps": {b: (phase, (w_b - L_{b-1}) / P)}}}`` with beats ``2 .. B`` and steps
+        ``FIRST_RATIO_BEAT - 1 .. B``.
     """
     name = entry.get("name", "run")
     f_star = float(frame["frequency_fstar"].iloc[0])
@@ -344,6 +481,7 @@ def step_waveforms(
         curves: dict[str, Any] = {
             "peak": peak,
             "b_last": b_last,
+            "beat1_peak": float(np.max(np.abs(beats[0][target].to_numpy(dtype=float)))),
             "beats": {},
             "steps": {},
         }
@@ -381,8 +519,16 @@ def trace_metrics(
     report = inputs.report
     runs: dict[str, Any] = {}
     curves: dict[str, dict[str, Any]] = {}
+    seen: dict[tuple[str, str], str] = {}
     for name, run in report["runs"].items():
         _check_style(run)
+        slot = (run["grid"], run["config"])
+        if slot in seen:
+            raise ValueError(
+                f"settling figures: {name} and {seen[slot]} are both {slot[1]} on the "
+                f"{slot[0]} grid; a trace figure has one row per configuration"
+            )
+        seen[slot] = name
         waves = step_waveforms(inputs.frames[name], inputs.entries[name], targets)
         curves[name] = waves
         values: dict[str, Any] = {}
@@ -403,7 +549,11 @@ def trace_metrics(
                             f"in the report, {got!r} recomputed"
                         )
                 steps[str(b)] = {"rms": rms, "max_abs": max_abs}
-            values[t] = {"peak": waves[t]["peak"], "steps": steps}
+            values[t] = {
+                "peak": waves[t]["peak"],
+                "beat1_peak_over_p": waves[t]["beat1_peak"] / waves[t]["peak"],
+                "steps": steps,
+            }
         runs[name] = {
             "grid": run["grid"],
             "config": run["config"],
@@ -435,7 +585,13 @@ def prepare_figures(
         raise ValueError(
             f"settling figures: unknown trace target(s) {unknown}; valid: {list(TARGETS)}"
         )
+    repeated = sorted({t for t in trace_targets if list(trace_targets).count(t) > 1})
+    if repeated:
+        raise ValueError(
+            f"settling figures: trace target(s) {repeated} given more than once"
+        )
     inputs = load_inputs(settling_dir)
+    check_report(inputs)
     step = figure_metrics(inputs.report, inputs.omitted)
     rule = rule_metrics(inputs)
     trace, curves = trace_metrics(inputs, trace_targets)
@@ -445,7 +601,7 @@ def prepare_figures(
 # --------------------------------------------------------------------------- drawing
 
 
-def _style_axes(ax) -> None:
+def _style_axes(ax: Axes) -> None:
     ax.set_facecolor(SURFACE)
     ax.grid(True, which="major", color=GRIDLINE, linewidth=0.6)
     for side in ("top", "right"):
@@ -455,8 +611,16 @@ def _style_axes(ax) -> None:
     ax.tick_params(colors=MUTED, labelsize=9)
 
 
-def _status_note(status: str | None) -> str:
-    return "" if status == "complete" else f" [report status: {status}]"
+def _status_note(status: str | None, omitted: Sequence[str] = ()) -> str:
+    """Title suffix naming a non-complete report status and any run left out."""
+    note = "" if status == "complete" else f" [report status: {status}]"
+    if omitted:
+        note += f" [not drawn: {', '.join(omitted)}]"
+    return note
+
+
+def _percent(tolerance: float) -> str:
+    return f"{100 * tolerance:g}%"
 
 
 def _decision_text(decision: Mapping[str, Any] | None) -> str:
@@ -466,7 +630,7 @@ def _decision_text(decision: Mapping[str, Any] | None) -> str:
     return f"decision: {decision.get('action')}, N* = {'none' if n_star is None else n_star}"
 
 
-def render(report: dict[str, Any], omitted: Sequence[str] = ()):
+def render(report: dict[str, Any], omitted: Sequence[str] = ()) -> Figure:
     """Draw the step figure (the rule's inputs); returns the matplotlib ``Figure``."""
     import matplotlib.pyplot as plt
 
@@ -514,9 +678,11 @@ def render(report: dict[str, Any], omitted: Sequence[str] = ()):
     )
     fig.suptitle(
         "Step change per beat: the rule's inputs, not what it tests"
-        + _status_note(metrics["status"])
-        + "\nThe rule extrapolates these steps; the value it compares with 1% is in "
-        "settling_rule_figure.png. " + _decision_text(metrics["decision"]),
+        + _status_note(metrics["status"], metrics["omitted"])
+        + "\nThe rule extrapolates these steps; the value it compares with "
+        + _percent(metrics["tolerance"])
+        + " is in settling_rule_figure.png. "
+        + _decision_text(metrics["decision"]),
         color=INK,
         fontsize=12,
         x=0.01,
@@ -526,12 +692,13 @@ def render(report: dict[str, Any], omitted: Sequence[str] = ()):
     return fig
 
 
-def render_rule(rule: dict[str, Any]):
+def render_rule(rule: dict[str, Any]) -> Figure:
     """Draw the rule figure: ``v(N)`` per run against the tolerance; returns the ``Figure``."""
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
 
     runs = rule["runs"]
+    tol = _percent(rule["tolerance"])
     finite = [
         item["v"]
         for run in runs.values()
@@ -539,8 +706,8 @@ def render_rule(rule: dict[str, Any]):
         for item in per_target.values()
         if item["v"] is not None and item["v"] > 0
     ]
-    low = min([*finite, rule["tolerance"]]) / 3
-    high = max([*finite, rule["tolerance"]]) * 6
+    low = min([*finite, rule["tolerance"]]) / YLIM_PAD_LOW
+    high = max([*finite, rule["tolerance"]]) * YLIM_PAD_HIGH
     fig, axes = plt.subplots(
         2, 3, figsize=(12, 7.6), sharex=True, sharey=True, facecolor=SURFACE
     )
@@ -556,7 +723,7 @@ def render_rule(rule: dict[str, Any]):
             color=TOLERANCE_GREY,
             linewidth=1.2,
             linestyle=":",
-            label="1% tolerance",
+            label=f"{tol} tolerance",
         )
         ordered = _legend_order(runs)
         for index, (_, run) in enumerate(ordered):
@@ -627,7 +794,7 @@ def render_rule(rule: dict[str, Any]):
         0.01,
         0.008,
         "v(N) = max(T on the first N beats only, E_N on the full run); pass(N) needs "
-        "v(N) <= 1% for all six targets. T = s * rho/(1 - rho), rho = largest of the last "
+        f"v(N) <= {tol} for all six targets. T = s * rho/(1 - rho), rho = largest of the last "
         "step ratios plus their rise.\nIt is an extrapolation, not a measured change, and "
         "v(N) need not decrease with N. Each not-contracting point's reason (which side, "
         "and why) is in settling_rule_figure_metrics.json.",
@@ -644,8 +811,8 @@ def render_rule(rule: dict[str, Any]):
         else ""
     )
     fig.suptitle(
-        "What the rule tests: v(N) per candidate beat count against the 1% tolerance"
-        + _status_note(rule.get("status"))
+        f"What the rule tests: v(N) per candidate beat count against the {tol} tolerance"
+        + _status_note(rule.get("status"), rule.get("omitted", ()))
         + "\n"
         + _decision_text(decision)
         + decided_by,
@@ -658,22 +825,27 @@ def render_rule(rule: dict[str, Any]):
     return fig
 
 
-def _beat_colors(beats: Sequence[int]):
+def _beat_colors(beats: Sequence[int]) -> dict[int, tuple[float, float, float, float]]:
+    """One colour per beat from the single-hue ramp, light (first) to dark (last)."""
     from matplotlib.colors import LinearSegmentedColormap
 
     cmap = LinearSegmentedColormap.from_list("beats", list(BEAT_RAMP))
-    lo, hi = min(beats), max(beats)
-    span = max(hi - lo, 1)
-    return cmap, {b: cmap((b - lo) / span) for b in beats}
+    ordered = sorted(beats)
+    span = max(len(ordered) - 1, 1)
+    return {b: cmap(i / span) for i, b in enumerate(ordered)}
 
 
 def render_traces(
     trace: dict[str, Any], curves: Mapping[str, Mapping[str, Any]], grid: str
-):
-    """Draw one grid's trace figure; returns the matplotlib ``Figure``."""
+) -> Figure:
+    """Draw one grid's trace figure; returns the matplotlib ``Figure``.
+
+    Every run in the figure shares one beat ramp, so a beat has one colour across rows and the
+    colour bar reads for all of them.
+    """
     import matplotlib.pyplot as plt
     from matplotlib.cm import ScalarMappable
-    from matplotlib.colors import BoundaryNorm
+    from matplotlib.colors import BoundaryNorm, ListedColormap
 
     targets = trace["targets"]
     by_config = {
@@ -682,6 +854,15 @@ def render_traces(
         if run["grid"] == grid
     }
     configs = list(CONFIG_COLORS)
+    drawn_beats = sorted(
+        {
+            b
+            for name in by_config.values()
+            for t in targets
+            for b in (*curves[name][t]["beats"], *curves[name][t]["steps"])
+        }
+    )
+    colors = _beat_colors(drawn_beats)
     ncols = 2 * len(targets)
     fig, axes = plt.subplots(
         len(configs),
@@ -691,13 +872,13 @@ def render_traces(
         squeeze=False,
         facecolor=SURFACE,
     )
-    all_beats: set[int] = set()
     for row, config in enumerate(configs):
         name = by_config.get(config)
         for j, target in enumerate(targets):
             ax_force, ax_step = axes[row][2 * j], axes[row][2 * j + 1]
             for ax in (ax_force, ax_step):
                 _style_axes(ax)
+                ax.set_label(config)
             ax_force.set_gid("force")
             ax_step.set_gid("step")
             if row == 0:
@@ -722,9 +903,6 @@ def render_traces(
                     )
                 continue
             wave = curves[name][target]
-            beats = sorted(set(wave["beats"]) | set(wave["steps"]))
-            all_beats.update(beats)
-            _, colors = _beat_colors(range(2, wave["b_last"] + 1))
             for b, (phase, values) in sorted(wave["beats"].items()):
                 ax_force.plot(
                     phase, values, color=colors[b], linewidth=1.1, gid=f"beat-{b}"
@@ -735,33 +913,46 @@ def render_traces(
                 )
         axes[row][0].set_ylabel(config, color=INK, fontsize=10)
     for ax in axes[-1]:
-        ax.set_xlabel("phase", color=MUTED)
-    if all_beats:
-        beats = sorted(b for b in all_beats if b >= 2)
-        cmap, _ = _beat_colors(beats)
-        bounds = [b - 0.5 for b in beats] + [beats[-1] + 0.5]
-        norm = BoundaryNorm(bounds, cmap.N)
+        ax.set_xlabel("phase (fraction of a beat)", color=MUTED)
+    if drawn_beats:
+        cmap = ListedColormap([colors[b] for b in drawn_beats])
+        bounds = [b - 0.5 for b in drawn_beats] + [drawn_beats[-1] + 0.5]
         bar = fig.colorbar(
-            ScalarMappable(norm=norm, cmap=cmap),
+            ScalarMappable(norm=BoundaryNorm(bounds, cmap.N), cmap=cmap),
             ax=axes.ravel().tolist(),
-            ticks=beats,
+            ticks=drawn_beats,
             fraction=0.025,
             pad=0.02,
         )
         bar.set_label("beat", color=MUTED)
+    startup = [
+        run["values"][t]["beat1_peak_over_p"]
+        for run in trace["runs"].values()
+        if run["grid"] == grid
+        for t in targets
+    ]
+    startup_note = (
+        f"Beat 1, the start-up transient (its peak up to {max(startup):.0f} times P), is left "
+        "out. "
+        if startup
+        else "Beat 1, the start-up transient, is left out. "
+    )
     fig.text(
         0.01,
         0.01,
-        "Beat 1, the start-up transient (peaks up to 50 times the settled peak), is left out. "
-        "Shrinking curves of one shape are a drift that is settling; curves that do not shrink "
-        "are beat-to-beat variation.",
+        "Coefficients are dimensionless; P is the peak |value| of the run's last beat. "
+        + startup_note
+        + "\nSame-shape changes that shrink beat by beat are a drift that is settling; "
+        "same-shape changes that do not shrink are a drift that is not settling; changes "
+        "whose shape differs from beat to beat would be beat-to-beat variation.",
         color=MUTED,
         fontsize=8,
         ha="left",
         va="bottom",
     )
     fig.suptitle(
-        f"Force traces per beat, {grid} grid" + _status_note(trace.get("status")),
+        f"Force traces per beat, {grid} grid"
+        + _status_note(trace.get("status"), trace.get("omitted", ())),
         color=INK,
         fontsize=12,
         x=0.01,

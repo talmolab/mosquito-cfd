@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -379,10 +380,51 @@ def test_rule_figure_draws_markers_tolerance_and_title(prepared):
         ):
             assert word in title
         assert "first deciding run in manifest order" in title
-        texts = " ".join(t.get_text() for t in fig.texts)
-        assert "not a measured change" in texts or "not a measured change" in " ".join(
-            ax.get_ylabel() for ax in fig.axes
-        )
+        assert "N* = none" in title
+        ylabel = fig._supylabel.get_text()
+        assert "estimated bound" in ylabel and "not a measured change" in ylabel
+        caption = " ".join(" ".join(t.get_text() for t in fig.texts).split())
+        for needle in ("first N beats only", "plus their rise", "need not decrease"):
+            assert needle in caption, needle
+    finally:
+        plt.close(fig)
+
+
+def test_rule_markers_sit_at_the_null_n_values(prepared):
+    fig, axes = _rule_axes(prepared)
+    try:
+        for ax in axes:
+            target = ax.get_title(loc="left")
+            drawn = sorted(
+                round(float(x))
+                for a in ax.get_lines()
+                if a.get_gid() == "not-contracting"
+                for x in a.get_xdata()
+            )
+            nulls = sorted(
+                int(n)
+                for run in prepared.rule["runs"].values()
+                for n, v in run["values"][target].items()
+                if v["v"] is None
+            )
+            assert drawn == nulls, target
+    finally:
+        plt.close(fig)
+
+
+def test_noise_floor_bound_is_drawn_as_a_point(prepared):
+    fig, axes = _rule_axes(prepared)
+    try:
+        for ax in axes:
+            target = ax.get_title(loc="left")
+            v = prepared.rule["runs"]["fine_s55_f115_p30"]["values"][target]["6"]["v"]
+            points = [
+                (float(x), float(y))
+                for line in ax.get_lines()
+                if line.get_label().startswith("s55_f115_p30 (fine)")
+                for x, y in zip(line.get_xdata(), line.get_ydata(), strict=True)
+            ]
+            assert (6.0, pytest.approx(v, rel=1e-12)) in points, target
     finally:
         plt.close(fig)
 
@@ -531,15 +573,224 @@ def test_unknown_trace_target_is_refused_by_the_library(settling_dir):
         sf.prepare_figures(settling_dir, trace_targets=("CF_q",))
 
 
-def test_missing_run_is_omitted(copy_dir):
-    report = _read_report(copy_dir)
+def _omit_fine_s35(settling_dir: Path) -> None:
+    report = _read_report(settling_dir)
     del report["runs"]["fine_s35_f085_p30"]
     report["data_missing"] = ["fine_s35_f085_p30: no dataset rows"]
-    _write_report(copy_dir, report)
+    report["status"] = "data_incomplete"
+    report["decision"] = (
+        None  # build_settling_report decides only when no data is missing
+    )
+    _write_report(settling_dir, report)
+
+
+def test_missing_run_is_omitted(copy_dir):
+    _omit_fine_s35(copy_dir)
     prepared = sf.prepare_figures(copy_dir)
     for metrics in (prepared.step, prepared.rule, prepared.trace):
         assert metrics["omitted"] == ["fine_s35_f085_p30"]
     assert "fine_s35_f085_p30" not in prepared.rule["runs"]
+
+
+def test_missing_run_through_the_driver_is_omitted_in_every_sidecar(copy_dir, tmp_path):
+    _omit_fine_s35(copy_dir)
+    out = tmp_path / "out"
+    proc = _driver(copy_dir, out)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    for stem in PNGS:
+        metrics = json.loads((out / f"{stem}_metrics.json").read_text(encoding="utf-8"))
+        assert metrics["omitted"] == ["fine_s35_f085_p30"], stem
+
+
+def test_incomplete_status_is_stated_in_every_title(copy_dir):
+    _omit_fine_s35(copy_dir)
+    prepared = sf.prepare_figures(copy_dir)
+    figs = [
+        sf.render(prepared.inputs.report, omitted=prepared.step["omitted"]),
+        sf.render_rule(prepared.rule),
+        *(sf.render_traces(prepared.trace, prepared.curves, g) for g in sf.GRIDS),
+    ]
+    try:
+        for fig in figs:
+            title = fig._suptitle.get_text()
+            assert "[report status: data_incomplete]" in title
+            assert (
+                "fine_s35_f085_p30" in title
+            )  # the omitted run is named, not only in sidecars
+    finally:
+        for fig in figs:
+            plt.close(fig)
+
+
+def test_report_passes_keys_must_match_the_data(copy_dir):
+    report = _read_report(copy_dir)
+    del report["runs"]["coarse_s45_f100_p30"]["passes"]["8"]
+    _write_report(copy_dir, report)
+    with pytest.raises(ValueError, match=r"coarse_s45_f100_p30.*evaluates N"):
+        sf.prepare_figures(copy_dir)
+
+
+def _set(path: tuple, value):
+    def apply(report: dict) -> None:
+        node = report
+        for key in path[:-1]:
+            node = node[key]
+        node[path[-1]] = value(node[path[-1]]) if callable(value) else value
+
+    return apply
+
+
+def _delete(path: tuple):
+    def apply(report: dict) -> None:
+        node = report
+        for key in path[:-1]:
+            node = node[key]
+        del node[path[-1]]
+
+    return apply
+
+
+S45 = ("runs", "coarse_s45_f100_p30")
+
+# Every report field a figure or sidecar copies is checked against the data, not trusted.
+TAMPERS = {
+    "step of a non-trace target": (
+        _set((*S45, "targets", "CF_x", "steps", "6"), lambda v: v * 10),
+        r"coarse_s45_f100_p30.*beat 6",
+    ),
+    "beat-2 step": (
+        _set((*S45, "targets", "CF_z", "steps", "2"), lambda v: v * 10),
+        r"coarse_s45_f100_p30.*beat 2",
+    ),
+    "noise floor": (
+        _set((*S45, "targets", "CF_y", "noise_floor"), lambda v: v * 2),
+        r"coarse_s45_f100_p30.*noise floor",
+    ),
+    "n_star": (
+        _set((*S45, "n_star"), lambda v: 99 if v != 99 else 5),
+        r"coarse_s45_f100_p30.*N\*",
+    ),
+    "b_last": (_set((*S45, "b_last"), 99), r"coarse_s45_f100_p30.*b_last"),
+    "grid": (
+        _set((*S45, "grid"), "fine"),
+        r"coarse_s45_f100_p30: grid is 'fine' in the report",
+    ),
+    "config": (
+        _set((*S45, "config"), "s35_f085_p30"),
+        r"coarse_s45_f100_p30: config is 's35_f085_p30' in the report",
+    ),
+    "missing estimate key": (
+        _delete(("runs", "coarse_s55_f115_p30", "targets", "CF_z", "estimate", "6")),
+        r"coarse_s55_f115_p30.*N = 6",
+    ),
+    "decision": (_set(("decision", "run"), "bogus"), r"decision"),
+    "constants": (
+        _set(("constants", "SETTLED_TOLERANCE"), 0.02),
+        r"SETTLED_TOLERANCE",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(TAMPERS))
+def test_every_copied_report_field_is_checked(copy_dir, case):
+    tamper, message = TAMPERS[case]
+    report = _read_report(copy_dir)
+    tamper(report)
+    _write_report(copy_dir, report)
+    with pytest.raises(ValueError, match=message):
+        sf.prepare_figures(copy_dir)
+
+
+def _edit_manifest(settling_dir: Path, edit) -> None:
+    path = settling_dir / "settling_manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    edit(manifest)
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def _entry(manifest: dict, name: str) -> dict:
+    return next(e for e in manifest["runs"] if e["name"] == name)
+
+
+@pytest.mark.parametrize(
+    "edit, message",
+    [
+        (
+            lambda m: m["runs"].remove(_entry(m, "fine_s45_f100_p30")),
+            r"fine_s45_f100_p30.*not in the manifest",
+        ),
+        (
+            lambda m: _entry(m, "fine_s45_f100_p30").pop("stop_time"),
+            r"fine_s45_f100_p30.*stop_time",
+        ),
+        (
+            lambda m: _entry(m, "fine_s45_f100_p30").update(config="s99_f100_p30"),
+            r"fine_s45_f100_p30.*no rows",
+        ),
+    ],
+    ids=["run not in manifest", "no stop_time", "no dataset rows"],
+)
+def test_inconsistent_inputs_name_the_run(copy_dir, edit, message):
+    _edit_manifest(copy_dir, edit)
+    with pytest.raises(ValueError, match=message):
+        sf.prepare_figures(copy_dir)
+
+
+def test_two_runs_in_one_trace_row_are_refused(copy_dir):
+    """A second run with the same grid and configuration would silently replace a row."""
+    _edit_manifest(
+        copy_dir,
+        lambda m: m["runs"].append(
+            dict(_entry(m, "fine_s45_f100_p30"), name="fine_s45_f100_p30_again")
+        ),
+    )
+    report = _read_report(copy_dir)
+    report["runs"]["fine_s45_f100_p30_again"] = report["runs"]["fine_s45_f100_p30"]
+    _write_report(copy_dir, report)
+    inputs = sf.load_inputs(copy_dir)
+    with pytest.raises(
+        ValueError, match="fine_s45_f100_p30.*both s45_f100_p30 on the fine"
+    ):
+        sf.trace_metrics(inputs, ("CF_z",))
+
+
+def test_a_null_estimate_matches_infinity_only():
+    assert sf._estimate_matches(None, math.inf)
+    assert not sf._estimate_matches(None, math.nan)
+    assert not sf._estimate_matches(None, 0.01)
+    assert not sf._estimate_matches(0.01, math.inf)
+    assert not sf._estimate_matches(0.01, math.nan)
+    assert sf._estimate_matches(0.01, 0.01 * (1 + 1e-14))
+    assert not sf._estimate_matches(0.01, 0.01 * (1 + 1e-9))
+
+
+def test_repeated_trace_target_is_refused(settling_dir):
+    with pytest.raises(ValueError, match="CF_z.*more than once"):
+        sf.prepare_figures(settling_dir, trace_targets=("CF_z", "CF_z"))
+
+
+def test_driver_survives_a_non_ascii_out_dir_on_a_cp1252_console(
+    settling_dir, tmp_path
+):
+    out = tmp_path / "out_é_日本"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--settling-dir",
+            str(settling_dir),
+            "--out-dir",
+            str(out),
+            "--git-commit",
+            "c" * 40,
+            "--timestamp",
+            "2026-11-30T12:00:00+00:00",
+        ],
+        capture_output=True,
+        env={**os.environ, "PYTHONIOENCODING": "cp1252"},
+    )
+    assert proc.returncode == 0, proc.stderr.decode("cp1252", "replace")
+    assert len(_written(out)) == 3 * len(PNGS)
 
 
 # --------------------------------------------------------------------------- trace figures
@@ -602,8 +853,9 @@ def test_step_waveform_is_aligned_in_phase():
         assert values[i] == pytest.approx(expected, rel=1e-12)
 
 
-def test_trace_figure_lines_colours_and_colourbar(prepared):
-    fig = sf.render_traces(prepared.trace, prepared.curves, "coarse")
+@pytest.mark.parametrize("grid", ["coarse", "fine"])
+def test_trace_figure_lines_colours_and_colourbar(prepared, grid):
+    fig = sf.render_traces(prepared.trace, prepared.curves, grid)
     try:
         beat_axes = [
             ax
@@ -613,12 +865,18 @@ def test_trace_figure_lines_colours_and_colourbar(prepared):
             )
         ]
         assert len(beat_axes) == len(CONFIGS) * 2 * len(sf.DEFAULT_TRACE_TARGETS)
+        b_by_config = {
+            run["config"]: run["b_last"]
+            for run in prepared.trace["runs"].values()
+            if run["grid"] == grid
+        }
+        colour_of_beat: dict[int, tuple] = {}
         for ax in beat_axes:
             lines = [
                 ln for ln in ax.get_lines() if (ln.get_gid() or "").startswith("beat-")
             ]
             beats = [int(ln.get_gid().split("-")[1]) for ln in lines]
-            b_last = 8
+            b_last = b_by_config[ax.get_label()]
             if ax.get_gid() == "force":
                 assert sorted(beats) == list(range(2, b_last + 1))
             else:
@@ -627,9 +885,30 @@ def test_trace_figure_lines_colours_and_colourbar(prepared):
             ordered = sorted(lines, key=lambda ln: int(ln.get_gid().split("-")[1]))
             lum = [sum(to_rgb(ln.get_color())) for ln in ordered]
             assert lum == sorted(lum, reverse=True), "beats must go light to dark"
-        assert any(ax.get_label() == "<colorbar>" for ax in fig.axes)
+            for ln in lines:
+                b = int(ln.get_gid().split("-")[1])
+                rgb = to_rgb(ln.get_color())
+                # One colour per beat across every run, so the colour bar reads for all.
+                assert colour_of_beat.setdefault(b, rgb) == pytest.approx(rgb), b
+        bars = [ax for ax in fig.axes if ax.get_label() == "<colorbar>"]
+        assert len(bars) == 1
+        colourbar = bars[0]._colorbar  # the Colorbar that owns this axes
+        for b, rgb in colour_of_beat.items():
+            bar_rgb = to_rgb(colourbar.cmap(colourbar.norm(b)))
+            assert bar_rgb == pytest.approx(rgb), (
+                f"beat {b}: line and colour bar differ"
+            )
         caption = " ".join(t.get_text() for t in fig.texts)
         assert "beat 1" in caption.lower() and "left out" in caption
+        assert "P is" in caption
+        # The start-up factor is measured, not a fixed claim: the largest |beat 1| / P drawn.
+        worst = max(
+            run["values"][t]["beat1_peak_over_p"]
+            for run in prepared.trace["runs"].values()
+            if run["grid"] == grid
+            for t in prepared.trace["targets"]
+        )
+        assert f"up to {worst:.0f} times P" in caption
     finally:
         plt.close(fig)
 
@@ -657,6 +936,11 @@ def test_step_figure_draws_no_tolerance_and_names_the_rule_figure(prepared):
                     assert not np.allclose(ys, SETTLED_TOLERANCE), (
                         "tolerance band drawn"
                     )
+            for patch in ax.patches:  # an axhspan band is a Rectangle patch
+                ys = patch.get_path().transformed(patch.get_patch_transform()).vertices
+                assert not np.any(np.isclose(ys[:, 1], SETTLED_TOLERANCE)), (
+                    "tolerance band drawn"
+                )
         title = fig._suptitle.get_text()
         assert "inputs" in title
         assert "settling_rule_figure.png" in title

@@ -20,16 +20,22 @@ import argparse
 import hashlib
 import io
 import json
+import os
+import shutil
 import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import matplotlib
 
 from mosquito_cfd.force_surrogate import settling_figure
 from mosquito_cfd.force_surrogate.settling import TARGETS
 
-REPO = Path(__file__).resolve().parents[1]
+if TYPE_CHECKING:
+    from matplotlib.figure import Figure
+
 RENDERERS = (
     "scripts/make_settling_figure.py",
     "src/mosquito_cfd/force_surrogate/settling_figure.py",
@@ -41,7 +47,7 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _png(fig) -> bytes:
+def _png(fig: Figure) -> bytes:
     buffer = io.BytesIO()
     fig.savefig(
         buffer,
@@ -100,15 +106,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             json.dumps(metrics, indent=2, sort_keys=True, allow_nan=False) + "\n",
         )
         plt.close(fig)
-    renderers = {rel: _sha((REPO / rel).read_bytes()) for rel in RENDERERS}
-    args.out_dir.mkdir(parents=True, exist_ok=True)
+    # Hash the modules that actually ran, keyed by their repository-relative paths.
+    renderers = {
+        rel: _sha(path.read_bytes()) for rel, path in _renderer_paths().items()
+    }
+    files: dict[str, bytes] = {}
     for stem, (png, metrics_text) in outputs.items():
-        (args.out_dir / f"{stem}.png").write_bytes(png)
-        # LF on every platform: *.json is eol=lf in .gitattributes, so the bytes written here
-        # are the bytes every checkout has.
-        (args.out_dir / f"{stem}_metrics.json").write_text(
-            metrics_text, encoding="utf-8", newline="\n"
-        )
         meta = {
             "inputs_sha256": prepared.inputs.inputs_sha256,
             "renderer_sha256": renderers,
@@ -116,13 +119,47 @@ def main(argv: Sequence[str] | None = None) -> int:
             "timestamp": args.timestamp,
             "png_sha256": _sha(png),
         }
-        (args.out_dir / f"{stem}_run_metadata.json").write_text(
-            json.dumps(meta, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-            newline="\n",
-        )
-        print(f"wrote {args.out_dir / (stem + '.png')}")
+        files[f"{stem}.png"] = png
+        # LF on every platform: *.json is eol=lf in .gitattributes, so the bytes written here
+        # are the bytes every checkout has.
+        files[f"{stem}_metrics.json"] = metrics_text.encode("utf-8")
+        files[f"{stem}_run_metadata.json"] = (
+            json.dumps(meta, indent=2, sort_keys=True) + "\n"
+        ).encode("utf-8")
+    _write_all(args.out_dir, files)
+    # After every write, and ASCII-safe: a console that cannot encode the path must not
+    # abort the run half-way.
+    shown = str(args.out_dir).encode("ascii", "backslashreplace").decode("ascii")
+    print(f"wrote {len(files)} files to {shown}")
     return 0
+
+
+def _renderer_paths() -> dict[str, Path]:
+    from mosquito_cfd.force_surrogate import settling
+
+    return {
+        RENDERERS[0]: Path(__file__).resolve(),
+        RENDERERS[1]: Path(settling_figure.__file__).resolve(),
+        RENDERERS[2]: Path(settling.__file__).resolve(),
+    }
+
+
+def _write_all(out_dir: Path, files: dict[str, bytes]) -> None:
+    """Write every file to a staging directory beside its target, then move each into place.
+
+    Rendering and serialising finish before anything reaches ``out_dir``, and each move is an
+    atomic replace, so a failure leaves at most the moves already made, never a half-written
+    file.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=".settling-figures-", dir=out_dir))
+    try:
+        for name, data in files.items():
+            (staging / name).write_bytes(data)
+        for name in files:
+            os.replace(staging / name, out_dir / name)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
 
 
 if __name__ == "__main__":

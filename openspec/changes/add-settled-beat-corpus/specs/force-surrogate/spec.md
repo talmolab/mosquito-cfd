@@ -383,9 +383,22 @@ The figures are reported only and SHALL NOT enter the decision. The hash-pinned 
 pre-registration requirement SHALL NOT change; the figures call `settling.py` as committed,
 including its private `_split_beats` and `_dist` (their bytes are pinned by the run records).
 
-Every cross-check below SHALL run before any file is written. A failed check SHALL raise
-`ValueError` naming the run and the beat or `N`, the driver SHALL exit non-zero, and no figure or
-sidecar SHALL be written. An unknown `--trace-targets` name SHALL fail the same way, naming the
+Besides the per-figure checks below, the driver SHALL check every report field a figure copies.
+It SHALL recompute each run with `evaluate_run` and the decision with `decide_beat_count`, exactly
+as `build_settling_report` does, and compare:
+- per run: grid and configuration (against the manifest), `b_last`, `N*_run`, and every target's
+  `steps`, `steps_max_abs` and noise floor at every beat;
+- the pre-registered constants;
+- the decision, which is `null` when a run is missing.
+
+A report run absent from the manifest, a manifest entry without `stop_time`, and a configuration
+with no dataset rows SHALL each raise `ValueError` naming the run.
+
+Every cross-check SHALL run before any file is written. A failed check SHALL raise `ValueError`
+naming the run and the beat or `N` (or the constant or the decision), the driver SHALL exit
+non-zero, and no figure or sidecar SHALL be written. The files SHALL be written only after every
+figure is rendered, through a staging directory in `--out-dir`, so a failure cannot leave a
+half-written file. An unknown `--trace-targets` name SHALL fail the same way, naming the
 valid targets. A manifest run absent from the report's `runs` (a `data_missing` run) is not drawn
 and is listed under `omitted` in every metrics sidecar. A report whose `status` is not `complete`
 is drawn, and every title states the status.
@@ -397,6 +410,15 @@ is drawn, and every title states the status.
 - **When** the driver runs into an empty output directory
 - **Then** it exits non-zero with a message naming the run and `N = 7`
 - **And** none of the four PNGs or eight sidecars exists
+
+#### Scenario: A copied report field that disagrees with the data stops the driver
+
+- **Given** a report in which one of these was changed after it was built: a step of a target
+  not drawn in the traces, a beat-2 step, a noise floor, `N*_run`, `b_last`, the grid, the
+  configuration, a constant, or the decision
+- **When** the driver runs
+- **Then** it raises `ValueError` naming the run and the field (or the constant, or the decision),
+  and writes nothing
 
 #### Scenario: Each metadata file hashes its own figure and every input
 
@@ -484,15 +506,17 @@ for every target.
 
 `settling_traces_<grid>.png` SHALL have one row per configuration and, for each target in
 `--trace-targets` (default `CF_z CF_my`), two panels against `phase`:
-- the forces of beats `2 .. B`; beat 1, the start-up transient (peaks up to 50 times `P`), is left
-  out, and the caption says so;
+- the forces of beats `2 .. B`; beat 1, the start-up transient, is left out, and the caption
+  says so, with the largest drawn `max |w_1| / P` (recorded per run and target in the sidecar);
 - the step waveform of beats `FIRST_RATIO_BEAT − 1 .. B`: beat `b` minus beat `b − 1`
   interpolated at beat `b`'s phases, over `P`, computed with the beats `settling_metrics` uses
   (`_split_beats` after `drop_clamped_rows` with the manifest's `stop_time` and `DT`) and with
   `_dist`'s interpolation.
 
-Beats SHALL be coloured by a single-hue sequential ramp, light (early) to dark (late), with a
-colour bar naming the beats. The sidecar SHALL record, per run, target and beat, the RMS and the
+Beats SHALL be coloured by one single-hue sequential ramp shared by every run in the figure,
+light (early) to dark (late), with a colour bar naming the beats, so a beat has the same colour
+in every row. `P` and the phase unit SHALL be defined in the figure. A trace figure SHALL refuse
+two runs with the same grid and configuration. The sidecar SHALL record, per run, target and beat, the RMS and the
 maximum absolute value of each step waveform. Each SHALL equal the report's `steps[b]` and
 `steps_max_abs[b]` to `rel = 1e-12`, or the driver fails as above. The waveforms are not in the
 sidecar: they are recomputed from the parquet whose hash the metadata records.

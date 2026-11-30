@@ -8,12 +8,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Settling check, Stage 1 results (`add-settled-beat-corpus`, #192). `examples/settling_check/` now holds:
+  - the eight run records;
+  - both grids' datasets;
+  - `settling_report.json`;
+  - the figures;
+  - `DECISION.md`.
+
+  The pre-registered decision, confirmed by the user, is **`stop`**: no beat count up to 8 settles on every run, so the force-surrogate corpora are not regenerated. `tests/test_settling_results.py` checks:
+  - the decision against a recomputation from the committed data;
+  - every report number;
+  - the `DECISION.md` tables;
+  - that the committed figures still match the code;
+  - that one run is bit-identical to the exploration study's E0b run.
 - Settling figures that show what the rule tests (`add-settled-beat-corpus` task 13.0, #192). `scripts/make_settling_figure.py --settling-dir` now draws three kinds of figure:
   - a rule figure, `v(N) = max(T_trunc(N), E_N)` against the 1% tolerance, with not-contracting points marked and their side and cause in the sidecar;
   - one trace figure per grid, showing each beat and each beat-to-beat change for `CF_z` and `CF_my`;
   - the step figure, now without the tolerance line it invited comparing with.
 
-  The script recomputes every plotted number from the datasets and refuses, writing nothing, if any disagrees with `settling_report.json`. `--report` is replaced by `--settling-dir`.
+  The script recomputes every plotted number and every report field a figure copies, using `settling.py` on the datasets. That covers the steps, noise floors, estimates, `passes`, `N*`, `B`, grid, configuration, constants and decision. If any disagrees with `settling_report.json`, it refuses and writes nothing. It writes all twelve files through a staging directory.
+
+  Interface changes:
+  - `--report` is replaced by `--settling-dir`.
+  - Each `_run_metadata.json` records `inputs_sha256` (the report, the manifest and each parquet read) in place of `report_sha256`.
+  - The metrics sidecars gain `status` and `omitted`.
 - Surrogate comparison bench results, F3a PR 2 (`add-surrogate-comparison-bench`; closes #195). Committed artifacts, all produced from one clean commit on `main` and from the current 2-beat fine corpus, so every number is to be recomputed after the corpus is regenerated (#192):
   - `examples/prelim_sweep_fine/bench/`: the full six-entry bench (`results.parquet`, `splits.json`, `summary.json`, `bench_summary.png`, `run_metadata.json`), run on the local A5000 under WSL2.
   - `examples/prelim_sweep_fine/surrogate_h3/` and `figures_h3/`: a three-phase-harmonic surrogate beside the shipped one-harmonic model, trained with the shipped settings and passed through the twice-run gate, and its evidence figure. The shipped `surrogate/` and `figures/` are unchanged.

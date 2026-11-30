@@ -378,6 +378,34 @@ ones) in the same commit as its code.
     or its command: `examples/settling_check/README.md` (file map, step 6 command), `design.md`
     (Stage 1 deliverables), a note on task 5.4 that 13.0 dropped the tolerance line, and
     `docs/CHANGELOG.md`. Extend `TRACKED` in `tests/test_settling_decks.py` with the new PNGs.
+  - [x] 13.0.4 PR-review fixes (`/review-pr`, 2026-11-30). Tests first: the new tests were seen to
+    fail, and each guard was mutation-checked.
+    - Every copied report field is checked against an `evaluate_run` / `decide_beat_count`
+      recomputation. That covers all targets' steps, noise floors, `N*`, `B`, grid,
+      configuration, constants and the decision. It closes the gap where 4 of 6 step panels,
+      beat 2 and several copied fields were never checked.
+    - Inconsistent inputs raise `ValueError` naming the run, not `KeyError` or `IndexError`.
+    - The bytes hashed are the bytes parsed.
+    - A `null` estimate matches only an infinite value, never NaN, and a missing estimate key
+      fails.
+    - Trace figures: one beat ramp per figure, so lines match the colour bar when `B` differs;
+      a duplicate (grid, configuration) is refused; `P` and the phase unit are defined; the
+      beat-1 factor is measured, not stated.
+    - The figure titles name a non-complete status and any run not drawn. Repeated trace targets
+      are refused.
+    - The driver writes through a staging directory after every render and prints ASCII-safe
+      text. A non-ASCII `--out-dir` on a cp1252 console no longer aborts half-way.
+    - `tests/test_settling_results.py` now checks that the committed figures match the current
+      code and data, checks the `DECISION.md` noise, drift and field tables against the report,
+      and rejects a malformed or duplicate-key decision block.
+    - `DECISION.md` corrections:
+      - `s55_f115_p30` is a coherent shape drift (successive steps correlate at 0.66–0.98), not
+        beat-to-beat variation;
+      - noise is "4.8 times" below `MAX_NOISE`, not five;
+      - field-change and ρ rounding fixed;
+      - E0b provenance (one week earlier, another machine, uncommitted tree);
+      - domain caveat: the 2.5–3 time units is an estimate, and the periodic span and grid
+        resolution are named as alternatives.
 - [x] 13.1 Commit the Stage 1 datasets, `records/`, `settling_report.json`, the figures and
   `DECISION.md`. `DECISION.md` covers:
   - the rule applied and `N*`;
