@@ -19,7 +19,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from mosquito_cfd.force_surrogate.train import TARGET_COLUMNS
+from mosquito_cfd.force_surrogate.train import (
+    MLP_ARCHITECTURE,
+    MLP_CLASS,
+    TARGET_COLUMNS,
+)
 from mosquito_cfd.surrogate_bench import BENCH_SCOPE, BENCH_SEEDS, metrics, runner
 from mosquito_cfd.surrogate_bench.splits import build_splits, carve_split
 
@@ -483,6 +487,8 @@ def test_provenance_fields(tmp_path, monkeypatch):
     versions = meta["library_versions"]
     assert versions["numpy"] == np.__version__
     assert "torch" in versions and "physicsnemo" in versions
+    # A ridge-only run built no model (#199).
+    assert "mlp_architecture" in meta and meta["mlp_architecture"] is None
 
 
 def _recorded_hyperparameters(fits):
@@ -516,12 +522,32 @@ def test_the_metadata_records_each_mlp_entrys_architecture(full_run):
         }
 
 
+def _assert_mlp_architecture(meta):
+    """The shared class and pinned arguments, outside mlp_hyperparameters (#199)."""
+    # JSON text, so 0/1 cannot pass for False/True.
+    assert json.dumps(meta["mlp_architecture"], sort_keys=True) == json.dumps(
+        {"class": MLP_CLASS, **MLP_ARCHITECTURE}, sort_keys=True
+    )
+    assert meta["mlp_architecture"]["class"] == "physicsnemo.models.mlp.FullyConnected"
+    for entry, values in meta["mlp_hyperparameters"].items():
+        assert set(values) == {"hidden", "num_layers", "lr", "phase_harmonics"}, entry
+
+
+def test_the_metadata_records_the_mlp_class_and_pinned_arguments(full_run):
+    """Spec "The metadata records the MLP class and pinned arguments", the full run."""
+    _, out, _ = full_run
+    _assert_mlp_architecture(
+        json.loads((out / "run_metadata.json").read_text(encoding="utf-8"))
+    )
+
+
 def test_the_metadata_records_only_the_mlp_entries_that_ran(tmp_path, monkeypatch):
     rec, out, _ = _run(tmp_path, monkeypatch, entries=("mlp_h1", "ridge_fixed"))
     meta = json.loads((out / "run_metadata.json").read_text(encoding="utf-8"))
     assert meta["mlp_hyperparameters"] == {
         "mlp_h1": _recorded_hyperparameters(rec.fits)
     }
+    _assert_mlp_architecture(meta)
     assert len(rec.fits) == FITS_PER_ENTRY
 
 
@@ -529,6 +555,7 @@ def test_a_ridge_only_run_records_an_empty_mlp_hyperparameters(tmp_path, monkeyp
     rec, out, _ = _run(tmp_path, monkeypatch, entries=("ridge", "ridge_fixed"))
     meta = json.loads((out / "run_metadata.json").read_text(encoding="utf-8"))
     assert "mlp_hyperparameters" in meta and meta["mlp_hyperparameters"] == {}
+    assert "mlp_architecture" in meta and meta["mlp_architecture"] is None
     assert rec.fits == []
 
 

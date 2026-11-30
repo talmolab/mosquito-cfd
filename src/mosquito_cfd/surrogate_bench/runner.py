@@ -27,6 +27,8 @@ from mosquito_cfd.force_surrogate.train import (
     DEFAULT_HIDDEN,
     DEFAULT_LR,
     DEFAULT_NUM_LAYERS,
+    MLP_ARCHITECTURE,
+    MLP_CLASS,
     TARGET_COLUMNS,
     fit_seed,
     predict_frame,
@@ -717,6 +719,7 @@ def run_bench(
         }
         for name, s in splits.items()
     }
+    mlp_ran = [e for e in chosen if e in MLP_ENTRIES]
     metadata = {
         "docker_image": docker_image_digest,
         "timestamp": timestamp,
@@ -728,9 +731,11 @@ def run_bench(
         "entries": chosen,
         "epochs": int(epochs),
         # What fit_seed received for each MLP entry that ran; empty for a ridge-only run.
-        "mlp_hyperparameters": {
-            e: dict(MLP_ENTRIES[e]) for e in chosen if e in MLP_ENTRIES
-        },
+        "mlp_hyperparameters": {e: dict(MLP_ENTRIES[e]) for e in mlp_ran},
+        # The class and pinned arguments every MLP entry shares (#199); null when no MLP ran.
+        "mlp_architecture": (
+            {"class": MLP_CLASS, **MLP_ARCHITECTURE} if mlp_ran else None
+        ),
         "cublas_workspace_config": os.environ.get("CUBLAS_WORKSPACE_CONFIG"),
         "library_versions": _library_versions(),
         "settings_columns": list(SETTINGS),

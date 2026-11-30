@@ -22,11 +22,14 @@ from mosquito_cfd.force_surrogate.train import (
     build_seed_run,
     build_training_metadata,
     make_config_splits,
+    model_architecture,
     run_training,
     summarize_seed_sweep,
 )
 
 DIGEST = "ghcr.io/talmolab/mosquito-cfd@sha256:" + "c" * 64
+# The shipped architecture, passed to every direct build_training_metadata call (#199).
+ARCH = model_architecture(5, 6, hidden=64, num_layers=3)
 TIMESTAMP = "2026-10-26T12:00:00Z"
 ARTIFACTS = (
     "metrics.json",
@@ -259,6 +262,7 @@ def test_training_metadata_records_the_sweep_seeds():
         timestamp=TIMESTAMP,
         seeds={"global": 1234, "sweep": [1235, 1236]},
         feature_names=list(FEATURE_COLUMNS),
+        model_architecture=ARCH,
     )
     assert json.loads(json.dumps(meta))["seeds"] == {
         "global": 1234,

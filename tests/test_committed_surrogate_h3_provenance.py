@@ -24,6 +24,10 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from _mlp_architecture import (
+    check_recorded_architecture,
+    expected_surrogate_architecture,
+)
 
 from mosquito_cfd.force_surrogate.train import (
     TARGET_COLUMNS,
@@ -129,7 +133,12 @@ def test_h3_trained_with_the_shipped_settings():
     """
     metrics = _meta(SURROGATE_H3 / "metrics.json")
     shipped = _meta(FINE / "surrogate" / "metrics.json")
-    seeds = _meta(SURROGATE_H3 / "run_metadata.json")["seeds"]
+    h3_meta = _meta(SURROGATE_H3 / "run_metadata.json")
+    seeds = h3_meta["seeds"]
+    # The pinned architecture, or absent from a known clean pre-pin 2.1.1 record (#199).
+    check_recorded_architecture(
+        h3_meta, "model_architecture", expected_surrogate_architecture(h3_meta)
+    )
     sweep = metrics["seed_sweep"]
     assert seeds == {"global": SEEDS[0], "sweep": SEEDS[1:]}
     assert sweep["seeds"] == SEEDS
