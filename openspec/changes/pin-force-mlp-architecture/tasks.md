@@ -53,7 +53,7 @@
   - same `state_dict` keys;
   - every tensor `torch.equal`;
   - forward output on a fixed seeded float32 batch `torch.equal`;
-  - the final layer's activation is `torch.nn.Identity`.
+  - the final layer's `activation_fn` returns a mixed-sign tensor unchanged.
 
   Mutation, each run separately: `activation_fn="gelu"`, `skip_connections=True`,
   `weight_norm=True`, `adaptive_activations=True`, `weight_fact=True`. Each must go red; note which

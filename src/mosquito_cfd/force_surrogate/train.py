@@ -12,6 +12,8 @@ import **no** torch, so this module imports cleanly on the CPU-only CI runner wi
 ``train`` dependency-group; they gate CI. The model + training functions (:func:`build_model`,
 :func:`train_model`, :func:`predict`) import ``torch``/``physicsnemo`` **lazily inside themselves**
 and are exercised only by the GPU/torch test tier (``@pytest.mark.gpu``) on the local RTX A5000.
+The model's pinned architecture (:data:`MLP_CLASS`, :data:`MLP_ARCHITECTURE`,
+:func:`model_architecture`) is plain module-level data and is torch-free.
 
 **Reproducibility (design D6).** Seeds are explicit; the torch-free CPU helper chain is
 bitwise-reproducible (CI-tested). The seeded ``train_model`` step is determinism-tested on the CPU
@@ -29,9 +31,10 @@ import json
 import logging
 import platform
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -481,6 +484,50 @@ DEFAULT_LR = 1e-3
 DEFAULT_EPOCHS = 2000
 DEFAULT_N_VAL_CONFIGS = 3
 
+# The model class, and every FullyConnected argument other than the four shape arguments, pinned
+# explicitly so no part of the architecture rests on an upstream default (#199). The values are
+# nvidia-physicsnemo 2.1.1's defaults, so models trained before the pin have this architecture.
+# Torch-free: importable and recordable without the ``train`` group.
+MLP_CLASS = "physicsnemo.models.mlp.FullyConnected"
+MLP_ARCHITECTURE: Mapping[str, Any] = MappingProxyType(
+    {
+        "activation_fn": "silu",
+        "skip_connections": False,
+        "adaptive_activations": False,
+        "weight_norm": False,
+        "weight_fact": False,
+    }
+)
+
+
+def model_architecture(
+    n_in: int, n_out: int, *, hidden: int, num_layers: int
+) -> dict[str, Any]:
+    """Return the force MLP's full constructor call, as recorded in ``run_metadata.json``.
+
+    :func:`build_model` constructs the model from exactly these arguments (minus ``class``), so
+    the record and the construction cannot differ. The keys are ``FullyConnected``'s own
+    parameter names (``layer_size`` is the hidden width). Torch-free.
+
+    Args:
+        n_in: Number of input features.
+        n_out: Number of outputs.
+        hidden: Hidden layer width.
+        num_layers: Number of hidden layers.
+
+    Returns:
+        A new plain dict: ``class`` (the dotted class path), the four shape arguments and the
+        :data:`MLP_ARCHITECTURE` items.
+    """
+    return {
+        "class": MLP_CLASS,
+        "in_features": n_in,
+        "out_features": n_out,
+        "num_layers": num_layers,
+        "layer_size": hidden,
+        **MLP_ARCHITECTURE,
+    }
+
 
 def set_seeds(seed: int) -> None:
     """Seed python/numpy/torch and enable deterministic algorithms (design D6, lazy torch)."""
@@ -507,9 +554,9 @@ def build_model(
 ) -> torch.nn.Module:
     """Construct the seeded PhysicsNeMo fully-connected regressor (``n_in`` -> ``n_out``).
 
-    PhysicsNeMo-only — no PyTorch fallback model (design D1). The exact PhysicsNeMo MLP class is
-    confirmed against the installed API by the de-risk task on the A5000; this uses the
-    documented ``physicsnemo.models.mlp.FullyConnected``.
+    PhysicsNeMo-only — no PyTorch fallback model (design D1). The model is :data:`MLP_CLASS`,
+    built with every argument from :func:`model_architecture` (the shape plus the pinned
+    :data:`MLP_ARCHITECTURE`), so nothing depends on an upstream default (#199).
 
     Args:
         n_in: Number of input features: ``3 + 2H`` for ``H`` phase harmonics (5, i.e.
@@ -525,12 +572,9 @@ def build_model(
     set_seeds(seed)
     from physicsnemo.models.mlp import FullyConnected
 
-    return FullyConnected(
-        in_features=n_in,
-        out_features=n_out,
-        num_layers=num_layers,
-        layer_size=hidden,
-    )
+    kwargs = model_architecture(n_in, n_out, hidden=hidden, num_layers=num_layers)
+    del kwargs["class"]
+    return FullyConnected(**kwargs)
 
 
 def train_model(

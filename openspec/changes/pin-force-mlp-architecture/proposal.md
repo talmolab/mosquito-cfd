@@ -42,6 +42,14 @@ confirmed bit-identity for all four shapes on CPU and strict loading of all thre
 checkpoints. Tests make both permanent. No training or bench run is needed, and no reported number
 changes.
 
+### Why a behavioural identity check instead of `torch.nn.Identity`?
+
+The approved bit-identity scenario said the final layer's activation "is `torch.nn.Identity`". In
+2.1.1, `FCLayer` uses PhysicsNeMo's own `physicsnemo.nn.module.activations.Identity`
+(`fully_connected_layers.py:27,77`), so an `isinstance` check against torch's class would fail on
+correct code. The test instead checks behaviour: the final layer's `activation_fn` returns a
+tensor with negative and positive entries unchanged.
+
 ## Impact
 
 - Specs: `force-surrogate` (MODIFIED "PhysicsNeMo force-coefficient regressor", MODIFIED "Training

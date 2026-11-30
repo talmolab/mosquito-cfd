@@ -79,7 +79,7 @@ written, and pass it explicitly (also at the default) to every per-seed fit, whi
 - **Given** the `train` group installed (skipped cleanly otherwise) and the CPU torch device
 - **When** for each `MLP_ENTRIES` row and each of seeds 1234 and 0, a model is built with `build_model(seed=s)` and another by a frozen copy of the pre-change construction (`set_seeds(s)` then `FullyConnected` with only the four shape arguments as keywords), and a fixed seeded float32 input batch is passed through both
 - **Then** the two `state_dict`s have the same keys and every tensor is equal (`torch.equal`), and the two forward outputs are equal (`torch.equal`); the forward comparison is required because a changed activation or skip setting alters no `state_dict` entry
-- **And** the model's final layer applies no activation (its activation module is `torch.nn.Identity`)
+- **And** the model's final layer applies no activation: its `activation_fn` returns a tensor with negative and positive entries unchanged (`torch.equal`)
 
 #### Scenario: Committed checkpoints load into the pinned model (torch tier)
 
