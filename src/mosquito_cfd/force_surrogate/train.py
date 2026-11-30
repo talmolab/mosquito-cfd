@@ -1110,6 +1110,7 @@ def build_training_metadata(
     timestamp: str,
     seeds: dict[str, int | list[int]],
     feature_names: list[str],
+    model_architecture: Mapping[str, Any],
     dataset_path: Path | str | None = None,
     dataset_sha256: str | None = None,
 ) -> dict[str, Any]:
@@ -1130,6 +1131,9 @@ def build_training_metadata(
         seeds: The run seeds (``{"global": <primary>, "sweep": [<sweep seeds>]}`` from
             :func:`run_training`).
         feature_names: The input feature list.
+        model_architecture: The model's full constructor call, from :func:`model_architecture`
+            for the input width, hidden width and depth the run's seeds were built with;
+            recorded (as a copy) at top level. Required: an unrecorded architecture is #199.
         dataset_path: The dataset parquet the run consumed, recorded as ``inputs.file`` /
             ``inputs.hash`` (sha256) so a committed surrogate names the corpus it came from.
         dataset_sha256: The sha256 taken when the dataset was read. When given, the recorded
@@ -1137,8 +1141,8 @@ def build_training_metadata(
             rather than recorded as the bytes the model trained on.
 
     Returns:
-        The provenance dict with ``seeds``, ``features``, and ``library_versions`` at top level,
-        and ``inputs`` when ``dataset_path`` is given.
+        The provenance dict with ``seeds``, ``features``, ``model_architecture`` and
+        ``library_versions`` at top level, and ``inputs`` when ``dataset_path`` is given.
 
     Raises:
         FileNotFoundError: If ``dataset_path`` is given but is not a regular file (the base
@@ -1167,6 +1171,7 @@ def build_training_metadata(
         extra={
             "seeds": dict(seeds),
             "features": list(feature_names),
+            "model_architecture": dict(model_architecture),
             "library_versions": library_versions,
         },
     )
@@ -1662,6 +1667,12 @@ def run_training(
         timestamp=timestamp,
         seeds={"global": seed, "sweep": sweep},
         feature_names=list(feature_names),
+        model_architecture=model_architecture(
+            len(feature_names),
+            len(TARGET_COLUMNS),
+            hidden=hidden,
+            num_layers=num_layers,
+        ),
         dataset_path=dataset_path,
         dataset_sha256=dataset_sha256,
     )

@@ -261,3 +261,92 @@ def test_committed_checkpoints_load_into_pinned_model(path):
         len(ckpt["feature_names"]), N_OUT, seed=0, hidden=64, num_layers=3
     )
     model.load_state_dict(ckpt["state_dict"], strict=True)
+
+
+# --- Trainer metadata records the architecture (requirement "Training reproducibility and
+# provenance") ------------------------------------------------------------------------------------
+
+DIGEST = "ghcr.io/talmolab/mosquito-cfd@sha256:" + "c" * 64
+TIMESTAMP = "2026-11-30T12:00:00Z"
+FINE_DATASET = REPO / "examples" / "prelim_sweep_fine" / "dataset.parquet"
+
+
+class _StopAtMetadata(Exception):
+    """Raised by the build_training_metadata recorder: run_training stops before torch."""
+
+
+def _metadata_kwargs(**extra):
+    return {
+        "docker_image_digest": DIGEST,
+        "timestamp": TIMESTAMP,
+        "seeds": {"global": 1234, "sweep": []},
+        "feature_names": ["stroke_amp_deg"],
+        **extra,
+    }
+
+
+def test_build_training_metadata_records_the_architecture(tmp_path):
+    m = train.model_architecture(5, 6, hidden=64, num_layers=3)
+    meta = train.build_training_metadata(**_metadata_kwargs(model_architecture=m))
+    path = tmp_path / "run_metadata.json"
+    train.write_json(path, meta)
+    assert json.loads(path.read_text(encoding="utf-8"))["model_architecture"] == m
+    m["activation_fn"] = "gelu"
+    assert meta["model_architecture"]["activation_fn"] == "silu"
+
+
+def test_build_training_metadata_requires_the_architecture():
+    with pytest.raises(TypeError, match="model_architecture"):
+        train.build_training_metadata(**_metadata_kwargs())
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "n_in", "hidden", "num_layers"),
+    [
+        ({"phase_harmonics": 1}, 5, 64, 3),
+        ({"phase_harmonics": 3, "hidden": 32, "num_layers": 2}, 9, 32, 2),
+    ],
+    ids=["h1-defaults", "h3-32x2"],
+)
+def test_run_training_records_the_architecture_it_built(
+    tmp_path, monkeypatch, kwargs, n_in, hidden, num_layers
+):
+    import numpy as np
+
+    built, captured = [], {}
+
+    def build_model(n_in, n_out, **kw):
+        built.append((n_in, n_out, kw["hidden"], kw["num_layers"]))
+        return "model"
+
+    def predict(model, x, **_):
+        return np.zeros((len(x), N_OUT))
+
+    def capture(**kw):
+        captured.update(kw)
+        raise _StopAtMetadata
+
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    monkeypatch.setattr(train, "build_model", build_model)
+    monkeypatch.setattr(train, "train_model", lambda *a, **k: [])
+    monkeypatch.setattr(train, "predict", predict)
+    monkeypatch.setattr(
+        train, "_measure_inference", lambda model, x, *, device: {"basis": "stub"}
+    )
+    monkeypatch.setattr(train, "build_training_metadata", capture)
+    with pytest.raises(_StopAtMetadata):
+        train.run_training(
+            FINE_DATASET,
+            tmp_path / "out",
+            docker_image_digest=DIGEST,
+            timestamp=TIMESTAMP,
+            seed=1234,
+            sweep_seeds=(1235, 1236),
+            epochs=1,
+            **kwargs,
+        )
+    assert built == [(n_in, N_OUT, hidden, num_layers)] * 3
+    assert captured["model_architecture"] == train.model_architecture(
+        n_in, N_OUT, hidden=hidden, num_layers=num_layers
+    )
+    assert "torch" not in sys.modules or sys.modules["torch"] is None
