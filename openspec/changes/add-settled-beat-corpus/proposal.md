@@ -132,8 +132,8 @@ misses by 25% (CF_my 1.245%). With 8 beats the likely results are N = 7–8, whi
     supersession writer and cluster sizing.
   - PR 2 also modifies eleven requirements, named exactly in `stage2-spec-draft.md`.
   - `run-metadata`, `field-surrogate` and `visualization-tooling` need no delta: their
-    requirements are field-level, the plotfile reader finds steps from disk, and the figure
-    follows the existing sidecar convention.
+    requirements are field-level, the plotfile reader finds steps from disk, and the figures
+    follow the existing sidecar convention.
 - **BREAKING (cluster tooling):**
   - `submit_workflow.sh full` always computes the deadline from the manifest's step counts and
     `cluster_sizing.json`;
@@ -148,6 +148,16 @@ misses by 25% (CF_my 1.245%). With 8 beats the likely results are N = 7–8, whi
   only), both corpus drivers, `cluster/argo/scripts/submit_workflow.sh`,
   `cluster/argo/workflows/*.yaml`, `cluster/argo/workflow-templates/force-surrogate-single-config.yaml`,
   `.gitignore`, `.github/workflows/ci.yml` (ruff paths).
+- **Added 2026-11-30 (PR 3, task 13.0):** two new settling figures and a changed step figure.
+  - The rule figure plots the value the rule tests.
+  - The trace figures (one per grid) plot forces and beat-to-beat changes per beat.
+  - The step figure no longer draws the tolerance line, because it invited comparing steps with
+    the tolerance.
+  - The figures are reported only. The hash-pinned files are unchanged.
+  - Files: `force_surrogate/settling_figure.py`, `scripts/make_settling_figure.py`,
+    `tests/test_settling_figure.py`, `tests/test_settling_decks.py`,
+    `examples/settling_check/README.md`.
+  - The driver's `--report` becomes `--settling-dir`. Only this change's docs use it.
 - **Not touched:** `src/mosquito_cfd/surrogate_bench/`, the `add-surrogate-comparison-bench`
   change, PR #198.
 - **Docs:**

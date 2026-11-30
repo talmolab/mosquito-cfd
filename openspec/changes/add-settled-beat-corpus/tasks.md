@@ -320,7 +320,64 @@ ones) in the same commit as its code.
 
 ## PR 3 — Stage 1 results, decision, corpus decks (branch `add-settled-beat-corpus-results`)
 
-- [ ] 13.1 Commit the Stage 1 datasets, `records/`, `settling_report.json`, the figure and
+- [ ] 13.0 Settling figures that show what the rule tests (added 2026-11-30, after the step
+  figure's 1% line was read as the test). Requirements "The settling figure driver cross-checks
+  the report before writing", "The rule figure plots the value the rule compares with the
+  tolerance", "The trace figures show each beat and each beat-to-beat change" and "The step figure
+  does not compare steps with the tolerance". Reported only; the gated files are not touched.
+  Tests and implementation land in one commit (rule above); the tests are first seen to fail.
+  - [ ] 13.0.1 Tests first (`tests/test_settling_figure.py`). A module-scoped fixture writes a
+    settling directory (manifest and both grids' `dataset.parquet`, the three real configuration
+    names, no records) and calls `build_settling_report(dir, repo_root=REPO, ...)`. Its runs:
+    - f* = 0.85 runs whose last row is a clamped step with a spike of +10 in every `CF_*`, one with
+      a trailing incomplete beat;
+    - a run with a rising step ratio (assert on the fixture: `T_trunc(N) > 1.1 · E_N` for some
+      `(N, target)`, and some case with `E_N > T_trunc(N)`);
+    - a run whose perturbation grows linearly with the beat (constant steps; assert on the fixture:
+      `contracting is False`, `rho >= 1`, steps above `2ν`);
+    - a run whose full run contracts but whose cut at `N = 5` has `ρ ≥ 1`;
+    - a run whose ratio beats are all skipped as noise (AT_FLOOR);
+    - a 6-beat run (`v(5)`, `v(6)` only, no KeyError).
+
+    Tests, one or more per scenario of the four requirements:
+    - rule metrics: `v(N) = max(T_trunc(N), E_N)` to `rel = 1e-12` against `settling_metrics` on
+      the cut and full frames; `T_trunc(6)` of the f085 run against the cut frame, not the full
+      run's steps; `null` exactly when either side is not contracting, with the side and cause in
+      `reason`; keys follow the report's `passes`;
+    - cross-checks: `passes[7]` flipped true→false and false→true, `estimate` finite→`null`,
+      `null`→finite, and a changed `steps[b]` or `steps_max_abs[b]` each make the driver exit
+      non-zero naming the run and the `N` or beat, with none of the 4 PNGs or 8 sidecars written;
+      the unmodified fixture (with non-contracting runs) exits 0;
+    - trace metrics: RMS and max-abs equal `steps[b]` and `steps_max_abs[b]` to `rel = 1e-12` on
+      the clamped-spike run; beats `3 .. B` only, no beat after `B`; the phase-alignment known
+      answer at `φ = 0.25`;
+    - rendering: the step figure has no Line2D or collection at `SETTLED_TOLERANCE`, and its title
+      names the rule's inputs and `settling_rule_figure.png`; the rule figure has a tolerance
+      line in every panel, one `gid = "not-contracting"` point per `null` at the panel top, an
+      ordinary point for the AT_FLOOR run, and a title with the action, run, beat and target of a
+      `stop` decision; the trace figure has `B − 1` force lines and `B − 2` step lines per panel,
+      ordered light to dark, and a colour bar;
+    - driver: `--settling-dir` (rewriting the `--report` test); 4 PNGs and 8 sidecars; each
+      metadata file hashes its own PNG, the report, the manifest, each parquet and the three
+      renderers; `--trace-targets CF_x` changes the panels and sidecar keys; `CF_q` exits
+      non-zero naming the valid targets and writes nothing; a `data_missing` run is listed under
+      `omitted`.
+
+    Mutation-check each guard (PYTHONDONTWRITEBYTECODE=1, restore from saved bytes): `E_N` check
+    removed; `passes` check one-sided; RMS or max-abs check removed; `drop_clamped_rows` skipped
+    in the traces; a write before the checks; `max` changed to `min` or to one side.
+  - [ ] 13.0.2 Implement `rule_metrics`, `trace_metrics`, `render_rule` and `render_traces` in
+    `force_surrogate/settling_figure.py`; retitle the step figure and drop its tolerance line;
+    change the driver to `--settling-dir` and `--trace-targets` (keeping `--git-commit` and
+    `--timestamp`). Update both module docstrings to point at the requirements rather than restate
+    them.
+  - [ ] 13.0.3 Render from the Stage 1 data: the driver exits 0 on the real report, and every PNG
+    is looked at. Check `git diff --exit-code origin/main --` on the three gated files and that
+    `check_precedence` on `examples/settling_check` is empty. Update the docs that name the figure
+    or its command: `examples/settling_check/README.md` (file map, step 6 command), `design.md`
+    (Stage 1 deliverables), a note on task 5.4 that 13.0 dropped the tolerance line, and
+    `docs/CHANGELOG.md`. Extend `TRACKED` in `tests/test_settling_decks.py` with the new PNGs.
+- [ ] 13.1 Commit the Stage 1 datasets, `records/`, `settling_report.json`, the figures and
   `DECISION.md`. `DECISION.md` covers:
   - the rule applied and `N*`;
   - the jitter values;
