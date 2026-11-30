@@ -9,6 +9,8 @@ import re
 from pathlib import Path
 
 import pytest
+from _bench_readme import BLOCKS as BENCH_BLOCKS
+from _bench_readme import begin, end, strip_blocks
 from _stale_claims import python_prose, stale_claims
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -236,6 +238,33 @@ def _aero_roadmap() -> str:
     return text[: text.index(_LOG_HEADER)]
 
 
+def _fine_readme() -> str:
+    """The fine README without its generated bench tables.
+
+    Those blocks are rendered from ``bench/summary.json`` and checked against it by
+    ``test_surrogate_bench_readme.py``; a table value such as an RMS of 0.43 % is not a T4 claim.
+    Every line of prose is still read.
+    """
+    return _strip_bench_blocks(_read("examples/prelim_sweep_fine/README.md"))
+
+
+def _strip_bench_blocks(text: str) -> str:
+    return strip_blocks(text)
+
+
+def test_stripping_the_bench_blocks_keeps_every_line_of_prose():
+    """A stale claim outside the generated blocks is still reported; one inside is not read."""
+    blocks = "\n".join(f"{begin(n)}\n| 0.43 % |\n{end(n)}" for n in BENCH_BLOCKS)
+    clean = f"Intro.\n\n{blocks}\n\nOutro."
+    assert stale_claims(_strip_bench_blocks(clean)) == []
+    assert stale_claims(
+        _strip_bench_blocks(clean.replace("Intro.", "The model chord peak is 0.43."))
+    )
+    assert stale_claims(
+        _strip_bench_blocks(clean.replace("Outro.", "T4 resolves the chord PARTIAL."))
+    )
+
+
 def _aero_roadmap_log() -> str:
     text = _read("docs/aerodynamics_validation/roadmap.md")
     return text[text.index(_LOG_HEADER) :]
@@ -285,10 +314,7 @@ _DOCUMENTS = {
         ("| `fig_force_decomposition` |", "#40 is open"),
     ),
     "aerodynamics roadmap": (_aero_roadmap, ("| ✅ **T4**", "#40 is open")),
-    "prelim_sweep_fine/README.md": (
-        lambda: _read("examples/prelim_sweep_fine/README.md"),
-        (_t4_anchor,),
-    ),
+    "prelim_sweep_fine/README.md": (_fine_readme, (_t4_anchor,)),
     "force_surrogate/roadmap.md": (
         lambda: _read("docs/force_surrogate/roadmap.md"),
         ("`CF_chord`", "0.923"),

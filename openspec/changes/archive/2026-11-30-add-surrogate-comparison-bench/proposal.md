@@ -1,7 +1,6 @@
 # Add a surrogate comparison bench (F3a)
 
-> **Delivered as PR 1 (#188, merged `e1e6105`), PR 1b (larger-MLP entries, #195) and PR 2
-> (results). Archive this change only after PR 2 merges.**
+> **PR 2 merged: archive this change.**
 
 ## Why
 
@@ -249,3 +248,181 @@ as clean.
 
 - `--out-dir` and `--docker-digest` are required flags, as in `extract_forces.py` and
   `make_comparison_figure.py`. A missing digest was already a refusal.
+
+## Reconciliation with the implementation (PR 2)
+
+PR 2 changes no code under `src/` or `scripts/`; the D0 diff `M..origin/main` over `src/`,
+`scripts/`, `pyproject.toml`, `uv.lock` and the fine dataset was empty when checked. Decisions taken
+with the user before the runs (2026-11-25): run now on the 2-beat corpus, with every number to be
+recomputed after #192's regeneration, as Risk "2-beat data" foresaw; and run without #199 (pinning
+the MLP activation), which #197 ordered before PR 2. On the locked `physicsnemo` 2.1.1 the
+`FullyConnected` default is already SiLU, so the results are unaffected; the fine README names the
+activation as that default and links #199.
+
+### Why are the README's numbers in generated blocks?
+
+Task 11.1 asks for a test that every README number equals `summary.json`, including every number in
+the 2 × 2 paragraph. The bench tables and the 2 × 2 reading are therefore rendered from
+`summary.json` by `tests/_bench_readme.py` into blocks between `<!-- bench:<name> begin/end -->`
+markers (`uv run python tests/_bench_readme.py` rewrites them), and
+`tests/test_surrogate_bench_readme.py` requires each block to equal its rendering. There are five
+blocks: skill per split (the results table); RMS error per split (interpolation and the controls
+on the holdouts, each face without its holdouts); the 2 × 2 paired per-seed differences (sign
+count and range, interaction as a range only); the 2 × 2 reading (for each contrast, the faces
+grouped as "at least as well on every seed", "higher on k of n seeds" or "lower on every seed",
+and where the interaction's range includes zero); and the provisional gate, where a yardstick
+unavailable for every entry and component (`late_beat`) is one footnote.
+
+The 2 × 2 subsection's hand-written prose may carry no digit (other than "2 × 2" and issue
+numbers; identifiers in inline code are not counts) and no number word, must state D8's limits
+("at least as well", untuned, "conditional on", "does not separate width from depth", read
+"without the labelled holdouts", `rmse_frac_component_peak`, "descriptive"), and may not say
+"beats", "outperform", "help" or "accounts for". The first draft checked decimals only, which let
+hand-written counts through; the pre-PR review found it (below).
+
+### What does the recompute cover, and what not?
+
+- **From `results.parquet`, to `1e-12`:** `pooled`, `seed_ranges`, `per_seed_skill`,
+  `holdout_overlap` (and its split order), `faces_without_holdouts` and `like_for_like`.
+  `per_seed_skill` is recomputed from the pooled per-seed sums, a different summation order from the
+  runner's single `compute_baseline_skill` call; its largest `|Δ| / (rtol·|ref|)` is 0.445 at
+  `rtol = 1e-12`, identical natively and under WSL2 (arithmetic path, not platform); the other
+  blocks are exact.
+- **From the dataset, by a ridge-only `run_bench` on CPU:** the ridge rows and selection records
+  (D7's tolerances), the ridge entries' gate verdicts and margins, the data-only `wrap_jumps` and
+  `peak_wrap_distance` (to `1e-12`), the gate's reasons, holdout statement and reason notes, and the
+  summary's top-level key set, `target_beat` and `n_beats`. A split committed as fragile is
+  refitted at its committed point by `ridge.recheck_split` with `SelectionNotRecheckedWarning`.
+  This run replaced a hand-written refit loop, so the ridge recompute is one CV pass.
+- **Consistency only:** every gate verdict agrees with its margin (inside exactly when the margin
+  is at least 1, or infinite), and every entry's yardsticks equal the ridge's.
+- **Not recomputed:** the MLP rows and the MLP entries' gate errors, which need the trained
+  networks' grid predictions (D7: "MLP rows are not otherwise recomputed in CI").
+
+### Why does the T4 stale-claim guard skip the generated bench tables?
+
+`tests/test_t4_stale_claims.py` reports any bare `0.43`, a retired van Veen model number, in the
+fine README. The full suite failed on the RMS table, where one cell is `0.43 %`, a bench value.
+The README's loader now removes only the generated bench blocks before the guard reads it, as the
+aerodynamics roadmap's loader already removes its dated log. Every line of prose is still read; a
+new test shows that a stale claim placed outside the blocks is still reported. The blocks are
+checked against `summary.json` instead.
+
+### Why row 19 of the force-surrogate roadmap instead of row 17?
+
+Task 11.3 said "the next free row (17 on today's `main`)". Rows 17 (`fix-stale-spec-claims`) and 18
+(`add-real-comparison-figures`) were added before PR 2, so the next free row is 19.
+
+### Other PR 2 notes
+
+- **What `surrogate_h3/` records.** Task 11.2 says the numpy version and `CUBLAS_WORKSPACE_CONFIG`
+  are unrecorded for the shipped run and for `surrogate_h3/`. Since #130 (PR #183) the trainer
+  records numpy, so `surrogate_h3/run_metadata.json` has it; only `CUBLAS_WORKSPACE_CONFIG` is
+  unrecorded there. The README says so.
+
+- **Bench run time.** 57 min 43 s wall clock for the full bench, against the ~90 min estimate.
+- **The 9.2 checks.** `mlp_h1` / `interpolation`: 30 of 30 per-seed, per-target skills equal the
+  shipped `metrics.json` exactly. `mlp_w256d5` / `interpolation` against design D8's E4 table:
+  largest per-seed `|Δ|` 4.7e-5, within 1e-3 and at the table's 4-decimal rounding. The 5 paired
+  differences `mlp_w256d5 − mlp_h3` on `interpolation`, from the bench's own `per_seed_skill`, are
+  all positive.
+- **The h3 figure's input path.** D0 makes the figure from run A's scratch outputs before any
+  commit, so `figures_h3/run_metadata.json` `inputs.file` names a scratch path rather than a
+  repository path; the sha256 is the content link, and the test checks it against the committed
+  `surrogate_h3/holdout_predictions.parquet`.
+- **Extra checks beyond the tasks.** The bench and both h3 records name one commit; the results
+  cover exactly every entry, split, seed, target and test configuration; the fragile-selection
+  branch of the recompute is forced on a copy (no committed split is fragile; the smallest margin
+  is about 9e-3); the h3 figure uses the shipped figure's CFD cost per step.
+- **Mutation check.** Thirteen mutants of the committed h3 and bench-metadata files (a holdout
+  value, a dropped holdout, `inputs.hash`, the feature list, `dirty`, a validation carve, epochs,
+  a skill, the figure grid and commit, the bench image, an MLP learning rate, a holdout status)
+  were each killed; every file was restored from its saved bytes.
+
+### Changes from the pre-PR review of PR 2 (2026-11-25)
+
+Five reviewers (code quality, testing, scientific rigor, performance and CI, behavioural
+correctness) read the branch at `3c1e4ea`. Two findings blocked:
+
+- The "dropped σ above the rank tolerance" defect mutated a record whose dropped σ is `null`, so it
+  failed on the null mismatch and never reached the guard it named. It now mutates the first
+  rank-deficient record (`ridge_fixed` / `control:e4_seed0`), and every defect names the reason
+  its guard must give.
+- The 2 × 2 "every number is checked" guard covered decimals only; hand-written counts ("4 of 5
+  seeds", "five of the six faces") were unchecked. The counts are now the generated `reading`
+  block and the prose guard rejects digits and number words.
+
+Also fixed: the unchecked half of `summary.json` (gate, wrap jumps, beat fields, key set; see the
+recompute section); coverage now requires every split per entry and all targets per
+configuration and seed; the fragile branch compares rows and rank; strict leaf types in the tree
+comparison; non-empty GPU lists in the `mlp_h1` preconditions; the spec's fragility threshold
+pinned; an empty `SURROGATE_BENCH_DIR` is unset; the coarse dataset's sha256 is checked; a
+fence-aware section reader; one marker-based `strip_blocks` shared with the T4 guard; the hard-coded
+holdout count in a generated label; a `main()` that rewrites the blocks; the h3 test reuses
+`BENCH_SEEDS`, names its constants and ties `surrogate_h3/` exactly to the bench's `mlp_h3` /
+`interpolation` per-seed skills (30 of 30). README wording corrected against the data: the
+controls bullet now points at the RMS table's control rows instead of a comparison that did not
+hold for every entry; `ridge` and `ridge_fixed` are named apart on the frequency faces; "two-fold"
+became "higher on every face, on every seed"; `mlp_w256d5`'s pitch-face lead is its best seed
+only; the two-of-five stroke-face statement is tied to the table that includes the holdouts (one
+of five without them); "helped" and "accounts for the gain" are gone; the gate reasons apply to
+every entry, not every cell; #173 is cited as the issue's own record.
+
+Mutation check of the fixes: twelve guard mutants (each check removed in turn, in the test code
+and in the reading renderer) were each killed; every file was restored from its saved bytes.
+
+### Changes from the re-review of the fix commit (`ee0289e`)
+
+Two fresh reviewers re-read the fix commit: one tried to break the revised guards, one re-checked
+every hand-written README claim against the data. Neither found a blocking issue. Fixed:
+
+- `check_gate` constrained the MLP records only loosely: a deleted component, an invented verdict
+  on an `unavailable` yardstick or an `inside` without a margin passed. Every entry must now have
+  the ridge's components and yardsticks, records with no margin must equal the ridge's, a missing
+  margin needs a reason, and every entry's lab-component margins against `coarse_vs_fine` and
+  `coarse_vs_fine_scaled` recompute from `results.parquet` (to `1e-12`; the gate's "full" error
+  is `rmse_frac_component_peak`).
+- The wrap jumps go through trig whose last bits depend on the CPU's SIMD path (Windows against
+  WSL2: 3.6e-13 relative, 36 % of `1e-12`), so they are compared at the ridge tolerance.
+- The 2 × 2 prose guard: more number words ("pair", "few", "several", "zero", "all but", …), issue
+  numbers only as `(#N)` or a link, "2 × 2" only after "the" or "a", and only inline code naming an
+  entry, a split or a metric is exempt. The reading block's "lower on every seed" now needs every
+  difference below zero (exact zeros read "higher on 0 of 5"), a NaN face is named apart on the
+  interaction line, and the "which change scores higher" line and the gate's outside verdicts are
+  generated instead of hand-written.
+- README: the pitch-face overlaps name every overlapping entry; `ridge` and `ridge_fixed` have
+  equal face errors, so their frequency-face contrast is in the interpolation error; the
+  stroke-face sign counts are said to be on different test sets; the gate lists T3c's smaller
+  timestep and the holdout statement as such; the twice-run paragraph says run B and the
+  comparison are not committed artifacts and names the recorded branch; the E4 sentence is no
+  longer causal; `ridge_fixed`'s holdout status uses the runner's wording; the bench records that
+  `CUBLAS_WORKSPACE_CONFIG` was unset.
+
+Mutation check: the earlier twelve guard mutants and eight new ones (component set, no-margin
+records, missing-margin reason, the margin recompute, the zero rule, the identifier exemption,
+the issue-number form, the NaN face) were each killed after two defect tests were corrected so
+that they reach the guard they name.
+
+### Changes from the re-review of `1c8109c`
+
+No blocking finding. The margin recompute skipped a NaN seed (pandas `max`), where `gate.verdict`
+reports outside with no margin, so a correct diverged-seed record would have failed, and a record
+with no margin could crash `float(None)`. The recompute now follows `gate.verdict` (NaN error or
+yardstick: outside, no margin; all 0/0: no margin, `ALL_ZERO_REASON`), a missing margin is accepted
+only with one of those reasons (pinned to `gate.verdict`'s own output), and a test shows a correct
+diverged-seed record is accepted and an inside one with no margin rejected. The prose guard adds
+"many", "minority", "fewer", "except", "first", "second", "third" and "last"; the README's "how
+many are positive" became "the count that is positive". The "which change scores higher" line
+names the entry its sign phrase refers to. Both new guards were mutated and killed.
+
+### Changes from the re-review of `873bcbe`
+
+No blocking finding. The margin recompute checked every configuration's seed errors before any
+yardstick, where `gate.verdict` checks each configuration's seed errors and then its yardstick in
+the record's own configuration order, so a mixed NaN case would have rejected a correct record.
+The recompute now calls `gate.verdict` itself on the committed per-seed errors in the record's
+yardstick order, which makes its NaN precedence and 0/0 rule `verdict`'s own; unit cases pin the
+order. A no-margin record with the all-0/0 reason must be inside, as `verdict` makes it. The
+"which change" line reads "`mlp_w256d5` scores …", and the README's cell description was made
+grammatical. Both new guards were mutated and killed (the ordering mutant only after a case with
+non-sorted configuration order was added).

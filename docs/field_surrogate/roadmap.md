@@ -185,18 +185,27 @@ physics (fixed motion now, commanded changes later) will favour different models
 2. **Two kinds of test, both inside the existing 27 configs, no new CFD:**
    - *Interpolation:* the corpus's 6 holdout configs, as now.
    - *Extrapolation:* hold out each face of the 3 × 3 × 3 grid in turn (e.g. all 9 `s55_*`
-     configs) and train on the other 18. Because 18 configs is itself a data cut (E4: the ridge
-     model fell to skill 0.41 on one of five random 18-config subsets), every face score is reported
-     beside random 18-config subsets, so a drop at a face is not mistaken for a drop from less data.
+     configs) and train on the other 18. Because 18 configs is itself a data cut (E4: at the
+     exploration's fixed hyperparameters the ridge fell to 0.41 on one of five random 18-config
+     subsets; F3a separates the subset effect from the hyperparameter effect, `ridge_fixed` vs the
+     re-selected `ridge`), every face score is reported beside random 18-configuration controls
+     scored on the holdouts, and a like-for-like view; see the
+     [fine README bench section](../../examples/prelim_sweep_fine/README.md#comparison-bench-f3a)
+     for what that does and does not separate.
 3. **The hover gate is run on main, not taken from E1.** On hover, arm A is Track B's MLP (a
    kinematics window adds nothing to periodic kinematics). E1 found it inside the CFD uncertainty
    yardsticks on the worst of 5 seeds, **narrowly** (worst-seed normal-peak error 3.2% against a
    3.7% band borrowed from one config, T3c in `examples/flapping_wing/RESULTS.md`) and only *about equal to* the settled-beat difference
    from E0b (beat 2 vs beat 6: 0.8–2.9% of peak at 45° pitch, 0.8–5.0% at 30°, coarse grid, two
-   configs). The bench re-measures this and records the verdict per component. Entries: the
-   current MLP; the MLP with optional phase harmonics (default off, E4: skill 0.987 → 0.995 with 3
-   harmonics; the shipped default does not change); a Fourier × polynomial ridge model as a
-   reference a learned model must beat (E4: skill 0.9991 on the full 21 configs; its collapse on one 18-config subset is retested by F3a).
+   configs). F3a re-measures this on main and records a provisional verdict per component and
+   yardstick, with no overall verdict; see the
+   [fine README bench section](../../examples/prelim_sweep_fine/README.md#comparison-bench-f3a).
+   Entries: the current MLP; the MLP with optional phase harmonics (default off, E4: skill 0.987 →
+   0.995 with 3 harmonics; the shipped default does not change); the larger MLP (width 256,
+   depth 5) with and without the harmonics (#195); a Fourier × polynomial ridge model as a
+   reference a learned model must beat (E4: skill 0.9991 on the full 21 configs), re-selected per
+   split, and the same ridge at the exploration's fixed point (`ridge_fixed`). For its collapse on
+   one 18-config subset, see the fine README bench section.
 4. **Arm C is run on hover even if the gate passes**, as a deliberate exception to decision 2
    above: the purpose is to learn the family's limits, not to pass a gate. Its yardstick is a
    field model that needs no encoder: wing-frame POD + a kinematics → coefficients ridge model
@@ -217,7 +226,9 @@ physics (fixed motion now, commanded changes later) will favour different models
 
 **What no result here may claim:** anything beyond interpolation inside, and extrapolation to a
 held-out outer layer of, a 3 × 3 × 3 grid of configs, on second-beat data that has not settled, for generic
-sinusoidal validation kinematics (not van Veen's and not a mosquito's, #142). Commanded changes,
+sinusoidal validation kinematics (not van Veen's and not a mosquito's, #142). The bench's own
+statement of this scope, `BENCH_SCOPE`, is quoted in the
+[fine README bench section](../../examples/prelim_sweep_fine/README.md#comparison-bench-f3a). Commanded changes,
 history dependence and arms A/B proper still need the commanded-change runs (open question #6).
 
 > **Framing gap (verified 2026-09-21), resolved 2026-10-15:** stock DoMINO is geometry →
@@ -325,7 +336,7 @@ Status: ⬜ not started/superseded | 🟡 in flight | ✅ merged.
 |---|---|---|---|---|
 | F1 | `add-field-surrogate-capture-pilot` | ~~Small (2–3 config) field-capture pilot~~ **Superseded 2026-08-10** — subsumed by the full-corpus field-capture run in `add-fine-corpus-field-capture` (see the Sequencing note above). Original scope: `ns.init_iter=2`, `amr.plot_int` on; assert non-zero velocity field (CC-F1); measure per-config storage at a few candidate `plot_int` intervals; go/no-go + subsampling recommendation for the full corpus (CC-F3). | cluster | ⬜ superseded |
 | F2 | `add-field-surrogate-reader` | Adapt `stress_integral.extract_eulerian_box` into a general plotfile→array/point-cloud reader for encoder training input; tested against the existing synthetic plotfile fixture (CC-F2, CC-F4). | local | ✅ |
-| F3a | `add-surrogate-comparison-bench` | **Revision 2026-11-18.** Shared bench (splits incl. grid-face extrapolation with random-18-config controls, metrics, yardsticks, results table, ≥ 5 seeds) + force entries: current MLP, MLP with optional phase harmonics (default off), ridge reference. Records the hover-gate verdict per component. | A5000 | ⬜ |
+| F3a | `add-surrogate-comparison-bench` | **Revision 2026-11-18.** Shared bench (splits: interpolation, grid-face extrapolation, random 18-config controls and the E4 control; metrics, yardsticks, results table, ≥ 5 seeds) + force entries: current MLP, MLP with optional phase harmonics (default off), larger MLP with and without harmonics (#195), ridge reference re-selected per split, `ridge_fixed`. Provisional per-component, per-yardstick gate; no overall verdict. Code [#188](https://github.com/talmolab/mosquito-cfd/pull/188), larger MLPs [#216](https://github.com/talmolab/mosquito-cfd/pull/216), results [#224](https://github.com/talmolab/mosquito-cfd/pull/224); values in the [fine README bench section](../../examples/prelim_sweep_fine/README.md#comparison-bench-f3a). | A5000 | ✅ |
 | F3b | `add-wing-frame-field-baseline` | Wing-frame resampling, matched-region POD and the kinematics → field ridge model as field entries on F3a's bench; block-by-block reads from the share. Starts after F3a's proposal is approved (`harden-field-reader-pre-f3` merged as #169). | A5000 | ⬜ |
 | F3c | `add-domino-field-arm` | Arm C (DoMINO, geometry → fields) on hover, judged against F3b. Throwaway spike first; this change only if the spike earns it. Owns the #112 adapter gaps. | A5000 | ⬜ |
 | F3 | `add-field-surrogate-bakeoff` (was `add-field-surrogate-encoder`) | **Split 2026-11-18:** the hover part is F3a–F3c above; this row keeps the commanded-change configs and arms A/B on them. Original scope: Three-arm bake-off (see "F3 framing decision"): arm A (windowed-kinematics MLP) first, then a hover-only gate against the measured CFD uncertainty that decides whether arm B (`Mesh_Reduced` + `Sequence_Model`) and arm C (DoMINO, geometry → fields) are also tried on hover data. Also designs and runs the ~3–5 commanded-change configs (with `avg_pressure`) after arm A — always, regardless of the gate. | A5000 (+ cluster for the new configs) | ⬜ |
@@ -391,7 +402,9 @@ this roadmap row and the CC-F items it touches. Tick the status checkbox here on
    Confirm once F1 lands.
 4. **What is the corpus's own CFD force uncertainty?** — F3's hover gate is defined against it
    and it must be measured on this corpus, not assumed (T3c GCI_fine was CF_normal 3.7% but
-   CF_chord 27.6%). **Partly answered 2026-11-18 (exploration, to be re-measured by F3a):** the
+   CF_chord 27.6%). **Partly answered 2026-11-18 (exploration; F3a records stand-in yardsticks,
+   see the [fine README bench section](../../examples/prelim_sweep_fine/README.md#comparison-bench-f3a);
+   the corpus's own CFD uncertainty is still to be measured after regeneration):** the
    grid band still comes from one config and mixes grid and timestep refinement (T3c, `examples/flapping_wing/RESULTS.md`); the
    beat-to-beat difference of the 2-beat corpus is mostly start-up transient (E0: 5–17% of peak,
    median over configs, fine grid); the settled-beat difference is 0.8–5.0% of peak (E0b, coarse,

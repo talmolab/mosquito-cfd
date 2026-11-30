@@ -1277,10 +1277,16 @@ raise a clear `ValueError` rather than silently producing an empty test or valid
 ### Requirement: Surrogate input and target construction
 
 The trainer SHALL build inputs and targets from the dataset without re-deriving any coefficient math
-(CC-3 — it consumes the dataset's already-normalized `CF_*` columns). Inputs SHALL be
+(CC-3 — it consumes the dataset's already-normalized `CF_*` columns). By default inputs SHALL be
 `[stroke_amp_deg, frequency_fstar, pitch_amp_deg, sin(2π·phase), cos(2π·phase)]` (cyclic phase
 encoding; **Reynolds is excluded** because it is a deterministic function of `(φ, f*)` under the
-ν\*-fixed policy and carries no independent information). Targets SHALL be the six coefficients
+ν\*-fixed policy and carries no independent information). An optional integer `phase_harmonics = H`
+(default `1`, `H ≥ 1`) SHALL append, after those five columns, `sin(2π·h·phase)` and
+`cos(2π·h·phase)` for `h = 2..H`, named `phase_sin_h{h}` and `phase_cos_h{h}` in that order, giving
+`3 + 2H` columns. At the default the matrix, its column names, the checkpoint's `feature_names` and
+every `metrics.json` key SHALL be bitwise identical to the behaviour before this option existed. The
+harmonic count SHALL be recoverable from the feature names alone (`phase_harmonics_from_features`),
+so a checkpoint needs no new key. Targets SHALL be the six coefficients
 `CF_x, CF_y, CF_z, CF_mx, CF_my, CF_mz`. The trainer SHALL filter to the **converged beat**
 (`wingbeat ≥ 1`) before training and evaluation. Feature and target standardization statistics SHALL
 be fit on **training rows only** (no validation/holdout leakage).
@@ -1288,8 +1294,26 @@ be fit on **training rows only** (no validation/holdout leakage).
 #### Scenario: Feature columns are the kinematics knobs plus cyclic phase
 
 - **Given** a dataset slice
-- **When** `build_features` is called
+- **When** `build_features` is called with the default `phase_harmonics`
 - **Then** the returned feature matrix has exactly five columns named `stroke_amp_deg, frequency_fstar, pitch_amp_deg, phase_sin, phase_cos`, where `phase_sin = sin(2π·phase)` and `phase_cos = cos(2π·phase)`, and **no** `reynolds` column is present
+
+#### Scenario: Default harmonics are bitwise identical to the pre-option features
+
+- **Given** the committed fine `dataset.parquet` filtered to the converged beat
+- **When** `build_features(df)` and `build_features(df, phase_harmonics=1)` are called
+- **Then** both matrices are bitwise equal (`np.array_equal` on the raw bytes) to a frozen copy of the pre-change five-column construction `[stroke, f*, pitch, sin(2.0*np.pi*phase), cos(2.0*np.pi*phase)]`, and the names equal `FEATURE_COLUMNS`
+
+#### Scenario: Extra harmonics are appended in a fixed order and recoverable from names
+
+- **Given** rows with known phases
+- **When** `build_features(df, phase_harmonics=3)` is called
+- **Then** the matrix has 9 columns, the first five equal the default matrix, columns 6–9 are `phase_sin_h2, phase_cos_h2, phase_sin_h3, phase_cos_h3` with values `sin/cos(2π·h·phase)`, and `phase_harmonics_from_features(names)` returns 3 (and 1 for `FEATURE_COLUMNS`)
+
+#### Scenario: Invalid harmonic counts and malformed names are rejected
+
+- **Given** `phase_harmonics` of 0, −1, 2.5, `True` or `"3"`, or a feature-name list with a gap (`phase_sin_h3` without `h2`), a duplicate, or an unknown phase column
+- **When** `build_features` or `phase_harmonics_from_features` is called
+- **Then** 0 and −1 raise `ValueError`, 2.5, `True` and `"3"` raise `TypeError`, each malformed name list raises `ValueError` naming the problem, and `np.int64(3)` is accepted as 3
 
 #### Scenario: Cyclic phase encoding is continuous across the wrap
 
@@ -1319,9 +1343,26 @@ be fit on **training rows only** (no validation/holdout leakage).
 
 The trainer SHALL learn the kinematics(+phase) → six-coefficient map with a **PhysicsNeMo** model
 (its fully-connected/MLP architecture) and SHALL NOT ship a second (e.g. plain-PyTorch) model as a
-fallback. Model construction and the training loop SHALL be seeded. The model and training functions
-SHALL import `torch`/`physicsnemo` lazily so the surrounding module imports without the optional
-`train` dependency-group installed.
+fallback. A **bench-only reference model** (the comparison bench's ridge regression, see the
+`surrogate-comparison-bench` capability) is not a shipped model: it is never written as a checkpoint,
+never loaded by the trainer, and never presented as the Track B surrogate. Model construction and the
+training loop SHALL be seeded. The model and training functions SHALL import `torch`/`physicsnemo`
+lazily so the surrounding module imports without the optional `train` dependency-group installed.
+
+The trainer SHALL accept `phase_harmonics` (default `1`), validated before any file is read or
+written, and pass it explicitly (also at the default) to every per-seed fit, which passes it to
+`build_features` and builds the model with `n_in = 3 + 2H`; the CLI SHALL expose it as
+`--phase-harmonics` (default `1`). Two public seams SHALL serve callers that need another split:
+
+- `fit_seed(df, split, *, seed, phase_harmonics, ...)` fits one seed on a caller-supplied
+  `SplitAssignment`, used verbatim. The per-seed fit with no split calls
+  `make_config_splits(df, seed=seed, n_val_configs=...)` exactly once, as before, so the default
+  path's inputs, RNG consumption and outputs are unchanged. With an explicit split it SHALL NOT
+  call `make_config_splits`. An invalid split (an empty train, validation or test list, overlapping
+  lists, or configurations absent from the frame) SHALL raise `ValueError` before any `torch` import;
+  an empty validation list is rejected because it would silently skip the best-validation restore.
+- `predict_frame(fit, frame)` builds features for arbitrary rows with the fit's own harmonic count
+  (from its `feature_names`) and standardisers and returns predictions in coefficient units.
 
 #### Scenario: Module imports without the training dependency-group
 
@@ -1332,14 +1373,50 @@ SHALL import `torch`/`physicsnemo` lazily so the surrounding module imports with
 #### Scenario: Model constructs with the right shape (GPU tier)
 
 - **Given** the optional `train` group installed and a CUDA device available
-- **When** `build_model(n_in=5, n_out=6, seed=...)` is called and a batch of 5-feature inputs is passed through it
-- **Then** a PhysicsNeMo model is constructed and the forward pass returns a 6-wide output per input row
+- **When** `build_model(n_in=5, n_out=6, seed=...)` and `build_model(n_in=9, n_out=6, seed=...)` are called and a batch of matching-width inputs is passed through each
+- **Then** a PhysicsNeMo model is constructed each time and the forward pass returns a 6-wide output per input row
 
 #### Scenario: Seeded training reduces loss (GPU/torch tier)
 
 - **Given** the model and a small standardized training batch
 - **When** `train_model` runs for a handful of seeded steps
 - **Then** the final training loss is strictly less than the initial loss (the loop learns) — the CPU-device determinism of this loop is asserted separately under the reproducibility requirement, not here
+
+#### Scenario: The harmonic count reaches every seed
+
+- **Given** `run_training` with `_fit_one_seed` replaced by a recorder (torch-free)
+- **When** it is called with `phase_harmonics=3`, and again with no `phase_harmonics`
+- **Then** every seed's recorded call carries `phase_harmonics=3` in the first case and `phase_harmonics=1` in the second, the second run's other recorded arguments and `metrics.json` keys equal those of the pre-change trainer, and `scripts/train_surrogate.py` parses `--phase-harmonics 3` to 3 and defaults to 1
+
+#### Scenario: Invalid harmonic counts fail before any I/O
+
+- **Given** `phase_harmonics` of 0, `True` or 2.5
+- **When** `run_training` is called with an output directory that does not exist
+- **Then** it raises before reading the dataset, and the output directory is still absent
+
+#### Scenario: The per-seed seams are torch-free up to the model
+
+- **Given** `build_model`, `train_model` and `predict` replaced by recorders (CPU tier) and the committed fine dataset after `filter_converged_beat`
+- **When** the per-seed fit runs with no split; `fit_seed` runs with `make_config_splits(df, seed=s, n_val_configs=3)` and `phase_harmonics=1`; `fit_seed` runs with a face split and `phase_harmonics=3`; and `fit_seed` runs with an invalid split
+- **Then** the first calls `make_config_splits` once and passes `build_model` `n_in = 5` and training inputs byte-identical to a frozen copy of the pre-change construction; the second, for each seed 1234–1238, passes `build_model`, `train_model` and `predict` arrays byte-identical to the first's; the third calls `make_config_splits` zero times, uses the given lists verbatim, fits the standardisers on that split's training rows and passes `n_in = 9`; the fourth raises `ValueError` before any recorder is called and without importing `torch`
+
+#### Scenario: predict_frame builds the fit's own features (CPU tier)
+
+- **Given** a fit object with a 9-name `feature_names` list and known standardisers, and `predict` replaced by a recorder
+- **When** `predict_frame` is called on a frame, and on a frame missing a kinematics column
+- **Then** the recorder receives the standardised 9-column matrix, the output is the inverse-transformed recorder output, and the second call raises `ValueError` naming the missing column
+
+#### Scenario: predict_frame reproduces the fit's own predictions (GPU tier)
+
+- **Given** fitted `phase_harmonics = 1` and `phase_harmonics = 3` seeds
+- **When** `predict_frame` is called on each seed's test rows in one batch
+- **Then** its output equals the fit's own test predictions bitwise
+
+#### Scenario: The bench path trains like run_training (GPU tier)
+
+- **Given** the committed fine dataset and a short epoch count
+- **When** the default per-seed fit runs first in a fresh subprocess, and, in another process, an unrelated fit, a `predict_frame` call on the 256-phase grid and a timing loop run before `fit_seed` on the interpolation split for the same seed
+- **Then** the two fits' test predictions are bitwise equal; a difference halts the change, because it would mean fit order changes results
 
 ### Requirement: Held-out evaluation metrics
 
@@ -1499,8 +1576,8 @@ failure SHALL NOT block or truncate the committed `metrics.json`.
 
 ### Requirement: Committed training artifacts
 
-The training run SHALL produce four artifacts under the corpus's `surrogate/` directory (`examples/prelim_sweep/surrogate/` or
-`examples/prelim_sweep_fine/surrogate/`): a `metrics.json`, a
+The training run SHALL produce four artifacts under the corpus's surrogate directory (`examples/prelim_sweep/surrogate/`,
+`examples/prelim_sweep_fine/surrogate/`, or the fine corpus's alternative `examples/prelim_sweep_fine/surrogate_h3/`): a `metrics.json`, a
 holdout-**predictions** parquet, a trained **model checkpoint**, and a `run_metadata.json`. The
 predictions parquet SHALL carry the holdout identifiers and both true and predicted coefficients so
 the downstream figure consumes a versioned prediction file rather than re-running inference.
@@ -1814,8 +1891,8 @@ draw as the corpus's skill, it SHALL state "single seed, no range" when the swee
 
 ### Requirement: Committed evidence-figure artifacts with provenance
 
-The figure generator SHALL produce three artifacts under the corpus's `figures/` directory (`examples/prelim_sweep/figures/` or
-`examples/prelim_sweep_fine/figures/`): the
+The figure generator SHALL produce three artifacts under the corpus's figures directory (`examples/prelim_sweep/figures/`,
+`examples/prelim_sweep_fine/figures/`, or `examples/prelim_sweep_fine/figures_h3/` for the `surrogate_h3/` model): the
 `evidence_figure.png`, an `evidence_figure_metrics.json` carrying the per-axis surrogate RMSE, the
 quasi-steady reference block (`overshoot_factor` + `baseline_rmse_cf_z`), the plotted seed
 (`primary_seed`) and seed count (`n_seeds`), for **all six** targets the skill over the phase-only
@@ -3178,7 +3255,11 @@ The trainer SHALL report, per target, the surrogate's **skill over a phase-only 
 waveform that a predictor knowing only the phase already captures (CC-4).
 
 The phase-only baseline SHALL be built from the `split == "train"` configurations only (all of them,
-independent of the seed's validation carve; never a holdout row), on the converged beat
+independent of the seed's validation carve; never a holdout row) unless the caller passes an explicit
+`reference_configs` list, in which case it SHALL be built from exactly those configurations, the
+definition block SHALL record `reference_split: "explicit"`, and every listed configuration SHALL
+exist in the frame and appear once (else `ValueError`). With no list the result and definition block SHALL be bitwise
+identical to the behaviour before this option existed. Built on the converged beat
 (`wingbeat ≥ CONVERGED_MIN_WINGBEAT`): each converged beat, sorted by phase, is periodically
 interpolated (`period = 1`) to the query phases; a configuration's curve is the mean of its beats'
 curves; the baseline is the **equal-weight** mean of the configuration curves. The block SHALL record
@@ -3206,6 +3287,12 @@ with `ValueError` rather than emit a NaN.
 - **Given** a dataset whose holdout configurations carry extreme coefficients
 - **When** the baseline is built
 - **Then** it is bitwise identical to the baseline built with the holdout rows removed, and `reference_configs` lists exactly the sorted `split == "train"` configurations
+
+#### Scenario: An explicit reference list overrides the split column
+
+- **Given** a dataset and an explicit `reference_configs` list that includes one `split == "holdout"` configuration and omits two `split == "train"` ones
+- **When** the baseline is built with that list
+- **Then** it equals the equal-weight mean over exactly the listed configurations, the definition records `reference_split: "explicit"` and the sorted list, the call without a list is unchanged bitwise (compared against a frozen copy of the pre-change output on a toy frame), and a list naming a configuration absent from the frame, naming one twice, or an empty list, raises `ValueError`
 
 #### Scenario: Skill known answers, sentinel and degenerate input
 
@@ -3295,8 +3382,9 @@ there are none.
 The fine corpus `examples/prelim_sweep_fine/` SHALL carry a trained force surrogate in
 `surrogate/` (`surrogate.pt`, `holdout_predictions.parquet`, `metrics.json`, `run_metadata.json`)
 and an evidence figure in `figures/` (`evidence_figure.png`, `evidence_figure_metrics.json`,
-`run_metadata.json`), mirroring the coarse corpus's layout. The surrogate SHALL be trained by the
-trainer with no functional change (docstrings only), with the coarse run's hyperparameters and
+`run_metadata.json`), mirroring the coarse corpus's layout. The surrogate was trained by the
+trainer as it stood before `add-surrogate-comparison-bench` (that change adds options whose defaults
+leave the trainer's output unchanged), with the coarse run's hyperparameters and
 seeds (2000 epochs, primary seed 1234, sweep seeds 1235–1238, 3 validation configurations),
 differing only in the dataset, the output directory and the container digest, which SHALL be the
 fine corpus's own (`examples/prelim_sweep_fine/run_metadata.json` `docker_image`, the image that
@@ -3311,7 +3399,8 @@ also be equal); `run_metadata.json` equal apart from `run_id`; and both records 
 40-hex commit with `dirty: false`. A failure SHALL halt the change for a decision; the gate SHALL
 NOT be loosened to pass. Passing it is an observed outcome for this run on this host, **not** a
 bitwise-reproducibility claim: `reproducibility.bitwise` stays `cpu_only` and the "Training
-reproducibility and provenance" requirement is unchanged.
+reproducibility and provenance" requirement is unchanged. The same gate SHALL apply to the fine
+corpus's alternative `surrogate_h3/` model.
 
 #### Scenario: The fine surrogate is the committed fine dataset's, trained with the coarse run's settings
 
@@ -3993,4 +4082,41 @@ immersed-boundary bias. A CI test SHALL check this against the two committed sid
 - **Given** copies of the bullet with, one at a time: one ratio's digit changed, the two ratios swapped, a third `~2.3×` token, `~**1.3×**` markup, the phrase removed, "IB-bias-free" added, and the start phrase removed
 - **When** the guard runs on each copy
 - **Then** each fails with an `AssertionError` (never an `IndexError` or `ValueError`) whose message names the defect
+
+### Requirement: Committed phase-harmonics surrogate beside the shipped one
+
+The fine corpus SHALL carry a second trained surrogate with `phase_harmonics = 3` in
+`examples/prelim_sweep_fine/surrogate_h3/` (`surrogate.pt`, `holdout_predictions.parquet`,
+`metrics.json`, `run_metadata.json`) and its evidence figure, written by the unchanged generator with
+the `fine` profile, in `examples/prelim_sweep_fine/figures_h3/` (`evidence_figure.png`,
+`evidence_figure_metrics.json`, `run_metadata.json`). It SHALL be trained with the shipped fine
+surrogate's settings (epochs, seeds, validation configurations and the fine corpus's container
+digest, as that requirement states them), differing only in `phase_harmonics` and the
+output paths, and SHALL pass the twice-run gate of "Fine-corpus surrogate and evidence figure are
+committed with a reproducibility gate" before it is committed. Both runs SHALL start from a clean
+tree whose commit is on `main`. The dataset reconciliation of "Committed surrogate artifacts are tied
+to the dataset they were trained on" SHALL apply to `surrogate_h3/` unconditionally (it has no
+stale-by-sign state). The fine README SHALL state that the shipped surrogate is the
+`phase_harmonics = 1` model and that the `h3` model is an alternative, trained on the same 2-beat
+corpus. Its harmonic count was chosen in the exploration after holdout scores had been seen
+(holdout-informed), so its result on the labelled holdouts is optimistic.
+
+#### Scenario: The h3 surrogate is self-describing and tied to the dataset
+
+- **Given** the committed `surrogate_h3/metrics.json`, `run_metadata.json` and `holdout_predictions.parquet`
+- **When** the CPU-tier provenance test reads them
+- **Then** `phase_harmonics_from_features` of the recorded feature list is 3 with 9 entries, the seeds are 1234–1238, epochs 2000, 3 validation configurations per seed equal to the split recomputed from the dataset, `inputs.hash` equals the committed fine `dataset.parquet`'s sha256, every `<target>_true` equals the dataset, and the record names a clean 40-hex commit on a branch other than `main`
+- **And** on the GPU tier the checkpoint's `feature_names` equal the recorded list
+
+#### Scenario: The h3 figure is tied to the h3 surrogate
+
+- **Given** the committed `figures_h3/` artifacts
+- **When** the committed-artifact tests run
+- **Then** the figure's `run_metadata.json` hashes `surrogate_h3/holdout_predictions.parquet` and `surrogate_h3/metrics.json` and records `grid == "fine"`
+
+#### Scenario: The h3 binaries passed the twice-run gate
+
+- **Given** two full 5-seed `phase_harmonics = 3` trainings from the same clean tree into two scratch directories outside the repository
+- **When** their outputs are compared under the gate
+- **Then** `surrogate.pt` and `holdout_predictions.parquet` are byte-identical and the JSON files equal apart from the documented wall-clock and `run_id` fields, and the comparison is recorded in the fine README and the PR body
 
