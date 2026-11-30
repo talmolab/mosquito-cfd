@@ -601,7 +601,7 @@ change is not archived after this PR. Each task's box is ticked in the commit th
     shipped one; values live in the fine README", with all three PR links.
   - `docs/CHANGELOG.md` entry for the committed artifacts.
   - No bench results in the roadmaps or the changelog.
-- [ ] 11.4 Before merging:
+- [x] 11.4 Before merging:
   - the pre-merge diff of design D0 is empty, or the user's re-run decision is recorded;
   - reconcile;
   - `openspec validate --strict`;
