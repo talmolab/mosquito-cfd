@@ -418,7 +418,8 @@ outer layer of the grid, on the unsettled 2-beat corpus with generic sinusoidal 
 - `--entries ridge,ridge_fixed` needs no torch, so a ridge-only run works on CPU anywhere.
 - Entries run in the order listed above whatever order `--entries` gives. `run_metadata.json`
   records `mlp_hyperparameters`: the `hidden`, `num_layers`, `lr` and `phase_harmonics` passed to the
-  trainer for each MLP entry that ran.
+  trainer for each MLP entry that ran, and `mlp_architecture`: the MLP class and the pinned
+  `MLP_ARCHITECTURE` arguments every entry shares (`null` for a ridge-only run; #199).
 
 The committed results are in `examples/prelim_sweep_fine/bench/`, beside a three-harmonic surrogate
 in `surrogate_h3/` and its evidence figure in `figures_h3/`; the fine README's bench section reads

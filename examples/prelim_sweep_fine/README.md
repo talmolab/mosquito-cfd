@@ -20,7 +20,7 @@ enabled** — this corpus produces AMReX plotfiles, not just force CSVs.
 | `figures/` | The evidence figure: `evidence_figure.png`, `evidence_figure_metrics.json` (every number on the figure), `run_metadata.json` (provenance, including the grid profile and the CFD cost per step). `figures/coarse_vs_fine/` holds the three coarse-vs-fine figures ([Comparison figures](#comparison-figures)). There is no separate `figures/README.md`; this file covers it. |
 | `surrogate_h3/` | An alternative surrogate with three phase harmonics (`--phase-harmonics 3`), otherwise trained with the shipped settings; same four files as `surrogate/`. Not the shipped model ([Three-harmonic surrogate](#three-harmonic-surrogate-surrogate_h3)). |
 | `figures_h3/` | The h3 model's evidence figure, from the same generator and `fine` profile; same three files as `figures/`. |
-| `bench/` | The comparison bench (F3a): `results.parquet`, `splits.json`, `summary.json`, `bench_summary.png`, `run_metadata.json` ([Comparison bench](#comparison-bench-f3a)). `run_metadata.json`'s `mlp_hyperparameters` records the `hidden`, `num_layers`, `lr` and `phase_harmonics` passed to the trainer for each MLP entry. The `mlp_h1` regression against `surrogate/` compares host, GPU driver, `torch` and `physicsnemo` only: the shipped run records neither the numpy version nor `CUBLAS_WORKSPACE_CONFIG`, and `surrogate_h3/` records numpy but not `CUBLAS_WORKSPACE_CONFIG` (the bench records numpy and that `CUBLAS_WORKSPACE_CONFIG` was unset). |
+| `bench/` | The comparison bench (F3a): `results.parquet`, `splits.json`, `summary.json`, `bench_summary.png`, `run_metadata.json` ([Comparison bench](#comparison-bench-f3a)). `run_metadata.json`'s `mlp_hyperparameters` records the `hidden`, `num_layers`, `lr` and `phase_harmonics` passed to the trainer for each MLP entry; runs after #199 also record `mlp_architecture`, the shared [model architecture](#model-architecture) arguments (the committed record predates it and is read as the 2.1.1 defaults). The `mlp_h1` regression against `surrogate/` compares host, GPU driver, `torch` and `physicsnemo` only: the shipped run records neither the numpy version nor `CUBLAS_WORKSPACE_CONFIG`, and `surrogate_h3/` records numpy but not `CUBLAS_WORKSPACE_CONFIG` (the bench records numpy and that `CUBLAS_WORKSPACE_CONFIG` was unset). |
 
 The surrogate and its figure are described in [Surrogate and evidence figure](#surrogate-and-evidence-figure)
 below.
@@ -32,12 +32,43 @@ alternative, trained on the same 2-beat corpus. The surrogate is the coarse corp
 here with no functional change: the same trainer (`scripts/train_surrogate.py`), the same flags
 (2000 epochs, primary seed 1234, sweep seeds 1235–1238, 3 validation configurations) and the same
 holdout split; only the dataset differs. The trainer has since gained `--phase-harmonics`, whose
-default of 1 is the behaviour this model was trained with. The MLP's activation is not set by the
-trainer: it is PhysicsNeMo 2.1.1's `FullyConnected` default, SiLU (pinning it is #199). The
+default of 1 is the behaviour this model was trained with. The network is described in
+[Model architecture](#model-architecture). The
 figure comes from the same generator with its `fine` grid profile. Background that is the same for
 both corpora is in the coarse README's
 [honest reading of the figure](../prelim_sweep/README.md#honest-reading-of-the-figure-cc-4) and is
 not repeated here.
+
+### Model architecture
+
+Every force MLP here, the shipped surrogate, `surrogate_h3/` and the bench's MLP entries, is PhysicsNeMo's
+`FullyConnected`: a plain multilayer perceptron, SiLU after each hidden layer, and a linear output
+layer giving the six coefficients. The trainer passes every constructor argument explicitly (#199):
+the shape, plus the arguments below, held in `MLP_ARCHITECTURE` in
+`src/mosquito_cfd/force_surrogate/train.py`. They equal the `nvidia-physicsnemo` 2.1.1 defaults, so
+the models trained before they were pinned have the same architecture.
+
+| Argument | Value |
+|---|---|
+| `activation_fn` | `"silu"` |
+| `skip_connections` | `False` |
+| `adaptive_activations` | `False` |
+| `weight_norm` | `False` |
+| `weight_fact` | `False` |
+
+The shape differs by entry. Inputs are the three kinematic knobs plus a sine and cosine of the phase
+per harmonic (3 + 2H); `mlp_h1` is the shipped model and `mlp_h3` is `surrogate_h3/`'s.
+
+| Entry | Inputs | Hidden width | Hidden layers | Outputs |
+|---|---|---|---|---|
+| `mlp_h1` | 5 | 64 | 3 | 6 |
+| `mlp_h3` | 9 | 64 | 3 | 6 |
+| `mlp_w256d5` | 5 | 256 | 5 | 6 |
+| `mlp_w256d5_h3` | 9 | 256 | 5 | 6 |
+
+Training runs made after #199 record the full constructor call in `run_metadata.json`
+(`model_architecture`; the bench records the shared arguments as `mlp_architecture`). The committed
+records predate it and name `physicsnemo` 2.1.1, whose defaults these are.
 
 ### What the figure reports: skill over the phase-only baseline
 

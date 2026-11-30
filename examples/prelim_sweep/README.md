@@ -227,7 +227,7 @@ uv run python scripts/extract_forces.py \
 
 PR5's trainer (`scripts/train_surrogate.py`, library `mosquito_cfd.force_surrogate.train`) learns
 the **kinematics(+phase) → force-coefficient** map from `dataset.parquet` with a **PhysicsNeMo**
-regressor and evaluates it on the **held-out configurations** (CC-4). Inputs are the three swept
+regressor ([architecture](../prelim_sweep_fine/README.md#model-architecture)) and evaluates it on the **held-out configurations** (CC-4). Inputs are the three swept
 kinematic knobs + a cyclic `(sin, cos)(2π·phase)` encoding (Reynolds excluded — derivable under the
 ν\*-fixed policy); targets are all six `CF_*` coefficients; only the converged beat (`wingbeat ≥ 1`)
 is used. Force-coefficients only — no field/plotfile reading, DoMINO, or RL (CC-6).
@@ -245,6 +245,9 @@ does not collide with the dataset build's `run_metadata.json` one level up):
 Training runs made after #130 also record `python`, `numpy`, `pandas` and `pyarrow` under
 `library_versions`. The committed surrogate records (here and in the fine corpus) predate those
 entries; for them, `uv.lock` at the recorded commit is the record of the Python environment.
+Runs made after #199 also record `model_architecture`, the network's full constructor call; the
+committed records predate it and name `physicsnemo` 2.1.1, whose defaults are the pinned
+architecture.
 
 The **normative schemas** for `metrics.json` and the predictions table are the `force-surrogate`
 spec scenarios *"metrics.json carries per-target, aggregate, per-config, and inference keys"*,

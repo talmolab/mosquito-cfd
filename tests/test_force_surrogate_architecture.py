@@ -350,3 +350,57 @@ def test_run_training_records_the_architecture_it_built(
         n_in, N_OUT, hidden=hidden, num_layers=num_layers
     )
     assert "torch" not in sys.modules or sys.modules["torch"] is None
+
+
+# --- The fine README states the architecture from the code ---------------------------------------
+
+FINE_README = REPO / "examples" / "prelim_sweep_fine" / "README.md"
+ARGUMENT_HEADER = "| Argument | Value |"
+ENTRY_HEADER = "| Entry | Inputs | Hidden width | Hidden layers | Outputs |"
+
+
+def _table(text: str, header: str) -> list[list[str]]:
+    """Body rows of the one markdown table whose header line is ``header``."""
+    lines = [line.strip() for line in text.splitlines()]
+    assert lines.count(header) == 1, (
+        f"{lines.count(header)} tables with header {header!r}"
+    )
+    rows = []
+    for line in lines[lines.index(header) + 1 :]:
+        if not line.startswith("|"):
+            break
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if set("".join(cells)) <= {"-", ":"}:
+            continue
+        rows.append(cells)
+    return rows
+
+
+def _value_cell(value) -> str:
+    """How the README writes an argument's value: JSON for strings, Python for booleans."""
+    text = json.dumps(value) if isinstance(value, str) else repr(value)
+    return f"`{text}`"
+
+
+def test_fine_readme_states_the_architecture_from_the_code():
+    from _readme_guards import _section
+
+    readme = FINE_README.read_text(encoding="utf-8")
+    section, _ = _section(readme, "Model architecture")
+    assert "FullyConnected" in section
+    assert "linear output" in section
+    arguments = _table(section, ARGUMENT_HEADER)
+    assert [len(r) for r in arguments] == [2] * len(arguments)
+    assert {r[0]: r[1] for r in arguments} == {
+        f"`{k}`": _value_cell(v) for k, v in train.MLP_ARCHITECTURE.items()
+    }
+    assert len(arguments) == len(train.MLP_ARCHITECTURE)
+    entries = _table(section, ENTRY_HEADER)
+    assert [r[0] for r in entries] == [f"`{name}`" for name in MLP_ENTRIES]
+    for row, (name, n_in, hidden, num_layers) in zip(
+        entries, ENTRY_SHAPES, strict=True
+    ):
+        assert row[1:] == [str(n_in), str(hidden), str(num_layers), str(N_OUT)], name
+    collapsed = " ".join(readme.split())
+    assert "is not set by the trainer" not in collapsed
+    assert "pinning it is #199" not in collapsed
