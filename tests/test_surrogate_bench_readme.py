@@ -351,3 +351,7 @@ def test_reading_names_a_nan_face_apart():
     line = next(ln for ln in reading.splitlines() if ln.startswith("- **interaction"))
     assert f"not available (a seed is NaN) on `{face['split']}`" in line
     assert f"`{face['split']}`" not in line.split(";")[0]
+    # The last contrast reads mlp_h3 too: the face is named as not available, not "scores".
+    which = next(ln for ln in reading.splitlines() if ln.startswith("- **which"))
+    assert f"`{face['split']}`: not available (a seed is NaN)" in which
+    assert "scores not available" not in reading

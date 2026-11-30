@@ -662,6 +662,12 @@ def check_gate(bench: Bench, fresh: Bench) -> None:
                 f"{where}: verdict {record['verdict']} with margin {margin}"
             )
         if component in TARGETS and yardstick in _RMS_YARDSTICKS:
+            # The recompute follows the record's own configuration order (verdict's NaN
+            # precedence), so pin that order to the runner's: sorted test configurations.
+            order = list(record["yardstick"])
+            assert order == sorted(order), (
+                f"{where}: yardstick configurations not in the runner's sorted order"
+            )
             want = _rms_margin(bench.results, entry, component, record["yardstick"])
             assert record["verdict"] == want["verdict"], (
                 f"{where}: verdict {record['verdict']} but the recomputed errors say "
@@ -927,6 +933,12 @@ def _outside_all_zero(b: Bench) -> None:
     record.update(verdict="outside", margin=None, reason=ALL_ZERO_REASON)
 
 
+def _permuted_yardstick(b: Bench) -> None:
+    # Equal as a dict, so only the order check sees it.
+    record = _mlp_gate(b)["CF_z"]["coarse_vs_fine"]
+    record["yardstick"] = dict(reversed(list(record["yardstick"].items())))
+
+
 def _mlp_margin(b: Bench) -> None:
     record = _mlp_gate(b)["CF_y"]["coarse_vs_fine"]
     record["margin"] = record["margin"] * (1 + 1e-9)
@@ -966,6 +978,7 @@ _DEFECTS = {
     "outside with no margin": (_outside_without_margin, "gate", "no margin"),
     "outside with the all-0/0 reason": (_outside_all_zero, "gate", "no margin"),
     "an MLP margin 1e-9 relative": (_mlp_margin, "gate", "recomputed"),
+    "an MLP yardstick reordered": (_permuted_yardstick, "gate", "sorted order"),
     "an entry missing a split": (_drop_entry_split, "coverage", "splits differ"),
     "a target relabelled": (_relabel_target, "coverage", "duplicated result rows"),
 }
@@ -1062,6 +1075,37 @@ def test_gate_guard_accepts_a_diverged_seed(bench, recomputed):
     record["verdict"] = "inside"
     with pytest.raises(AssertionError, match="no margin"):
         check_gate(broken, recomputed["fresh"])
+
+
+def test_gate_guard_rejects_a_diverged_seed_with_the_wrong_reason(bench, recomputed):
+    """A NaN-seed record must carry verdict()'s exact reason: the right kind of NaN, for the
+    configuration that diverged."""
+    rows = bench.results
+    k = rows.index[
+        (rows["entry"] == "mlp_h3")
+        & (rows["split"] == "interpolation")
+        & (rows["target"] == "CF_z")
+    ][0]
+    config = rows.loc[k, "config_name"]
+    other = next(
+        c
+        for c in bench.summary["gate"]["entries"]["mlp_h3"]["components"]["CF_z"][
+            "coarse_vs_fine"
+        ]["yardstick"]
+        if c != config
+    )
+    for wrong in (
+        f"{NAN_ERROR_REASON} for {other}",
+        f"{NAN_YARDSTICK_REASON} for {config}",
+        NAN_ERROR_REASON,
+    ):
+        broken = _copy(bench)
+        broken.results.loc[k, "rmse_frac_component_peak"] = float("nan")
+        component = broken.summary["gate"]["entries"]["mlp_h3"]["components"]["CF_z"]
+        for yardstick in ("coarse_vs_fine", "coarse_vs_fine_scaled"):
+            component[yardstick].update(verdict="outside", margin=None, reason=wrong)
+        with pytest.raises(AssertionError, match="recomputed none"):
+            check_gate(broken, recomputed["fresh"])
 
 
 def _synthetic_rms_rows(errors: dict[str, list[float]]) -> pd.DataFrame:

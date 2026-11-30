@@ -286,6 +286,13 @@ def _sign_phrase(diffs: Sequence[float]) -> str:
     return f"higher on {k} of {n} seeds"
 
 
+def _scores(entry: str, phrase: str) -> str:
+    """``entry scores <phrase>``, or the phrase alone when a seed is NaN."""
+    if phrase.startswith("not available"):
+        return phrase
+    return f"`{entry}` scores {phrase}"
+
+
 def render_reading(summary: Mapping[str, Any]) -> str:
     """The 2 × 2 read on the faces without their labelled holdouts: for each contrast, the faces
     grouped by how its paired per-seed differences fall, and where the interaction's range
@@ -318,7 +325,7 @@ def render_reading(summary: Mapping[str, Any]) -> str:
     lines.append(
         f"- **which change scores higher** (`{a}` − `{b}`, by face): "
         + "; ".join(
-            f"`{split}`: `{a}` scores {_sign_phrase(_paired(cells[a], cells[b]))}"
+            f"`{split}`: {_scores(a, _sign_phrase(_paired(cells[a], cells[b])))}"
             for split, _, cells in faces
         )
         + "."
