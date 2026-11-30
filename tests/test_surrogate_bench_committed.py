@@ -948,7 +948,9 @@ def _mlp_margin(b: Bench) -> None:
 
 
 def _physicsnemo_bumped(b: Bench) -> None:
-    # The record has no mlp_architecture, so its version is the only evidence (#199).
+    # Without mlp_architecture the version is the evidence (#199). Drop the field first, so the
+    # defect stays a defect on a bench run made after the pin (SURROGATE_BENCH_DIR, post-#192).
+    b.metadata.pop("mlp_architecture", None)
     b.metadata["library_versions"]["physicsnemo"] = "2.2.0"
 
 

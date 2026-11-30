@@ -152,9 +152,11 @@ level, `model_architecture`: the value of `model_architecture(n_in, 6, hidden=..
 for the input width, hidden width and depth the run's seeds were built with. Surrogate records
 committed before these fields existed SHALL NOT be rewritten. A committed `run_metadata.json`
 without `model_architecture` SHALL be read as the `nvidia-physicsnemo` 2.1.1 defaults, and only when
-its `library_versions.physicsnemo` is `"2.1.1"`. The committed-artifact tests SHALL fail, with an
-`AssertionError` naming the key, a record that has neither `model_architecture` nor that version
-(including a record with no `library_versions` block), and a record whose `model_architecture` is not
+its `library_versions.physicsnemo` is `"2.1.1"` and its `git` block names a clean (`dirty: false`)
+commit among those that trained the committed records lacking the field. The committed-artifact
+tests SHALL fail, with an `AssertionError` naming the key, a record that has no `model_architecture`
+and fails either condition (including a record whose `library_versions` or `git` block is missing or
+is not a mapping), and a record whose `model_architecture` is not
 exactly equal to `model_architecture(len(features), 6, hidden=64, num_layers=3)` (literal width and
 depth, the values every committed surrogate was trained with, so a later change of the defaults
 cannot change what the committed records are checked against). Bitwise reproducibility SHALL be
@@ -199,7 +201,7 @@ failure SHALL NOT block or truncate the committed `metrics.json`.
 - **Given** the committed `examples/prelim_sweep/surrogate/`, `examples/prelim_sweep_fine/surrogate/` and `examples/prelim_sweep_fine/surrogate_h3/` `run_metadata.json` files, none of which has `model_architecture`
 - **When** the committed-artifact provenance tests run
 - **Then** each passes because its `library_versions.physicsnemo` is `"2.1.1"`
-- **And** a parametrized test over in-memory copies of each record, after first checking the undoctored copy passes, fails with `AssertionError` on each of: `physicsnemo` set to `"2.2.0"`; `physicsnemo` removed; `library_versions` removed; a `model_architecture` with `activation_fn` changed; a `model_architecture` missing `weight_fact`; `model_architecture: null`
+- **And** a parametrized test over in-memory copies of each record, after first checking the undoctored copy passes, fails with `AssertionError` on each of: `physicsnemo` set to `"2.2.0"`; `physicsnemo` removed; `library_versions` removed; `library_versions` a list; `git.commit` set to a commit after the pin; `git.dirty` true; a `model_architecture` with `activation_fn` changed; a `model_architecture` missing `weight_fact`; `model_architecture: null`
 
 #### Scenario: Mutable image tag rejected
 

@@ -61,6 +61,16 @@ tensor with negative and positive entries unchanged.
   `_DEFECTS` entries. The calls added to the two surrogate provenance tests are redundant with that
   file: removing them fails nothing. They are kept so each provenance test states the rule.
 
+### Why also require a known pre-pin training commit for an absent field?
+
+The approved rule read a record without the field as the 2.1.1 defaults whenever it named
+physicsnemo 2.1.1. The pre-PR review found that this would also accept a record regenerated after
+the pin under the same 2.1.1 (as #192 will be) that had lost the field. Absence is now accepted only
+from the clean commits that trained the four committed records (`5aeff36`, `d577851`). Malformed
+`library_versions` or `git` blocks fail with the same `AssertionError`, as the spec requires. The
+same review found the bench's `physicsnemo bumped` defect would stop biting once a bench record
+carried `mlp_architecture`; it now removes the field first.
+
 ## Impact
 
 - Specs: `force-surrogate` (MODIFIED "PhysicsNeMo force-coefficient regressor", MODIFIED "Training

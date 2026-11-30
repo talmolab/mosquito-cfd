@@ -524,10 +524,10 @@ def test_the_metadata_records_each_mlp_entrys_architecture(full_run):
 
 def _assert_mlp_architecture(meta):
     """The shared class and pinned arguments, outside mlp_hyperparameters (#199)."""
-    assert meta["mlp_architecture"] == {
-        "class": MLP_CLASS,
-        **MLP_ARCHITECTURE,
-    }
+    # JSON text, so 0/1 cannot pass for False/True.
+    assert json.dumps(meta["mlp_architecture"], sort_keys=True) == json.dumps(
+        {"class": MLP_CLASS, **MLP_ARCHITECTURE}, sort_keys=True
+    )
     assert meta["mlp_architecture"]["class"] == "physicsnemo.models.mlp.FullyConnected"
     for entry, values in meta["mlp_hyperparameters"].items():
         assert set(values) == {"hidden", "num_layers", "lr", "phase_harmonics"}, entry

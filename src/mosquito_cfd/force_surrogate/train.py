@@ -11,8 +11,8 @@ DoMINO/latent-dynamics, no RL.
 import **no** torch, so this module imports cleanly on the CPU-only CI runner without the optional
 ``train`` dependency-group; they gate CI. The model + training functions (:func:`build_model`,
 :func:`train_model`, :func:`predict`) import ``torch``/``physicsnemo`` **lazily inside themselves**
-and are exercised only by the GPU/torch test tier (``@pytest.mark.gpu``) on the local RTX A5000.
-The model's pinned architecture (:data:`MLP_CLASS`, :data:`MLP_ARCHITECTURE`,
+and are exercised only by the torch test tier on the local RTX A5000 (``@pytest.mark.gpu``, or
+``pytest.importorskip("physicsnemo")`` for CPU-device checks). The model's pinned architecture (:data:`MLP_CLASS`, :data:`MLP_ARCHITECTURE`,
 :func:`model_architecture`) is plain module-level data and is torch-free.
 
 **Reproducibility (design D6).** Seeds are explicit; the torch-free CPU helper chain is
@@ -477,7 +477,9 @@ def compute_metrics(
 # PhysicsNeMo model ships — there is no PyTorch fallback (design D1). These are exercised by the
 # GPU/torch test tier (``@pytest.mark.gpu``) and the operator's A5000 run.
 
-# PhysicsNeMo MLP defaults for this small kinematics->coefficients regression.
+# Trainer defaults for this small kinematics->coefficients regression. These are this repo's
+# choices, not PhysicsNeMo's own defaults; the arguments that are PhysicsNeMo defaults are
+# pinned in MLP_ARCHITECTURE below.
 DEFAULT_HIDDEN = 64
 DEFAULT_NUM_LAYERS = 3
 DEFAULT_LR = 1e-3
@@ -1117,8 +1119,8 @@ def build_training_metadata(
     """Capture training-run provenance (CC-1): pinned digest, timestamp, seeds, lib versions.
 
     Wraps :func:`capture_surrogate_run_metadata` (which requires a pinned ``sha256:`` digest and
-    accepts a caller-supplied timestamp). The seeds and feature list are added via ``extra``
-    (top-level), and ``library_versions`` records the resolved ``torch``/``physicsnemo``,
+    accepts a caller-supplied timestamp). The seeds, feature list and model architecture are
+    added via ``extra`` (top-level), and ``library_versions`` records the resolved ``torch``/``physicsnemo``,
     ``python`` (``platform.python_version()``), ``numpy``, ``pandas`` and ``pyarrow`` versions
     (pyarrow affects the parquet bytes, #130). Package versions are read from installed-package
     metadata (no import) and are ``None`` when not installed, so ``torch``/``physicsnemo`` are
@@ -1134,6 +1136,8 @@ def build_training_metadata(
         model_architecture: The model's full constructor call, from :func:`model_architecture`
             for the input width, hidden width and depth the run's seeds were built with;
             recorded (as a copy) at top level. Required: an unrecorded architecture is #199.
+            The parameter shares the module function's name so the keyword matches the JSON
+            key; inside this function the name is the mapping, not the function.
         dataset_path: The dataset parquet the run consumed, recorded as ``inputs.file`` /
             ``inputs.hash`` (sha256) so a committed surrogate names the corpus it came from.
         dataset_sha256: The sha256 taken when the dataset was read. When given, the recorded

@@ -112,3 +112,58 @@ Paths are relative to `openspec/changes/pin-force-mlp-architecture/`. FS = `spec
 - **Docs S3/S5 (shorten the proposal; state the version once).** Partly adopted: the proposal's
   Why section was cut and the signature block removed. The `2.1.1` literal remains in the spec (it
   is normative), the design and the helper.
+
+# Pre-PR review (`/review-pr`, branch mode, 2026-11-30, HEAD `bd0b4db`)
+
+Reviewers: code quality, testing, scientific rigor, performance/build, behavioural correctness.
+Verdict: COMMENT (no blocking findings).
+
+## IMPORTANT
+
+**P1 (behavioural I1).** "`_physicsnemo_bumped` ... only sets `library_versions.physicsnemo = "2.2.0"`. It does not remove `mlp_architecture` ... `FAILED test_guards_reject_each_defect[physicsnemo bumped on a record without mlp_architecture] - DID NOT RAISE`" (reproduced on a scratch bench copy carrying the field).
+- Fixed. The defect now pops `mlp_architecture` first.
+- Where: `tests/test_surrogate_bench_committed.py` `_physicsnemo_bumped`; bench spec delta, new `And` line in "The committed bench record without the field ...".
+
+**P2 (testing I1).** "The absent branch ... accepts any record whose `physicsnemo` is `"2.1.1"`. It cannot tell a pre-#199 record from one written after #199 by a trainer or bench that lost the field ... list the 4 known pre-pin records."
+- Fixed with the reviewer's option of naming the known records, done by training commit rather than file hash. Absence now also requires `git.commit` in `PRE_PIN_TRAINING_COMMITS` with `git.dirty is False`; this also covers scientific-rigor S5 (dirty tree).
+- Where: `tests/_mlp_architecture.py`; FS provenance text; both spec deltas' doctoring lists (`git.commit` after the pin, `git.dirty` true); design D4 "Tightened after the pre-PR review"; proposal "Why also require a known pre-pin training commit".
+
+**P3 (behavioural S2, a spec mismatch).** "If `library_versions` is a list or a string ... raises `AttributeError`, not an `AssertionError` naming the key."
+- Fixed. A non-mapping block is treated as missing.
+- Where: `_mapping()` in the helper; synthetic `list-versions` / `string-versions` / `null-git` cases; the `library-versions-list` doctoring.
+
+**P4 (code I1).** The comment "PhysicsNeMo MLP defaults for this small kinematics->coefficients regression" above `DEFAULT_HIDDEN` is false.
+- Reworded: these are trainer defaults, not PhysicsNeMo's.
+
+**P5 (science I1).** "the evidence for 'no number changes' never runs in CI ... design.md calls this 'The CPU bit-identity test'."
+- Fixed. Design D5 now says "torch tier on the CPU device; local only, never in CI". The PR body will say the same.
+
+**P6 (science I2).** "the bench record cannot rebuild a model from run_metadata alone."
+- Not changed. Design D3 deliberately records only the shared part. The per-entry shape follows from `mlp_hyperparameters` (`hidden`, `num_layers`, `phase_harmonics`), and the fine README states inputs = 3 + 2H and 6 outputs.
+
+**P7 (code I2).** The same literal is repeated in several places.
+- Partly fixed:
+  - `N_OUT` and the committed width/depth now come from `tests/_mlp_architecture.py` in the checkpoint-load test;
+  - `_synthetic` uses `DEFAULTS_VERSION`;
+  - comments distinguish `CHECKED_PHYSICSNEMO` (the current lock) from `DEFAULTS_VERSION` (the old records).
+- Not changed: the runner and the test both build `{"class": MLP_CLASS, **MLP_ARCHITECTURE}`. The literal known-answer test and the runner test's literal class string are the independent checks.
+
+## SUGGESTIONS adopted
+
+- **Torch global state** (performance S2, testing S2): a `restore_torch_state` fixture restores deterministic mode, warn-only and the torch, numpy and Python RNG states around the unmarked torch-tier tests.
+- **Barring torch** (performance S1, code S7, behavioural 4): `sys.modules["torch"] = None` instead of deleting it.
+- **SiLU after each hidden layer** (testing S6): every hidden layer's activation is checked to equal `F.silu`.
+- **Test name** (testing S5): the test now compares `MLP_ARCHITECTURE` with `model_architecture()`.
+- **Bench runner check** (science S6): compares JSON text.
+- **Runner** (code S4): `mlp_ran` is computed once for both fields.
+- **CHANGELOG wording** (code S9, behavioural 3): fixed.
+- **Docstrings** (code S5): the module tier note and the `build_training_metadata` summary are updated.
+- **Shadowing** (code S1): the parameter's docstring notes that it shadows the function.
+- **README** (science S2): "standardised" outputs.
+
+## SUGGESTIONS not adopted
+
+- **Code S2 (`_json_safe` for a mapping proxy):** every path already records a plain dict.
+- **Testing S3 (end-to-end GPU assertion on a written `run_metadata.json`):** the two halves are each tested, and a GPU training run is out of scope.
+- **Science S3/S4 (derive the record from `_args`; import the class from `MLP_CLASS`):** the recorder and literal tests pin the pair.
+- **Performance S3 (README note on running the importorskip torch tier):** recorded in tasks.md 6.3.

@@ -40,7 +40,7 @@ The math reviewer verified the following in the 2.1.1 source:
   because no model was built; `mlp_hyperparameters` stays `{}` there, since it is a map keyed by
   entry.
 
-## D4. Old records: absent means the 2.1.1 defaults, conditioned on the recorded version
+## D4. Old records: absent means the 2.1.1 defaults, conditioned on version and training commit
 
 `tests/_mlp_architecture.py`:
 
@@ -71,9 +71,18 @@ literals 64 and 3, not `DEFAULT_*`, so changing a default cannot change what the
 checked against. Activation and skip settings have no parameters, so for old records the version
 condition plus the code history is the only evidence. That is accepted.
 
+**Tightened after the pre-PR review.** The version alone would also accept a record regenerated
+after the pin (#192 regenerates under the same 2.1.1) that lost the field. The helper therefore
+also requires the record's `git.commit` to be one of `PRE_PIN_TRAINING_COMMITS` (`5aeff36`, which
+trained the coarse and fine surrogates, and `d577851`, which trained `surrogate_h3/` and the bench)
+with `git.dirty` false. Both commits' `build_model` passed only the four shape keywords. Malformed
+`library_versions`/`git` blocks are treated as missing, so they fail with the same
+`AssertionError`.
+
 ## D5. Bit-identity test: invariance, red by mutation
 
-The CPU bit-identity test compares `build_model` with a frozen copy of the pre-change construction,
+The bit-identity test (torch tier on the CPU device; local only, never in CI, which has no
+PhysicsNeMo) compares `build_model` with a frozen copy of the pre-change construction,
 at seeds 1234 and 0, for every `MLP_ENTRIES` shape. It passes before and after the change, so it is
 not the red-first test. Its power is shown by five named mutants, one per pinned argument:
 - `activation_fn="gelu"` and `skip_connections=True` change no `state_dict` entry, so the forward

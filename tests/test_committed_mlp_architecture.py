@@ -14,7 +14,9 @@ from pathlib import Path
 import pandas as pd
 import pytest
 from _mlp_architecture import (
+    DEFAULTS_VERSION,
     DOCTORINGS,
+    PRE_PIN_TRAINING_COMMITS,
     check_recorded_architecture,
     doctored,
     expected_bench_architecture,
@@ -67,8 +69,16 @@ def _meta(path: Path) -> dict:
 ARCH = model_architecture(5, 6, hidden=64, num_layers=3)
 
 
+PRE_PIN_COMMIT = sorted(PRE_PIN_TRAINING_COMMITS)[0]
+PRE_PIN_GIT = {"commit": PRE_PIN_COMMIT, "dirty": False}
+
+
 def _synthetic(**fields) -> dict:
-    return {"library_versions": {"physicsnemo": "2.1.1"}, **fields}
+    return {
+        "library_versions": {"physicsnemo": DEFAULTS_VERSION},
+        "git": dict(PRE_PIN_GIT),
+        **fields,
+    }
 
 
 def test_present_and_equal_passes():
@@ -77,7 +87,7 @@ def test_present_and_equal_passes():
     )
 
 
-def test_absent_from_a_2_1_1_record_passes():
+def test_absent_from_a_pre_pin_2_1_1_record_passes():
     check_recorded_architecture(_synthetic(), "model_architecture", ARCH)
 
 
@@ -88,10 +98,17 @@ def test_absent_from_a_2_1_1_record_passes():
         _synthetic(model_architecture={**ARCH, "weight_fact": 0}),
         _synthetic(model_architecture=None),
         _synthetic(model_architecture={k: v for k, v in ARCH.items() if k != "class"}),
-        {"library_versions": {"physicsnemo": "2.2.0"}},
-        {"library_versions": {}},
-        {"library_versions": None},
-        {},
+        _synthetic(library_versions={"physicsnemo": "2.2.0"}),
+        _synthetic(library_versions={}),
+        _synthetic(library_versions=None),
+        _synthetic(library_versions=["physicsnemo", DEFAULTS_VERSION]),
+        _synthetic(library_versions="2.1.1"),
+        {"git": dict(PRE_PIN_GIT)},
+        _synthetic(git={"commit": "f" * 40, "dirty": False}),
+        _synthetic(git={"commit": PRE_PIN_COMMIT, "dirty": True}),
+        _synthetic(git={"commit": PRE_PIN_COMMIT}),
+        _synthetic(git=None),
+        {"library_versions": {"physicsnemo": DEFAULTS_VERSION}},
     ],
     ids=[
         "different",
@@ -101,7 +118,14 @@ def test_absent_from_a_2_1_1_record_passes():
         "other-version",
         "no-version",
         "null-versions",
+        "list-versions",
+        "string-versions",
         "no-versions",
+        "post-pin-commit",
+        "dirty",
+        "dirty-unknown",
+        "null-git",
+        "no-git",
     ],
 )
 def test_each_bad_record_fails_naming_the_key(record):

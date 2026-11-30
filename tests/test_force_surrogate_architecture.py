@@ -25,12 +25,16 @@ import types
 from pathlib import Path
 
 import pytest
+from _mlp_architecture import COMMITTED_HIDDEN, COMMITTED_NUM_LAYERS, N_OUT
 
 from mosquito_cfd.force_surrogate import train
 from mosquito_cfd.surrogate_bench.runner import MLP_ENTRIES
 
 REPO = Path(__file__).resolve().parents[1]
 LOCK = REPO / "uv.lock"
+# The version the lock must pin: the one whose defaults were checked against MLP_ARCHITECTURE on
+# the torch tier. A deliberate bump re-runs that check and then changes this constant (and only
+# this one: tests/_mlp_architecture.DEFAULTS_VERSION is about the old records and stays 2.1.1).
 CHECKED_PHYSICSNEMO = "2.1.1"
 SHAPE_ARGS = ("in_features", "out_features", "num_layers", "layer_size")
 PINNED_KEYS = (
@@ -40,7 +44,6 @@ PINNED_KEYS = (
     "weight_norm",
     "weight_fact",
 )
-N_OUT = 6
 COMMITTED_CHECKPOINTS = (
     REPO / "examples" / "prelim_sweep" / "surrogate" / "surrogate.pt",
     REPO / "examples" / "prelim_sweep_fine" / "surrogate" / "surrogate.pt",
@@ -133,6 +136,8 @@ def test_mlp_architecture_is_read_only_and_matches_the_function():
     pinned = getattr(train, "MLP_ARCHITECTURE", None)
     assert pinned is not None, "train.MLP_ARCHITECTURE is missing"
     assert tuple(pinned) == PINNED_KEYS
+    arch = train.model_architecture(5, 6, hidden=64, num_layers=3)
+    assert {k: arch[k] for k in PINNED_KEYS} == dict(pinned)
     with pytest.raises(TypeError):
         pinned["activation_fn"] = "gelu"  # type: ignore[index]
     assert getattr(train, "MLP_CLASS", None) == LITERAL_H1["class"]
@@ -197,6 +202,34 @@ def _fully_connected():
     return FullyConnected
 
 
+@pytest.fixture
+def restore_torch_state():
+    """Undo set_seeds' global effects (deterministic mode, RNG states) after the test.
+
+    These torch-tier tests are not ``gpu``-marked, so without this a ``-m "not gpu"`` run in
+    the train environment would leave later tests in deterministic mode with seeded RNGs.
+    """
+    pytest.importorskip("physicsnemo")
+    import random
+
+    import numpy as np
+    import torch
+
+    saved = (
+        torch.are_deterministic_algorithms_enabled(),
+        torch.is_deterministic_algorithms_warn_only_enabled(),
+        torch.get_rng_state(),
+        np.random.get_state(),
+        random.getstate(),
+    )
+    yield
+    enabled, warn_only, torch_rng, np_rng, py_rng = saved
+    torch.use_deterministic_algorithms(enabled, warn_only=warn_only)
+    torch.set_rng_state(torch_rng)
+    np.random.set_state(np_rng)
+    random.setstate(py_rng)
+
+
 def test_pinned_arguments_equal_installed_defaults():
     fully_connected = _fully_connected()
     import importlib.metadata
@@ -226,7 +259,7 @@ def _pre_change_model(n_in, seed, hidden, num_layers):
     ("entry", "n_in", "hidden", "num_layers"), ENTRY_SHAPES, ids=ENTRY_IDS
 )
 def test_pinning_is_bit_identical_to_implicit_defaults(
-    entry, n_in, hidden, num_layers, seed
+    restore_torch_state, entry, n_in, hidden, num_layers, seed
 ):
     _fully_connected()
     import torch
@@ -249,16 +282,26 @@ def test_pinning_is_bit_identical_to_implicit_defaults(
         assert torch.equal(old(x), new(x))
         probe = torch.linspace(-3.0, 3.0, 13)
         assert torch.equal(new.final_layer.activation_fn(probe), probe)
+        # SiLU after every hidden layer, as the fine README states.
+        assert len(new.layers) == num_layers
+        for layer in new.layers:
+            silu = torch.nn.functional.silu(probe)
+            assert torch.equal(layer.activation_fn(probe), silu)
 
 
 @pytest.mark.parametrize("path", COMMITTED_CHECKPOINTS, ids=lambda p: p.parent.name)
-def test_committed_checkpoints_load_into_pinned_model(path):
+def test_committed_checkpoints_load_into_pinned_model(restore_torch_state, path):
     _fully_connected()
     import torch
 
+    # Trusted repository files holding numpy standardiser arrays, so weights_only=False.
     ckpt = torch.load(path, map_location="cpu", weights_only=False)
     model = train.build_model(
-        len(ckpt["feature_names"]), N_OUT, seed=0, hidden=64, num_layers=3
+        len(ckpt["feature_names"]),
+        N_OUT,
+        seed=0,
+        hidden=COMMITTED_HIDDEN,
+        num_layers=COMMITTED_NUM_LAYERS,
     )
     model.load_state_dict(ckpt["state_dict"], strict=True)
 
@@ -326,7 +369,9 @@ def test_run_training_records_the_architecture_it_built(
         captured.update(kw)
         raise _StopAtMetadata
 
-    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    # None (not a deletion): an import of torch then fails cleanly instead of re-running a
+    # half-loaded torch on a host where it is already imported.
+    monkeypatch.setitem(sys.modules, "torch", None)
     monkeypatch.setattr(train, "build_model", build_model)
     monkeypatch.setattr(train, "train_model", lambda *a, **k: [])
     monkeypatch.setattr(train, "predict", predict)
@@ -349,7 +394,7 @@ def test_run_training_records_the_architecture_it_built(
     assert captured["model_architecture"] == train.model_architecture(
         n_in, N_OUT, hidden=hidden, num_layers=num_layers
     )
-    assert "torch" not in sys.modules or sys.modules["torch"] is None
+    assert sys.modules["torch"] is None  # never replaced by a real import
 
 
 # --- The fine README states the architecture from the code ---------------------------------------

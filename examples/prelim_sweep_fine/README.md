@@ -43,7 +43,7 @@ not repeated here.
 
 Every force MLP here, the shipped surrogate, `surrogate_h3/` and the bench's MLP entries, is PhysicsNeMo's
 `FullyConnected`: a plain multilayer perceptron, SiLU after each hidden layer, and a linear output
-layer giving the six coefficients. The trainer passes every constructor argument explicitly (#199):
+layer giving the six coefficients (standardised; the means and scales are in `surrogate.pt`). The trainer passes every constructor argument explicitly (#199):
 the shape, plus the arguments below, held in `MLP_ARCHITECTURE` in
 `src/mosquito_cfd/force_surrogate/train.py`. They equal the `nvidia-physicsnemo` 2.1.1 defaults, so
 the models trained before they were pinned have the same architecture.
