@@ -511,6 +511,9 @@ def test_unmodified_report_with_non_contracting_runs_renders(settling_dir, tmp_p
             (out / f"{stem}_metrics.json").read_text(encoding="utf-8"),
             parse_constant=lambda c: pytest.fail(f"{stem}: non-strict JSON {c}"),
         )
+        # LF on every platform, matching *.json eol=lf, so committed bytes equal written bytes.
+        for suffix in ("_metrics.json", "_run_metadata.json"):
+            assert b"\r" not in (out / f"{stem}{suffix}").read_bytes(), stem + suffix
 
 
 def test_unknown_trace_target_is_refused(settling_dir, tmp_path):

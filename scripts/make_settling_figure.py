@@ -104,8 +104,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     for stem, (png, metrics_text) in outputs.items():
         (args.out_dir / f"{stem}.png").write_bytes(png)
+        # LF on every platform: *.json is eol=lf in .gitattributes, so the bytes written here
+        # are the bytes every checkout has.
         (args.out_dir / f"{stem}_metrics.json").write_text(
-            metrics_text, encoding="utf-8"
+            metrics_text, encoding="utf-8", newline="\n"
         )
         meta = {
             "inputs_sha256": prepared.inputs.inputs_sha256,
@@ -115,7 +117,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             "png_sha256": _sha(png),
         }
         (args.out_dir / f"{stem}_run_metadata.json").write_text(
-            json.dumps(meta, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            json.dumps(meta, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+            newline="\n",
         )
         print(f"wrote {args.out_dir / (stem + '.png')}")
     return 0
