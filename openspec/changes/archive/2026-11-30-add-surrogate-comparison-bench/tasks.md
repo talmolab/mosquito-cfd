@@ -613,4 +613,4 @@ change is not archived after this PR. Each task's box is ticked in the commit th
 
   Commit: `docs: bench results, h3 surrogate and roadmap rows`. Run `/pre-merge-check`. PR 2 is opened
   only with the user's go-ahead. Its description says "Closes #195".
-- [ ] 11.5 After PR 2 merges: archive the change in a separate `chore(openspec): archive` commit.
+- [x] 11.5 After PR 2 merges: archive the change in a separate `chore(openspec): archive` commit.
