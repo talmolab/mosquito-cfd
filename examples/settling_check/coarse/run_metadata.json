@@ -1,0 +1,124 @@
+{
+  "run_id": "b056ef08-b092-4601-8ae2-b7bb53f2a103",
+  "timestamp": "2026-11-26T19:00:00-08:00",
+  "git": {
+    "commit": "a2294ce63da6a3bfb3f26874582cfe15642831b0",
+    "branch": "settling-check-results",
+    "dirty": false,
+    "repository": "https://github.com/talmolab/mosquito-cfd.git"
+  },
+  "hardware": {
+    "hostname": "talmo-lab-02",
+    "gpus": [
+      {
+        "model": "NVIDIA RTX A5000",
+        "memory_mb": 24564,
+        "driver_version": "552.86"
+      }
+    ],
+    "gpu_count": 1
+  },
+  "docker_image": "ghcr.io/talmolab/mosquito-cfd@sha256:07625ce41bef8dae5983afddf5a3d09a3fb7706cb29292d19a479600967b24d3",
+  "inputs": {
+    "file": "examples\\settling_check\\coarse\\sweep_manifest.json",
+    "hash": "b73a7cb754002e9fa3a5e5d96b8ced92abf94edc1e5bb720c9933b43dcda7ddf"
+  },
+  "dropped_configs": [],
+  "moment_reference": {
+    "point": "wing_hinge",
+    "definition": "docs/coordinate-convention.md#moments",
+    "axes": "lab",
+    "offset": "r_origin - r_hinge",
+    "applies_to": [
+      "CF_mx",
+      "CF_my",
+      "CF_mz"
+    ],
+    "raw_moments_about": "particle_origin",
+    "configs": {
+      "s35_f085_p30": {
+        "origin": [
+          4.0,
+          2.0,
+          4.0
+        ],
+        "hinge": [
+          4.0,
+          0.5,
+          4.0
+        ],
+        "offset": [
+          0.0,
+          1.5,
+          0.0
+        ],
+        "deck": "inputs/inputs.3d.s35_f085_p30",
+        "deck_sha256": "d014109feeccd39c810df1cc990895f4f0c6c91443a72bd33d159657323c9a96",
+        "deck_sha256_verified_against": null
+      },
+      "s45_f100_p30": {
+        "origin": [
+          4.0,
+          2.0,
+          4.0
+        ],
+        "hinge": [
+          4.0,
+          0.5,
+          4.0
+        ],
+        "offset": [
+          0.0,
+          1.5,
+          0.0
+        ],
+        "deck": "inputs/inputs.3d.s45_f100_p30",
+        "deck_sha256": "edcbf482a321275331f0b264a0e5f4b5275335d4caf82f47346b7e36bababdfd",
+        "deck_sha256_verified_against": null
+      },
+      "s55_f115_p30": {
+        "origin": [
+          4.0,
+          2.0,
+          4.0
+        ],
+        "hinge": [
+          4.0,
+          0.5,
+          4.0
+        ],
+        "offset": [
+          0.0,
+          1.5,
+          0.0
+        ],
+        "deck": "inputs/inputs.3d.s55_f115_p30",
+        "deck_sha256": "c3df0b245ec891d1efa092eb4742cbd81026a9254496fdd52139c3b3e9dcec23",
+        "deck_sha256_verified_against": null
+      }
+    }
+  },
+  "extraction_inputs": {
+    "input_dir": "Z:/users/eberrigan/mosquito-cfd/examples/settling_check_2026-11/coarse",
+    "csv_name": "IB_Particle_1.csv",
+    "csv_sha256": {
+      "s35_f085_p30": "03d695917c1bb2efaf60cd485f64219faaa3ab31549e789d063f5642044f15e3",
+      "s45_f100_p30": "8b52df807a9aa52d44d756a476dadad06582f4413b6bdd844c392fc863202913",
+      "s55_f115_p30": "7c8f08664cb065f248574c3818b7147f39a926e9ed1898dfce4193ef8260d596"
+    }
+  },
+  "force_sign_convention": {
+    "coefficients": "on_wing",
+    "raw_columns": "on_fluid",
+    "raw_source": "IAMReX kernel.ib_force / kernel.ib_moment",
+    "applies_to": [
+      "CF_x",
+      "CF_y",
+      "CF_z",
+      "CF_mx",
+      "CF_my",
+      "CF_mz"
+    ],
+    "definition": "docs/coordinate-convention.md#force-and-moment-sign"
+  }
+}

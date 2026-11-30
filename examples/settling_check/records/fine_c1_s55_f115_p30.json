@@ -1,0 +1,51 @@
+{
+  "command": "docker run --rm --gpus all -v /home/elizabeth/settling_runs/fine/c1_s55_f115_p30:/workspace -w /workspace ghcr.io/talmolab/mosquito-cfd@sha256:92817878fead23f9c6b8219706a2ebcec7cccf2158db8016e867e0227ca68a47 sh -c \"mpirun --allow-run-as-root -np 1 /opt/cfd/IAMReX/Tutorials/FlowPastSphere/amr3d.gnu.MPI.CUDA.ex /workspace/inputs.3d.c1_s55_f115_p30 > /workspace/run.log 2>&1\"",
+  "config": "s55_f115_p30",
+  "controls": {
+    "C1": {
+      "failures": [],
+      "n_compared": 400,
+      "passed": true
+    }
+  },
+  "deck_sha256": "6e1227a90cafb44bec9a5e0c44e57ab3cdeef4d315b49b7378f195ba09395044",
+  "file_sha256": {
+    "examples/settling_check/PREREGISTRATION.md": "6c9d8288de6a1713d925ebb10b75884f00edcf76d32b39a142c5385a533a67f5",
+    "examples/settling_check/generate_decks.py": "f6ce48984bb55729e1c08497ee852becaca82663e1cbf118a7ad574f1a1526d7",
+    "src/mosquito_cfd/force_surrogate/settling.py": "1bcd0181547e3780be25ca1566173c217fe9a2c881152ac908d95fa2059ecf1c"
+  },
+  "force_csv_sha256": "d7621a12efbccdd4428f871389305f820e78e487d550cdf1e21702faf9d10ac0",
+  "grid": "fine",
+  "hardware": {
+    "gpu": "NVIDIA RTX A5000",
+    "gpu_driver": "595.99.02",
+    "gpu_memory": "24564 MiB",
+    "host": "pbiob-gh-04",
+    "mpi_ranks": 1,
+    "n_gpus": 1
+  },
+  "iamrex_commit": "f93dc794ed9d8b8ae58b3f5719f485ca7d79c8da",
+  "image": "ghcr.io/talmolab/mosquito-cfd@sha256:92817878fead23f9c6b8219706a2ebcec7cccf2158db8016e867e0227ca68a47",
+  "kind": "C1",
+  "provenance": {
+    "ancestor_of_upstream": true,
+    "dirty_at_launch": false,
+    "dirty_at_record": false,
+    "file_sha256": {
+      "examples/settling_check/PREREGISTRATION.md": "6c9d8288de6a1713d925ebb10b75884f00edcf76d32b39a142c5385a533a67f5",
+      "examples/settling_check/generate_decks.py": "f6ce48984bb55729e1c08497ee852becaca82663e1cbf118a7ad574f1a1526d7",
+      "src/mosquito_cfd/force_surrogate/settling.py": "1bcd0181547e3780be25ca1566173c217fe9a2c881152ac908d95fa2059ecf1c"
+    },
+    "head_commit": "6f104f17c1b1c266de9a8226d20a58c9ed5f30e5",
+    "start_commit": "6f104f17c1b1c266de9a8226d20a58c9ed5f30e5",
+    "upstream_found": true,
+    "upstream_ref": "origin/main",
+    "working_tree_matches_commit": true
+  },
+  "run": "fine_c1_s55_f115_p30",
+  "run_log_sha256": "3f0e314fab810d3c685add20d5dca003db6a1b39323559dee788cf117a2a26ec",
+  "schema_version": 2,
+  "seconds_per_step": 2.159305266,
+  "steps": 400,
+  "wall_time_s": 863.7221064
+}

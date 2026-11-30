@@ -1,0 +1,61 @@
+{
+  "command": "docker run --rm --gpus all -v /home/elizabeth/settling_runs/coarse/s55_f115_p30:/workspace -w /workspace ghcr.io/talmolab/mosquito-cfd@sha256:07625ce41bef8dae5983afddf5a3d09a3fb7706cb29292d19a479600967b24d3 sh -c \"mpirun --allow-run-as-root -np 1 /opt/cfd/IAMReX/Tutorials/FlowPastSphere/amr3d.gnu.MPI.CUDA.ex /workspace/inputs.3d.s55_f115_p30 > /workspace/run.log 2>&1\"",
+  "config": "s55_f115_p30",
+  "controls": {
+    "C3": {
+      "failures": [],
+      "n_compared": 3478,
+      "passed": true
+    },
+    "C4": {
+      "interior_dt_below_nominal": false,
+      "passed": true,
+      "realized_dt": {
+        "frac_below_nominal": 0.0,
+        "max": 0.0005,
+        "mean": 0.0005000000000000002,
+        "min": 0.0005
+      }
+    }
+  },
+  "deck_sha256": "c3df0b245ec891d1efa092eb4742cbd81026a9254496fdd52139c3b3e9dcec23",
+  "file_sha256": {
+    "examples/settling_check/PREREGISTRATION.md": "6c9d8288de6a1713d925ebb10b75884f00edcf76d32b39a142c5385a533a67f5",
+    "examples/settling_check/generate_decks.py": "f6ce48984bb55729e1c08497ee852becaca82663e1cbf118a7ad574f1a1526d7",
+    "src/mosquito_cfd/force_surrogate/settling.py": "1bcd0181547e3780be25ca1566173c217fe9a2c881152ac908d95fa2059ecf1c"
+  },
+  "force_csv_sha256": "7c8f08664cb065f248574c3818b7147f39a926e9ed1898dfce4193ef8260d596",
+  "grid": "coarse",
+  "hardware": {
+    "gpu": "NVIDIA RTX A5000",
+    "gpu_driver": "595.99.02",
+    "gpu_memory": "24564 MiB",
+    "host": "pbiob-gh-04",
+    "mpi_ranks": 1,
+    "n_gpus": 1
+  },
+  "iamrex_commit": "f93dc794ed9d8b8ae58b3f5719f485ca7d79c8da",
+  "image": "ghcr.io/talmolab/mosquito-cfd@sha256:07625ce41bef8dae5983afddf5a3d09a3fb7706cb29292d19a479600967b24d3",
+  "kind": "long",
+  "provenance": {
+    "ancestor_of_upstream": true,
+    "dirty_at_launch": false,
+    "dirty_at_record": false,
+    "file_sha256": {
+      "examples/settling_check/PREREGISTRATION.md": "6c9d8288de6a1713d925ebb10b75884f00edcf76d32b39a142c5385a533a67f5",
+      "examples/settling_check/generate_decks.py": "f6ce48984bb55729e1c08497ee852becaca82663e1cbf118a7ad574f1a1526d7",
+      "src/mosquito_cfd/force_surrogate/settling.py": "1bcd0181547e3780be25ca1566173c217fe9a2c881152ac908d95fa2059ecf1c"
+    },
+    "head_commit": "6f104f17c1b1c266de9a8226d20a58c9ed5f30e5",
+    "start_commit": "6f104f17c1b1c266de9a8226d20a58c9ed5f30e5",
+    "upstream_found": true,
+    "upstream_ref": "origin/main",
+    "working_tree_matches_commit": true
+  },
+  "run": "coarse_s55_f115_p30",
+  "run_log_sha256": "9223ff0fc37e7e46b606c56a779350083f069aeb0ef667789e585c19efe70bbf",
+  "schema_version": 2,
+  "seconds_per_step": 0.0925155701142816,
+  "steps": 13913,
+  "wall_time_s": 1287.169127
+}

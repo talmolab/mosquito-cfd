@@ -372,13 +372,13 @@ ones) in the same commit as its code.
     change the driver to `--settling-dir` and `--trace-targets` (keeping `--git-commit` and
     `--timestamp`). Update both module docstrings to point at the requirements rather than restate
     them.
-  - [ ] 13.0.3 Render from the Stage 1 data: the driver exits 0 on the real report, and every PNG
+  - [x] 13.0.3 Render from the Stage 1 data: the driver exits 0 on the real report, and every PNG
     is looked at. Check `git diff --exit-code origin/main --` on the three gated files and that
     `check_precedence` on `examples/settling_check` is empty. Update the docs that name the figure
     or its command: `examples/settling_check/README.md` (file map, step 6 command), `design.md`
     (Stage 1 deliverables), a note on task 5.4 that 13.0 dropped the tolerance line, and
     `docs/CHANGELOG.md`. Extend `TRACKED` in `tests/test_settling_decks.py` with the new PNGs.
-- [ ] 13.1 Commit the Stage 1 datasets, `records/`, `settling_report.json`, the figures and
+- [x] 13.1 Commit the Stage 1 datasets, `records/`, `settling_report.json`, the figures and
   `DECISION.md`. `DECISION.md` covers:
   - the rule applied and `N*`;
   - the jitter values;
