@@ -473,3 +473,36 @@ def test_reversal_facts():
     assert abs(abs(lo) - abs(hi)) > 1.0
     assert s2["deviation_pp"] > 0.0
     assert s2["rotation_midpoint"] == pytest.approx(90.87, abs=0.05)
+
+
+def test_midstroke_angle_to_stroke_plane():
+    """The like-for-like pitch number (#231 review): angle to the stroke plane at mid-stroke.
+
+    Ours: alpha = alpha0 cos(2 pi tau) with phi = phi0 sin(2 pi tau), so at mid-stroke
+    (phi = 0) the chord is alpha0 from the stroke plane. The mosquito's value is read off S2
+    where the stroke crosses its midpoint, as 90 - |eta - 90| (conditional on eta = 90 deg
+    being perpendicular to the stroke plane). Pairs are (downstroke, upstroke).
+    """
+    r = fs.reversal_summary()
+    s2, ours = r["s2"], r["ours"]
+    a, b = s2["midstroke_angle_to_plane"]
+    assert a == pytest.approx(30.22, abs=0.02)
+    assert b == pytest.approx(33.53, abs=0.02)
+    eta = s2["rotation_at_midstroke"]
+    assert eta[0] == pytest.approx(149.78, abs=0.02)
+    assert eta[1] == pytest.approx(33.53, abs=0.02)
+    for e, angle in zip(eta, (a, b), strict=True):
+        assert angle == pytest.approx(90.0 - abs(e - 90.0), abs=1e-12)
+    assert ours["midstroke_angle_to_plane"] == pytest.approx(
+        (c.VALIDATED_PITCH_AMP_DEG, c.VALIDATED_PITCH_AMP_DEG), abs=1e-12
+    )
+    cmp_ = fs.comparison()
+    assert cmp_["corpus"]["midstroke_angle"] == tuple(c.AEDES_PITCH_AMP_DEG)
+    assert cmp_["validation"]["midstroke_angle"] == c.VALIDATED_PITCH_AMP_DEG
+
+
+def test_midstroke_angle_follows_the_pitch_constant(monkeypatch):
+    monkeypatch.setattr(c, "VALIDATED_PITCH_AMP_DEG", 20.0)
+    assert fs.reversal_summary()["ours"]["midstroke_angle_to_plane"] == pytest.approx(
+        (20.0, 20.0), abs=1e-12
+    )

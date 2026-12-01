@@ -124,7 +124,8 @@ humidity are not reported, so this is an assumption; the Re_L cell also shows 20
 | --- | --- | --- | --- |
 | Frequency | 579 Hz | f* 0.85, 1.0, 1.15 | f* 1.0 |
 | Total stroke Φ, peak-to-peak | 42° | 70°, 90°, 110° | 140° |
-| Pitch, peak-to-peak | 121° | 60°, 90°, 120° | 90° |
+| Pitch, peak-to-peak (not comparable across columns; see below) | 121° | 60°, 90°, 120° | 90° |
+| Angle to stroke plane at mid-stroke | 30.2° downstroke, 33.5° upstroke (conditional on η = 90° being perpendicular to the stroke plane) | 30°, 45°, 60° | 45° |
 | Mean chord c̄ | 0.780 mm | 0.785 chord | 0.785 chord |
 | Radius of gyration r₂ | 1.692 mm | 1.677 chord | 1.677 chord |
 | Aspect ratio R²/S | 3.89 | 3.82 | 3.82 |
@@ -135,11 +136,23 @@ humidity are not reported, so this is an assumption; the Re_L cell also shows 20
 | Mosquito k ÷ simulation k | — | 1.64–2.58× | 3.28× |
 <!-- flight-scale:comparison end -->
 
-The angle rows compare peak-to-peak magnitudes only. Our pitch is the geometric pitch from
-horizontal, α₀ cos 2πτ; Muijres's pitch amplitude is the peak-to-peak wing rotation in a
-stroke-plane frame tilted 47.5° from the body axis, which is "nearly horizontal" in steady flight
-(p. 3755). Table S3's "pitch amplitude" is identified with the text's "wing rotation amplitude"
-because Table S3's rows match Fig. 4I–L; the paper does not say so in words.
+**Pitch: compare the mid-stroke angle, not the peak-to-peak value.** The two pitch swings are
+centred on different orientations, so similar peak-to-peak values mean different wings:
+- ours, α₀ cos 2πτ, rotates through horizontal: the wing is flat at each reversal and steepest
+  at mid-stroke, where its chord is α₀ from the stroke plane;
+- the mosquito's wing rotates through vertical: it is roughly upright at reversal and flattest at
+  mid-stroke (the stroke-reversal section below).
+
+The like-for-like number is the angle between the chord and the stroke plane at mid-stroke. On
+that measure the mosquito is closest to our lowest pitch level, and the corpus's largest pitch is
+the least mosquito-like. The mosquito's value holds only if η = 90° is perpendicular to the stroke
+plane (the Muijres et al. 2014 convention, which the 2017 paper defers to). Changing our
+kinematics to rotate through vertical is #142.
+
+Muijres's pitch amplitude is the peak-to-peak wing rotation in a stroke-plane frame fixed at
+47.5° pitch-down from the body axis, which "for steady flight … is oriented nearly
+horizontally" (p. 3755). Table S3's "pitch amplitude" is identified with the text's "wing
+rotation amplitude" because Table S3's rows match Fig. 4I–L; the paper does not say so in words.
 
 **What it shows.** Re is of the same order on both sides under either definition. The reduced
 frequency is not: the mosquito's wing travels far fewer chords per half-stroke than ours, so its
@@ -175,6 +188,7 @@ Fig. 4A–C.
 | Rotation, peak-to-peak | 117.8° | 90.0° |
 | Deviation, peak-to-peak (not A_deviation) | 9.0° | 0.0° |
 | Rotation midpoint (max + min)/2 | 90.9° | 0.0° |
+| Angle to stroke plane at mid-stroke | 30.2° downstroke, 33.5° upstroke (conditional) | 45.0° downstroke, 45.0° upstroke |
 | Rotation at stroke maximum | 83.2° | 0.0° |
 | Rotation at stroke minimum | 109.2° | 0.0° |
 

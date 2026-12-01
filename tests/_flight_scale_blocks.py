@@ -101,6 +101,10 @@ def _extent(values) -> tuple[float, float]:
     return (min(values), max(values))
 
 
+def _down_up(pair) -> str:
+    return f"{_d1(pair[0])} downstroke, {_d1(pair[1])} upstroke"
+
+
 def _row(cells) -> str:
     return "| " + " | ".join(cells) + " |"
 
@@ -169,6 +173,7 @@ def _inputs(registry) -> str:
 def _comparison(registry) -> str:
     cmp_ = fs.comparison(registry)
     m, cor, val = cmp_["mosquito"], cmp_["corpus"], cmp_["validation"]
+    s2 = fs.reversal_summary()["s2"]
     nu = fs.air_kinematic_viscosity_ussa1976(m["temperature"])
     k_ratio = (m["k"] / cor["k"][1], m["k"] / cor["k"][0])
     rows = [
@@ -192,10 +197,17 @@ def _comparison(registry) -> str:
             _deg(val["stroke_pp"]),
         ],
         [
-            "Pitch, peak-to-peak",
+            "Pitch, peak-to-peak (not comparable across columns; see below)",
             _deg(m["pitch_pp"]),
             _levels(cor["pitch_pp"], _deg),
             _deg(val["pitch_pp"]),
+        ],
+        [
+            "Angle to stroke plane at mid-stroke",
+            _down_up(s2["midstroke_angle_to_plane"])
+            + " (conditional on η = 90° being perpendicular to the stroke plane)",
+            _levels(cor["midstroke_angle"], _deg),
+            _deg(val["midstroke_angle"]),
         ],
         [
             "Mean chord c̄",
@@ -296,6 +308,11 @@ def _reversal() -> str:
             "Rotation midpoint (max + min)/2",
             _d1(s2["rotation_midpoint"]),
             _d1(ours["rotation_midpoint"]),
+        ],
+        [
+            "Angle to stroke plane at mid-stroke",
+            _down_up(s2["midstroke_angle_to_plane"]) + " (conditional)",
+            _down_up(ours["midstroke_angle_to_plane"]),
         ],
         [
             "Rotation at stroke maximum",
@@ -419,6 +436,8 @@ def derived_values() -> list[float]:
         ]
     )
     out.extend(s2["rotation_at_reversals"])
+    out.extend(s2["rotation_at_midstroke"])
+    out.extend(s2["midstroke_angle_to_plane"])
     out.extend(abs(a - 90.0) for a in s2["rotation_at_reversals"])
     out.extend(v for v in fs.notes().values())
     out.append(fs.air_kinematic_viscosity_ussa1976(cmp_["mosquito"]["temperature"]))

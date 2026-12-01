@@ -161,6 +161,33 @@ def test_reversal_block_marks_conditional_statements():
     assert "A_deviation" in block  # named only to say the row is not it
 
 
+def test_comparison_has_the_conditional_midstroke_angle_row():
+    """Peak-to-peak pitch is not comparable; the mid-stroke angle is (#231 review)."""
+    block = fb.render("comparison")
+    row = _row(block, "Angle to stroke plane at mid-stroke")
+    s2 = fs.reversal_summary()["s2"]
+    for v in s2["midstroke_angle_to_plane"]:
+        assert fb._d1(v) in row
+    assert "conditional" in row
+    for p in c.AEDES_PITCH_AMP_DEG:
+        assert fb._deg(p) in row
+    assert "not comparable" in _row(block, "Pitch, peak-to-peak")
+
+
+def test_reversal_block_has_the_midstroke_angle_row():
+    block = fb.render("reversal")
+    row = _row(block, "Angle to stroke plane at mid-stroke")
+    for v in fs.reversal_summary()["s2"]["midstroke_angle_to_plane"]:
+        assert fb._d1(v) in row
+
+
+def test_page_explains_why_peak_to_peak_pitch_is_not_comparable():
+    prose = fb.strip_blocks(fb.PAGE.read_text(encoding="utf-8"))
+    assert "through horizontal" in prose and "through vertical" in prose
+    assert "lowest pitch level" in prose
+    assert "#142" in prose
+
+
 def test_page_states_definitions_before_comparison():
     """Spec "The page states the definitions first"."""
     page = fb.PAGE.read_text(encoding="utf-8")

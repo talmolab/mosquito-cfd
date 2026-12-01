@@ -693,6 +693,8 @@ def comparison(registry: dict[str, SourcedValue] | None = None) -> dict[str, dic
         frequency=tuple(constants.AEDES_FREQUENCY_FSTAR),
         stroke_pp=tuple(2.0 * s for s in constants.AEDES_STROKE_AMP_DEG),
         pitch_pp=tuple(2.0 * p for p in constants.AEDES_PITCH_AMP_DEG),
+        # pitch through horizontal: the chord is alpha0 from the stroke plane at mid-stroke
+        midstroke_angle=tuple(constants.AEDES_PITCH_AMP_DEG),
         mean_chord=sim.mean_chord,
         r2=sim.r2,
         aspect_ratio=sim.length**2 / sim.area,
@@ -704,6 +706,7 @@ def comparison(registry: dict[str, SourcedValue] | None = None) -> dict[str, dic
         frequency=constants.VALIDATED_F_STAR,
         stroke_pp=stroke_val,
         pitch_pp=2.0 * constants.VALIDATED_PITCH_AMP_DEG,
+        midstroke_angle=constants.VALIDATED_PITCH_AMP_DEG,
     )
     return {"mosquito": mosquito, "corpus": corpus, "validation": validation}
 
@@ -760,6 +763,27 @@ def _reversal_stats(
     }
 
 
+def _rotation_at_midstroke(
+    tau: np.ndarray, stroke: np.ndarray, rotation: np.ndarray
+) -> tuple[float, float]:
+    """Rotation where the periodic stroke crosses its midpoint: (downstroke, upstroke).
+
+    The downstroke is the falling stroke angle, dorsal to ventral (Muijres et al. 2017,
+    p. 3755). Linear interpolation between the samples either side of each crossing.
+    """
+    d = stroke - (stroke.max() + stroke.min()) / 2.0
+    i = np.flatnonzero(np.sign(d) != np.sign(np.roll(d, -1)))
+    if i.size != 2:
+        raise ValueError(f"expected 2 mid-stroke crossings per beat, found {i.size}")
+    j = (i + 1) % d.size
+    w = d[i] / (d[i] - d[j])
+    rot = rotation[i] + w * (rotation[j] - rotation[i])
+    falling = d[j] < d[i]
+    if falling.sum() != 1:
+        raise ValueError("expected one falling and one rising mid-stroke crossing")
+    return (float(rot[falling][0]), float(rot[~falling][0]))
+
+
 def reversal_summary() -> dict[str, dict]:
     """Stroke-reversal facts for the measured mean wingbeat (S2) and our validation waveform.
 
@@ -767,20 +791,37 @@ def reversal_summary() -> dict[str, dict]:
     so the pitch passes its midpoint (horizontal) exactly at each reversal (#142). The S2
     rotation is in Muijres's stroke-plane frame, whose zero reference is not printed.
 
+    The like-for-like pitch number is the chord's angle to the stroke plane at mid-stroke
+    (``midstroke_angle_to_plane``, degrees, ``(downstroke, upstroke)``). Ours rotates through
+    horizontal, so it is ``|alpha|`` there, i.e. ``alpha0``. For S2 it is
+    ``90 - |eta - 90|`` at the two stroke-midpoint crossings, which holds only if
+    ``eta = 90`` deg is perpendicular to the stroke plane (Muijres et al. 2014 convention,
+    not printed in the 2017 paper).
+
     Returns:
         ``{"s2": ..., "ours": ...}`` with peak-to-peak stroke, rotation and deviation, the
-        rotation at the two stroke reversals and the rotation midpoint ``(max + min) / 2``.
+        rotation at the two stroke reversals, the rotation midpoint ``(max + min) / 2``,
+        ``rotation_at_midstroke`` and ``midstroke_angle_to_plane`` (degrees).
     """
     wb = mean_wingbeat_s2(n=20_000)
     tau = wb["tau"]
     s2 = _reversal_stats(tau, wb["stroke"], wb["deviation"], wb["rotation"])
     s2["frequency"] = wb["frequency"]
+    eta = _rotation_at_midstroke(tau, wb["stroke"], wb["rotation"])
+    s2["rotation_at_midstroke"] = eta
+    s2["midstroke_angle_to_plane"] = tuple(90.0 - abs(e - 90.0) for e in eta)
     ours_tau = np.arange(4) / 4.0  # sin/cos extremes and zeros are exact here
     phi0, alpha0 = constants.VALIDATED_PHI_AMP_DEG, constants.VALIDATED_PITCH_AMP_DEG
     two_pi = 2.0 * np.pi * ours_tau
     stroke = phi0 * np.round(np.sin(two_pi), 15)
     rotation = alpha0 * np.round(np.cos(two_pi), 15)
     ours = _reversal_stats(ours_tau, stroke, np.zeros_like(stroke), rotation)
+    # stroke = 0 (mid-stroke) at tau = 0 and 0.5 exactly
+    ours["rotation_at_midstroke"] = (float(rotation[0]), float(rotation[2]))
+    ours["midstroke_angle_to_plane"] = (
+        abs(float(rotation[0])),
+        abs(float(rotation[2])),
+    )
     return {"s2": s2, "ours": ours}
 
 
