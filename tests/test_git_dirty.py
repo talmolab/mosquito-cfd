@@ -9,8 +9,13 @@ a missing name fails that test, not the collection of this file.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import stat
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -18,6 +23,11 @@ import pytest
 from mosquito_cfd.benchmarks import metadata as mc
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+ERROR = {"error": "git not available or not a repository"}
+WINDOWS = sys.platform == "win32"
+posix_only = pytest.mark.skipif(
+    WINDOWS, reason="file name not representable on Windows"
+)
 
 
 def _isolate_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -61,7 +71,7 @@ def _make_repo(
     """A committed repository on ``main`` holding ``files``, with isolated git config."""
     _isolate_env(monkeypatch, tmp_path)
     repo = tmp_path / name
-    repo.mkdir()
+    repo.mkdir(parents=True)
     _git(repo, "init", "-q", "-b", "main")
     for key, value in (
         ("user.name", "Test"),
@@ -113,3 +123,560 @@ def test_repo_gitignore_covers_tool_output(path, tmp_path, monkeypatch):
     )
     assert proc.returncode == 0, f"{path} is not ignored: {proc.stderr}"
     assert proc.stdout.startswith(".gitignore:"), proc.stdout
+
+
+# ---------------------------------------------------------------------------
+# An independent payload assembler (spec: "diff_hash is a versioned digest")
+#
+# Written from the spec text, not from metadata.py, so a test that compares the two hashes
+# fails if either drifts from the rule.
+# ---------------------------------------------------------------------------
+
+
+def _decode(raw: bytes) -> str:
+    return raw.decode("utf-8", "surrogateescape")
+
+
+def _expected_marker(top: Path, rel: str) -> str:
+    if WINDOWS:
+        path: str | bytes = f"{top}/{rel}"
+    else:
+        path = os.fsencode(str(top)) + b"/" + rel.encode("utf-8", "surrogateescape")
+    try:
+        st = os.lstat(path)
+        if stat.S_ISLNK(st.st_mode):
+            target = os.readlink(path)
+            if isinstance(target, str):
+                target = target.encode("utf-8", "surrogatepass")
+            return "symlink:" + hashlib.sha256(target).hexdigest()
+        if stat.S_ISDIR(st.st_mode):
+            return "directory"
+        if not stat.S_ISREG(st.st_mode):
+            return "unreadable"
+        with open(path, "rb") as fh:
+            return "sha256:" + hashlib.sha256(fh.read()).hexdigest()
+    except FileNotFoundError:
+        return "missing"
+    except (OSError, ValueError):
+        return "unreadable"
+
+
+def _expected_payload(top: Path) -> dict:
+    status = _git(
+        top,
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+        "--no-renames",
+        "--ignore-submodules=none",
+    )
+    entries = [_decode(e) for e in status.split(b"\0") if e]
+    index: dict[str, list[str]] = {}
+    hidden: list[str] = []
+    for record in _git(top, "ls-files", "-v", "-s", "-z").split(b"\0"):
+        if not record:
+            continue
+        meta, raw_path = record.split(b"\t", 1)
+        tag, mode, obj, stage = meta.split(b" ")
+        rel = _decode(raw_path)
+        index.setdefault(rel, []).append(
+            f"{_decode(mode)} {_decode(obj)} {_decode(stage)}"
+        )
+        if tag.islower() or tag == b"S":
+            hidden.append(rel)
+    changed = {entry[3:].rstrip("/") for entry in entries} | set(hidden)
+    return {
+        "version": 2,
+        "status": entries,
+        "hidden": sorted(set(hidden)),
+        "index": {rel: index.get(rel, []) for rel in changed},
+        "worktree": {rel: _expected_marker(top, rel) for rel in changed},
+    }
+
+
+def _expected_hash(payload: dict) -> str:
+    text = json.dumps(
+        payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    )
+    return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()[:12]
+
+
+def _info(where: Path | None = None) -> dict:
+    info = mc.get_git_info(where)
+    assert "error" not in info, info
+    return info
+
+
+def _dirty_hash(where: Path) -> str:
+    info = _info(where)
+    assert info["dirty"] is True, info
+    assert len(info["diff_hash"]) == 12
+    assert set(info["diff_hash"]) <= set("0123456789abcdef")
+    return info["diff_hash"]
+
+
+# ---------------------------------------------------------------------------
+# Requirement: dirty semantics, independent of the call location
+# ---------------------------------------------------------------------------
+
+
+def test_clean_tree_is_clean(tmp_path, monkeypatch):
+    repo = _make_repo(tmp_path, monkeypatch)
+    _git(repo, "remote", "add", "origin", "https://example.invalid/r.git")
+
+    info = _info(repo)
+
+    assert info["dirty"] is False
+    assert "diff_hash" not in info
+    assert info["branch"] == "main"
+    assert info["commit"] == _decode(_git(repo, "rev-parse", "HEAD")).strip()
+    assert len(info["commit"]) == 40
+    assert info["repository"] == "https://example.invalid/r.git"
+
+
+def test_detached_head_is_detached(tmp_path, monkeypatch):
+    repo = _make_repo(tmp_path, monkeypatch)
+    _git(repo, "checkout", "-q", "--detach")
+
+    info = _info(repo)
+
+    assert info["branch"] == "detached"
+    assert info["dirty"] is False
+
+
+def test_untracked_file_is_dirty(tmp_path, monkeypatch):
+    repo = _make_repo(tmp_path, monkeypatch)
+    _write(repo, "new.py", b"import os\n")
+
+    _dirty_hash(repo)
+
+
+def test_gitignored_output_is_clean(tmp_path, monkeypatch):
+    repo = _make_repo(tmp_path, monkeypatch, {".gitignore": b"scratch/\n"})
+    _write(repo, "scratch/out", b"output\n")
+
+    info = _info(repo)
+
+    assert info["dirty"] is False
+    assert "diff_hash" not in info
+
+
+def test_result_independent_of_call_location(tmp_path, monkeypatch):
+    repo = _make_repo(tmp_path, monkeypatch)
+    _write(repo, "top.py", b"top\n")
+    _write(repo, "sub/new.py", b"new\n")
+    _write(repo, "a.txt", b"a edited\n")
+
+    from_top = _info(repo)
+    from_sub = _info(repo / "sub")
+    monkeypatch.chdir(repo / "sub")
+    from_cwd = _info()
+
+    assert from_top["dirty"] is from_sub["dirty"] is from_cwd["dirty"] is True
+    assert from_top["diff_hash"] == from_sub["diff_hash"] == from_cwd["diff_hash"]
+    assert from_top["diff_hash"] == _expected_hash(_expected_payload(repo))
+
+    (repo / "top.py").rename(repo / "top2.py")
+    assert _dirty_hash(repo / "sub") != from_sub["diff_hash"]
+
+
+@pytest.mark.parametrize("flag", ["--skip-worktree", "--assume-unchanged"])
+def test_hidden_edits_are_dirty(flag, tmp_path, monkeypatch):
+    repo = _make_repo(tmp_path, monkeypatch)
+    _git(repo, "update-index", flag, "a.txt")
+    _write(repo, "a.txt", b"first edit\n")
+    assert _git(repo, "status", "--porcelain") == b"", "precondition: status hides it"
+
+    first = _dirty_hash(repo)
+    _write(repo, "a.txt", b"second, longer edit\n")
+    second = _dirty_hash(repo)
+
+    assert first != second
+    assert second == _expected_hash(_expected_payload(repo))
+
+
+# ---------------------------------------------------------------------------
+# Requirement: diff_hash is a versioned digest of the working-tree state
+# ---------------------------------------------------------------------------
+
+
+def test_untracked_content_edit_changes_hash(tmp_path, monkeypatch):
+    repo = _make_repo(tmp_path, monkeypatch)
+    _write(repo, "cfg.py", b"value = 1\n")
+    before = _dirty_hash(repo)
+    _write(repo, "cfg.py", b"value = 2\n")
+
+    assert _dirty_hash(repo) != before
+
+
+def test_status_only_states_stay_distinct(tmp_path, monkeypatch):
+    repo = _make_repo(tmp_path, monkeypatch)
+
+    hashes = []
+    for staged in (b"X\n", b"Y\n"):
+        _write(repo, "a.txt", staged)
+        _git(repo, "add", "a.txt")
+        _write(repo, "a.txt", b"a\n")  # the working copy is back to HEAD's content
+        assert b"MM a.txt" in _git(repo, "status", "--porcelain")
+        assert _git(repo, "diff", "HEAD") == b"", "precondition: git diff HEAD is empty"
+        hashes.append(_dirty_hash(repo))
+
+    assert hashes[0] != hashes[1]
+
+
+def test_unmerged_path_records_every_stage(tmp_path, monkeypatch):
+    repo = _make_repo(tmp_path, monkeypatch, {"c.txt": b"base\n"})
+    _git(repo, "checkout", "-q", "-b", "other")
+    _write(repo, "c.txt", b"other\n")
+    _git(repo, "commit", "-q", "-am", "other")
+    _git(repo, "checkout", "-q", "main")
+    _write(repo, "c.txt", b"main\n")
+    _git(repo, "commit", "-q", "-am", "main")
+    _git(repo, "merge", "-q", "other", check=False)
+
+    payload = _expected_payload(repo)
+
+    assert "UU c.txt" in payload["status"]
+    assert [entry.split()[-1] for entry in payload["index"]["c.txt"]] == ["1", "2", "3"]
+    assert _dirty_hash(repo) == _expected_hash(payload)
+
+
+def test_worktree_markers(tmp_path, monkeypatch):
+    marker = mc._worktree_marker
+    regular = _write(tmp_path, "plain.txt", b"plain bytes\n")
+    assert (
+        marker(str(regular)) == "sha256:" + hashlib.sha256(b"plain bytes\n").hexdigest()
+    )
+
+    big = bytearray(b"\0" * (1024 * 1024 + 10))
+    large = _write(tmp_path, "large.bin", bytes(big))
+    first = marker(str(large))
+    big[-1] = 1  # a change after the first MiB
+    large.write_bytes(bytes(big))
+    assert marker(str(large)) == "sha256:" + hashlib.sha256(bytes(big)).hexdigest()
+    assert marker(str(large)) != first
+
+    (tmp_path / "nest" / ".git").mkdir(parents=True)
+    assert marker(str(tmp_path / "nest")) == "directory"
+    assert marker(str(tmp_path / "absent.txt")) == "missing"
+
+    try:
+        os.symlink("plain.txt", tmp_path / "link")
+    except (OSError, NotImplementedError):
+        pass  # Windows without the symlink privilege
+    else:
+        assert marker(str(tmp_path / "link")) == (
+            "symlink:" + hashlib.sha256(b"plain.txt").hexdigest()
+        )
+
+    def _denied(*args, **kwargs):
+        raise PermissionError("simulated")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(mc, "open", _denied, raising=False)
+        assert marker(str(regular)) == "unreadable"
+
+
+@pytest.mark.skipif(
+    WINDOWS or (hasattr(os, "geteuid") and os.geteuid() == 0),
+    reason="chmod 000 does not deny reads on Windows or to root",
+)
+def test_unreadable_file_does_not_fail_collection(tmp_path, monkeypatch):
+    repo = _make_repo(tmp_path, monkeypatch)
+    secret = _write(repo, "secret.txt", b"secret\n")
+    secret.chmod(0)
+    try:
+        assert mc._worktree_marker(str(secret)) == "unreadable"
+        _dirty_hash(repo)
+    finally:
+        secret.chmod(0o644)
+
+
+def test_nested_repo_does_not_fail_collection(tmp_path, monkeypatch):
+    repo = _make_repo(tmp_path, monkeypatch)
+    _write(repo, "plain.py", b"x = 1\n")
+    nest = repo / "nest"
+    nest.mkdir()
+    _git(nest, "init", "-q")
+    _write(nest, "inner.txt", b"inner\n")
+
+    payload = _expected_payload(repo)
+
+    assert "?? nest/" in payload["status"]
+    assert payload["worktree"]["nest"] == "directory"
+    assert payload["index"]["nest"] == []
+    assert _dirty_hash(repo) == _expected_hash(payload)
+
+
+def test_unusual_path_names(tmp_path, monkeypatch):
+    repo = _make_repo(tmp_path, monkeypatch)
+    _write(repo, "sp ace é.txt", b"x\n")
+    names = ["sp ace é.txt"]
+    if not WINDOWS:
+        for raw in (b"new\nline.txt", b"c\rr.txt", b"bad\xff.txt"):
+            with open(os.fsencode(str(repo)) + b"/" + raw, "wb") as fh:
+                fh.write(b"x\n")
+            names.append(raw.decode("utf-8", "surrogateescape"))
+
+    payload = _expected_payload(repo)
+
+    for name in names:
+        assert payload["status"].count(f"?? {name}") == 1, name
+        assert payload["worktree"][name].startswith("sha256:"), name
+    assert _dirty_hash(repo) == _expected_hash(payload)
+
+
+@posix_only
+def test_cr_and_lf_names_hash_differently(tmp_path, monkeypatch):
+    hashes = []
+    for i, raw in enumerate((b"c\rr", b"c\nr")):
+        repo = _make_repo(tmp_path / str(i), monkeypatch)
+        with open(os.fsencode(str(repo)) + b"/" + raw, "wb") as fh:
+            fh.write(b"same\n")
+        hashes.append(_dirty_hash(repo))
+
+    assert hashes[0] != hashes[1]
+
+
+def test_non_utf8_index_path_does_not_break_collection(tmp_path, monkeypatch):
+    repo = _make_repo(tmp_path, monkeypatch)
+    blob = _decode(
+        subprocess.run(
+            ["git", "-C", str(repo), "hash-object", "-w", "--stdin"],
+            input=b"x\n",
+            capture_output=True,
+            check=True,
+        ).stdout
+    ).strip()
+    subprocess.run(
+        ["git", "-C", str(repo), "update-index", "-z", "--index-info"],
+        input=f"100644 {blob}\t".encode() + b"bad\xff.txt\0",
+        capture_output=True,
+        check=True,
+    )
+    _git(repo, "commit", "-q", "-m", "non-UTF-8 path")
+
+    info = mc.get_git_info(repo)
+
+    assert "error" not in info, info
+    assert len(info["commit"]) == 40
+    assert info["dirty"] is True  # the path is in the index but not in the working tree
+    assert len(info["diff_hash"]) == 12
+
+
+@posix_only
+def test_repo_under_non_utf8_directory(tmp_path, monkeypatch):
+    parent = os.fsencode(str(tmp_path)) + b"/d\xfe"
+    os.mkdir(parent)
+    repo = _make_repo(Path(os.fsdecode(parent)), monkeypatch)
+    _write(repo, "new.py", b"x\n")
+
+    _dirty_hash(repo)
+
+
+def test_overridden_settings_do_not_change_hash(tmp_path, monkeypatch):
+    repo = _make_repo(tmp_path, monkeypatch, {"r.txt": b"rename me\n", "a.txt": b"a\n"})
+    _git(repo, "mv", "r.txt", "r2.txt")
+    _write(repo, "newdir/u.txt", b"untracked\n")
+    sm = repo / "sm"
+    sm.mkdir()
+    _git(sm, "init", "-q", "-b", "main")
+    _git(sm, "config", "user.name", "Test")
+    _git(sm, "config", "user.email", "test@example.invalid")
+    _git(sm, "config", "commit.gpgsign", "false")
+    _write(sm, "inner.txt", b"inner\n")
+    _git(sm, "add", "inner.txt")
+    _git(sm, "commit", "-q", "-m", "inner")
+    sha = _decode(_git(sm, "rev-parse", "HEAD")).strip()
+    _git(repo, "update-index", "--add", "--cacheinfo", f"160000,{sha},sm")
+    _write(sm, "inner.txt", b"inner, dirty\n")
+
+    plain_status = _git(repo, "status", "--porcelain")
+    before = _dirty_hash(repo)
+    for key, value in (
+        ("status.renames", "false"),
+        ("diff.renames", "copies"),
+        ("status.showUntrackedFiles", "no"),
+        ("diff.ignoreSubmodules", "all"),
+    ):
+        _git(repo, "config", key, value)
+
+    assert _git(repo, "status", "--porcelain") != plain_status, "the settings must bite"
+    assert _dirty_hash(repo) == before
+
+
+GOLDEN_DIFF_HASH = (
+    "14f99f403759"  # confirmed on Windows (Git 2.46) and Linux (Git 2.34)
+)
+
+
+def _golden_repo(tmp_path, monkeypatch) -> Path:
+    repo = _make_repo(
+        tmp_path,
+        monkeypatch,
+        {
+            "a.txt": b"alpha\n",
+            "bin.dat": bytes(range(256)),
+            "r.txt": b"rename me\n",
+            "d.txt": b"delete me\n",
+            "h.txt": b"hidden\n",
+            "m.txt": b"m\n",
+        },
+    )
+    _write(repo, "a.txt", b"alpha edited\n")
+    _write(repo, "bin.dat", bytes(reversed(range(256))))
+    _git(repo, "mv", "r.txt", "r2.txt")
+    (repo / "d.txt").unlink()
+    _write(repo, "n.txt", b"new\n")
+    _git(repo, "add", "n.txt")
+    _write(repo, "m.txt", b"X\n")
+    _git(repo, "add", "m.txt")
+    _write(repo, "m.txt", b"m\n")
+    _git(repo, "update-index", "--assume-unchanged", "h.txt")
+    _write(repo, "h.txt", b"hidden edited\n")
+    _write(repo, "ünï.txt", b"u\n")
+    nest = repo / "nest"
+    nest.mkdir()
+    _git(nest, "init", "-q")
+    _write(nest, "inner.txt", b"inner\n")
+    return repo
+
+
+def test_diff_hash_golden(tmp_path, monkeypatch):
+    repo = _golden_repo(tmp_path, monkeypatch)
+
+    payload = _expected_payload(repo)
+    actual = _dirty_hash(repo)
+
+    assert actual == _expected_hash(payload)
+    assert actual == GOLDEN_DIFF_HASH
+
+
+# ---------------------------------------------------------------------------
+# Requirement: read-only, and fails whole on a git error
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("dirty", [False, True], ids=["clean", "dirty"])
+def test_get_git_info_does_not_write_index(dirty, tmp_path, monkeypatch):
+    repo = _make_repo(tmp_path, monkeypatch)
+    old = time.time() - 1000
+    os.utime(repo / "a.txt", (old, old))  # a stale stat cache, content unchanged
+    if dirty:
+        _write(repo, "sub/b.txt", b"edited\n")
+    index = repo / ".git" / "index"
+    before = (index.read_bytes(), index.stat().st_mtime_ns)
+
+    info = _info(repo)
+
+    assert info["dirty"] is dirty
+    assert (index.read_bytes(), index.stat().st_mtime_ns) == before
+
+
+def _text_mode(kwargs) -> bool:
+    return any(
+        kwargs.get(k) for k in ("text", "universal_newlines", "encoding", "errors")
+    )
+
+
+def _subcommand(argv) -> list[str]:
+    args = list(argv[1:])
+    if args[:1] == ["--no-optional-locks"]:
+        args = args[1:]
+    return args
+
+
+def _scripted_run(status: bytes = b"", fail: list[str] | None = None, calls=None):
+    """A ``subprocess.run`` fake for a repository at ``cwd``.
+
+    ``fail`` names a command prefix that exits 128; like the real function, the fake raises
+    ``CalledProcessError`` only when ``check`` is set, so dropping ``check=True`` is visible.
+    """
+
+    def run(argv, **kwargs):
+        if calls is not None:
+            calls.append((list(argv), kwargs.get("cwd"), _text_mode(kwargs)))
+        args = _subcommand(argv)
+        if fail is not None and args[: len(fail)] == fail:
+            if kwargs.get("check"):
+                raise subprocess.CalledProcessError(128, argv)
+            out, code = b"", 128
+        elif args[:2] == ["rev-parse", "--show-toplevel"]:
+            out, code = os.fsencode(kwargs["cwd"]) + b"\n", 0
+        elif args[:1] == ["rev-parse"]:
+            out, code = b"c" * 40 + b"\n", 0
+        elif args[:1] == ["symbolic-ref"]:
+            out, code = b"main\n", 0
+        elif args[:1] == ["status"]:
+            out, code = status, 0
+        elif args[:1] == ["ls-files"]:
+            out, code = b"", 0
+        elif args[:1] == ["remote"]:
+            out, code = b"https://example.invalid/r.git\n", 0
+        else:
+            raise AssertionError(f"unexpected git call: {argv}")
+        stdout = os.fsdecode(out) if _text_mode(kwargs) else out
+        return subprocess.CompletedProcess(argv, code, stdout, b"")
+
+    return run
+
+
+@pytest.mark.parametrize(
+    "fail", [["rev-parse", "--show-toplevel"], ["status"], ["ls-files"]], ids=str
+)
+def test_failing_git_command_fails_whole_collection(fail, tmp_path, monkeypatch):
+    monkeypatch.delenv("MOSQUITO_CFD_COMMIT", raising=False)
+    calls = []
+    monkeypatch.setattr(mc.subprocess, "run", _scripted_run(fail=fail, calls=calls))
+
+    result = mc.get_git_info(tmp_path)
+
+    assert any(_subcommand(argv)[: len(fail)] == fail for argv, _, _ in calls)
+    assert result == ERROR
+
+
+def test_missing_origin_does_not_fail_collection(tmp_path, monkeypatch):
+    repo = _make_repo(tmp_path, monkeypatch)
+
+    info = _info(repo)
+
+    assert info["dirty"] is False
+    assert info["branch"] == "main"
+    assert len(info["commit"]) == 40
+    assert "repository" not in info
+
+
+@pytest.mark.parametrize("dirty", [False, True], ids=["clean", "dirty"])
+def test_git_argv_exact(dirty, tmp_path, monkeypatch):
+    _write(tmp_path, "new.py", b"x\n")
+    calls = []
+    status = b"?? new.py\0" if dirty else b""
+    monkeypatch.setattr(mc.subprocess, "run", _scripted_run(status=status, calls=calls))
+
+    info = mc.get_git_info(tmp_path)
+
+    here = str(tmp_path)
+    top = os.fsdecode(os.fsencode(here))
+    assert [(argv, cwd) for argv, cwd, _ in calls] == [
+        (["git", "rev-parse", "HEAD"], here),
+        (["git", "symbolic-ref", "--short", "HEAD"], here),
+        (["git", "rev-parse", "--show-toplevel"], here),
+        (
+            [
+                "git",
+                "--no-optional-locks",
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=all",
+                "--no-renames",
+                "--ignore-submodules=none",
+            ],
+            top,
+        ),
+        (["git", "--no-optional-locks", "ls-files", "-v", "-s", "-z"], top),
+        (["git", "remote", "get-url", "origin"], top),
+    ]
+    assert [text for _, _, text in calls][2:5] == [False, False, False]
+    assert info["dirty"] is dirty

@@ -5,6 +5,7 @@ import json
 import os
 import re
 import socket
+import stat
 import subprocess
 import uuid
 from datetime import UTC, datetime
@@ -17,6 +18,24 @@ _WINDOWS_GITDIR_RE = re.compile(r"^([A-Za-z]):[\\/](.*)$")
 
 _UNKNOWN_COMMIT_SENTINEL = "unknown"  # must match docker/Dockerfile.fp64's ARG default
 _SOURCE_DOCKER_BUILD_ARG = "docker-image-build-arg"
+
+# git provenance (openspec/specs/run-metadata, fix-git-dirty-untracked). Each flag overrides a
+# user setting that would otherwise change the output: status.showUntrackedFiles,
+# status.renames/diff.renames, diff.ignoreSubmodules. --no-optional-locks keeps git from
+# rewriting .git/index while it reports on it.
+_STATUS_ARGV = [
+    "git",
+    "--no-optional-locks",
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=all",
+    "--no-renames",
+    "--ignore-submodules=none",
+]
+_LS_FILES_ARGV = ["git", "--no-optional-locks", "ls-files", "-v", "-s", "-z"]
+_DIFF_HASH_VERSION = 2
+_READ_CHUNK = 1024 * 1024
 
 
 def _translate_windows_worktree_gitdir(gitdir_line: str) -> str | None:
@@ -62,6 +81,62 @@ def _worktree_retry_env(repo_dir: Path) -> dict[str, str] | None:
     return {"GIT_DIR": translated, "GIT_WORK_TREE": str(repo_dir)}
 
 
+def _decode_git(raw: bytes) -> str:
+    """Decode git output the same way on every platform; never raises, and round-trips."""
+    return raw.decode("utf-8", "surrogateescape")
+
+
+def _parse_ls_files(raw: bytes) -> tuple[dict[str, list[str]], list[str]]:
+    """Parse ``git ls-files -v -s -z``: index entries per path, and the hidden paths.
+
+    A record is ``<tag> <mode> <object> <stage>``, a tab, then ``<path>``. A lower-case tag marks an
+    assume-unchanged entry and ``S`` a skip-worktree one; both hide edits from ``git status``.
+    """
+    index: dict[str, list[str]] = {}
+    hidden: list[str] = []
+    for record in raw.split(b"\0"):
+        if not record:
+            continue
+        meta, raw_path = record.split(b"\t", 1)
+        tag, mode, obj, stage = (_decode_git(part) for part in meta.split(b" "))
+        path = _decode_git(raw_path)
+        index.setdefault(path, []).append(f"{mode} {obj} {stage}")
+        if tag.islower() or tag == "S":
+            hidden.append(path)
+    return index, hidden
+
+
+def _worktree_marker(path: str) -> str:
+    """What the working tree holds at the absolute ``path``, for ``diff_hash``.
+
+    ``sha256:<hex>`` of a regular file's raw bytes, ``symlink:<hex>`` of a link's target (never
+    followed), ``directory``, ``missing``, or ``unreadable``. Never raises.
+    """
+    target: str | bytes = (
+        path if os.name == "nt" else path.encode("utf-8", "surrogateescape")
+    )
+    try:
+        mode = os.lstat(target).st_mode
+        if stat.S_ISLNK(mode):
+            link = os.readlink(target)
+            if isinstance(link, str):
+                link = link.encode("utf-8", "surrogatepass")
+            return "symlink:" + hashlib.sha256(link).hexdigest()
+        if stat.S_ISDIR(mode):
+            return "directory"
+        if not stat.S_ISREG(mode):
+            return "unreadable"
+        digest = hashlib.sha256()
+        with open(target, "rb") as fh:
+            for chunk in iter(lambda: fh.read(_READ_CHUNK), b""):
+                digest.update(chunk)
+        return "sha256:" + digest.hexdigest()
+    except FileNotFoundError:
+        return "missing"
+    except (OSError, ValueError):
+        return "unreadable"
+
+
 def _collect_git_info(cwd: str, env: dict[str, str] | None) -> dict[str, Any]:
     """Run the git provenance commands once, against the given cwd/env.
 
@@ -80,23 +155,47 @@ def _collect_git_info(cwd: str, env: dict[str, str] | None) -> dict[str, Any]:
     if env is not None:
         run_kwargs["env"] = env
 
-    # Get current commit
+    # Commands 3-5 are read as bytes: no text/encoding/errors kwarg, any of which would switch
+    # subprocess to text mode (universal newlines turn a file named "c\rr" into "c\nr").
+    bytes_kwargs: dict[str, Any] = {"capture_output": True, "cwd": cwd}
+    if env is not None:
+        bytes_kwargs["env"] = env
+
     commit = subprocess.run(["git", "rev-parse", "HEAD"], check=True, **run_kwargs)
     result["commit"] = commit.stdout.strip()
 
-    # Get branch name
     branch = subprocess.run(["git", "symbolic-ref", "--short", "HEAD"], **run_kwargs)
     result["branch"] = branch.stdout.strip() if branch.returncode == 0 else "detached"
 
-    # Check if dirty
-    diff = subprocess.run(["git", "diff", "HEAD"], check=True, **run_kwargs)
-    result["dirty"] = len(diff.stdout) > 0
+    # Everything after this runs at the repository's top level, so neither git's paths nor the
+    # files read below depend on the directory get_git_info was called from.
+    toplevel = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"], check=True, **bytes_kwargs
+    )
+    top = _decode_git(toplevel.stdout.removesuffix(b"\n"))
+    run_kwargs["cwd"] = bytes_kwargs["cwd"] = top
 
-    # Hash of diff if dirty
+    status = subprocess.run(_STATUS_ARGV, check=True, **bytes_kwargs)
+    entries = [_decode_git(raw) for raw in status.stdout.split(b"\0") if raw]
+    listed = subprocess.run(_LS_FILES_ARGV, check=True, **bytes_kwargs)
+    index, hidden = _parse_ls_files(listed.stdout)
+
+    result["dirty"] = bool(entries or hidden)
     if result["dirty"]:
-        result["diff_hash"] = hashlib.sha256(diff.stdout.encode()).hexdigest()[:12]
+        changed = {entry[3:].rstrip("/") for entry in entries} | set(hidden)
+        payload = {
+            "version": _DIFF_HASH_VERSION,
+            "status": entries,
+            "hidden": sorted(hidden),
+            "index": {path: index.get(path, []) for path in changed},
+            "worktree": {path: _worktree_marker(f"{top}/{path}") for path in changed},
+        }
+        text = json.dumps(
+            payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+        )
+        encoded = text.encode("utf-8", "surrogateescape")
+        result["diff_hash"] = hashlib.sha256(encoded).hexdigest()[:12]
 
-    # Get remote URL
     remote = subprocess.run(["git", "remote", "get-url", "origin"], **run_kwargs)
     if remote.returncode == 0:
         result["repository"] = remote.stdout.strip()
@@ -160,14 +259,14 @@ def get_git_info(repo_path: Path | None = None) -> dict[str, Any]:
 
     try:
         return _collect_git_info(cwd, env=None)
-    except (subprocess.CalledProcessError, OSError):
+    except (subprocess.CalledProcessError, OSError, ValueError):
         pass
 
     override = _worktree_retry_env(repo_dir)
     if override is not None:
         try:
             return _collect_git_info(cwd, env={**os.environ, **override})
-        except (subprocess.CalledProcessError, OSError):
+        except (subprocess.CalledProcessError, OSError, ValueError):
             pass
 
     baked_commit = _baked_commit_env()

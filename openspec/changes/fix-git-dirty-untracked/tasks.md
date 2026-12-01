@@ -78,7 +78,7 @@ Without this, task 3 turns `test_benchmarks_metadata.py` and `test_metadata_capt
 
 ## 3. Dirty semantics and diff_hash v2 (one commit)
 
-- [ ] 3.1 **Tests first.** One test per spec scenario, in `tests/test_git_dirty.py` unless noted.
+- [x] 3.1 **Tests first.** One test per spec scenario, in `tests/test_git_dirty.py` unless noted.
   - Requirement "reports untracked and hidden files as dirty":
     - `test_clean_tree_is_clean`, which adds an `origin` remote and asserts `repository`
     - `test_detached_head_is_detached`
@@ -140,7 +140,7 @@ Without this, task 3 turns `test_benchmarks_metadata.py` and `test_metadata_capt
 
   Guards: those three, `test_fixture_repo_is_clean`, the `.gitignore` test, and every existing
   test. Record the real split in the commit body.
-- [ ] 3.2 Implement the spec in `src/mosquito_cfd/benchmarks/metadata.py`:
+- [x] 3.2 Implement the spec in `src/mosquito_cfd/benchmarks/metadata.py`:
   - the six-command sequence, with `status` and `ls-files` read as bytes;
   - a module-level `_worktree_marker(path)` that takes an absolute path;
   - a separate bytes-mode kwargs dict for commands 3–5, with decoding by

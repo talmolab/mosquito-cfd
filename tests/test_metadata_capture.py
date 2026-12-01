@@ -75,7 +75,7 @@ def _fake_subprocess_run(argv, **kwargs):
             out = b"0" * 40 + b"\n"
         elif args[:1] == ["symbolic-ref"]:
             out = b"main\n"
-        elif args[:1] in (["diff"], ["status"], ["ls-files"]):
+        elif args[:1] in (["status"], ["ls-files"]):
             out = b""
         elif args[:1] == ["remote"]:
             out = b"https://github.com/talmolab/mosquito-cfd.git\n"
