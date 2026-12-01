@@ -64,7 +64,7 @@ environment. `tests/test_git_dirty.py` imports the module as `mc` and never impo
 Without this, task 3 turns `test_benchmarks_metadata.py` and `test_metadata_capture.py` red with
 `AssertionError` on unknown argv.
 
-- [ ] 2.1 Rewrite the dispatch in `_fake_success_run` (`tests/test_benchmarks_metadata.py`) and
+- [x] 2.1 Rewrite the dispatch in `_fake_success_run` (`tests/test_benchmarks_metadata.py`) and
   `_fake_subprocess_run` (`tests/test_metadata_capture.py`):
   - strip a leading `--no-optional-locks`, then match on the subcommand;
   - `rev-parse --show-toplevel` returns `kwargs["cwd"]`, matched before the generic `rev-parse`;

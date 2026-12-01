@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from pathlib import Path
 
@@ -62,14 +63,28 @@ class _FakeCompleted:
 
 
 def _fake_subprocess_run(argv, **kwargs):
-    if argv[:2] == ["git", "rev-parse"]:
-        return _FakeCompleted(0, "0" * 40 + "\n")
-    if argv[:2] == ["git", "symbolic-ref"]:
-        return _FakeCompleted(0, "main\n")
-    if argv[:2] == ["git", "diff"]:
-        return _FakeCompleted(0, "")
-    if argv[:2] == ["git", "remote"]:
-        return _FakeCompleted(0, "https://github.com/talmolab/mosquito-cfd.git\n")
+    if argv[0] == "git":
+        # Strip get_git_info's --no-optional-locks; answer bytes unless a text-mode kwarg is
+        # set, exactly as subprocess.run would (fix-git-dirty-untracked design D7).
+        args = list(argv[1:])
+        if args[:1] == ["--no-optional-locks"]:
+            args = args[1:]
+        if args[:2] == ["rev-parse", "--show-toplevel"]:
+            out = os.fsencode(kwargs["cwd"]) + b"\n"
+        elif args[:1] == ["rev-parse"]:
+            out = b"0" * 40 + b"\n"
+        elif args[:1] == ["symbolic-ref"]:
+            out = b"main\n"
+        elif args[:1] in (["diff"], ["status"], ["ls-files"]):
+            out = b""
+        elif args[:1] == ["remote"]:
+            out = b"https://github.com/talmolab/mosquito-cfd.git\n"
+        else:
+            raise AssertionError(f"unexpected git call in fixture-drift test: {argv}")
+        text = any(
+            kwargs.get(k) for k in ("text", "universal_newlines", "encoding", "errors")
+        )
+        return _FakeCompleted(0, os.fsdecode(out) if text else out)
     if argv[0] == "nvidia-smi":
         return _FakeCompleted(0, "NVIDIA A40, 46068, 550.90.07\n")
     if argv[0] == "nvcc":

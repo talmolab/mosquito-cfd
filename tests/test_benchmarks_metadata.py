@@ -116,16 +116,38 @@ def _completed(stdout="", returncode=0):
     )
 
 
+def _text_mode(kwargs):
+    """Whether ``subprocess.run`` would return ``str`` for these kwargs."""
+    return any(
+        kwargs.get(key) for key in ("text", "universal_newlines", "encoding", "errors")
+    )
+
+
+def _git_subcommand(argv):
+    """``argv[1:]`` without a leading ``--no-optional-locks`` (design D7)."""
+    args = list(argv[1:])
+    if args[:1] == ["--no-optional-locks"]:
+        args = args[1:]
+    return args
+
+
 def _fake_success_run(argv, **kwargs):
-    if argv[:2] == ["git", "rev-parse"]:
-        return _completed("abc123\n")
-    if argv[:2] == ["git", "symbolic-ref"]:
-        return _completed("main\n")
-    if argv[:2] == ["git", "diff"]:
-        return _completed("")
-    if argv[:2] == ["git", "remote"]:
-        return _completed("git@github.com:talmolab/mosquito-cfd.git\n")
-    raise AssertionError(f"unexpected subprocess call: {argv}")
+    """A clean repository: answers every git call ``get_git_info`` makes, in either mode."""
+    assert argv[0] == "git", f"unexpected subprocess call: {argv}"
+    args = _git_subcommand(argv)
+    if args[:2] == ["rev-parse", "--show-toplevel"]:
+        out = os.fsencode(kwargs["cwd"]) + b"\n"
+    elif args[:1] == ["rev-parse"]:
+        out = b"abc123\n"
+    elif args[:1] == ["symbolic-ref"]:
+        out = b"main\n"
+    elif args[:1] in (["diff"], ["status"], ["ls-files"]):
+        out = b""
+    elif args[:1] == ["remote"]:
+        out = b"git@github.com:talmolab/mosquito-cfd.git\n"
+    else:
+        raise AssertionError(f"unexpected subprocess call: {argv}")
+    return _completed(os.fsdecode(out) if _text_mode(kwargs) else out)
 
 
 def test_get_git_info_unaffected_when_first_attempt_succeeds(tmp_path, monkeypatch):
