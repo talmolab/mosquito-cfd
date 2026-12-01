@@ -70,7 +70,8 @@ Symbols:
 - f is the frequency;
 - Φ is the total (peak-to-peak) stroke, passed in degrees; ours is Φ = 2φ₀;
 - R is the hinge-to-tip length;
-- S is the one-wing area, and c̄ = S/R;
+- S is the one-wing area; c̄ = S/R on the mosquito, and S/SPAN (= π/4·CHORD) on the simulation
+  outline;
 - S_yy = ∫c y² dy;
 - r₂ = √(S_yy/S);
 - c_max is the maximum chord;
@@ -87,7 +88,7 @@ Symbols:
 - `compute_reynolds` takes no chord and expects the half-amplitude.
 - It is dimensionally consistent: SI on the mosquito, CHORD units on the simulation.
 - `R_MID` is not read. The simulation side uses R_TIP/2. "Definition P reproduces the corpus"
-  fails if R_MID ≠ R_TIP/2.
+  fails if R_TIP/2 differs from the manifest's `r_mid`, and the AST test fails if `R_MID` is read.
 - The mosquito's sampled chord equals c_max, to its 1/102 quantization, over about 0.47–0.63 R,
   which includes R/2. So (R/2, c_max) is a fair analogue.
 
@@ -203,7 +204,8 @@ ours passes through horizontal (#142).
   exact multiples (e.g. "η = 90°", "φ₀ = 70°", "of the order of 100").
 - **Pitch is rendered.** The `comparison` block shows peak-to-peak stroke and pitch for the
   mosquito, corpus and validation run, so the pitch-level drifts reach a block.
-- **Corpus viscosity.** The corpus uses ν\* = VALIDATED_NU_STAR, the manifest's `nu_star_fixed`.
+- **Corpus viscosity.** The corpus uses ν\* = VALIDATED_NU_STAR, the manifest's top-level `nu_star`
+  (with `reynolds_policy: "nu_star_fixed"`).
 - **No-scipy import check.** A subprocess test checks that importing `flight_scale` does not import
   scipy. It runs in CI.
 
@@ -212,11 +214,12 @@ ours passes through horizontal (#142).
 - The page is the single home.
 - §1 carries the generated four-row headline block and a link.
 - Other docs carry pointers, not numbers.
-- The proposal carries no numbers; known answers live in the spec and tests.
+- The proposal carries no derived numbers; known answers live in the spec and tests.
 
 ## D9. Matched configuration
 
-The matched configuration solves our outline for the mosquito's k and Re_L at f* = 1. Its caveat
+The matched configuration solves our outline for the mosquito's k and Re_L at
+f* = VALIDATED_F_STAR. Its caveat
 is generated from comparisons:
 - the matched Re_P against the validated Re_P and the corpus range;
 - the matched ν* against VALIDATED_NU_STAR.

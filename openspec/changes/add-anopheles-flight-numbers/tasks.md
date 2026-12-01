@@ -84,7 +84,9 @@ uv run --frozen pytest -m "not gpu"
   - malformed-entry messages name the field;
   - the primary and context rows' content and tags;
   - each planform row equals `van_veen_mosquito_wing()`;
-  - `arena_temperature` and `air_composition` are tagged `assumption`.
+  - `arena_temperature` and `air_composition` are tagged `assumption`;
+  - body mass is tagged `estimated`;
+  - the Dryad S1 wing-length row (source, locator, n, tag `take-off aerial phase`).
 - [ ] 2.4 Tests for "The S2 coefficient order is pinned", including `order="interleaved"` failing.
 - [ ] 2.5 Implement:
   - `van_veen_mosquito_wing(path=None)`, `sim_planform()` and `mean_wingbeat_s2(path=None,
@@ -99,7 +101,8 @@ uv run --frozen pytest -m "not gpu"
   point round-trips", including the generated caveat changing when VALIDATED_NU_STAR is patched.
 - [ ] 3.2 Tests for "Reversal facts" (the values; the page-literal part goes in C4).
 - [ ] 3.3 Implement `comparison(registry=None)`, `matched_point(registry=None)` and
-  `reversal_summary()`. The corpus comes from `build_kinematic_grid` with explicit
+  `reversal_summary()`. `matched_point` returns the caveat's comparisons (matched Re_P and ν\* against
+  the validated values and the corpus range); `render` turns them into text in C4. The corpus comes from `build_kinematic_grid` with explicit
   `constants.AEDES_*`. Green.
 
 ## 4. C4: generated blocks, the page and coverage
@@ -118,8 +121,8 @@ uv run --frozen pytest -m "not gpu"
   - `DRIFTS`, with keys `("SOURCED", name)` or `(module, attr)`, perturbed ×1.1 (tuples element by
     element), with exact declared block sets, including "The pitch levels reach the comparison";
   - completeness;
-  - the AST test (every UPPER_CASE name is listed or exempt; listed equals read; no UPPER_CASE
-    from-imports; no constant defaults);
+  - the AST test over both files (every UPPER_CASE name is listed or exempt; listed equals read; no
+    UPPER_CASE from-imports; no constant defaults);
   - a subprocess test that importing `flight_scale` loads no scipy.
 - [ ] 4.3 Implement `MODULE_INPUTS`, plus `tests/_flight_scale_blocks.py` (`render(name,
   registry=None)`, `check(paths)`, `rewrite(paths)`, `__main__`, UTF-8 with LF).
@@ -179,6 +182,8 @@ uv run --frozen pytest -m "not gpu"
     - `project.md`: "Aedes".
   - The `R_GYRATION` tip-pinning offset (about 2.6% in F_ref).
   - The matched configuration as a #204 candidate.
+  - A comment on #201 linking the page. (#142 already has the Option 3 note.) The user approves
+    before posting.
 - [ ] 6.2 Run the CI-equivalent checks:
   - `uv run --frozen pytest -v -m "not gpu"`;
   - `ruff check` and `ruff format --check` on the CI paths;

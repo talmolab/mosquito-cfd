@@ -15,10 +15,12 @@ non-empty note. Construction SHALL fail otherwise.
 
 The registry SHALL contain:
 - the primary kinematics from Muijres supplement Table S3, n = 29: f = 579 ± 38 Hz,
-  A_stroke = 42 ± 5° and A_pitch = 121 ± 10°;
+  A_stroke = 42 ± 5° and A_pitch = 121 ± 10°, each tagged `take-off aerial phase`;
+- body mass m_unfed = 1.23 ± 0.08 mg (n = 31, p. 3758), tagged `estimated`;
 - the Dryad S1 measured unfed wing length (mean, s.d., n sequences), tagged
   `take-off aerial phase`;
-- context rows: f_steady = 577 ± 41 Hz (n = 264, p. 3759) and van Veen's 600 Hz (p. A3-9);
+- context rows: f_steady = 577 ± 41 Hz (n = 264, p. 3759), tagged `steady free flight`, and van
+  Veen's 600 Hz (p. A3-9), tagged `hovering`;
 - `arena_temperature`, 28.5 °C (p. 3753), tagged `assumption` because flight air is taken to be
   arena air;
 - a valueless `air_composition` row (dry air at 1 atm), tagged `assumption`;
@@ -35,7 +37,9 @@ render the registry in its generated `inputs` block.
 - **THEN**:
   - the frequency row contains "579 ± 38 Hz", "n = 29" and "Table S3";
   - the stroke row contains "42 ± 5°" and "peak-to-peak";
-  - the context rows contain "577 ± 41 Hz", "n = 264", "p. 3759", "600 Hz" and "p. A3-9"
+  - the pitch row contains "121 ± 10°" and "peak-to-peak";
+  - the context rows contain "577 ± 41 Hz", "n = 264", "p. 3759", "600 Hz" and "p. A3-9";
+  - each row's tag is the one listed in the requirement
 
 #### Scenario: A malformed entry is rejected
 
@@ -296,7 +300,7 @@ fixture-path constants, the source and tag allowlists, and block names and marke
 SHALL hold them in an explicit exemption set. Numerical-method parameters (the S2 sample count, the
 20 °C and 30 °C comparison temperatures) SHALL be literals at the call site, not module constants.
 A tuple SHALL be perturbed element by element. The corpus SHALL use ν\* = `constants.VALIDATED_NU_STAR`,
-the manifest's `nu_star_fixed`.
+the manifest's top-level `nu_star` (with `reynolds_policy: "nu_star_fixed"`).
 
 `DRIFTS` keys SHALL be `("SOURCED", name)` for every registry entry with a value, or
 `(module, attribute)` for every `MODULE_INPUTS` entry, and SHALL cover exactly those. Each drift
@@ -307,8 +311,9 @@ SHALL:
 3. make `check` raise an `AssertionError` whose named blocks equal the drift's declared set exactly.
 
 An AST test SHALL require that:
-- every UPPER_CASE name read off `constants` or `sweep`, or defined in `flight_scale`, is either
-  listed in `MODULE_INPUTS` or in the exemption set, and every listed entry is read;
+- every UPPER_CASE name read off `constants` or `sweep` in `flight_scale` or
+  `tests/_flight_scale_blocks.py`, or defined in either, is listed in `MODULE_INPUTS` or in the
+  exemption set, and every listed entry is read;
 - no UPPER_CASE name is imported from `constants` or `sweep`;
 - no function uses a module constant as a default argument value.
 

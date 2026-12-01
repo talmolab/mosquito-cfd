@@ -21,19 +21,21 @@ from the mosquito's, including the unrealistic stroke reversal (#142).
   stated definitions and the comparison. It holds:
   - a sourced-inputs table. Every *A. coluzzii* value has its source, page or file locator, and a
     flight-state tag. A value that no source prints reads "unknown" with the reason; no value is
-    borrowed from another species;
+    borrowed from another species. The tag is a flight state, or `CFD model`, `estimated` or
+    `assumption`;
   - the two definitions (design D1), stated before any comparison and evaluated by the same
     functions on both sides;
   - a comparison table, a matched-configuration row and its validity caveat;
   - a stroke-reversal section that quantifies how our reversal differs from the measured mean
     wingbeat (Dryad database S2), with the conditional parts marked;
-  - caveats.
+  - a `notes` block of planform cross-checks, and caveats.
 - **Derived numbers are generated, not hand-typed.** Every derived number sits in a generated block
   rendered from a new module, following the `tests/_bench_readme.py` pattern. A test requires each
   committed block to equal its rendering, and drift tests prove that every input reaches the
   blocks.
 - **New module `src/mosquito_cfd/flight_scale.py`.** It holds pure functions (air viscosity,
-  stroke speed, Re under both definitions, reduced frequency, both planforms, the S2 wingbeat), the
+  stroke speed, Re under both definitions, reduced frequency, both planforms, the S2 wingbeat, and
+  the computed `comparison`, `matched_point` and `reversal_summary`), the
   `SOURCED` registry, and `MODULE_INPUTS`. It reads its constants at call time.
 - **New committed fixture: Muijres's Dryad database S2.** It is 1.3 KB, CC0, with its sha256
   pinned. Database S1 (38 MB) is not committed. Its wing-length summary is transcribed into
@@ -70,13 +72,17 @@ from the mosquito's, including the unrealistic stroke reversal (#142).
   - `src/mosquito_cfd/force_surrogate/constants.py` (comment only);
   - `src/mosquito_cfd/geometry/parametric_planform.py` (docstring only).
 - **Read-only dependencies:**
-  - `force_surrogate.sweep.compute_reynolds` and `force_surrogate.constants`;
+  - `force_surrogate.sweep.compute_reynolds` and `build_kinematic_grid`, and
+    `force_surrogate.constants`;
+  - `tests/_spec_claims.py` (`number_tokens`, `format_like`);
+  - `tests/fixtures/van_veen_2022/README.md` (sha256 table, test oracle);
   - the committed `tests/fixtures/van_veen_2022/wing_geometry_DB.mat`;
   - `examples/prelim_sweep/sweep_manifest.json` (test oracle).
 - **Tests that must keep passing:** `tests/test_t4_stale_claims.py`, whose anchors are on
   future-work.
 - **Nothing breaking.** No solver, Docker, CI, dependency, corpus, deck or run-metadata change.
-- **Out of scope**, as follow-up issues (task 6.1):
+- **Out of scope** (new follow-up issues are drafted in task 6.1; #201 and #142 are existing
+  issues):
   - stale real-mosquito claims elsewhere:
     - `openspec/specs/arbitrary-geometry/spec.md` ("600 Hz exactly"; "Re 100–300");
     - `openspec/specs/force-surrogate/spec.md` ("Aedes-anchored");
