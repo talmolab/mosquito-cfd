@@ -150,8 +150,46 @@ def test_one_call_path():
 def test_matched_block_carries_its_caveat():
     block = fb.render("matched")
     assert "Grid resolution" in block and "not been checked" in block
-    assert "below the validated" in block
+    mp = fs.matched_point()
+    assert f"{mp['nu_factor']:.2f}× lower than the validated" in block
+    assert "matches the mosquito's k and Re_L only" in block
+    assert "outside the corpus range" in block
     assert "#204" in block
+
+
+def test_matched_caveat_renders_the_other_branches(monkeypatch):
+    mp = dict(fs.matched_point())
+    mp.update(
+        nu_vs_validated="higher",
+        nu_factor=1.5,
+        re_p_vs_validated="below",
+        re_p_outside_corpus=False,
+    )
+    monkeypatch.setattr(fs, "matched_point", lambda registry=None: mp)
+    block = fb.render("matched")
+    assert "1.50× higher than the validated" in block
+    assert "below the validated run's" in block
+    assert "inside the corpus range" in block
+
+
+def test_comparison_states_the_re_ratios():
+    block = fb.render("comparison")
+    cmp_ = fs.comparison()
+    for label, key in (
+        ("Mosquito Re_L ÷ simulation Re_L", "re_l_ratio"),
+        ("Mosquito Re_P ÷ simulation Re_P", "re_p_ratio"),
+    ):
+        row = _row(block, label)
+        assert fb._ratio(cmp_["validation"][key]) in row
+        for v in cmp_["corpus"][key]:
+            assert fb._ratio(v) in row
+
+
+def test_page_states_the_re_direction_and_quotes_the_speed():
+    prose = fb.strip_blocks(fb.PAGE.read_text(encoding="utf-8"))
+    assert "higher than every corpus configuration and the validation run" in prose
+    assert "slow forward flight speed" not in prose
+    assert "0.23 m s⁻¹" in prose
 
 
 def test_reversal_block_marks_conditional_statements():
@@ -316,7 +354,7 @@ SOURCED_DRIFTS: dict[str, set[str]] = {
     "wing_length_R": {"inputs", *_P, "notes"},
     "wing_area_S": {"inputs", *_P},
     "S_yy": {"inputs", *_P, "notes"},
-    "c_max": {"inputs", "comparison", "headline"},
+    "c_max": {"inputs", *_P},  # the matched caveat quotes the mosquito Re_P
 }
 
 # A tuple constant maps to one block set per element (spec: "A tuple SHALL be perturbed

@@ -268,12 +268,15 @@ def _comparison(registry) -> str:
             _span(cor["re_p"], _re),
             _re(val["re_p"]),
         ],
-        [
-            "Mosquito k ÷ simulation k",
-            "—",
-            f"{_span(cor['k_ratio'], _ratio)}×",
-            f"{_ratio(val['k_ratio'])}×",
-        ],
+        *(
+            [
+                f"Mosquito {label} ÷ simulation {label}",
+                "—",
+                f"{_span(cor[f'{key}_ratio'], _ratio)}×",
+                f"{_ratio(val[f'{key}_ratio'])}×",
+            ]
+            for label, key in (("Re_L", "re_l"), ("Re_P", "re_p"), ("k", "k"))
+        ),
     ]
     return "\n".join(_row(r) for r in rows)
 
@@ -290,12 +293,14 @@ def _matched(registry) -> str:
     )
     outside = "outside" if mp["re_p_outside_corpus"] else "inside"
     caveat = (
-        f"At f* = {_fstar(mp['f_star'])} this point's Re_P ({_re(mp['re_p'])}) is "
-        f"{mp['re_p_vs_validated']} the validated run's ({_re(mp['validated_re_p'])}) and "
-        f"{outside} the corpus range ({_span(cor['re_p'], _re)}). Its ν* is "
-        f"{mp['nu_vs_validated']} the validated {mp['validated_nu_star']:g} "
-        f"(ratio {mp['nu_ratio']:.2f}). Grid resolution there has not been checked. It is a "
-        "reference point for the #204 corpus decision, not a recommendation."
+        "This point matches the mosquito's k and Re_L only; its Re_P "
+        f"({_re(mp['re_p'])}) differs from the mosquito's ({_re(mp['mosquito_re_p'])}). "
+        f"At f* = {_fstar(mp['f_star'])} that Re_P is {mp['re_p_vs_validated']} the "
+        f"validated run's ({_re(mp['validated_re_p'])}) and {outside} the corpus range "
+        f"({_span(cor['re_p'], _re)}). Its ν* is {_ratio(mp['nu_factor'])}× "
+        f"{mp['nu_vs_validated']} than the validated {mp['validated_nu_star']:g}. Grid "
+        "resolution there has not been checked. It is a reference point for the #204 "
+        "corpus decision, not a recommendation."
     )
     return table + "\n\n" + caveat
 
@@ -439,13 +444,13 @@ def derived_values() -> list[float]:
         out.append(cmp_["mosquito"][key])
     # the mosquito lengths as rendered, in millimetres
     out.extend(1e3 * cmp_["mosquito"][key] for key in ("mean_chord", "r2"))
-    for key in ("re_l", "k", "re_p", "k_ratio"):
+    for key in ("re_l", "k", "re_p", "k_ratio", "re_l_ratio", "re_p_ratio"):
         out.extend(cmp_["corpus"][key])
         out.append(cmp_["validation"][key])
     for key in ("mean_chord", "r2", "aspect_ratio"):
         out.append(cmp_["corpus"][key])
     mp = fs.matched_point()
-    out.extend([mp["phi0_deg"], mp["nu_star"], mp["re_p"], mp["nu_ratio"]])
+    out.extend([mp["phi0_deg"], mp["nu_star"], mp["re_p"], mp["nu_factor"]])
     s2 = fs.reversal_summary()["s2"]
     out.extend(
         [

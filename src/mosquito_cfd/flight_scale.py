@@ -708,9 +708,11 @@ def comparison(registry: dict[str, SourcedValue] | None = None) -> dict[str, dic
         pitch_pp=2.0 * constants.VALIDATED_PITCH_AMP_DEG,
         midstroke_angle=constants.VALIDATED_PITCH_AMP_DEG,
     )
-    # how many times the mosquito's k is the simulation's (corpus: smallest, largest)
-    corpus["k_ratio"] = (mosquito["k"] / corpus["k"][1], mosquito["k"] / corpus["k"][0])
-    validation["k_ratio"] = mosquito["k"] / validation["k"]
+    # how many times the mosquito's value is the simulation's (corpus: smallest, largest)
+    for key in ("k", "re_l", "re_p"):
+        lo, hi = corpus[key]
+        corpus[f"{key}_ratio"] = (mosquito[key] / hi, mosquito[key] / lo)
+        validation[f"{key}_ratio"] = mosquito[key] / validation[key]
     return {"mosquito": mosquito, "corpus": corpus, "validation": validation}
 
 
@@ -725,7 +727,10 @@ def matched_point(registry: dict[str, SourcedValue] | None = None) -> dict[str, 
         registry: Sourced values; ``None`` means :data:`SOURCED`, resolved at call time.
 
     Returns:
-        ``phi0_deg``, ``nu_star``, ``re_p`` and the comparison fields.
+        ``phi0_deg``, ``nu_star``, ``re_p`` and the comparison fields: ``mosquito_re_p``
+        (the point matches ``k`` and ``Re_L``, not ``Re_P``), ``nu_vs_validated``
+        (``"lower"`` or ``"higher"``) with ``nu_factor`` (how many times, at least 1),
+        ``re_p_vs_validated`` (``"above"`` or ``"below"``) and ``re_p_outside_corpus``.
     """
     cmp_ = comparison(registry)
     mos, corpus, val = cmp_["mosquito"], cmp_["corpus"], cmp_["validation"]
@@ -736,17 +741,18 @@ def matched_point(registry: dict[str, SourcedValue] | None = None) -> dict[str, 
     nu_star = u * sim.mean_chord / mos["re_l"]
     re_p = reynolds_repo(stroke_pp, f_star, nu_star, sim.length, sim.max_chord)
     lo, hi = corpus["re_p"]
+    nu_val = constants.VALIDATED_NU_STAR
+    lower = nu_star < nu_val
     return {
         "phi0_deg": stroke_pp / 2.0,
         "f_star": f_star,
         "nu_star": nu_star,
         "re_p": re_p,
+        "mosquito_re_p": mos["re_p"],
         "validated_re_p": val["re_p"],
-        "validated_nu_star": constants.VALIDATED_NU_STAR,
-        "nu_ratio": constants.VALIDATED_NU_STAR / nu_star,
-        "nu_vs_validated": "below"
-        if nu_star < constants.VALIDATED_NU_STAR
-        else "above",
+        "validated_nu_star": nu_val,
+        "nu_vs_validated": "lower" if lower else "higher",
+        "nu_factor": nu_val / nu_star if lower else nu_star / nu_val,
         "re_p_vs_validated": "above" if re_p > val["re_p"] else "below",
         "re_p_outside_corpus": not (lo <= re_p <= hi),
     }

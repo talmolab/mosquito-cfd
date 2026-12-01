@@ -452,11 +452,47 @@ def test_matched_point_round_trips():
 
 def test_matched_caveat_comparisons(monkeypatch):
     mp = fs.matched_point()
-    assert mp["nu_vs_validated"] == "below"
+    assert mp["nu_vs_validated"] == "lower"
+    assert mp["nu_factor"] == pytest.approx(4.1452, rel=1e-4)
     assert mp["re_p_vs_validated"] == "above"
     assert mp["re_p_outside_corpus"] is True
     monkeypatch.setattr(c, "VALIDATED_NU_STAR", 0.02)
-    assert fs.matched_point()["nu_vs_validated"] == "above"
+    flipped = fs.matched_point()
+    assert flipped["nu_vs_validated"] == "higher"
+    assert flipped["nu_factor"] == pytest.approx(flipped["nu_star"] / 0.02, rel=1e-12)
+    assert flipped["nu_factor"] > 1.0
+
+
+def test_known_answers_for_ratios_and_reversal():
+    """Independent recomputation (#231 review) pinned, so a refactor cannot move them."""
+    cmp_ = fs.comparison()
+    cor, val = cmp_["corpus"], cmp_["validation"]
+    assert cor["k_ratio"] == pytest.approx((1.6408, 2.5784), rel=1e-4)
+    assert val["k_ratio"] == pytest.approx(3.2816, rel=1e-4)
+    assert cor["re_l_ratio"] == pytest.approx((1.3980, 2.9722), rel=1e-4)
+    assert val["re_l_ratio"] == pytest.approx(1.2632, rel=1e-4)
+    assert cor["re_p_ratio"] == pytest.approx((1.3108, 2.7868), rel=1e-4)
+    assert val["re_p_ratio"] == pytest.approx(1.1844, rel=1e-4)
+    mp = fs.matched_point()
+    assert mp["re_p"] == pytest.approx(126.48, rel=1e-4)
+    s2 = fs.reversal_summary()["s2"]
+    assert s2["stroke_pp"] == pytest.approx(40.00, abs=0.01)
+    assert s2["rotation_pp"] == pytest.approx(117.83, abs=0.01)
+    assert s2["deviation_pp"] == pytest.approx(9.01, abs=0.01)
+    assert s2["rotation_at_reversals"] == pytest.approx((83.22, 109.22), abs=0.01)
+    assert s2["rotation_offset_at_reversals"] == pytest.approx((-7.65, 18.35), abs=0.01)
+    assert s2["fig4c_midpoint"] == pytest.approx(0.87, abs=0.01)
+    n = fs.notes()
+    assert n["r_gyration_ratio"] == pytest.approx(1.01278, rel=1e-5)
+    assert n["measured_vs_model_length"] == pytest.approx(0.99790, rel=1e-5)
+    assert n["s_yy_vs_stored"] == pytest.approx(0.99972, rel=1e-5)
+
+
+def test_mosquito_re_is_higher_than_every_simulation_value():
+    cmp_ = fs.comparison()
+    m, cor, val = cmp_["mosquito"], cmp_["corpus"], cmp_["validation"]
+    for key in ("re_l", "re_p"):
+        assert m[key] > max(cor[key]) and m[key] > val[key]
 
 
 def test_reversal_facts():

@@ -74,7 +74,8 @@ Notes on these values:
   van Veen's value is a rounded citation of Muijres; both are shown for context.
 - **Hovering.** Muijres et al. call these "the hovering kinematics of our malaria mosquitoes"
   (p. 3761), but they were filmed during take-off. "Steady" means a wingbeat-averaged body
-  acceleration below 0.25 g (p. 3756), at a slow forward flight speed (p. 3759).
+  acceleration below 0.25 g (p. 3756). The paper estimates the steady flight speed at
+  0.23 m s⁻¹ (p. 3759), so this is slow forward flight, not true hovering.
 - **Body mass** is estimated from body dimensions with a fit calibrated on weighed females
   (p. 3753); it enters no number below.
 - **The model wing.** van Veen et al. describe the planform as "based on the wing morphology" of
@@ -133,6 +134,8 @@ humidity are not reported, so this is an assumption; the Re_L cell also shows 20
 | Re_L (Definition L) | 70.7 (74.4 at 20 °C, 70.1 at 30 °C) | 23.8–50.6 | 56.0 |
 | Reduced frequency k (Definition L) | 0.988 | 0.383–0.602 | 0.301 |
 | Re_P (Definition P) | 118.6 | 42.6–90.5 | 100.1 |
+| Mosquito Re_L ÷ simulation Re_L | — | 1.40–2.97× | 1.26× |
+| Mosquito Re_P ÷ simulation Re_P | — | 1.31–2.79× | 1.18× |
 | Mosquito k ÷ simulation k | — | 1.64–2.58× | 3.28× |
 <!-- flight-scale:comparison end -->
 
@@ -154,10 +157,12 @@ Muijres's pitch amplitude is the peak-to-peak wing rotation in a stroke-plane fr
 horizontally" (p. 3755). Table S3's "pitch amplitude" is identified with the text's "wing
 rotation amplitude" because Table S3's rows match Fig. 4I–L; the paper does not say so in words.
 
-**What it shows.** Re is of the same order on both sides under either definition. The reduced
-frequency is not: the mosquito's wing travels far fewer chords per half-stroke than ours, so its
-flow is much more unsteady than any configuration in our corpus. Matching Re alone would not make
-our runs mosquito-like; the stroke amplitude has to come down.
+**What it shows.** Re is of the same order on both sides under either definition, and the
+mosquito's is higher than every corpus configuration and the validation run under both (the ratio
+rows give by how much). The reduced frequency is not of the same order: the mosquito's wing
+travels far fewer chords per half-stroke than ours, so its flow is much more unsteady than any
+configuration in our corpus. Matching Re alone would not make our runs mosquito-like; the stroke
+amplitude has to come down.
 
 ### A matched configuration
 
@@ -168,7 +173,7 @@ The stroke and viscosity at which our outline would reproduce the mosquito's k a
 | --- | --- | --- |
 | 21.33° | 0.02774 | 126.5 |
 
-At f* = 1.0 this point's Re_P (126.5) is above the validated run's (100.1) and outside the corpus range (42.6–90.5). Its ν* is below the validated 0.115 (ratio 4.15). Grid resolution there has not been checked. It is a reference point for the #204 corpus decision, not a recommendation.
+This point matches the mosquito's k and Re_L only; its Re_P (126.5) differs from the mosquito's (118.6). At f* = 1.0 that Re_P is above the validated run's (100.1) and outside the corpus range (42.6–90.5). Its ν* is 4.15× lower than the validated 0.115. Grid resolution there has not been checked. It is a reference point for the #204 corpus decision, not a recommendation.
 <!-- flight-scale:matched end -->
 
 ## Stroke reversal
