@@ -10,7 +10,9 @@ shows where our kinematics differ from the real ones.
 `src/mosquito_cfd/flight_scale.py` by `tests/_flight_scale_blocks.py`, and a test fails if a
 table drifts from its inputs. To change a value, change its source in the module and run
 `uv run python tests/_flight_scale_blocks.py`. Do not edit the tables by hand. Other documents
-link here instead of repeating the numbers.
+link here instead of repeating the numbers. Regenerating needs a source checkout (the `.mat`
+fixtures under `tests/fixtures/` are not in the installed package) and scipy, from the `viz`
+dependency group (`uv sync --group viz`).
 
 ## Sources
 
@@ -69,7 +71,8 @@ Tags say what each value describes: a flight state (`hovering`, `steady free fli
 Notes on these values:
 
 - **Which kinematics are used.** The comparison uses Table S3's frequency and stroke, both from
-  the same 29 unfed mosquitoes. The paper's text quotes this pair for steadily flying unfed
+  the same unfed sample (Table S3's n = 29; neither the table nor the text says whether n counts
+  mosquitoes or take-offs). The paper's text quotes this pair for steadily flying unfed
   mosquitoes (p. 3758). The steady-wingbeat frequency (p. 3759) comes from a different sample, and
   van Veen's value is a rounded citation of Muijres; both are shown for context.
 - **Hovering.** Muijres et al. call these "the hovering kinematics of our malaria mosquitoes"
@@ -197,7 +200,7 @@ Fig. 4A–C.
 | Rotation at stroke maximum | 83.2° | 0.0° |
 | Rotation at stroke minimum | 109.2° | 0.0° |
 
-Rotation extremes fall at mid-stroke in both. Ours passes its rotation midpoint exactly at each reversal; the measured rotation sits -7.6° and +18.4° from its midpoint at the two reversals, so it is not symmetric about reversal. Measured deviation is non-zero; ours is zero. The deviation row is the S2 peak-to-peak, not Muijres's A_deviation (p. 3755).
+Rotation extremes fall at or near mid-stroke in both. Ours passes its rotation midpoint exactly at each reversal; the measured rotation sits -7.6° and +18.4° from its midpoint at the two reversals, so it is not symmetric about reversal. Measured deviation is non-zero; ours is zero. The deviation row is the S2 peak-to-peak, not Muijres's A_deviation (p. 3755).
 
 Muijres et al. 2017 Fig. 4C plots the stored rotation minus 90°, so the stored midpoint of 90.9° appears there as 0.9°.
 

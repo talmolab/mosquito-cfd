@@ -350,7 +350,7 @@ def _reversal() -> str:
     off = s2["rotation_offset_at_reversals"]
     perp = s2["perpendicular_offset_at_reversals"]
     text = (
-        "Rotation extremes fall at mid-stroke in both. Ours passes its rotation midpoint "
+        "Rotation extremes fall at or near mid-stroke in both. Ours passes its rotation midpoint "
         "exactly at each reversal; the measured rotation sits "
         f"{off[0]:+.1f}° and {off[1]:+.1f}° from its midpoint at the two reversals, so it is "
         "not symmetric about reversal. Measured deviation is non-zero; ours is zero. The "
@@ -499,14 +499,21 @@ def check(paths: Mapping[str, Path] | None = None) -> None:
 
 
 def rewrite(paths: Mapping[str, Path] | None = None) -> None:
-    """Rewrite every block from the current inputs (UTF-8, LF)."""
+    """Rewrite every block from the current inputs (UTF-8, LF).
+
+    Every file's markers are checked and every new text built before any file is written,
+    so a bad marker in one file leaves all of them untouched.
+    """
     files = _paths(paths)
+    new: dict[Path, str] = {}
     for where, path in files.items():
         text = path.read_text(encoding="utf-8")
         for name, home in BLOCKS.items():
             if home == where:
                 start, stop = bounds(text, name)
                 text = text[:start] + "\n" + render(name) + "\n" + text[stop:]
+        new[path] = text
+    for path, text in new.items():
         path.write_text(text, encoding="utf-8", newline="\n")
 
 

@@ -502,6 +502,7 @@ EXEMPT = {
     "BLOCKS",
     "_REPO",
     "_SI",  # display units: exact SI prefixes (m -> mm), not model inputs
+    "_LENGTH_TO_M",  # exact SI prefixes for registry length units
     "_UNIT",  # unit suffix strings
     "_LABELS",  # row labels
 }
@@ -803,3 +804,20 @@ def test_future_work_intro_names_the_page_for_section_1():
     text = fb.FUTURE_WORK.read_text(encoding="utf-8")
     intro = text[: text.index("## 1.")]
     assert "mosquito-flight-scale.md" in intro
+
+
+def test_rewrite_checks_every_file_before_writing_any(tmp_path):
+    paths = _copies(tmp_path)
+    page_before = paths["page"].read_bytes()
+    future = paths["future-work"]
+    future.write_text(
+        future.read_text(encoding="utf-8").replace(fb.end("headline"), ""),
+        encoding="utf-8",
+        newline="\n",
+    )
+    # make the page stale so a write would change it
+    stale = page_before.decode("utf-8").replace(fb.render("notes"), "stale notes")
+    paths["page"].write_text(stale, encoding="utf-8", newline="\n")
+    with pytest.raises(AssertionError, match="headline"):
+        fb.rewrite(paths)
+    assert paths["page"].read_text(encoding="utf-8") == stale

@@ -8,6 +8,7 @@ read back from the implementation.
 import dataclasses
 import json
 import math
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -542,3 +543,52 @@ def test_midstroke_angle_follows_the_pitch_constant(monkeypatch):
     assert fs.reversal_summary()["ours"]["midstroke_angle_to_plane"] == pytest.approx(
         (20.0, 20.0), abs=1e-12
     )
+
+
+@pytest.mark.parametrize("load", [fs.van_veen_mosquito_wing, fs.mean_wingbeat_s2])
+def test_missing_scipy_names_the_viz_group(monkeypatch, load):
+    monkeypatch.setitem(sys.modules, "scipy.io", None)
+    with pytest.raises(ImportError, match="uv sync --group viz"):
+        load()
+
+
+def test_missing_fixture_says_it_needs_a_source_checkout(tmp_path):
+    with pytest.raises(FileNotFoundError, match="source checkout"):
+        fs.van_veen_mosquito_wing(tmp_path / "absent.mat")
+
+
+def test_checked_bytes_returns_the_bytes_it_hashed():
+    data = fs._checked_bytes(fs.MUIJRES_S2_PATH, fs.MUIJRES_S2_SHA256)
+    assert data == fs.MUIJRES_S2_PATH.read_bytes()
+
+
+def test_notes_length_ratio_follows_the_unit_field(monkeypatch):
+    before = fs.notes()["measured_vs_model_length"]
+    e = fs.SOURCED["wing_length_measured"]
+    monkeypatch.setitem(
+        fs.SOURCED,
+        "wing_length_measured",
+        dataclasses.replace(e, value=e.value * 1e-3, sd=e.sd * 1e-3, unit="m"),
+    )
+    assert fs.notes()["measured_vs_model_length"] == pytest.approx(before, rel=1e-12)
+    monkeypatch.setitem(
+        fs.SOURCED, "wing_length_measured", dataclasses.replace(e, unit="furlong")
+    )
+    with pytest.raises(ValueError, match="furlong"):
+        fs.notes()
+
+
+@pytest.mark.parametrize(
+    ("field", "bad"),
+    [("sd", -1.0), ("sd", math.nan), ("n", 0), ("n", 2.5), ("n", True)],
+)
+def test_sourced_value_rejects_bad_sd_and_n(field, bad):
+    e = fs.SOURCED["frequency"]
+    with pytest.raises(ValueError, match=field):
+        dataclasses.replace(e, **{field: bad})
+
+
+@pytest.mark.parametrize("n", [0, 3, -5, 2.5])
+def test_mean_wingbeat_rejects_too_few_samples(n):
+    with pytest.raises(ValueError, match="n"):
+        fs.mean_wingbeat_s2(n=n)

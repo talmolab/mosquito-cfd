@@ -16,6 +16,7 @@ used as default argument values, so tests can perturb them (design D7).
 """
 
 import hashlib
+import io
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -248,14 +249,31 @@ class Planform:
         return self.length**2 / self.area
 
 
-def _checked_bytes(path: Path, sha256: str) -> Path:
+def _checked_bytes(path: Path, sha256: str) -> bytes:
+    """The file's bytes, read once, after checking them against the pinned sha256."""
     path = Path(path)
     if not path.is_file():
-        raise FileNotFoundError(f"fixture not found: {path}")
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        raise FileNotFoundError(
+            f"fixture not found: {path}. The .mat fixtures live under tests/fixtures/ and "
+            "are read from a source checkout; an installed package does not include them."
+        )
+    data = path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
     if digest != sha256:
         raise ValueError(f"sha256 mismatch for {path}: {digest} != pinned {sha256}")
-    return path
+    return data
+
+
+def _loadmat(data: bytes) -> dict:
+    """Parse ``.mat`` bytes; scipy is imported here so the module imports without it."""
+    try:
+        from scipy.io import loadmat
+    except ImportError as err:
+        raise ImportError(
+            "reading the .mat fixtures needs scipy, which is in the viz dependency group: "
+            "run `uv sync --group viz`"
+        ) from err
+    return loadmat(io.BytesIO(data), squeeze_me=True)
 
 
 def van_veen_mosquito_wing(path: Path | None = None) -> Planform:
@@ -272,13 +290,11 @@ def van_veen_mosquito_wing(path: Path | None = None) -> Planform:
         The planform in SI units.
 
     Raises:
-        FileNotFoundError: If the file is missing.
+        FileNotFoundError: If the file is missing (the fixture needs a source checkout).
         ValueError: If the file's sha256 differs from the pinned one.
+        ImportError: If scipy (the ``viz`` dependency group) is not installed.
     """
-    from scipy.io import loadmat
-
-    path = _checked_bytes(path or VAN_VEEN_DB_PATH, VAN_VEEN_DB_SHA256)
-    db = loadmat(path, squeeze_me=True)
+    db = _loadmat(_checked_bytes(path or VAN_VEEN_DB_PATH, VAN_VEEN_DB_SHA256))
     i = [str(w) for w in db["wing"]].index("mosquito")
     y = np.asarray(db["y"][i], dtype=np.float64)
     chord = np.asarray(db["c"][i], dtype=np.float64)
@@ -362,7 +378,7 @@ class SourcedValue:
     note: str = ""
 
     def __post_init__(self) -> None:
-        """Validate source, tag, value and note."""
+        """Validate source, tag, value, note, sd and n."""
         if self.source not in SOURCE_ALLOWLIST:
             raise ValueError(f"source {self.source!r} is not in the allowlist")
         if self.tag not in TAGS:
@@ -372,6 +388,14 @@ class SourcedValue:
                 raise ValueError(f"{self.name}: an unknown value needs a note")
         elif not math.isfinite(self.value):
             raise ValueError(f"{self.name}: value must be finite (got {self.value})")
+        if self.sd is not None and not (math.isfinite(self.sd) and self.sd >= 0.0):
+            raise ValueError(f"{self.name}: sd must be finite and >= 0 (got {self.sd})")
+        if self.n is not None and (
+            isinstance(self.n, bool) or not isinstance(self.n, int) or self.n < 1
+        ):
+            raise ValueError(
+                f"{self.name}: n must be a positive integer (got {self.n!r})"
+            )
 
 
 _VV_DB = (
@@ -566,13 +590,16 @@ def mean_wingbeat_s2(
         and the steady ``frequency`` [Hz].
 
     Raises:
-        FileNotFoundError: If the file is missing.
-        ValueError: If the sha256 differs from the pinned one, or ``order`` is unknown.
+        FileNotFoundError: If the file is missing (the fixture needs a source checkout).
+        ValueError: If the sha256 differs from the pinned one, ``order`` is unknown, or
+            ``n`` is not an integer of at least 4.
+        ImportError: If scipy (the ``viz`` dependency group) is not installed.
     """
-    from scipy.io import loadmat
-
-    path = _checked_bytes(path or MUIJRES_S2_PATH, MUIJRES_S2_SHA256)
-    s2 = loadmat(path, squeeze_me=True)
+    if isinstance(n, bool) or not isinstance(n, int) or n < 4:
+        raise ValueError(
+            f"n must be an integer of at least 4 samples per beat (got {n!r})"
+        )
+    s2 = _loadmat(_checked_bytes(path or MUIJRES_S2_PATH, MUIJRES_S2_SHA256))
     tau = np.arange(n) / n
     out: dict[str, object] = {"tau": tau}
     for key in ("stroke", "deviation", "rotation"):
@@ -594,6 +621,18 @@ def _value(registry: dict[str, SourcedValue], name: str) -> float:
             f"registry entry {name!r} has no value ({registry[name].note})"
         )
     return v
+
+
+# Exact SI prefixes for the registry's length units (definitions, not model inputs).
+_LENGTH_TO_M = {"m": 1.0, "mm": 1e-3}
+
+
+def _length_m(registry: dict[str, SourcedValue], name: str) -> float:
+    """A registry length in metres, converted by its ``unit`` field."""
+    unit = registry[name].unit
+    if unit not in _LENGTH_TO_M:
+        raise ValueError(f"registry entry {name!r}: unit {unit!r} is not a length unit")
+    return _value(registry, name) * _LENGTH_TO_M[unit]
 
 
 def mosquito_planform(registry: dict[str, SourcedValue] | None = None) -> Planform:
@@ -856,8 +895,8 @@ def notes(registry: dict[str, SourcedValue] | None = None) -> dict[str, float]:
     stored = van_veen_mosquito_wing().stored_s_yy
     return {
         "r_gyration_ratio": constants.R_GYRATION / sim_planform().r2,
-        "measured_vs_model_length": _value(reg, "wing_length_measured")
-        / (1e3 * _value(reg, "wing_length_R")),
+        "measured_vs_model_length": _length_m(reg, "wing_length_measured")
+        / _length_m(reg, "wing_length_R"),
         "s_yy_vs_stored": _value(reg, "S_yy") / stored,
     }
 
