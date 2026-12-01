@@ -290,3 +290,51 @@ mutations were applied, one per guard, and every one turned its named test red:
 - `matched_point()` also returns `f_star`, and the corpus entry also returns `nu_star`, so the
   renderer reads no constant directly.
 - The CHANGELOG gained a Fixed entry for the `generate_planform` docstring.
+
+## D12. Changes from the PR #231 review (2026-12-01)
+
+The review found three blocking problems and several smaller ones. Each fix is its own commit,
+test-first, with the red run recorded in the commit message.
+
+### Why the comparison lists every grid level instead of the range
+
+The spec perturbs tuple constants element by element. Rendering only the extremes left the
+middle levels unreachable, so the drift tests could not satisfy it. The comparison block now
+lists every level and the configuration count; the headline keeps the extremes. `MODULE_DRIFTS`
+maps each tuple constant to one block set per element. The `SOURCED_DRIFTS` and `MODULE_DRIFTS`
+split keeps the registry keys (`name`) apart from the module keys (`(module, attribute)`); together
+they are the spec's `DRIFTS`.
+
+### Why a mid-stroke angle row instead of comparing peak-to-peak pitch
+
+Our pitch rotates through horizontal and the mosquito's through vertical, so equal peak-to-peak
+values describe different wings. The like-for-like number is the chord's angle to the stroke
+plane at mid-stroke: α₀ for ours, and 90° − |η − 90°| at S2's stroke-midpoint crossings for the
+mosquito (conditional on η = 90° being perpendicular to the stroke plane). Changing our
+kinematics is #142, out of scope here.
+
+### Why private constants are inputs
+
+`_ABSOLUTE_ZERO_C` moves three blocks but escaped the AST guard, which ignored leading-underscore
+names. The guard now counts them, resolves import aliases, chained access and literal `getattr`,
+and checks async and class-body defaults. `_ABSOLUTE_ZERO_C` is in `MODULE_INPUTS`; the exact SI
+prefix tables `_SI` and `_LENGTH_TO_M` are exempt with their reasons.
+
+### Why the renderer only formats
+
+`derived_values()` had missed numbers the renderer computed (mm values, ratios, offsets,
+percentages). Ratios and offsets now come from `comparison()` and `reversal_summary()`; unit and
+per-cent forms are listed alongside. A test requires every decimal a block renders to be a
+derived value, an input or constant, or a number quoted in registry text.
+
+### Why the matched caveat changed wording
+
+It now says the point matches k and Re_L only and quotes the mosquito's Re_P, and states ν* as
+"N× lower" or "N× higher". `matched_point()` returns `nu_factor` and `"lower"`/`"higher"` in place
+of `nu_ratio` and `"below"`/`"above"`. `c_max` now also reaches the `matched` block.
+
+### Deferred: typed result dicts
+
+The review suggested `TypedDict`s for the result dicts. The keys are documented in each
+docstring and pinned by tests; converting the nested `comparison()` result is a larger change
+with no behaviour effect, so it is left for a follow-up.
