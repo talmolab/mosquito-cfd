@@ -237,3 +237,56 @@ not a recommendation.
 - **The stored `chord_mean` as c̄.** It is not S/R.
 - **Committing S1.**
 - **Mixing 577 Hz with Table S3's 42°.** Different sample sets.
+
+## D11. Implementation deviations (recorded at reconciliation, 2026-11-30)
+
+### Why 4 planform registry rows instead of 6?
+
+D2 listed six planform rows: `wing_length_R`, `wing_area_S`, `S_yy`, `r2`, `c_max` and
+`mean_chord`. The registry holds the four independent ones. `r2 = sqrt(S_yy/S)` and `cbar = S/R`
+are derived from them. As registry rows they would be duplicate inputs: their drift tests would
+move only `inputs`, and the table could disagree with the computation. Both are rendered in the
+`comparison` block instead.
+
+### Why the comparison reads the planform from the registry, not the fixture?
+
+`comparison()` builds the mosquito planform with `mosquito_planform(registry)` from the registry
+rows, so the registry is the single input that drift tests perturb. A test ties each planform row
+to `van_veen_mosquito_wing()` to rel 1e-12, so the registry cannot drift from the fixture
+unnoticed.
+
+### Why a `notes()` function?
+
+The `notes` block's ratios (marker `R_GYRATION` over the outline r₂, Dryad S1 length over the
+model R, profile over stored S_yy) are computed in `flight_scale.notes(registry)`. That keeps all
+numbers in the module and makes them reachable by the drift tests. The spec names the block, not
+the function.
+
+### Why two test files?
+
+Function tests are in `tests/test_flight_scale.py`. Block equality, drift coverage, the AST and
+import guards, and the docs tests are in `tests/test_flight_scale_blocks.py`, next to
+`tests/_flight_scale_blocks.py`. The proposal's Impact named one test file.
+
+### Why C4's tests were not run red before the renderer existed
+
+In C4 the tests and the renderer were written before the first run, so no red run was recorded
+for that group. Task 4.5's mutation check supplies the evidence that the guards can fail. Eight
+mutations were applied, one per guard, and every one turned its named test red:
+- a block digit edited;
+- a `DRIFTS` entry deleted;
+- a stale `MODULE_INPUTS` entry;
+- S = 110 K;
+- Φ read as a half-amplitude in Definition P;
+- Φ read as a half-amplitude in k;
+- the S2 order interleaved;
+- `R_MID` read instead of R/2.
+
+### Smaller rendering choices
+
+- The `comparison` block also shows viscosity, c̄, r₂, the aspect ratio, and the ratio of the
+  mosquito's k to ours.
+- Registry standard deviations are shown to three significant figures.
+- `matched_point()` also returns `f_star`, and the corpus entry also returns `nu_star`, so the
+  renderer reads no constant directly.
+- The CHANGELOG gained a Fixed entry for the `generate_planform` docstring.

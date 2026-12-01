@@ -62,7 +62,8 @@ from the mosquito's, including the unrealistic stroke reversal (#142).
   `force-surrogate`'s F_ref and `R_GYRATION` are read, not modified.
 - **New files:**
   - `src/mosquito_cfd/flight_scale.py`;
-  - `tests/test_flight_scale.py` and `tests/_flight_scale_blocks.py`;
+  - `tests/test_flight_scale.py`, `tests/test_flight_scale_blocks.py` and
+    `tests/_flight_scale_blocks.py` (design D11);
   - `tests/fixtures/muijres_2017/` (S2 `.mat` and a README with its sha256);
   - `docs/mosquito-flight-scale.md`.
 - **Modified files:**
