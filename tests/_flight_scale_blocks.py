@@ -151,12 +151,10 @@ def _value_cell(e: fs.SourcedValue) -> str:
     if e.value is None:
         return "unknown"
     unit, scale = _SI.get(e.unit, (None, 1.0))
-    if unit is not None:
-        return f"{e.value * scale:.5g} {unit}"
-    suffix = _UNIT[e.unit]
-    text = f"{e.value:.5g}"
+    suffix = f" {unit}" if unit is not None else _UNIT[e.unit]
+    text = f"{e.value * scale:.5g}"
     if e.sd is not None:
-        text += f" ± {e.sd:.3g}"
+        text += f" ± {e.sd * scale:.3g}"
     text += suffix
     if e.n is not None:
         text += f" (n = {e.n})"

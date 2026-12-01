@@ -18,6 +18,7 @@ used as default argument values, so tests can perturb them (design D7).
 import hashlib
 import io
 import math
+import numbers
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -351,6 +352,15 @@ TAGS = frozenset(
 )
 
 
+def _is_count(value: object, minimum: int) -> bool:
+    """An integer (Python or numpy; not bool or timedelta64) of at least ``minimum``."""
+    return (
+        isinstance(value, numbers.Integral)
+        and not isinstance(value, (bool, np.bool_, np.timedelta64))
+        and value >= minimum
+    )
+
+
 @dataclass(frozen=True)
 class SourcedValue:
     """One real *A. coluzzii* input with its provenance.
@@ -388,11 +398,15 @@ class SourcedValue:
                 raise ValueError(f"{self.name}: an unknown value needs a note")
         elif not math.isfinite(self.value):
             raise ValueError(f"{self.name}: value must be finite (got {self.value})")
-        if self.sd is not None and not (math.isfinite(self.sd) and self.sd >= 0.0):
-            raise ValueError(f"{self.name}: sd must be finite and >= 0 (got {self.sd})")
-        if self.n is not None and (
-            isinstance(self.n, bool) or not isinstance(self.n, int) or self.n < 1
+        if self.sd is not None and (
+            isinstance(self.sd, (bool, np.bool_, np.timedelta64))
+            or not isinstance(self.sd, numbers.Real)
+            or not (math.isfinite(self.sd) and self.sd >= 0.0)
         ):
+            raise ValueError(
+                f"{self.name}: sd must be finite and >= 0 (got {self.sd!r})"
+            )
+        if self.n is not None and not _is_count(self.n, minimum=1):
             raise ValueError(
                 f"{self.name}: n must be a positive integer (got {self.n!r})"
             )
@@ -595,7 +609,7 @@ def mean_wingbeat_s2(
             ``n`` is not an integer of at least 4.
         ImportError: If scipy (the ``viz`` dependency group) is not installed.
     """
-    if isinstance(n, bool) or not isinstance(n, int) or n < 4:
+    if not _is_count(n, minimum=4):
         raise ValueError(
             f"n must be an integer of at least 4 samples per beat (got {n!r})"
         )
@@ -817,10 +831,12 @@ def _rotation_at_midstroke(
     """Rotation where the periodic stroke crosses its midpoint: (downstroke, upstroke).
 
     The downstroke is the falling stroke angle, dorsal to ventral (Muijres et al. 2017,
-    p. 3755). Linear interpolation between the samples either side of each crossing.
+    p. 3755). Linear interpolation between the samples either side of each crossing. A
+    sample exactly at the midpoint counts as above it, so it yields one crossing, not two.
     """
     d = stroke - (stroke.max() + stroke.min()) / 2.0
-    i = np.flatnonzero(np.sign(d) != np.sign(np.roll(d, -1)))
+    above = d >= 0.0
+    i = np.flatnonzero(above != np.roll(above, -1))
     if i.size != 2:
         raise ValueError(f"expected 2 mid-stroke crossings per beat, found {i.size}")
     j = (i + 1) % d.size
@@ -871,12 +887,10 @@ def reversal_summary() -> dict[str, dict]:
     stroke = phi0 * np.round(np.sin(two_pi), 15)
     rotation = alpha0 * np.round(np.cos(two_pi), 15)
     ours = _reversal_stats(ours_tau, stroke, np.zeros_like(stroke), rotation)
-    # stroke = 0 (mid-stroke) at tau = 0 and 0.5 exactly
-    ours["rotation_at_midstroke"] = (float(rotation[0]), float(rotation[2]))
-    ours["midstroke_angle_to_plane"] = (
-        abs(float(rotation[0])),
-        abs(float(rotation[2])),
-    )
+    # same rule as S2; ours pitches through horizontal, so the angle to the plane is |alpha|
+    ours_eta = _rotation_at_midstroke(ours_tau, stroke, rotation)
+    ours["rotation_at_midstroke"] = ours_eta
+    ours["midstroke_angle_to_plane"] = tuple(abs(a) for a in ours_eta)
     return {"s2": s2, "ours": ours}
 
 

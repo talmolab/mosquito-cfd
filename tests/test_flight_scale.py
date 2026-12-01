@@ -580,15 +580,58 @@ def test_notes_length_ratio_follows_the_unit_field(monkeypatch):
 
 @pytest.mark.parametrize(
     ("field", "bad"),
-    [("sd", -1.0), ("sd", math.nan), ("n", 0), ("n", 2.5), ("n", True)],
+    [
+        ("sd", -1.0),
+        ("sd", math.nan),
+        ("sd", True),
+        ("sd", np.timedelta64(1)),
+        ("n", 0),
+        ("n", np.timedelta64(5)),
+        ("n", 2.5),
+        ("n", True),
+    ],
 )
 def test_sourced_value_rejects_bad_sd_and_n(field, bad):
     e = fs.SOURCED["frequency"]
-    with pytest.raises(ValueError, match=field):
+    with pytest.raises(ValueError, match=f"{field} must be"):
         dataclasses.replace(e, **{field: bad})
 
 
 @pytest.mark.parametrize("n", [0, 3, -5, 2.5])
 def test_mean_wingbeat_rejects_too_few_samples(n):
-    with pytest.raises(ValueError, match="n"):
+    with pytest.raises(ValueError, match="n must be"):
         fs.mean_wingbeat_s2(n=n)
+
+
+def test_numpy_integers_are_accepted_as_counts():
+    e = dataclasses.replace(fs.SOURCED["frequency"], n=np.int64(29))
+    assert e.n == 29
+    assert len(fs.mean_wingbeat_s2(n=np.int64(1000))["tau"]) == 1000
+
+
+def test_midstroke_crossings_are_ordered_downstroke_first():
+    """Falling stroke = downstroke, whichever crossing comes first; exact zeros allowed."""
+    tau = np.arange(8) / 8.0
+    stroke = np.round(
+        np.sin(2 * np.pi * tau), 15
+    )  # rising through 0 at tau = 0 exactly
+    rotation = 10.0 + 100.0 * tau
+    down, up = fs._rotation_at_midstroke(tau, stroke, rotation)
+    assert down == pytest.approx(60.0, abs=1e-12)  # tau = 0.5, stroke falling
+    assert up == pytest.approx(10.0, abs=1e-12)  # tau = 0, stroke rising
+
+
+@pytest.mark.parametrize("shift", [0, 6000, 10000, 15000])
+def test_midstroke_order_does_not_depend_on_where_the_beat_starts(shift):
+    wb = fs.mean_wingbeat_s2(n=20_000)
+    pair = fs._rotation_at_midstroke(
+        wb["tau"], np.roll(wb["stroke"], shift), np.roll(wb["rotation"], shift)
+    )
+    assert pair == pytest.approx((149.78, 33.53), abs=0.02)
+
+
+def test_our_midstroke_rotation_uses_the_same_rule():
+    """Ours: phi = phi0 sin, so the downstroke (falling) is at tau = 0.5, alpha = -alpha0."""
+    ours = fs.reversal_summary()["ours"]
+    a = c.VALIDATED_PITCH_AMP_DEG
+    assert ours["rotation_at_midstroke"] == pytest.approx((-a, a), abs=1e-12)

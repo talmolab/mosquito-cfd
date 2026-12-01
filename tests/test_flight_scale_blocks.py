@@ -550,11 +550,29 @@ def _scan(src: str, own: str) -> tuple[set[tuple[str, str]], set[str]]:
 
     Reads are attribute access on an input module (aliased or chained), ``getattr`` with a
     literal name, and bare reads of the file's own top-level constants (as ``(own, NAME)``).
-    A ``getattr`` on an input module with a non-literal name fails the scan.
+    A ``getattr`` on an input module with a non-literal name, ``vars()`` or ``__dict__`` on
+    one, or a star import from one fails the scan (the names read cannot be seen).
     """
     tree = ast.parse(src)
     aliases = _aliases(tree)
     reads: set[tuple[str, str]] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            last = node.module.rsplit(".", 1)[-1]
+            assert not (
+                last in _INPUT_MODULES and any(a.name == "*" for a in node.names)
+            ), f"opaque star import from {last}"
+        elif isinstance(node, ast.Attribute) and node.attr == "__dict__":
+            mod = _module_of(node.value, aliases)
+            assert mod is None, f"opaque __dict__ access on {mod}"
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "vars"
+            and node.args
+        ):
+            mod = _module_of(node.args[0], aliases)
+            assert mod is None, f"opaque vars() on {mod}"
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and _upper(node.attr):
             mod = _module_of(node.value, aliases)
@@ -591,19 +609,35 @@ def _scan(src: str, own: str) -> tuple[set[tuple[str, str]], set[str]]:
     return reads, defined
 
 
+def _completeness_violations(
+    reads: set[tuple[str, str]], defined: set[str], listed: set[tuple[str, str]]
+) -> list[str]:
+    """Every read or defined constant is listed or exempt; every listed entry is read."""
+    bad = [
+        f"unlisted input {mod}.{attr}"
+        for mod, attr in sorted(reads)
+        if (mod, attr) not in listed and attr not in EXEMPT
+    ]
+    bad += [
+        f"unlisted {name}"
+        for name in sorted(defined)
+        if ("flight_scale", name) not in listed and name not in EXEMPT
+    ]
+    bad += [
+        f"MODULE_INPUTS lists {entry} but it is never read"
+        for entry in sorted(listed)
+        if entry not in reads
+    ]
+    return bad
+
+
 def test_ast_inputs_are_listed_or_exempt_and_listed_are_read():
     reads, defined = set(), set()
     for path, own in ((_FS_SRC, "flight_scale"), (_BLOCKS_SRC, "blocks")):
         r, d = _scan(path.read_text(encoding="utf-8"), own=own)
         reads |= r
         defined |= d
-    listed = set(fs.MODULE_INPUTS)
-    for mod, attr in reads:
-        assert (mod, attr) in listed or attr in EXEMPT, f"unlisted input {mod}.{attr}"
-    for name in defined:
-        assert ("flight_scale", name) in listed or name in EXEMPT, f"unlisted {name}"
-    for entry in listed:
-        assert entry in reads, f"MODULE_INPUTS lists {entry} but it is never read"
+    assert _completeness_violations(reads, defined, set(fs.MODULE_INPUTS)) == []
 
 
 def _default_violations(src: str) -> list[str]:
@@ -871,3 +905,46 @@ def test_future_work_says_the_matched_point_matches_k_and_re_l():
     sec = _future_work_section_1()
     assert "k and Re_L" in sec
     assert "match the mosquito's k and Re," not in sec
+
+
+def test_configuration_count_follows_the_grid(monkeypatch):
+    monkeypatch.setattr(c, "AEDES_PITCH_AMP_DEG", (30.0, 60.0))
+    assert "Corpus (18 configurations)" in fb.render("comparison")
+
+
+def test_completeness_check_flags_unlisted_sweep_and_private_reads():
+    listed = {("constants", "CHORD")}
+    reads = {("constants", "CHORD"), ("sweep", "LEVELS"), ("flight_scale", "_K")}
+    bad = _completeness_violations(reads, defined={"_K"}, listed=listed)
+    assert "unlisted input sweep.LEVELS" in bad
+    assert "unlisted input flight_scale._K" in bad
+    assert "unlisted _K" in bad
+    assert _completeness_violations({("constants", "CHORD")}, set(), listed) == []
+    stale = _completeness_violations(set(), set(), listed)
+    assert stale == ["MODULE_INPUTS lists ('constants', 'CHORD') but it is never read"]
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        pytest.param(_C + "x = vars(constants)['CHORD']\n", id="vars"),
+        pytest.param(_C + "x = constants.__dict__['CHORD']\n", id="dunder-dict"),
+        pytest.param(
+            "from mosquito_cfd.force_surrogate.constants import *\n", id="star-import"
+        ),
+    ],
+)
+def test_ast_scan_rejects_opaque_access(src):
+    with pytest.raises(AssertionError, match="opaque"):
+        _scan(src, own="snippet")
+
+
+def test_inputs_row_keeps_spread_and_n_after_a_unit_change(monkeypatch):
+    e = fs.SOURCED["wing_length_measured"]
+    reg = dict(fs.SOURCED)
+    reg["wing_length_measured"] = dataclasses.replace(
+        e, value=e.value * 1e-3, sd=e.sd * 1e-3, unit="m"
+    )
+    row = _row(fb.render("inputs", reg), "Wing length, measured")
+    assert "±" in row and f"(n = {e.n})" in row
+    assert "3.0247 ± 0.13 mm" in row

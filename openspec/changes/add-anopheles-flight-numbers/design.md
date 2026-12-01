@@ -338,3 +338,22 @@ of `nu_ratio` and `"below"`/`"above"`. `c_max` now also reaches the `matched` bl
 The review suggested `TypedDict`s for the result dicts. The keys are documented in each
 docstring and pinned by tests; converting the nested `comparison()` result is a larger change
 with no behaviour effect, so it is left for a follow-up.
+
+### Re-review of the fixes (2026-12-01)
+
+A focused re-review reproduced each fix's red run and mutated each new guard. It found:
+- The page's "Re same order, k not" story contradicted the new ratio rows. Both are higher for the
+  mosquito by overlapping factors; the difference is that Re can be matched through ν* while k is
+  set by the stroke amplitude and planform.
+- η-dependent prose that was not opened by the conditional literal.
+- Two guards that could not fail: the down/upstroke order (S2's first crossing happens to be the
+  downstroke) and the completeness check's handling of `sweep` reads. Both now have self-tests,
+  and the completeness check is a function. `_rotation_at_midstroke` treats an exact-midpoint
+  sample as above the midpoint, and computes our waveform by the same rule.
+- Smaller gaps: `vars()`, `__dict__` and star imports are flagged as opaque; counts accept numpy
+  integers but not bool or `timedelta64`; an SI-unit registry row keeps its ± and n in the table.
+
+The red runs recorded in two earlier commit messages were not exact: in 38072ec the `inputs`
+case was not red against the parent code, and in b7515f5 the 14 self-tests were red only because
+the helpers they test did not exist. The real code-level red for b7515f5 was the completeness and
+drift-coverage tests on the unlisted `_ABSOLUTE_ZERO_C`.
