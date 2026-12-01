@@ -708,6 +708,9 @@ def comparison(registry: dict[str, SourcedValue] | None = None) -> dict[str, dic
         pitch_pp=2.0 * constants.VALIDATED_PITCH_AMP_DEG,
         midstroke_angle=constants.VALIDATED_PITCH_AMP_DEG,
     )
+    # how many times the mosquito's k is the simulation's (corpus: smallest, largest)
+    corpus["k_ratio"] = (mosquito["k"] / corpus["k"][1], mosquito["k"] / corpus["k"][0])
+    validation["k_ratio"] = mosquito["k"] / validation["k"]
     return {"mosquito": mosquito, "corpus": corpus, "validation": validation}
 
 
@@ -807,6 +810,13 @@ def reversal_summary() -> dict[str, dict]:
     tau = wb["tau"]
     s2 = _reversal_stats(tau, wb["stroke"], wb["deviation"], wb["rotation"])
     s2["frequency"] = wb["frequency"]
+    s2["rotation_offset_at_reversals"] = tuple(
+        a - s2["rotation_midpoint"] for a in s2["rotation_at_reversals"]
+    )
+    s2["perpendicular_offset_at_reversals"] = tuple(
+        abs(a - 90.0) for a in s2["rotation_at_reversals"]
+    )
+    s2["fig4c_midpoint"] = s2["rotation_midpoint"] - 90.0  # Fig. 4C plots eta - 90
     eta = _rotation_at_midstroke(tau, wb["stroke"], wb["rotation"])
     s2["rotation_at_midstroke"] = eta
     s2["midstroke_angle_to_plane"] = tuple(90.0 - abs(e - 90.0) for e in eta)

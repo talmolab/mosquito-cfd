@@ -105,6 +105,24 @@ def _down_up(pair) -> str:
     return f"{_d1(pair[0])} downstroke, {_d1(pair[1])} upstroke"
 
 
+def _ratio(v: float) -> str:
+    return f"{v:.2f}"
+
+
+def _mm(v_m: float) -> str:
+    """A length in metres, shown in millimetres."""
+    return f"{v_m * 1e3:.3f} mm"
+
+
+def _percent_off(ratio: float) -> float:
+    """How far a ratio is from 1, in per cent (rendered and listed in derived_values)."""
+    return 100.0 * (ratio - 1.0)
+
+
+def _pct(ratio: float, digits: int) -> str:
+    return f"{_percent_off(ratio):+.{digits}f} %"
+
+
 def _row(cells) -> str:
     return "| " + " | ".join(cells) + " |"
 
@@ -175,7 +193,6 @@ def _comparison(registry) -> str:
     m, cor, val = cmp_["mosquito"], cmp_["corpus"], cmp_["validation"]
     s2 = fs.reversal_summary()["s2"]
     nu = fs.air_kinematic_viscosity_ussa1976(m["temperature"])
-    k_ratio = (m["k"] / cor["k"][1], m["k"] / cor["k"][0])
     rows = [
         [
             "Quantity",
@@ -211,13 +228,13 @@ def _comparison(registry) -> str:
         ],
         [
             "Mean chord c̄",
-            f"{m['mean_chord'] * 1e3:.3f} mm",
+            _mm(m["mean_chord"]),
             f"{cor['mean_chord']:.3f} chord",
             f"{cor['mean_chord']:.3f} chord",
         ],
         [
             "Radius of gyration r₂",
-            f"{m['r2'] * 1e3:.3f} mm",
+            _mm(m["r2"]),
             f"{cor['r2']:.3f} chord",
             f"{cor['r2']:.3f} chord",
         ],
@@ -254,8 +271,8 @@ def _comparison(registry) -> str:
         [
             "Mosquito k ÷ simulation k",
             "—",
-            f"{_span(k_ratio, lambda v: f'{v:.2f}')}×",
-            f"{m['k'] / val['k']:.2f}×",
+            f"{_span(cor['k_ratio'], _ratio)}×",
+            f"{_ratio(val['k_ratio'])}×",
         ],
     ]
     return "\n".join(_row(r) for r in rows)
@@ -325,7 +342,8 @@ def _reversal() -> str:
             _d1(ours["rotation_at_reversals"][1]),
         ],
     ]
-    off = [a - s2["rotation_midpoint"] for a in s2["rotation_at_reversals"]]
+    off = s2["rotation_offset_at_reversals"]
+    perp = s2["perpendicular_offset_at_reversals"]
     text = (
         "Rotation extremes fall at mid-stroke in both. Ours passes its rotation midpoint "
         "exactly at each reversal; the measured rotation sits "
@@ -334,11 +352,11 @@ def _reversal() -> str:
         "deviation row is the S2 peak-to-peak, not Muijres's A_deviation (p. 3755).\n\n"
         "Muijres et al. 2017 Fig. 4C plots the stored rotation minus 90°, so the stored "
         f"midpoint of {s2['rotation_midpoint']:.1f}° appears there as "
-        f"{s2['rotation_midpoint'] - 90:.1f}°.\n\n"
+        f"{s2['fig4c_midpoint']:.1f}°.\n\n"
         "Conditional on η = 90° being perpendicular to the stroke plane (the Muijres et al. "
         "2014 convention, which the paper defers to and which was not read here), the "
-        f"measured wing is within {abs(s2['rotation_at_reversals'][0] - 90):.1f}° and "
-        f"{abs(s2['rotation_at_reversals'][1] - 90):.1f}° of perpendicular at the two "
+        f"measured wing is within {perp[0]:.1f}° and "
+        f"{perp[1]:.1f}° of perpendicular at the two "
         "reversals, while ours passes through horizontal (#142)."
     )
     return "\n".join(_row(r) for r in rows) + "\n\n" + text
@@ -349,10 +367,10 @@ def _notes(registry) -> str:
     return "\n".join(
         [
             f"- The force normalization's marker-based R_GYRATION is "
-            f"{100 * (n['r_gyration_ratio'] - 1):+.2f} % from the outline's r₂ used here.",
+            f"{_pct(n['r_gyration_ratio'], 2)} from the outline's r₂ used here.",
             f"- Dryad S1's measured unfed wing length is "
-            f"{100 * (n['measured_vs_model_length'] - 1):+.2f} % from the model wing's R.",
-            f"- The model wing's profile S_yy is {100 * (n['s_yy_vs_stored'] - 1):+.3f} % from "
+            f"{_pct(n['measured_vs_model_length'], 2)} from the model wing's R.",
+            f"- The model wing's profile S_yy is {_pct(n['s_yy_vs_stored'], 3)} from "
             "the S_yy stored in the same file.",
         ]
     )
@@ -419,7 +437,9 @@ def derived_values() -> list[float]:
         "re_p",
     ):
         out.append(cmp_["mosquito"][key])
-    for key in ("re_l", "k", "re_p"):
+    # the mosquito lengths as rendered, in millimetres
+    out.extend(1e3 * cmp_["mosquito"][key] for key in ("mean_chord", "r2"))
+    for key in ("re_l", "k", "re_p", "k_ratio"):
         out.extend(cmp_["corpus"][key])
         out.append(cmp_["validation"][key])
     for key in ("mean_chord", "r2", "aspect_ratio"):
@@ -438,8 +458,11 @@ def derived_values() -> list[float]:
     out.extend(s2["rotation_at_reversals"])
     out.extend(s2["rotation_at_midstroke"])
     out.extend(s2["midstroke_angle_to_plane"])
-    out.extend(abs(a - 90.0) for a in s2["rotation_at_reversals"])
-    out.extend(v for v in fs.notes().values())
+    out.extend(s2["rotation_offset_at_reversals"])
+    out.extend(s2["perpendicular_offset_at_reversals"])
+    out.append(s2["fig4c_midpoint"])
+    for ratio in fs.notes().values():
+        out.extend([ratio, _percent_off(ratio)])
     out.append(fs.air_kinematic_viscosity_ussa1976(cmp_["mosquito"]["temperature"]))
     return [v for v in out if math.isfinite(v)]
 

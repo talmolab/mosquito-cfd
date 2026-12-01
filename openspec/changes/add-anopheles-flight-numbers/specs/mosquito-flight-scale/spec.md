@@ -326,8 +326,12 @@ A subprocess test SHALL import `mosquito_cfd.flight_scale` and assert that scipy
 
 Outside the generated blocks, the page and future-work §1 SHALL contain no number token `t`
 (`_spec_claims.number_tokens`) that has a decimal point or exponent and satisfies
-`format_like(abs(v), t) == t` for any derived value `v`. Derived values are the floats returned by
-`comparison()`, `matched_point()`, the S2 side of `reversal_summary()`, and the `notes` ratios.
+`format_like(abs(v), t) == t` for any derived value `v`, with exponents compared without leading
+zeros (`1.6e-05` equals `1.6e-5`). Derived values are the floats returned by `comparison()`,
+`matched_point()`, the S2 side of `reversal_summary()` and `notes()`, plus each in the form the
+blocks render it (millimetres, per cent). A test SHALL require every decimal a block renders to be
+a derived value, a sourced input or module constant (or an exact multiple shown), or a number
+quoted verbatim in registry text.
 Sourced inputs, module constants and exact multiples of them (our 2φ₀, 2α₀ and rotation midpoint)
 are not derived values.
 

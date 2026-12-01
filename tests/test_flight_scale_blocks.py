@@ -208,17 +208,19 @@ def test_page_states_definitions_before_comparison():
 # ---------------------------------------------------------------------------
 
 
+def _norm_exp(lit: str) -> str:
+    """Exponent spelled one way: ``1.6e-05`` and ``1.6e-5`` compare equal."""
+    return re.sub(r"[eE]([+-]?)0*(\d)", r"e\1\2", lit).replace("e+", "e")
+
+
 def _prose_violations(text: str) -> list[str]:
     values = fb.derived_values()
     bad = []
     for token in number_tokens(fb.strip_blocks(text)):
         if "." not in token and "e" not in token.lower():
             continue
-        lit = token.replace(",", "")
-        for v in values:
-            if format_like(abs(v), lit) == lit:
-                bad.append(token)
-                break
+        if _token_known(token.replace(",", ""), values):
+            bad.append(token)
     return bad
 
 
@@ -229,6 +231,70 @@ def test_page_prose_has_no_derived_number():
 def test_prose_guard_catches_a_derived_number():
     m = fs.comparison()["mosquito"]
     assert _prose_violations(f"The mosquito Re_L is {m['re_l']:.1f}.") != []
+
+
+def _input_values() -> list[float]:
+    """Sourced inputs (as displayed) and module constants, with the exact multiples shown."""
+    out: list[float] = []
+    for e in fs.SOURCED.values():
+        if e.value is None:
+            continue
+        scale = fb._SI.get(e.unit, (None, 1.0))[1]
+        out.append(e.value * scale)
+        if e.sd is not None:
+            out.append(e.sd * scale)
+    for mod, attr in fs.MODULE_INPUTS:
+        value = getattr(_MODULES[mod], attr)
+        for v in value if isinstance(value, tuple) else (value,):
+            out.extend([v, 2.0 * v])
+    return out
+
+
+def _token_known(lit: str, values: list[float]) -> bool:
+    lit = _norm_exp(lit)
+    return any(_norm_exp(format_like(abs(v), lit)) == lit for v in values)
+
+
+@pytest.mark.parametrize("name", sorted(fb.BLOCKS))
+def test_every_rendered_decimal_is_derived_or_an_input(name):
+    """derived_values() must cover every number the renderer computes itself."""
+    values = fb.derived_values() + _input_values()
+    # numbers quoted verbatim from a source inside registry text (e.g. "below 0.25 g")
+    quoted = set(
+        number_tokens(
+            " ".join(f"{e.source} {e.locator} {e.note}" for e in fs.SOURCED.values())
+        )
+    )
+    unknown = [
+        tok
+        for tok in number_tokens(fb.render(name))
+        if ("." in tok or "e" in tok.lower())
+        and tok not in quoted
+        and not _token_known(tok.replace(",", ""), values)
+    ]
+    assert unknown == [], f"block {name!r} renders numbers outside derived_values()"
+
+
+def _renderer_computed() -> list[str]:
+    cmp_ = fs.comparison()
+    m, cor, val = cmp_["mosquito"], cmp_["corpus"], cmp_["validation"]
+    s2 = fs.reversal_summary()["s2"]
+    n = fs.notes()
+    nu = fs.air_kinematic_viscosity_ussa1976(m["temperature"])
+    return [
+        f"The mean chord is {1e3 * m['mean_chord']:.3f} mm.",
+        f"The k ratio is {m['k'] / cor['k'][1]:.2f} to {m['k'] / val['k']:.2f}.",
+        f"The offset is {s2['rotation_at_reversals'][1] - s2['rotation_midpoint']:.1f}°.",
+        f"Fig. 4C shows {s2['rotation_midpoint'] - 90:.1f}°.",
+        f"R_GYRATION is {100 * (n['r_gyration_ratio'] - 1):.2f} % high.",
+        f"ν is {nu:.4e} m²/s.",
+        f"ν is {nu:.4e} m²/s.".replace("e-05", "e-5"),
+    ]
+
+
+@pytest.mark.parametrize("text", _renderer_computed())
+def test_prose_guard_catches_renderer_computed_numbers(text):
+    assert _prose_violations(text) != []
 
 
 # ---------------------------------------------------------------------------
