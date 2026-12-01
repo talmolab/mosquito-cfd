@@ -48,6 +48,11 @@ __pycache__/
 venv/
 # Note: .python-version is committed for reproducibility (uv best practice)
 
+# Build output (`uv build` writes dist/; setuptools-style builds write build/). Untracked
+# files count as a dirty tree in git provenance (#187), so tool output must be ignored here.
+/build/
+/dist/
+
 # Jupyter
 .ipynb_checkpoints/
 
@@ -78,6 +83,10 @@ slurm-*.out
 # Claude Code: version-control shared dev commands; keep only personal settings out
 .claude/settings.local.json
 .serena/
+# Claude Code agent worktrees (nested checkouts); untracked files make provenance dirty (#187)
+.claude/worktrees/
+# Weights & Biases run directories, written to the cwd by `train_surrogate.py --wandb online`
+wandb/
 
 # Coverage data
 .coverage

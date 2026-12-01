@@ -26,9 +26,9 @@ environment. `tests/test_git_dirty.py` imports the module as `mc` and never impo
 - [x] 0.1 Commit the approved proposal, `openspec/changes/fix-git-dirty-untracked/` only:
   `docs(openspec): propose fix-git-dirty-untracked (advances #187)`. Later review edits go in
   further `docs(openspec):` commits, before task 1.
-- [ ] 0.2 Check that the branch is `fix-git-dirty-untracked` and HEAD is that commit. Then run
+- [x] 0.2 Check that the branch is `fix-git-dirty-untracked` and HEAD is that commit. Then run
   `uv sync --frozen --group viz`.
-- [ ] 0.3 Baseline: run these and record the counts.
+- [x] 0.3 Baseline: run these and record the counts.
   - `tests/test_benchmarks_metadata.py`
   - `tests/test_metadata_capture.py`
   - `tests/test_surrogate_bench_cli.py`
@@ -37,13 +37,13 @@ environment. `tests/test_git_dirty.py` imports the module as `mc` and never impo
 
 ## 1. Fixture and `.gitignore`
 
-- [ ] 1.1 Create `tests/test_git_dirty.py`.
+- [x] 1.1 Create `tests/test_git_dirty.py`.
   - Add `_make_repo(tmp_path, monkeypatch)` and `_git(repo, *args)` (design D7). Include an
     `_isolate_env(monkeypatch, tmp_path)` helper that both `_make_repo` and the `.gitignore` test
     use.
   - Guard: `test_fixture_repo_is_clean` calls `get_git_info` on a fresh fixture, from the top level
     and from a subdirectory, and asserts `dirty is False`. It must stay green after task 3.
-- [ ] 1.2 **Test first:** `test_repo_gitignore_covers_tool_output`.
+- [x] 1.2 **Test first:** `test_repo_gitignore_covers_tool_output`.
   - Parametrized over `wandb/run-1/files/x`, `build/lib/x.py`, `dist/x.whl` and
     `.claude/worktrees/w/x`.
   - Runs `git check-ignore --no-index -v <path>` with `cwd` set to the repository root (from
@@ -52,7 +52,7 @@ environment. `tests/test_git_dirty.py` imports the module as `mc` and never impo
 
   Red (checked in review): `wandb/`, `build/` and `dist/` exit 1. `.claude/worktrees/` reports
   `.git/info/exclude`.
-- [ ] 1.3 Add the four entries, each with a one-line comment saying who writes it. Put them beside
+- [x] 1.3 Add the four entries, each with a one-line comment saying who writes it. Put them beside
   related entries, not at the end of the file, because #204 edits a different block:
   - `/build/` and `/dist/` in a new "Build output" block after "Python / uv";
   - `wandb/` and `.claude/worktrees/` under "AI assistant local state".
