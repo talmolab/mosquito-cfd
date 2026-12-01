@@ -693,6 +693,7 @@ def comparison(registry: dict[str, SourcedValue] | None = None) -> dict[str, dic
         mean_chord=sim.mean_chord,
         r2=sim.r2,
         aspect_ratio=sim.length**2 / sim.area,
+        nu_star=nu_star,
     )
     stroke_val = 2.0 * constants.VALIDATED_PHI_AMP_DEG
     validation = sim_row(stroke_val, constants.VALIDATED_F_STAR)
@@ -728,6 +729,7 @@ def matched_point(registry: dict[str, SourcedValue] | None = None) -> dict[str, 
     lo, hi = corpus["re_p"]
     return {
         "phi0_deg": stroke_pp / 2.0,
+        "f_star": f_star,
         "nu_star": nu_star,
         "re_p": re_p,
         "validated_re_p": val["re_p"],
@@ -777,3 +779,46 @@ def reversal_summary() -> dict[str, dict]:
     rotation = alpha0 * np.round(np.cos(two_pi), 15)
     ours = _reversal_stats(ours_tau, stroke, np.zeros_like(stroke), rotation)
     return {"s2": s2, "ours": ours}
+
+
+def notes(registry: dict[str, SourcedValue] | None = None) -> dict[str, float]:
+    """Planform cross-checks rendered in the page's notes block (ratios, not percentages).
+
+    Args:
+        registry: Sourced values; ``None`` means :data:`SOURCED`, resolved at call time.
+
+    Returns:
+        ``r_gyration_ratio`` (marker-based R_GYRATION over the outline r2),
+        ``measured_vs_model_length`` (Dryad S1 unfed wing length over the model R) and
+        ``s_yy_vs_stored`` (profile S_yy over the file's stored S_yy).
+    """
+    reg = SOURCED if registry is None else registry
+    stored = van_veen_mosquito_wing().stored_s_yy
+    return {
+        "r_gyration_ratio": constants.R_GYRATION / sim_planform().r2,
+        "measured_vs_model_length": _value(reg, "wing_length_measured")
+        / (1e3 * _value(reg, "wing_length_R")),
+        "s_yy_vs_stored": _value(reg, "S_yy") / stored,
+    }
+
+
+# Every numeric constant the module and the block renderer read (design D7). Drift tests
+# perturb each one; an AST test keeps this list complete and free of stale entries.
+MODULE_INPUTS = (
+    ("constants", "CHORD"),
+    ("constants", "SPAN"),
+    ("constants", "R_TIP"),
+    ("constants", "R_GYRATION"),
+    ("constants", "VALIDATED_NU_STAR"),
+    ("constants", "VALIDATED_F_STAR"),
+    ("constants", "VALIDATED_PHI_AMP_DEG"),
+    ("constants", "VALIDATED_PITCH_AMP_DEG"),
+    ("constants", "AEDES_STROKE_AMP_DEG"),
+    ("constants", "AEDES_FREQUENCY_FSTAR"),
+    ("constants", "AEDES_PITCH_AMP_DEG"),
+    ("flight_scale", "USSA_BETA"),
+    ("flight_scale", "USSA_SUTHERLAND_S_K"),
+    ("flight_scale", "USSA_R_STAR"),
+    ("flight_scale", "USSA_P0_PA"),
+    ("flight_scale", "USSA_M0"),
+)
