@@ -13,7 +13,9 @@ and keep the question. The issue links carry the status; this page doesn't dupli
 The CFD numbers quoted here are copies. Their source of truth is
 [`examples/flapping_wing/RESULTS.md`](../examples/flapping_wing/RESULTS.md) (sections "T4
 per-component decomposition" and "Grid convergence (T3c)"), where tests recompute them. If they
-change there, update them here.
+change there, update them here. The real-mosquito numbers in §1 are different: they are generated
+from the module behind [`mosquito-flight-scale.md`](mosquito-flight-scale.md) and a test keeps them
+current.
 
 **Terms.** "Wing frame" means the frame attached to the wing (chord, span, normal axes), not the
 insect's body. "Lab frame" means the fixed simulation axes. `CF_chord` and `CF_normal` are
@@ -37,28 +39,23 @@ wing-frame components only at the rest pose ([#203](https://github.com/talmolab/
 wingbeat, a chord and our Reynolds number correspond to in a real mosquito, and where our setup
 deliberately or accidentally differs.
 
-**What we know.** Our target species is *Anopheles coluzzii*, the malaria mosquito of van Veen et
-al. 2022 ([#79](https://github.com/talmolab/mosquito-cfd/issues/79)). The only measured kinematics
-the repo cites are for male *Culex quinquefasciatus* (Bomphrey et al. 2017). The repo currently
-labels those numbers *Aedes aegypti*; that is being corrected in
-[#201](https://github.com/talmolab/mosquito-cfd/issues/201).
+**What we know.** Real *Anopheles coluzzii* values (wingbeat frequency, stroke and pitch
+amplitude, wing size, body mass) are now sourced with page numbers from Muijres et al. 2017, its
+Dryad data and van Veen et al. 2022, in [`mosquito-flight-scale.md`](mosquito-flight-scale.md).
+That page states two Reynolds-number definitions and a reduced frequency k, and evaluates each
+with the same function on the mosquito and on our runs. Our length unit `CHORD` is the ellipse's
+maximum chord, at mid-span; the mean chord is smaller. Comparing f\* with Hz needs a chosen time
+scale, so the page compares Re and k instead. The *Culex* numbers the repo used before (Bomphrey
+et al. 2017) are not *Anopheles* values
+([#201](https://github.com/talmolab/mosquito-cfd/issues/201)).
 
-| Quantity | Our simulation | Real mosquito | Source / status |
-|---|---|---|---|
-| Wingbeat frequency | f\* = 1.0 (sweep 0.85–1.15), in wingbeats per simulation time unit | ~600 Hz hovering, *A. coluzzii* (period ≈ 1.67 ms); 717 ± 59 Hz, male *Culex* (period ≈ 1.39 ms) | van Veen 2022 (from Muijres et al. 2017; page to confirm in #217); Bomphrey 2017 p.2 |
-| Wingbeat period | 1/f\* time units (1 at f\* = 1; 2000 steps of dt = 5e-4 on the coarse grid) | see above | Comparing f\* with Hz needs a chosen time scale. The meaningful comparison is reduced frequency and Re (below), not f\* = 1 ≈ some Hz. |
-| Stroke amplitude | **half-amplitude** φ₀ in φ = φ₀ sin ωt: 70° in the validation run (140° total sweep); 35/45/55° in the corpus sweep (70/90/110° total) | 39 ± 4° **total** sweep between stroke reversals, male *Culex* | Bomphrey 2017 p.2. Our sweep is about 2–3× the mosquito's, and the validation stroke about 3.6×. *Anopheles* value: to source (#217). |
-| Chord | 1.0 = the ellipse's maximum (root) chord; mean chord = π/4 ≈ 0.785 | to source | `CHORD` in `src/mosquito_cfd/force_surrogate/constants.py` |
-| Span / wing length | 3.0 chords (nominal; markers span 2.95), synthetic ellipse | *Anopheles*: to source. The repo's 3.0 mm is an estimate from the APEX proposal; Bomphrey's text gives no wing length in mm | `SPAN`; [#201](https://github.com/talmolab/mosquito-cfd/issues/201); `wing.vertex` is not a real wing outline ([#79](https://github.com/talmolab/mosquito-cfd/issues/79)) |
-| Reynolds number | Re = 2π f\* φ₀ r_mid / ν\* with r_mid = 1.5 and chord 1.0: ≈ 100 at the validation point, 43–90 across the sweep (ν\* = 0.115). On the mean chord it would be ≈ 79 at the validation point. | to compute from the real numbers, with the same definition | `compute_reynolds` in `force_surrogate/sweep.py`; [`force_surrogate/roadmap.md`](force_surrogate/roadmap.md) CC-7. Literature Re usually uses the mean chord and the speed at r₂ or the tip, so state the definition before comparing. |
-| Kinematics | sinusoidal stroke and pitch; deviation amplitude 0 in every deck. Pitch is α₀ cos ωt, so the wing passes through horizontal at each reversal and the opposite edge leads on the return stroke. | measured, non-sinusoidal, insect-like rotation at reversal | [#142](https://github.com/talmolab/mosquito-cfd/issues/142) |
-
-**What would answer it.** One table of *Anopheles coluzzii* values (frequency, stroke and pitch
-amplitude with their conventions, wing length, mean chord, aspect ratio, area, second moment of
-area, body mass, and the implied Re and reduced frequency), each with source and page, from
-Muijres et al. 2017 and van Veen et al. 2022. Muijres et al. 2017 is a take-off study of blood-fed
-females, so check which values describe hovering. Unknown values stay marked unknown rather than
-borrowed from another species. That table then replaces the one above.
+**Answer.** Re is of the same order for the mosquito and for our runs, under either definition.
+The reduced frequency is not: the mosquito's is well above every corpus configuration, because
+its stroke is much shorter in chord lengths. Our stroke reversal also differs: our wing passes
+through horizontal at each reversal, while the measured mean wingbeat does not
+([#142](https://github.com/talmolab/mosquito-cfd/issues/142)). The page gives the stroke and
+viscosity at which our wing would match the mosquito's k and Re, with the caveat that this point
+lies outside what has been validated. Headline values (generated; see the page for definitions):
 
 <!-- flight-scale:headline begin (generated by tests/_flight_scale_blocks.py) -->
 |  | *A. coluzzii* | Corpus | Validation run |
@@ -68,6 +65,10 @@ borrowed from another species. That table then replaces the one above.
 | Re_L / Re_P | 70.7 / 118.6 | 23.8–50.6 / 42.6–90.5 | 56.0 / 100.1 |
 | Reduced frequency k | 0.988 | 0.383–0.602 | 0.301 |
 <!-- flight-scale:headline end -->
+
+**Still open.** Measured chord, area and second moment of a real *A. coluzzii* wing (the planform
+values are van Veen's CFD model wing), the zero reference of the measured rotation angle, and the
+air pressure and humidity of the experiments.
 
 ## 2. Where the quasi-steady model fails, and where the CFD should fail
 

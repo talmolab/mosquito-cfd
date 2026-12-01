@@ -405,3 +405,75 @@ def test_ast_no_uppercase_from_imports_or_constant_defaults(path):
 def test_import_does_not_load_scipy():
     code = "import sys, mosquito_cfd.flight_scale; assert 'scipy' not in sys.modules"
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+# ---------------------------------------------------------------------------
+# C5: pointer docs and future-work section 1
+# ---------------------------------------------------------------------------
+
+LINKING_DOCS = [
+    _REPO / "docs" / "force_surrogate" / "roadmap.md",
+    _REPO / "examples" / "prelim_sweep" / "README.md",
+    _REPO / "examples" / "prelim_sweep_fine" / "README.md",
+    _REPO / "examples" / "settling_check" / "DECISION.md",
+]
+_RELEVANT = re.compile(r"coluzzii|Anopheles|reduced frequency|Re_L", re.IGNORECASE)
+
+
+def _relevant_line_violations(text: str) -> list[str]:
+    bad = []
+    for line in text.splitlines():
+        if _RELEVANT.search(line) and _prose_violations(line):
+            bad.append(line)
+    return bad
+
+
+@pytest.mark.parametrize("path", LINKING_DOCS, ids=lambda p: p.parent.name)
+def test_linking_doc_points_to_the_page_without_restating(path):
+    """Spec "Links present, numbers absent"."""
+    text = path.read_text(encoding="utf-8")
+    assert "mosquito-flight-scale.md" in text
+    assert _relevant_line_violations(text) == []
+
+
+@pytest.mark.parametrize("path", LINKING_DOCS, ids=lambda p: p.parent.name)
+def test_linking_doc_guard_catches_a_restated_number(path):
+    m = fs.comparison()["mosquito"]
+    text = (
+        path.read_text(encoding="utf-8") + f"\n*A. coluzzii* Re_L = {m['re_l']:.1f}\n"
+    )
+    assert _relevant_line_violations(text) != []
+
+
+def test_decision_record_no_longer_says_still_to_be_sourced():
+    text = (_REPO / "examples" / "settling_check" / "DECISION.md").read_text(
+        encoding="utf-8"
+    )
+    assert "still to be sourced" not in text
+
+
+def _future_work_section_1() -> str:
+    text = fb.FUTURE_WORK.read_text(encoding="utf-8")
+    start = text.index("## 1. Real mosquito flight numbers")
+    stop = text.index("## 2.", start)
+    return text[start:stop]
+
+
+def test_future_work_section_1_is_answered():
+    """Spec "Future-work §1 is answered"."""
+    sec = _future_work_section_1()
+    assert fb.begin("headline") in sec
+    assert "mosquito-flight-scale.md" in sec
+    assert "mid-span" in sec
+    for stale in ("to source", "(root)", "page to confirm"):
+        assert stale not in sec, stale
+
+
+def test_future_work_section_1_prose_has_no_derived_number():
+    assert _prose_violations(_future_work_section_1()) == []
+
+
+def test_future_work_intro_names_the_page_for_section_1():
+    text = fb.FUTURE_WORK.read_text(encoding="utf-8")
+    intro = text[: text.index("## 1.")]
+    assert "mosquito-flight-scale.md" in intro

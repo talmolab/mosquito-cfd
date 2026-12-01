@@ -32,6 +32,8 @@ Summary: stroke amplitude φ ∈ {35, 45, 55}°, dimensionless frequency f\* ∈
 > **Note on the kinematics.** The validated demo (`examples/flapping_wing/`) uses a **70°** stroke —
 > a generic large-amplitude case, *not* the mosquito value. This sweep deliberately re-anchors on the
 > *Aedes* stroke (≈39°, Bomphrey 2017), which the {35, 45, 55}° levels bracket.
+> Real *Anopheles coluzzii* values, and how this grid's Re and reduced frequency compare with
+> them, are in [`docs/mosquito-flight-scale.md`](../../docs/mosquito-flight-scale.md).
 
 ## Reynolds policy (CC-7: ν\* held fixed)
 

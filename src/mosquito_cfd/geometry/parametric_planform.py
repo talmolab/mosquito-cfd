@@ -34,7 +34,7 @@ def generate_planform(
         Wing span in meters (along ``span_axis``).
     chord : float
         Wing chord in meters (x-direction). For elliptic, this is the
-        maximum chord at the wing root.
+        maximum chord, at mid-span (the chord tapers to zero at both ends).
     spacing : float
         Marker spacing in meters
     center : tuple
