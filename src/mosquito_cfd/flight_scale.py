@@ -15,9 +15,20 @@ Constants are read at call time from module objects (never ``from ... import``) 
 used as default argument values, so tests can perturb them (design D7).
 """
 
+import hashlib
 import math
+from dataclasses import dataclass
+from pathlib import Path
 
-from mosquito_cfd.force_surrogate import sweep
+import numpy as np
+
+from mosquito_cfd.force_surrogate import constants, sweep
+
+_FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "fixtures"
+VAN_VEEN_DB_PATH = _FIXTURES / "van_veen_2022" / "wing_geometry_DB.mat"
+VAN_VEEN_DB_SHA256 = "2625e24c99526f503a763782f7e7ed0b0773959472c47f0e70341a7c32144766"
+MUIJRES_S2_PATH = _FIXTURES / "muijres_2017" / "databaseS2_FourierSeries.mat"
+MUIJRES_S2_SHA256 = "e0e09d060ab4662ac0e122a2e5ba5f26f6d54ab10e3e35b859d5eaaabfdbbdb4"
 
 # U.S. Standard Atmosphere 1976 (NOAA-S/T 76-1562): eq (51) beta and Sutherland's S, p. 19
 # (table 2 on p. 2 misprints S as 110 K); R* and P0, p. 3; M0, p. 9.
@@ -199,3 +210,373 @@ def reynolds_repo(
         total_stroke_deg / 2.0, frequency, nu, r_mid=length / 2.0
     )
     return core * max_chord
+
+
+# ---------------------------------------------------------------------------
+# Planforms
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Planform:
+    """One wing's planform in a single unit system (SI for the mosquito, chords for ours).
+
+    Attributes:
+        length: Hinge-to-tip length ``R``.
+        area: One-wing area ``S``.
+        s_yy: Spanwise second moment of area ``S_yy = integral c y^2 dy``.
+        mean_chord: Mean chord ``cbar`` (``S/R`` for the mosquito, ``S/SPAN`` for ours).
+        max_chord: Maximum chord ``c_max``.
+        stored_s_yy: The source's own stored ``S_yy`` where one exists (else ``None``).
+    """
+
+    length: float
+    area: float
+    s_yy: float
+    mean_chord: float
+    max_chord: float
+    stored_s_yy: float | None = None
+
+    @property
+    def r2(self) -> float:
+        """Radius of gyration ``sqrt(S_yy / S)``."""
+        return math.sqrt(self.s_yy / self.area)
+
+    @property
+    def aspect_ratio(self) -> float:
+        """Aspect ratio ``R^2 / S`` of one wing."""
+        return self.length**2 / self.area
+
+
+def _checked_bytes(path: Path, sha256: str) -> Path:
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"fixture not found: {path}")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest != sha256:
+        raise ValueError(f"sha256 mismatch for {path}: {digest} != pinned {sha256}")
+    return path
+
+
+def van_veen_mosquito_wing(path: Path | None = None) -> Planform:
+    """Van Veen et al. (2022)'s CFD mosquito wing, from the committed supplementary file.
+
+    Integrates the stored chord profile with the trapezoid rule over **all** stored samples
+    (the stored ``y`` starts 22 um inboard of the hinge). The paper describes the planform as
+    "based on the wing morphology" of *A. coluzzii* (p. A3-14).
+
+    Args:
+        path: The ``wing_geometry_DB.mat`` file; defaults to the committed fixture.
+
+    Returns:
+        The planform in SI units.
+
+    Raises:
+        FileNotFoundError: If the file is missing.
+        ValueError: If the file's sha256 differs from the pinned one.
+    """
+    from scipy.io import loadmat
+
+    path = _checked_bytes(path or VAN_VEEN_DB_PATH, VAN_VEEN_DB_SHA256)
+    db = loadmat(path, squeeze_me=True)
+    i = [str(w) for w in db["wing"]].index("mosquito")
+    y = np.asarray(db["y"][i], dtype=np.float64)
+    chord = np.asarray(db["c"][i], dtype=np.float64)
+    length = float(db["span"][i])
+    area = float(np.trapezoid(chord, y))
+    return Planform(
+        length=length,
+        area=area,
+        s_yy=float(np.trapezoid(chord * y**2, y)),
+        mean_chord=area / length,
+        max_chord=float(db["chord_max"][i]),
+        stored_s_yy=float(db["Syy"][i]),
+    )
+
+
+def sim_planform() -> Planform:
+    """Our wing's nominal outline: an ellipse of length SPAN, maximum chord CHORD at mid-span.
+
+    The root is at ``R_TIP - SPAN`` (the hinge, for the committed constants). ``S_yy`` is the
+    closed form ``S * (y_c^2 + a^2/4)`` with ``a = SPAN/2`` and ``y_c = R_TIP - a``. The
+    marker-based ``R_GYRATION`` used by ``F_ref`` is not this ``r2`` (design D1).
+
+    Returns:
+        The planform in chord units.
+    """
+    a = constants.SPAN / 2.0
+    y_c = constants.R_TIP - a
+    area = math.pi / 4.0 * constants.CHORD * constants.SPAN
+    return Planform(
+        length=constants.R_TIP,
+        area=area,
+        s_yy=area * (y_c**2 + a**2 / 4.0),
+        mean_chord=area / constants.SPAN,
+        max_chord=constants.CHORD,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Sourced values
+# ---------------------------------------------------------------------------
+
+SOURCE_ALLOWLIST = frozenset(
+    {"van Veen 2022", "Muijres 2017", "Muijres 2017 supplement", "Dryad 1b312"}
+)
+TAGS = frozenset(
+    {
+        "hovering",
+        "steady free flight",
+        "take-off aerial phase",
+        "CFD model",
+        "estimated",
+        "assumption",
+    }
+)
+
+
+@dataclass(frozen=True)
+class SourcedValue:
+    """One real *A. coluzzii* input with its provenance.
+
+    Attributes:
+        name: Registry key.
+        value: The value, or ``None`` when no source prints it (``note`` then gives why).
+        unit: Unit of ``value`` and ``sd``.
+        sd: Standard deviation as printed, if any.
+        n: Sample size as printed, if any.
+        source: One of :data:`SOURCE_ALLOWLIST`.
+        locator: Page, table or file field the value was read from.
+        tag: One of :data:`TAGS` (a flight state, or CFD model, estimated or assumption).
+        note: Caveat; required when ``value`` is ``None``.
+    """
+
+    name: str
+    value: float | None
+    unit: str
+    sd: float | None
+    n: int | None
+    source: str
+    locator: str
+    tag: str
+    note: str = ""
+
+    def __post_init__(self) -> None:
+        """Validate source, tag, value and note."""
+        if self.source not in SOURCE_ALLOWLIST:
+            raise ValueError(f"source {self.source!r} is not in the allowlist")
+        if self.tag not in TAGS:
+            raise ValueError(f"tag {self.tag!r} is not an allowed tag")
+        if self.value is None:
+            if not self.note:
+                raise ValueError(f"{self.name}: an unknown value needs a note")
+        elif not math.isfinite(self.value):
+            raise ValueError(f"{self.name}: value must be finite (got {self.value})")
+
+
+_VV_DB = (
+    "supplementary wing_geometry_DB.mat, row mosquito (planform based on the wing "
+    "morphology, p. A3-14)"
+)
+
+_ENTRIES = (
+    SourcedValue(
+        "frequency",
+        579.0,
+        "Hz",
+        38.0,
+        29,
+        "Muijres 2017 supplement",
+        "Table S3 (p. 4)",
+        "take-off aerial phase",
+        "unfed; the text quotes it for steady flight (p. 3758)",
+    ),
+    SourcedValue(
+        "stroke_amplitude",
+        42.0,
+        "deg",
+        5.0,
+        29,
+        "Muijres 2017 supplement",
+        "Table S3 (p. 4)",
+        "take-off aerial phase",
+        "peak-to-peak, A_stroke = phi_max - phi_min (p. 3755)",
+    ),
+    SourcedValue(
+        "pitch_amplitude",
+        121.0,
+        "deg",
+        10.0,
+        29,
+        "Muijres 2017 supplement",
+        "Table S3 (p. 4)",
+        "take-off aerial phase",
+        "peak-to-peak; Table S3 A_pitch, identified with A_rotation = eta_max - eta_min "
+        "(p. 3755) by inference",
+    ),
+    SourcedValue(
+        "frequency_steady",
+        577.0,
+        "Hz",
+        41.0,
+        264,
+        "Muijres 2017",
+        "p. 3759",
+        "steady free flight",
+        "264 steady wingbeats (body acceleration below 0.25 g, p. 3756)",
+    ),
+    SourcedValue(
+        "frequency_van_veen",
+        600.0,
+        "Hz",
+        None,
+        None,
+        "van Veen 2022",
+        "p. A3-9",
+        "hovering",
+        "rounded citation of Muijres 2017",
+    ),
+    SourcedValue(
+        "body_mass",
+        1.23,
+        "mg",
+        0.08,
+        31,
+        "Muijres 2017",
+        "p. 3758",
+        "estimated",
+        "unfed; estimated from body dimensions (p. 3753)",
+    ),
+    SourcedValue(
+        "wing_length_measured",
+        3.024727,
+        "mm",
+        0.129582,
+        38,
+        "Dryad 1b312",
+        "database S1 AerialKinematics.wing_length, bloodfed == 0 (sha256 b3aa27aa)",
+        "take-off aerial phase",
+        "unfed; units inferred; n counts flight sequences, not animals",
+    ),
+    SourcedValue(
+        "arena_temperature",
+        28.5,
+        "degC",
+        1.08,
+        None,
+        "Muijres 2017",
+        "p. 3753",
+        "assumption",
+        "flight air taken to be arena air",
+    ),
+    SourcedValue(
+        "air_composition",
+        None,
+        "",
+        None,
+        None,
+        "Muijres 2017",
+        "p. 3753",
+        "assumption",
+        "dry air at 1 atm (USSA 1976 sea-level pressure); no pressure or humidity printed",
+    ),
+    SourcedValue(
+        "wing_length_R",
+        0.00303108125,
+        "m",
+        None,
+        None,
+        "van Veen 2022",
+        _VV_DB,
+        "CFD model",
+        "span of approximately R = 3 mm (p. A3-13)",
+    ),
+    SourcedValue(
+        "wing_area_S",
+        2.364166259765557e-06,
+        "m^2",
+        None,
+        None,
+        "van Veen 2022",
+        _VV_DB,
+        "CFD model",
+        "trapezoid over all stored samples",
+    ),
+    SourcedValue(
+        "S_yy",
+        6.766232958520051e-12,
+        "m^4",
+        None,
+        None,
+        "van Veen 2022",
+        _VV_DB,
+        "CFD model",
+        "trapezoid over all stored samples",
+    ),
+    SourcedValue(
+        "c_max",
+        0.0009296875000000001,
+        "m",
+        None,
+        None,
+        "van Veen 2022",
+        _VV_DB,
+        "CFD model",
+        "",
+    ),
+)
+
+SOURCED: dict[str, SourcedValue] = {e.name: e for e in _ENTRIES}
+
+
+# ---------------------------------------------------------------------------
+# Dryad S2 mean steady wingbeat
+# ---------------------------------------------------------------------------
+
+
+def _fourier(coeffs: np.ndarray, tau: np.ndarray, order: str) -> np.ndarray:
+    n_harm = (len(coeffs) - 1) // 2
+    if order == "blocks":
+        a, b = coeffs[1 : n_harm + 1], coeffs[n_harm + 1 :]
+    elif order == "interleaved":
+        a, b = coeffs[1::2], coeffs[2::2]
+    else:
+        raise ValueError(f"order must be blocks or interleaved (got {order!r})")
+    harm = np.arange(1, n_harm + 1)[:, None]
+    arg = 2.0 * np.pi * harm * tau[None, :]
+    return coeffs[0] + (a[:, None] * np.cos(arg) + b[:, None] * np.sin(arg)).sum(0)
+
+
+def mean_wingbeat_s2(
+    path: Path | None = None, order: str = "blocks", n: int = 20_000
+) -> dict[str, object]:
+    """Evaluate Muijres et al. (2017)'s mean steady unfed wingbeat (Dryad database S2).
+
+    Eqn 7: ``k(tau) = a0 + sum_n a_n cos(2 pi n tau) + b_n sin(2 pi n tau)`` with
+    ``tau = f t`` (pp. 3756-3757). The file's coefficient order is ``[a0, a1..aN, b1..bN]``
+    (``"blocks"``), verified against Fig. 4A-C; ``"interleaved"`` exists only to test that.
+
+    Args:
+        path: The S2 ``.mat`` file; defaults to the committed fixture.
+        order: ``"blocks"`` or ``"interleaved"``.
+        n: Samples per beat.
+
+    Returns:
+        ``tau`` and the ``stroke``, ``deviation`` and ``rotation`` series [deg] as arrays,
+        and the steady ``frequency`` [Hz].
+
+    Raises:
+        FileNotFoundError: If the file is missing.
+        ValueError: If the sha256 differs from the pinned one, or ``order`` is unknown.
+    """
+    from scipy.io import loadmat
+
+    path = _checked_bytes(path or MUIJRES_S2_PATH, MUIJRES_S2_SHA256)
+    s2 = loadmat(path, squeeze_me=True)
+    tau = np.arange(n) / n
+    out: dict[str, object] = {"tau": tau}
+    for key in ("stroke", "deviation", "rotation"):
+        coeffs = np.asarray(s2[f"{key}_steadyUnfed_fourier_coeffs"], dtype=np.float64)
+        out[key] = _fourier(coeffs, tau, order)
+    out["frequency"] = float(s2["frequency_steadyUnfed"])
+    return out

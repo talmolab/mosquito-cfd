@@ -178,3 +178,209 @@ def test_reynolds_repo_rejects_non_physical(pos, bad):
     args[pos] = bad
     with pytest.raises(ValueError):
         fs.reynolds_repo(*args)
+
+
+# ---------------------------------------------------------------------------
+# C2: planforms and fixture integrity
+# ---------------------------------------------------------------------------
+
+_VV_README = _REPO / "tests" / "fixtures" / "van_veen_2022" / "README.md"
+_S2_README = _REPO / "tests" / "fixtures" / "muijres_2017" / "README.md"
+
+
+def _readme_sha(readme: Path, filename: str) -> str:
+    for line in readme.read_text(encoding="utf-8").splitlines():
+        if line.startswith(f"| `{filename}` |"):
+            return line.split("`")[3]
+    raise AssertionError(f"{filename} not in {readme}")
+
+
+def test_sha_constants_match_fixture_readmes():
+    assert fs.VAN_VEEN_DB_SHA256 == _readme_sha(_VV_README, "wing_geometry_DB.mat")
+    assert fs.MUIJRES_S2_SHA256 == _readme_sha(
+        _S2_README, "databaseS2_FourierSeries.mat"
+    )
+
+
+def test_mosquito_wing_values_over_all_stored_samples():
+    """Spec "Mosquito wing values": trapezoid over all stored samples (y0 is 22 um inboard)."""
+    w = fs.van_veen_mosquito_wing()
+    assert w.length == pytest.approx(3.03108e-3, rel=1e-5)
+    assert w.area == pytest.approx(2.36417e-6, rel=1e-5)
+    assert w.r2 == pytest.approx(1.69174e-3, rel=1e-5)
+    assert w.mean_chord == pytest.approx(w.area / w.length, rel=1e-15)
+    assert w.max_chord == pytest.approx(0.9296875e-3, rel=1e-12)
+    assert w.s_yy == pytest.approx(w.stored_s_yy, rel=1e-3)
+
+
+def test_mosquito_wing_missing_file(tmp_path):
+    with pytest.raises(FileNotFoundError, match="nope.mat"):
+        fs.van_veen_mosquito_wing(tmp_path / "nope.mat")
+
+
+def test_mosquito_wing_altered_file(tmp_path):
+    src = _REPO / "tests" / "fixtures" / "van_veen_2022" / "wing_geometry_DB.mat"
+    data = bytearray(src.read_bytes())
+    data[-1] ^= 0xFF
+    bad = tmp_path / "wing_geometry_DB.mat"
+    bad.write_bytes(bytes(data))
+    with pytest.raises(ValueError, match="sha256"):
+        fs.van_veen_mosquito_wing(bad)
+
+
+def test_sim_planform_is_the_nominal_outline():
+    p = fs.sim_planform()
+    assert p.mean_chord == pytest.approx(math.pi / 4, rel=1e-6)
+    assert p.r2 == pytest.approx(1.677051, rel=1e-6)
+    assert p.length == c.R_TIP
+    assert p.max_chord == c.CHORD
+
+
+# ---------------------------------------------------------------------------
+# C2: registry
+# ---------------------------------------------------------------------------
+
+_GOOD = dict(
+    name="x",
+    value=1.0,
+    unit="Hz",
+    sd=None,
+    n=None,
+    source="Muijres 2017",
+    locator="p. 3758",
+    tag="steady free flight",
+    note="",
+)
+
+
+@pytest.mark.parametrize(
+    ("field", "bad"),
+    [
+        ("source", "Bomphrey 2017"),
+        ("tag", "hover"),
+        ("value", math.nan),
+        ("value", math.inf),
+    ],
+)
+def test_malformed_sourced_value_names_the_field(field, bad):
+    with pytest.raises(ValueError, match=field):
+        fs.SourcedValue(**{**_GOOD, field: bad})
+
+
+def test_unknown_value_needs_a_note():
+    with pytest.raises(ValueError, match="note"):
+        fs.SourcedValue(**{**_GOOD, "value": None, "note": ""})
+    fs.SourcedValue(**{**_GOOD, "value": None, "note": "not printed"})
+
+
+def test_registry_keys_are_names():
+    assert all(k == v.name for k, v in fs.SOURCED.items())
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "sd", "n", "source", "tag"),
+    [
+        (
+            "frequency",
+            579.0,
+            38.0,
+            29,
+            "Muijres 2017 supplement",
+            "take-off aerial phase",
+        ),
+        (
+            "stroke_amplitude",
+            42.0,
+            5.0,
+            29,
+            "Muijres 2017 supplement",
+            "take-off aerial phase",
+        ),
+        (
+            "pitch_amplitude",
+            121.0,
+            10.0,
+            29,
+            "Muijres 2017 supplement",
+            "take-off aerial phase",
+        ),
+        ("frequency_steady", 577.0, 41.0, 264, "Muijres 2017", "steady free flight"),
+        ("frequency_van_veen", 600.0, None, None, "van Veen 2022", "hovering"),
+        ("body_mass", 1.23, 0.08, 31, "Muijres 2017", "estimated"),
+        ("arena_temperature", 28.5, 1.08, None, "Muijres 2017", "assumption"),
+        (
+            "wing_length_measured",
+            3.024727,
+            0.129582,
+            38,
+            "Dryad 1b312",
+            "take-off aerial phase",
+        ),
+    ],
+)
+def test_registry_rows(name, value, sd, n, source, tag):
+    e = fs.SOURCED[name]
+    assert e.value == pytest.approx(value, rel=1e-6)
+    assert (e.sd is None) == (sd is None)
+    if sd is not None:
+        assert e.sd == pytest.approx(sd, rel=1e-5)
+    assert e.n == n
+    assert (e.source, e.tag) == (source, tag)
+    assert e.locator
+
+
+def test_air_composition_is_a_valueless_assumption():
+    e = fs.SOURCED["air_composition"]
+    assert e.value is None and e.tag == "assumption" and "1 atm" in e.note
+
+
+def test_planform_rows_equal_the_fixture():
+    w = fs.van_veen_mosquito_wing()
+    for name, attr in (
+        ("wing_length_R", "length"),
+        ("wing_area_S", "area"),
+        ("S_yy", "s_yy"),
+        ("c_max", "max_chord"),
+    ):
+        e = fs.SOURCED[name]
+        assert e.tag == "CFD model" and e.source == "van Veen 2022"
+        assert e.value == pytest.approx(getattr(w, attr), rel=1e-12)
+
+
+# ---------------------------------------------------------------------------
+# C2: Dryad S2 mean wingbeat
+# ---------------------------------------------------------------------------
+
+
+def _extreme_offsets(wb):
+    """Beat fraction from stroke max to rotation max, and from stroke min to rotation min."""
+    tau = wb["tau"]
+    d_max = (tau[np.argmax(wb["rotation"])] - tau[np.argmax(wb["stroke"])]) % 1.0
+    d_min = (tau[np.argmin(wb["rotation"])] - tau[np.argmin(wb["stroke"])]) % 1.0
+    return d_max, d_min
+
+
+def test_s2_blocks_order_matches_table_s3_and_timing():
+    wb = fs.mean_wingbeat_s2(n=20_000)
+    assert 37.0 <= np.ptp(wb["stroke"]) <= 47.0
+    assert 111.0 <= np.ptp(wb["rotation"]) <= 131.0
+    d_max, d_min = _extreme_offsets(wb)
+    assert d_max == pytest.approx(0.25, abs=0.05)
+    assert d_min == pytest.approx(0.25, abs=0.05)
+    assert wb["frequency"] == pytest.approx(576.6, abs=0.05)
+
+
+def test_s2_interleaved_order_fails_timing():
+    wb = fs.mean_wingbeat_s2(n=20_000, order="interleaved")
+    d_max, d_min = _extreme_offsets(wb)
+    assert not (abs(d_max - 0.25) <= 0.05 and abs(d_min - 0.25) <= 0.05)
+
+
+def test_s2_altered_file(tmp_path):
+    src = _REPO / "tests" / "fixtures" / "muijres_2017" / "databaseS2_FourierSeries.mat"
+    data = bytearray(src.read_bytes())
+    data[-1] ^= 0xFF
+    bad = tmp_path / "s2.mat"
+    bad.write_bytes(bytes(data))
+    with pytest.raises(ValueError, match="sha256"):
+        fs.mean_wingbeat_s2(path=bad)
