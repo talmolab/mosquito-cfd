@@ -419,8 +419,10 @@ def test_simulation_comparison_values():
     assert val["k"] == pytest.approx(0.30106, rel=1e-4)
     assert val["re_l"] == pytest.approx(55.972, rel=1e-4)
     assert val["re_p"] == pytest.approx(100.126, rel=1e-5)
-    assert corpus["stroke_pp"] == (70.0, 110.0)
-    assert corpus["pitch_pp"] == (60.0, 120.0)
+    assert corpus["stroke_pp"] == (70.0, 90.0, 110.0)
+    assert corpus["pitch_pp"] == (60.0, 90.0, 120.0)
+    assert corpus["frequency"] == (0.85, 1.0, 1.15)
+    assert corpus["n_configs"] == 27
     assert val["stroke_pp"] == 140.0 and val["pitch_pp"] == 90.0
 
 

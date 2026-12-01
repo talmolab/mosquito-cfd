@@ -641,8 +641,10 @@ def comparison(registry: dict[str, SourcedValue] | None = None) -> dict[str, dic
         registry: Sourced values; ``None`` means :data:`SOURCED`, resolved at call time.
 
     Returns:
-        ``{"mosquito": ..., "corpus": ..., "validation": ...}``; corpus entries are
-        ``(min, max)`` tuples.
+        ``{"mosquito": ..., "corpus": ..., "validation": ...}``. The corpus ``re_l``, ``k``
+        and ``re_p`` are ``(min, max)`` tuples over the grid; ``frequency``, ``stroke_pp``
+        and ``pitch_pp`` are the grid levels in ``constants.AEDES_*`` order; ``n_configs``
+        is the number of grid configurations.
     """
     reg = SOURCED if registry is None else registry
     mos = mosquito_planform(reg)
@@ -687,9 +689,10 @@ def comparison(registry: dict[str, SourcedValue] | None = None) -> dict[str, dic
     rows = [sim_row(2.0 * g["stroke_amp_deg"], g["frequency_fstar"]) for g in grid]
     corpus = {key: _span([r[key] for r in rows]) for key in ("re_l", "k", "re_p")}
     corpus.update(
-        frequency=_span(list(constants.AEDES_FREQUENCY_FSTAR)),
-        stroke_pp=_span([2.0 * s for s in constants.AEDES_STROKE_AMP_DEG]),
-        pitch_pp=_span([2.0 * p for p in constants.AEDES_PITCH_AMP_DEG]),
+        n_configs=len(grid),
+        frequency=tuple(constants.AEDES_FREQUENCY_FSTAR),
+        stroke_pp=tuple(2.0 * s for s in constants.AEDES_STROKE_AMP_DEG),
+        pitch_pp=tuple(2.0 * p for p in constants.AEDES_PITCH_AMP_DEG),
         mean_chord=sim.mean_chord,
         r2=sim.r2,
         aspect_ratio=sim.length**2 / sim.area,

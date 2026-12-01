@@ -82,9 +82,23 @@ def _d1(v: float) -> str:
     return f"{round(v, 1) + 0.0:.1f}°"
 
 
+def _fstar(v: float) -> str:
+    """Dimensionless frequency: 0.85, 1.0, 1.15."""
+    return f"{v:.1f}" if float(v).is_integer() else f"{v:g}"
+
+
 def _span(lo_hi, fmt) -> str:
     lo, hi = lo_hi
     return fmt(lo) if lo == hi else f"{fmt(lo)}–{fmt(hi)}"
+
+
+def _levels(values, fmt) -> str:
+    """Every grid level, in order (a middle level must reach the page)."""
+    return ", ".join(fmt(v) for v in values)
+
+
+def _extent(values) -> tuple[float, float]:
+    return (min(values), max(values))
 
 
 def _row(cells) -> str:
@@ -158,24 +172,29 @@ def _comparison(registry) -> str:
     nu = fs.air_kinematic_viscosity_ussa1976(m["temperature"])
     k_ratio = (m["k"] / cor["k"][1], m["k"] / cor["k"][0])
     rows = [
-        ["Quantity", "*A. coluzzii*", "Corpus (27 configurations)", "Validation run"],
+        [
+            "Quantity",
+            "*A. coluzzii*",
+            f"Corpus ({cor['n_configs']} configurations)",
+            "Validation run",
+        ],
         ["---"] * 4,
         [
             "Frequency",
             f"{m['frequency']:.0f} Hz",
-            f"f* {_span(cor['frequency'], str)}",
-            f"f* {val['frequency']}",
+            f"f* {_levels(cor['frequency'], _fstar)}",
+            f"f* {_fstar(val['frequency'])}",
         ],
         [
             "Total stroke Φ, peak-to-peak",
             _deg(m["stroke_pp"]),
-            _span(cor["stroke_pp"], _deg),
+            _levels(cor["stroke_pp"], _deg),
             _deg(val["stroke_pp"]),
         ],
         [
             "Pitch, peak-to-peak",
             _deg(m["pitch_pp"]),
-            _span(cor["pitch_pp"], _deg),
+            _levels(cor["pitch_pp"], _deg),
             _deg(val["pitch_pp"]),
         ],
         [
@@ -242,7 +261,7 @@ def _matched(registry) -> str:
     )
     outside = "outside" if mp["re_p_outside_corpus"] else "inside"
     caveat = (
-        f"At f* = {mp['f_star']:g} this point's Re_P ({_re(mp['re_p'])}) is "
+        f"At f* = {_fstar(mp['f_star'])} this point's Re_P ({_re(mp['re_p'])}) is "
         f"{mp['re_p_vs_validated']} the validated run's ({_re(mp['validated_re_p'])}) and "
         f"{outside} the corpus range ({_span(cor['re_p'], _re)}). Its ν* is "
         f"{mp['nu_vs_validated']} the validated {mp['validated_nu_star']:g} "
@@ -331,13 +350,13 @@ def _headline(registry) -> str:
         [
             "Wingbeat frequency",
             f"{m['frequency']:.0f} Hz",
-            f"f* {_span(cor['frequency'], str)}",
-            f"f* {val['frequency']}",
+            f"f* {_span(_extent(cor['frequency']), _fstar)}",
+            f"f* {_fstar(val['frequency'])}",
         ],
         [
             "Total stroke, peak-to-peak",
             _deg(m["stroke_pp"]),
-            _span(cor["stroke_pp"], _deg),
+            _span(_extent(cor["stroke_pp"]), _deg),
             _deg(val["stroke_pp"]),
         ],
         [

@@ -226,7 +226,12 @@ SOURCED_DRIFTS: dict[str, set[str]] = {
     "c_max": {"inputs", "comparison", "headline"},
 }
 
-MODULE_DRIFTS: dict[tuple[str, str], set[str]] = {
+# A tuple constant maps to one block set per element (spec: "A tuple SHALL be perturbed
+# element by element"). A middle grid level moves no range, so it reaches only the
+# comparison block's level list.
+_LEVEL = {"comparison"}
+
+MODULE_DRIFTS: dict[tuple[str, str], set[str] | tuple[set[str], ...]] = {
     ("constants", "CHORD"): _P,
     ("constants", "SPAN"): {*_P, "notes"},
     ("constants", "R_TIP"): {*_P, "notes"},
@@ -235,9 +240,9 @@ MODULE_DRIFTS: dict[tuple[str, str], set[str]] = {
     ("constants", "VALIDATED_F_STAR"): _P,
     ("constants", "VALIDATED_PHI_AMP_DEG"): {*_P, "reversal"},
     ("constants", "VALIDATED_PITCH_AMP_DEG"): {"comparison", "reversal"},
-    ("constants", "AEDES_STROKE_AMP_DEG"): _P,
-    ("constants", "AEDES_FREQUENCY_FSTAR"): _P,
-    ("constants", "AEDES_PITCH_AMP_DEG"): {"comparison"},
+    ("constants", "AEDES_STROKE_AMP_DEG"): (_P, _LEVEL, _P),
+    ("constants", "AEDES_FREQUENCY_FSTAR"): (_P, _LEVEL, _P),
+    ("constants", "AEDES_PITCH_AMP_DEG"): (_LEVEL, _LEVEL, _LEVEL),
     ("flight_scale", "USSA_BETA"): _USSA,
     ("flight_scale", "USSA_SUTHERLAND_S_K"): _USSA,
     ("flight_scale", "USSA_R_STAR"): _USSA,
@@ -248,10 +253,15 @@ MODULE_DRIFTS: dict[tuple[str, str], set[str]] = {
 _MODULES = {"constants": c, "flight_scale": fs}
 
 
-def _scaled(value):
-    if isinstance(value, tuple):
-        return tuple(1.1 * v for v in value)
-    return 1.1 * value
+def _module_cases() -> list[tuple[tuple[str, str], int | None]]:
+    """One case per scalar constant and one per element of each tuple constant."""
+    cases = []
+    for key, blocks in sorted(MODULE_DRIFTS.items()):
+        if isinstance(blocks, tuple):
+            cases.extend((key, i) for i in range(len(blocks)))
+        else:
+            cases.append((key, None))
+    return cases
 
 
 def test_drift_tables_cover_exactly_the_inputs():
@@ -259,6 +269,12 @@ def test_drift_tables_cover_exactly_the_inputs():
     with_value = {k for k, v in fs.SOURCED.items() if v.value is not None}
     assert set(SOURCED_DRIFTS) == with_value
     assert set(MODULE_DRIFTS) == set(fs.MODULE_INPUTS)
+    for (mod, attr), blocks in MODULE_DRIFTS.items():
+        value = getattr(_MODULES[mod], attr)
+        if isinstance(value, tuple):
+            assert isinstance(blocks, tuple) and len(blocks) == len(value), attr
+        else:
+            assert isinstance(blocks, set), attr
 
 
 @pytest.mark.parametrize("name", sorted(SOURCED_DRIFTS))
@@ -266,21 +282,29 @@ def test_sourced_drift(monkeypatch, name):
     assert fb.mismatched() == []
     entry = fs.SOURCED[name]
     monkeypatch.setitem(
-        fs.SOURCED, name, dataclasses.replace(entry, value=_scaled(entry.value))
+        fs.SOURCED, name, dataclasses.replace(entry, value=1.1 * entry.value)
     )
     with pytest.raises(AssertionError):
         fb.check()
     assert set(fb.mismatched()) == SOURCED_DRIFTS[name]
 
 
-@pytest.mark.parametrize("key", sorted(MODULE_DRIFTS))
-def test_module_drift(monkeypatch, key):
+@pytest.mark.parametrize(("key", "index"), _module_cases())
+def test_module_drift(monkeypatch, key, index):
     assert fb.mismatched() == []
     module = _MODULES[key[0]]
-    monkeypatch.setattr(module, key[1], _scaled(getattr(module, key[1])))
+    value = getattr(module, key[1])
+    if index is None:
+        monkeypatch.setattr(module, key[1], 1.1 * value)
+        expected = MODULE_DRIFTS[key]
+    else:
+        bumped = list(value)
+        bumped[index] *= 1.1
+        monkeypatch.setattr(module, key[1], tuple(bumped))
+        expected = MODULE_DRIFTS[key][index]
     with pytest.raises(AssertionError):
         fb.check()
-    assert set(fb.mismatched()) == MODULE_DRIFTS[key]
+    assert set(fb.mismatched()) == expected
 
 
 def test_chord_drift_names_exactly_three_blocks(monkeypatch):
@@ -293,12 +317,34 @@ def test_chord_drift_names_exactly_three_blocks(monkeypatch):
         assert name in str(err.value)
 
 
-def test_pitch_levels_reach_the_comparison(monkeypatch):
-    """Spec "The pitch levels reach the comparison"."""
-    monkeypatch.setattr(
-        c, "AEDES_PITCH_AMP_DEG", tuple(1.1 * p for p in c.AEDES_PITCH_AMP_DEG)
-    )
+@pytest.mark.parametrize("index", range(len(c.AEDES_PITCH_AMP_DEG)))
+def test_pitch_levels_reach_the_comparison(monkeypatch, index):
+    """Spec "The pitch levels reach the comparison", one element at a time."""
+    bumped = list(c.AEDES_PITCH_AMP_DEG)
+    bumped[index] *= 1.1
+    monkeypatch.setattr(c, "AEDES_PITCH_AMP_DEG", tuple(bumped))
+    with pytest.raises(AssertionError) as err:
+        fb.check()
     assert set(fb.mismatched()) == {"comparison"}
+    assert "comparison" in str(err.value)
+
+
+def test_comparison_lists_every_grid_level_and_the_configuration_count():
+    block = fb.render("comparison")
+    cor = fs.comparison()["corpus"]
+    n = len(c.AEDES_STROKE_AMP_DEG) * len(c.AEDES_FREQUENCY_FSTAR)
+    n *= len(c.AEDES_PITCH_AMP_DEG)
+    assert cor["n_configs"] == n
+    assert f"Corpus ({n} configurations)" in block
+    stroke = _row(block, "Total stroke Φ, peak-to-peak")
+    for s in c.AEDES_STROKE_AMP_DEG:
+        assert fb._deg(2 * s) in stroke
+    freq = _row(block, "Frequency")
+    for f in c.AEDES_FREQUENCY_FSTAR:
+        assert fb._fstar(f) in freq
+    pitch = _row(block, "Pitch, peak-to-peak")
+    for p in c.AEDES_PITCH_AMP_DEG:
+        assert fb._deg(2 * p) in pitch
 
 
 # ---------------------------------------------------------------------------
