@@ -275,6 +275,7 @@ MODULE_DRIFTS: dict[tuple[str, str], set[str] | tuple[set[str], ...]] = {
     ("flight_scale", "USSA_R_STAR"): _USSA,
     ("flight_scale", "USSA_P0_PA"): _USSA,
     ("flight_scale", "USSA_M0"): _USSA,
+    ("flight_scale", "_ABSOLUTE_ZERO_C"): _USSA,
 }
 
 _MODULES = {"constants": c, "flight_scale": fs}
@@ -378,42 +379,94 @@ def test_comparison_lists_every_grid_level_and_the_configuration_count():
 # Static guards
 # ---------------------------------------------------------------------------
 
+# Constants that are not numeric model inputs (spec: "an explicit exemption set"), each with
+# its reason. Private (leading-underscore) names count as constants too.
 EXEMPT = {
-    "SOURCED",
-    "MODULE_INPUTS",
-    "SOURCE_ALLOWLIST",
-    "TAGS",
-    "VAN_VEEN_DB_PATH",
+    "SOURCED",  # the registry; its entries drift through SOURCED_DRIFTS
+    "MODULE_INPUTS",  # the list this test checks
+    "SOURCE_ALLOWLIST",  # strings
+    "TAGS",  # strings
+    "VAN_VEEN_DB_PATH",  # path; guarded by its sha256
     "VAN_VEEN_DB_SHA256",
     "MUIJRES_S2_PATH",
     "MUIJRES_S2_SHA256",
-    "PAGE",
+    "_FIXTURES",  # path
+    "_VV_DB",  # locator string
+    "_ENTRIES",  # the registry rows behind SOURCED
+    "PAGE",  # paths and block names
     "FUTURE_WORK",
     "BLOCKS",
+    "_REPO",
+    "_SI",  # display units: exact SI prefixes (m -> mm), not model inputs
+    "_UNIT",  # unit suffix strings
+    "_LABELS",  # row labels
 }
 
-_MODULE_ALIASES = {"constants": "constants", "c": "constants", "sweep": "sweep"}
+# Modules whose UPPER_CASE attributes are inputs, by the last part of their import path.
+_INPUT_MODULES = {"constants", "sweep", "flight_scale"}
 
 
 def _upper(name: str) -> bool:
-    return name.isupper() and not name.startswith("_")
+    """UPPER_CASE, with or without leading underscores (``_ABSOLUTE_ZERO_C`` counts)."""
+    core = name.lstrip("_")
+    return bool(core) and core.isupper()
 
 
-def _names_used(path: Path) -> tuple[set[tuple[str, str]], set[str]]:
-    """(module, ATTR) read off constants/sweep/fs, and UPPER_CASE names defined at top level."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+def _aliases(tree: ast.AST) -> dict[str, str]:
+    """Local name -> input module, from every import in the file."""
+    out: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                last = a.name.rsplit(".", 1)[-1]
+                if last in _INPUT_MODULES and a.asname:
+                    out[a.asname] = last
+        elif isinstance(node, ast.ImportFrom):
+            for a in node.names:
+                if a.name in _INPUT_MODULES:
+                    out[a.asname or a.name] = a.name
+    return out
+
+
+def _module_of(node: ast.AST, aliases: dict[str, str]) -> str | None:
+    """The input module an expression names: an alias, or a chained ``x.constants``."""
+    if isinstance(node, ast.Name):
+        return aliases.get(node.id)
+    if isinstance(node, ast.Attribute) and node.attr in _INPUT_MODULES:
+        return node.attr
+    return None
+
+
+def _scan(src: str, own: str) -> tuple[set[tuple[str, str]], set[str]]:
+    """(module, ATTR) constants read, and UPPER_CASE names defined at top level.
+
+    Reads are attribute access on an input module (aliased or chained), ``getattr`` with a
+    literal name, and bare reads of the file's own top-level constants (as ``(own, NAME)``).
+    A ``getattr`` on an input module with a non-literal name fails the scan.
+    """
+    tree = ast.parse(src)
+    aliases = _aliases(tree)
     reads: set[tuple[str, str]] = set()
     for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and _upper(node.attr)
+        if isinstance(node, ast.Attribute) and _upper(node.attr):
+            mod = _module_of(node.value, aliases)
+            if mod is not None:
+                reads.add((mod, node.attr))
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and node.args
         ):
-            mod = node.value.id
-            if mod in _MODULE_ALIASES:
-                reads.add((_MODULE_ALIASES[mod], node.attr))
-            elif mod in {"fs", "flight_scale"}:
-                reads.add(("flight_scale", node.attr))
+            mod = _module_of(node.args[0], aliases)
+            if mod is None:
+                continue
+            name = node.args[1] if len(node.args) > 1 else None
+            assert isinstance(name, ast.Constant) and isinstance(name.value, str), (
+                f"dynamic getattr on {mod}"
+            )
+            if _upper(name.value):
+                reads.add((mod, name.value))
     defined = set()
     for node in tree.body:
         targets = []
@@ -421,27 +474,23 @@ def _names_used(path: Path) -> tuple[set[tuple[str, str]], set[str]]:
             targets = node.targets
         elif isinstance(node, ast.AnnAssign):
             targets = [node.target]
-        for t in targets:
-            if isinstance(t, ast.Name) and _upper(t.id):
-                defined.add(t.id)
-    if path == _FS_SRC:
-        # module-level names read as bare names inside flight_scale functions
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Name) and _upper(node.id) and node.id in defined:
-                reads.add(("flight_scale", node.id))
+        for tgt in targets:
+            if isinstance(tgt, ast.Name) and _upper(tgt.id):
+                defined.add(tgt.id)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id in defined:
+            reads.add((own, node.id))
     return reads, defined
 
 
 def test_ast_inputs_are_listed_or_exempt_and_listed_are_read():
     reads, defined = set(), set()
-    for path in (_FS_SRC, _BLOCKS_SRC):
-        r, d = _names_used(path)
+    for path, own in ((_FS_SRC, "flight_scale"), (_BLOCKS_SRC, "blocks")):
+        r, d = _scan(path.read_text(encoding="utf-8"), own=own)
         reads |= r
         defined |= d
     listed = set(fs.MODULE_INPUTS)
     for mod, attr in reads:
-        if mod == "sweep":
-            continue
         assert (mod, attr) in listed or attr in EXEMPT, f"unlisted input {mod}.{attr}"
     for name in defined:
         assert ("flight_scale", name) in listed or name in EXEMPT, f"unlisted {name}"
@@ -449,30 +498,130 @@ def test_ast_inputs_are_listed_or_exempt_and_listed_are_read():
         assert entry in reads, f"MODULE_INPUTS lists {entry} but it is never read"
 
 
+def _default_violations(src: str) -> list[str]:
+    """Constant names used as function, lambda or class-body (dataclass) defaults."""
+    tree = ast.parse(src)
+    defaults: list[ast.AST] = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            defaults += [d for d in (*node.args.defaults, *node.args.kw_defaults) if d]
+        elif isinstance(node, ast.ClassDef):
+            for stmt in node.body:
+                if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value:
+                    defaults.append(stmt.value)
+    bad = []
+    for default in defaults:
+        for sub in ast.walk(default):
+            name = (
+                sub.id
+                if isinstance(sub, ast.Name)
+                else sub.attr
+                if isinstance(sub, ast.Attribute)
+                else None
+            )
+            if name and _upper(name):
+                bad.append(name)
+    return bad
+
+
 @pytest.mark.parametrize("path", [_FS_SRC, _BLOCKS_SRC])
 def test_ast_no_uppercase_from_imports_or_constant_defaults(path):
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    for node in ast.walk(tree):
+    src = path.read_text(encoding="utf-8")
+    for node in ast.walk(ast.parse(src)):
         if (
             isinstance(node, ast.ImportFrom)
             and node.module
-            and (node.module.endswith("constants") or node.module.endswith("sweep"))
+            and node.module.rsplit(".", 1)[-1] in _INPUT_MODULES
         ):
             for alias in node.names:
                 assert not _upper(alias.name), f"from-import of {alias.name}"
-        if isinstance(node, (ast.FunctionDef, ast.Lambda)):
-            for default in [*node.args.defaults, *node.args.kw_defaults]:
-                if default is None:
-                    continue
-                for sub in ast.walk(default):
-                    name = (
-                        sub.id
-                        if isinstance(sub, ast.Name)
-                        else sub.attr
-                        if isinstance(sub, ast.Attribute)
-                        else None
-                    )
-                    assert not (name and _upper(name)), f"constant default {name}"
+    assert _default_violations(src) == []
+
+
+_C = "from mosquito_cfd.force_surrogate import constants\n"
+
+_SCAN_CASES = [
+    pytest.param(
+        "from mosquito_cfd.force_surrogate import constants as k\nx = k.CHORD\n",
+        ("constants", "CHORD"),
+        id="from-import-alias",
+    ),
+    pytest.param(
+        "import mosquito_cfd.force_surrogate.constants as k\nx = k.SPAN\n",
+        ("constants", "SPAN"),
+        id="import-alias",
+    ),
+    pytest.param(
+        "from mosquito_cfd import flight_scale as fs\nx = fs.constants.R_TIP\n",
+        ("constants", "R_TIP"),
+        id="chained",
+    ),
+    pytest.param(
+        _C + "x = getattr(constants, 'R_GYRATION')\n",
+        ("constants", "R_GYRATION"),
+        id="getattr",
+    ),
+    pytest.param(
+        "from mosquito_cfd.force_surrogate import sweep\nx = sweep.LEVELS\n",
+        ("sweep", "LEVELS"),
+        id="sweep",
+    ),
+    pytest.param(
+        "from mosquito_cfd import flight_scale as fs\nx = fs._OFFSET_K\n",
+        ("flight_scale", "_OFFSET_K"),
+        id="private",
+    ),
+]
+
+
+@pytest.mark.parametrize(("src", "expected"), _SCAN_CASES)
+def test_ast_scan_sees_every_way_of_reading_a_constant(src, expected):
+    reads, _ = _scan(src, own="snippet")
+    assert expected in reads
+
+
+def test_ast_scan_counts_private_constants_as_defined_and_read():
+    reads, defined = _scan(
+        "_K = 1.0\nX = 2\n_helper = 3\ndef f():\n    return _K\n", own="snippet"
+    )
+    assert defined == {"_K", "X"}
+    assert ("snippet", "_K") in reads
+
+
+def test_ast_scan_rejects_a_dynamic_getattr():
+    with pytest.raises(AssertionError, match="dynamic getattr"):
+        _scan(_C + "n = 'CHORD'\nx = getattr(constants, n)\n", own="snippet")
+
+
+_DEFAULT_CASES = [
+    pytest.param(
+        _C + "async def f(x=constants.CHORD):\n    return x\n", id="async-default"
+    ),
+    pytest.param(
+        "from dataclasses import dataclass\n"
+        + _C
+        + "@dataclass\nclass A:\n    x: float = constants.CHORD\n",
+        id="dataclass-default",
+    ),
+    pytest.param(
+        "from dataclasses import dataclass, field\n"
+        + _C
+        + "@dataclass\nclass A:\n    x: float = field(default=constants.SPAN)\n",
+        id="dataclass-field-default",
+    ),
+    pytest.param("_K = 1.0\ndef f(x=_K):\n    return x\n", id="private-default"),
+    pytest.param(_C + "f = lambda x=constants.SPAN: x\n", id="lambda-default"),
+]
+
+
+@pytest.mark.parametrize("src", _DEFAULT_CASES)
+def test_default_guard_catches_constant_defaults(src):
+    assert _default_violations(src) != []
+
+
+def test_default_guard_passes_plain_defaults():
+    src = "def f(x=None, n=3):\n    return x\nclass A:\n    y: int = 0\n"
+    assert _default_violations(src) == []
 
 
 def test_import_does_not_load_scipy():

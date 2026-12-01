@@ -293,9 +293,10 @@ a tuple of numbers) that `flight_scale` or `tests/_flight_scale_blocks.py` reads
 - CHORD, SPAN, R_TIP and R_GYRATION;
 - VALIDATED_NU_STAR, VALIDATED_F_STAR, VALIDATED_PHI_AMP_DEG and VALIDATED_PITCH_AMP_DEG;
 - the three AEDES_* tuples;
-- the USSA constants.
+- the USSA constants, and the Celsius-to-kelvin offset `_ABSOLUTE_ZERO_C`.
 
-Non-numeric module constants are not inputs: `SOURCED`, `MODULE_INPUTS`, the sha256 and
+A name with leading underscores counts as UPPER_CASE when the rest of it is. Non-numeric module
+constants are not inputs: `SOURCED`, `MODULE_INPUTS`, the sha256 and
 fixture-path constants, the source and tag allowlists, and block names and markers. The AST test
 SHALL hold them in an explicit exemption set. Numerical-method parameters (the S2 sample count, the
 20 °C and 30 °C comparison temperatures) SHALL be literals at the call site, not module constants.
@@ -311,11 +312,14 @@ SHALL:
 3. make `check` raise an `AssertionError` whose named blocks equal the drift's declared set exactly.
 
 An AST test SHALL require that:
-- every UPPER_CASE name read off `constants` or `sweep` in `flight_scale` or
-  `tests/_flight_scale_blocks.py`, or defined in either, is listed in `MODULE_INPUTS` or in the
-  exemption set, and every listed entry is read;
+- every UPPER_CASE name read off `constants`, `sweep` or `flight_scale` in `flight_scale` or
+  `tests/_flight_scale_blocks.py` (through any import alias, a chained attribute such as
+  `fs.constants.X`, or `getattr` with a literal name), or defined in either, is listed in
+  `MODULE_INPUTS` or in the exemption set, and every listed entry is read. A `getattr` on those
+  modules with a non-literal name fails the test;
 - no UPPER_CASE name is imported from `constants` or `sweep`;
-- no function uses a module constant as a default argument value.
+- no function, async function, lambda or class body (such as a dataclass field) uses a module
+  constant as a default value.
 
 A subprocess test SHALL import `mosquito_cfd.flight_scale` and assert that scipy is not in
 `sys.modules`.

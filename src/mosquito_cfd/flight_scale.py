@@ -865,4 +865,5 @@ MODULE_INPUTS = (
     ("flight_scale", "USSA_R_STAR"),
     ("flight_scale", "USSA_P0_PA"),
     ("flight_scale", "USSA_M0"),
+    ("flight_scale", "_ABSOLUTE_ZERO_C"),
 )
