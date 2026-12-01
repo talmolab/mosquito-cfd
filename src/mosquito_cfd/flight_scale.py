@@ -833,6 +833,8 @@ def _rotation_at_midstroke(
     The downstroke is the falling stroke angle, dorsal to ventral (Muijres et al. 2017,
     p. 3755). Linear interpolation between the samples either side of each crossing. A
     sample exactly at the midpoint counts as above it, so it yields one crossing, not two.
+    For our flat-plate waveform the falling stroke is labelled the downstroke by the same
+    rule; the label is a convention borrowed from Muijres, not anatomy.
     """
     d = stroke - (stroke.max() + stroke.min()) / 2.0
     above = d >= 0.0

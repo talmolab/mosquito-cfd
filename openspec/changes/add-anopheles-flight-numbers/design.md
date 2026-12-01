@@ -343,7 +343,7 @@ with no behaviour effect, so it is left for a follow-up.
 
 A focused re-review reproduced each fix's red run and mutated each new guard. It found:
 - The page's "Re same order, k not" story contradicted the new ratio rows. Both are higher for the
-  mosquito by overlapping factors; the difference is that Re can be matched through ν* while k is
+  mosquito, by overlapping factors for the corpus (not for the validation run, where k differs more); the difference is that Re can be matched through ν* while k is
   set by the stroke amplitude and planform.
 - η-dependent prose that was not opened by the conditional literal.
 - Two guards that could not fail: the down/upstroke order (S2's first crossing happens to be the

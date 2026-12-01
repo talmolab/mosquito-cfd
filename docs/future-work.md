@@ -52,8 +52,9 @@ et al. 2017) are not *Anopheles* values
 **Answer.** The mosquito's Re, under either definition, and its reduced frequency k are both
 higher than every corpus configuration's and the validation run's. A run can match Re through its
 choice of viscosity, but k depends only on the stroke amplitude in chord lengths, so matching it
-needs a shorter stroke. Our stroke reversal also differs: our wing passes through horizontal at
-each reversal, while the measured mean wingbeat does not
+needs a shorter stroke. Our stroke reversal also differs: our pitch passes exactly through the
+middle of its range at each reversal, while the measured rotation sits off-centre there, by
+different amounts at the two reversals
 ([#142](https://github.com/talmolab/mosquito-cfd/issues/142)). The page gives the stroke and
 viscosity at which our wing would match the mosquito's k and Re_L, with the caveat that this
 point lies outside what has been validated. Headline values (generated; see the page for definitions):

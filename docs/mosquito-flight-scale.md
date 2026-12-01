@@ -164,10 +164,10 @@ rotation amplitude" because Table S3's rows match Fig. 4I–L; the paper does no
 **What it shows.** The mosquito's Re, under either definition, and its reduced frequency k are
 both higher than every corpus configuration's and the validation run's; the ratio rows give by how
 much. The two differ in what sets them. Re depends on the viscosity, so a run can match it through
-its choice of ν*. k depends only on the stroke amplitude and the planform (Definition L), so no
-choice of ν* or f* brings our runs to the mosquito's k: its wing travels fewer chords per
-half-stroke than ours. Matching Re alone would not make our runs mosquito-like; the stroke
-amplitude has to come down.
+its choice of ν* (at a ν* below the validated value; see the matched configuration). k depends
+only on the stroke amplitude and the planform (Definition L), so no choice of ν* or f* brings our
+runs to the mosquito's k: its wing travels fewer chords per half-stroke than ours. Matching Re
+alone would not make our runs mosquito-like; the stroke amplitude has to come down.
 
 ### A matched configuration
 

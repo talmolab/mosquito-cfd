@@ -552,6 +552,7 @@ def _scan(src: str, own: str) -> tuple[set[tuple[str, str]], set[str]]:
     literal name, and bare reads of the file's own top-level constants (as ``(own, NAME)``).
     A ``getattr`` on an input module with a non-literal name, ``vars()`` or ``__dict__`` on
     one, or a star import from one fails the scan (the names read cannot be seen).
+    Deliberate evasion (``inspect``, ``importlib``, ``__getattribute__``) is out of scope.
     """
     tree = ast.parse(src)
     aliases = _aliases(tree)
@@ -866,12 +867,24 @@ _ETA_CLAIMS = (
     "mosquito's wing rotates",
     "upright",
     "closest to our lowest pitch level",
+    "vertical at",
+    "perpendicular at",
+    "measured mean wingbeat does not",
+    "measured wing is",
 )
 
 
 def _sentences(text: str) -> list[str]:
     flat = re.sub(r"\s+", " ", text)
-    return [s.strip(" -") for s in re.split(r"(?<=[.;:])\s+(?=[A-Z-])", flat)]
+    return [s.strip(" -") for s in re.split(_SENTENCE_BREAK, flat)]
+
+
+# sentence ends: . ? ! (not after "et al.", "p.", "pp.", "Fig.", "e.g.", "i.e."), or ; :
+# before a capital, or a list bullet
+_SENTENCE_BREAK = (
+    r"(?<!\bal\.)(?<!\bp\.)(?<!\bpp\.)(?<!Fig\.)(?<!e\.g\.)(?<!i\.e\.)(?<=[.?!])\s+"
+    r"|(?<=[;:])\s+(?=[A-Z])|\s+(?=- )"
+)
 
 
 @pytest.mark.parametrize("path", [fb.PAGE, fb.FUTURE_WORK])
@@ -890,7 +903,8 @@ def test_eta_dependent_table_cells_carry_the_full_conditional():
     lowered = _CONDITIONAL[0].lower() + _CONDITIONAL[1:]
     for name in ("comparison", "reversal"):
         row = _row(fb.render(name), "Angle to stroke plane at mid-stroke")
-        assert f"({lowered})" in row, name
+        cell = row.split(" | ")[1]
+        assert cell.endswith(f"({lowered})"), name
 
 
 @pytest.mark.parametrize("path", [fb.PAGE, fb.FUTURE_WORK])

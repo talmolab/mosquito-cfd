@@ -330,7 +330,8 @@ An AST test SHALL require that:
   `tests/_flight_scale_blocks.py` (through any import alias, a chained attribute such as
   `fs.constants.X`, or `getattr` with a literal name), or defined in either, is listed in
   `MODULE_INPUTS` or in the exemption set, and every listed entry is read. A `getattr` on those
-  modules with a non-literal name fails the test;
+  modules with a non-literal name, `vars()` or `__dict__` on them, or a star import from them
+  fails the test;
 - no UPPER_CASE name is imported from `constants` or `sweep`;
 - no function, async function, lambda or class body (such as a dataclass field) uses a module
   constant as a default value.
