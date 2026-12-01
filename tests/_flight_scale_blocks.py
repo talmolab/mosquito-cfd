@@ -333,7 +333,8 @@ def _reversal() -> str:
         ],
         [
             "Angle to stroke plane at mid-stroke",
-            _down_up(s2["midstroke_angle_to_plane"]) + " (conditional)",
+            _down_up(s2["midstroke_angle_to_plane"])
+            + " (conditional on η = 90° being perpendicular to the stroke plane)",
             _down_up(ours["midstroke_angle_to_plane"]),
         ],
         [

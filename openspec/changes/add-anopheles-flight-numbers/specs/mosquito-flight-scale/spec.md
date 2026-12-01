@@ -190,13 +190,20 @@ The comparison SHALL report the following.
 - k;
 - Re_P.
 
-**Simulation**: the corpus ranges and the validation point.
+**Simulation**: the corpus ranges, every grid level, the configuration count and the
+validation point.
 
-**Angles (peak-to-peak)** in the `comparison` block:
-- total stroke: the mosquito's A_stroke, the corpus range 2·AEDES_STROKE_AMP_DEG and the validation
-  value 2·VALIDATED_PHI_AMP_DEG;
-- pitch: the mosquito's A_pitch (121 ± 10°, Table S3, a registry row), the corpus range
-  2·AEDES_PITCH_AMP_DEG and the validation value 2·VALIDATED_PITCH_AMP_DEG.
+**Angles** in the `comparison` block:
+- total stroke, peak-to-peak: the mosquito's A_stroke, every level of 2·AEDES_STROKE_AMP_DEG and
+  the validation value 2·VALIDATED_PHI_AMP_DEG;
+- pitch, peak-to-peak: the mosquito's A_pitch (121 ± 10°, Table S3, a registry row), every level
+  of 2·AEDES_PITCH_AMP_DEG and the validation value 2·VALIDATED_PITCH_AMP_DEG, marked as not
+  comparable across columns;
+- the angle between the chord and the stroke plane at mid-stroke, the like-for-like pitch
+  measure: for S2, 90° − |η − 90°| where the stroke crosses its midpoint, for the downstroke
+  (falling stroke angle, p. 3755) and the upstroke; for ours, |α| there (α₀, every level of
+  AEDES_PITCH_AMP_DEG and VALIDATED_PITCH_AMP_DEG). The `reversal` block SHALL show the same row
+  for S2 and our validation waveform.
 
 **Headline block**: four rows (f, total stroke, Re_L and Re_P, k), with mosquito, corpus and
 validation columns.
@@ -253,8 +260,10 @@ The `reversal` block SHALL report, for the S2 mean wingbeat and for our validati
 - the rotation midpoint, defined as (max + min)/2.
 
 The Fig. 4C note and the conditional statement SHALL be rendered inside the block. It SHALL NOT label the deviation peak-to-peak as Muijres's A_deviation. It SHALL note that
-Muijres's Fig. 4C plots S2's rotation minus 90°. Any statement that depends on η's zero reference
-SHALL begin "Conditional on η = 90° being perpendicular to the stroke plane".
+Muijres's Fig. 4C plots S2's rotation minus 90°. Any prose statement on the page or in
+future-work §1 that depends on η's zero reference SHALL begin "Conditional on η = 90° being
+perpendicular to the stroke plane". A table cell that depends on it SHALL end with "(conditional
+on η = 90° being perpendicular to the stroke plane)".
 
 #### Scenario: The S2 coefficient order is pinned
 

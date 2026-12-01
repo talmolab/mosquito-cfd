@@ -146,25 +146,27 @@ humidity are not reported, so this is an assumption; the Re_L cell also shows 20
 centred on different orientations, so similar peak-to-peak values mean different wings:
 - ours, α₀ cos 2πτ, rotates through horizontal: the wing is flat at each reversal and steepest
   at mid-stroke, where its chord is α₀ from the stroke plane;
-- the mosquito's wing rotates through vertical: it is roughly upright at reversal and flattest at
-  mid-stroke (the stroke-reversal section below).
+- Conditional on η = 90° being perpendicular to the stroke plane, the mosquito's wing rotates
+  through vertical: it is roughly upright at reversal and flattest at mid-stroke (the
+  stroke-reversal section below).
 
-The like-for-like number is the angle between the chord and the stroke plane at mid-stroke. On
-that measure the mosquito is closest to our lowest pitch level, and the corpus's largest pitch is
-the least mosquito-like. The mosquito's value holds only if η = 90° is perpendicular to the stroke
-plane (the Muijres et al. 2014 convention, which the 2017 paper defers to). Changing our
-kinematics to rotate through vertical is #142.
+The like-for-like number is the angle between the chord and the stroke plane at mid-stroke.
+Conditional on η = 90° being perpendicular to the stroke plane (the Muijres et al. 2014
+convention, which the 2017 paper defers to), the mosquito is closest to our lowest pitch level on
+that measure, and the corpus's largest pitch is the least mosquito-like. Changing our kinematics
+to rotate through vertical is #142.
 
 Muijres's pitch amplitude is the peak-to-peak wing rotation in a stroke-plane frame fixed at
 47.5° pitch-down from the body axis, which "for steady flight … is oriented nearly
 horizontally" (p. 3755). Table S3's "pitch amplitude" is identified with the text's "wing
 rotation amplitude" because Table S3's rows match Fig. 4I–L; the paper does not say so in words.
 
-**What it shows.** Re is of the same order on both sides under either definition, and the
-mosquito's is higher than every corpus configuration and the validation run under both (the ratio
-rows give by how much). The reduced frequency is not of the same order: the mosquito's wing
-travels far fewer chords per half-stroke than ours, so its flow is much more unsteady than any
-configuration in our corpus. Matching Re alone would not make our runs mosquito-like; the stroke
+**What it shows.** The mosquito's Re, under either definition, and its reduced frequency k are
+both higher than every corpus configuration's and the validation run's; the ratio rows give by how
+much. The two differ in what sets them. Re depends on the viscosity, so a run can match it through
+its choice of ν*. k depends only on the stroke amplitude and the planform (Definition L), so no
+choice of ν* or f* brings our runs to the mosquito's k: its wing travels fewer chords per
+half-stroke than ours. Matching Re alone would not make our runs mosquito-like; the stroke
 amplitude has to come down.
 
 ### A matched configuration
@@ -196,7 +198,7 @@ Fig. 4A–C.
 | Rotation, peak-to-peak | 117.8° | 90.0° |
 | Deviation, peak-to-peak (not A_deviation) | 9.0° | 0.0° |
 | Rotation midpoint (max + min)/2 | 90.9° | 0.0° |
-| Angle to stroke plane at mid-stroke | 30.2° downstroke, 33.5° upstroke (conditional) | 45.0° downstroke, 45.0° upstroke |
+| Angle to stroke plane at mid-stroke | 30.2° downstroke, 33.5° upstroke (conditional on η = 90° being perpendicular to the stroke plane) | 45.0° downstroke, 45.0° upstroke |
 | Rotation at stroke maximum | 83.2° | 0.0° |
 | Rotation at stroke minimum | 109.2° | 0.0° |
 

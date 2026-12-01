@@ -187,7 +187,10 @@ def test_comparison_states_the_re_ratios():
 
 def test_page_states_the_re_direction_and_quotes_the_speed():
     prose = fb.strip_blocks(fb.PAGE.read_text(encoding="utf-8"))
-    assert "higher than every corpus configuration and the validation run" in prose
+    flat = " ".join(prose.split())
+    assert (
+        "both higher than every corpus configuration's and the validation run's" in flat
+    )
     assert "slow forward flight speed" not in prose
     assert "0.23 m s⁻¹" in prose
 
@@ -821,3 +824,50 @@ def test_rewrite_checks_every_file_before_writing_any(tmp_path):
     with pytest.raises(AssertionError, match="headline"):
         fb.rewrite(paths)
     assert paths["page"].read_text(encoding="utf-8") == stale
+
+
+_CONDITIONAL = "Conditional on η = 90° being perpendicular to the stroke plane"
+# claims that depend on where eta's zero points
+_ETA_CLAIMS = (
+    "mosquito's wing rotates",
+    "upright",
+    "closest to our lowest pitch level",
+)
+
+
+def _sentences(text: str) -> list[str]:
+    flat = re.sub(r"\s+", " ", text)
+    return [s.strip(" -") for s in re.split(r"(?<=[.;:])\s+(?=[A-Z-])", flat)]
+
+
+@pytest.mark.parametrize("path", [fb.PAGE, fb.FUTURE_WORK])
+def test_eta_dependent_prose_opens_with_the_conditional(path):
+    """Spec: a statement that depends on eta's zero reference begins with the literal."""
+    prose = fb.strip_blocks(path.read_text(encoding="utf-8"))
+    bad = [
+        s
+        for s in _sentences(prose)
+        if any(c in s for c in _ETA_CLAIMS) and not s.startswith(_CONDITIONAL)
+    ]
+    assert bad == []
+
+
+def test_eta_dependent_table_cells_carry_the_full_conditional():
+    lowered = _CONDITIONAL[0].lower() + _CONDITIONAL[1:]
+    for name in ("comparison", "reversal"):
+        row = _row(fb.render(name), "Angle to stroke plane at mid-stroke")
+        assert f"({lowered})" in row, name
+
+
+@pytest.mark.parametrize("path", [fb.PAGE, fb.FUTURE_WORK])
+def test_prose_does_not_call_k_a_different_order_from_re(path):
+    """The ratio rows show k and Re differ from ours by similar factors (#231 re-review)."""
+    prose = fb.strip_blocks(path.read_text(encoding="utf-8"))
+    assert "not of the same order" not in prose
+    assert "The reduced frequency is not" not in prose
+
+
+def test_future_work_says_the_matched_point_matches_k_and_re_l():
+    sec = _future_work_section_1()
+    assert "k and Re_L" in sec
+    assert "match the mosquito's k and Re," not in sec
