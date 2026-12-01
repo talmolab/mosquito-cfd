@@ -5,6 +5,7 @@ Every expected value here was recomputed independently in the proposal reviews; 
 read back from the implementation.
 """
 
+import dataclasses
 import json
 import math
 from pathlib import Path
@@ -384,3 +385,89 @@ def test_s2_altered_file(tmp_path):
     bad.write_bytes(bytes(data))
     with pytest.raises(ValueError, match="sha256"):
         fs.mean_wingbeat_s2(path=bad)
+
+
+# ---------------------------------------------------------------------------
+# C3: computed comparison, matched point and reversal
+# ---------------------------------------------------------------------------
+
+
+def test_mosquito_comparison_values():
+    """Spec "Mosquito comparison values" (579 Hz, 42 deg, 28.5 C)."""
+    m = fs.comparison()["mosquito"]
+    assert m["k"] == pytest.approx(0.98796, rel=1e-4)
+    assert m["re_l"] == pytest.approx(70.703, rel=1e-4)
+    assert m["re_l_20c"] == pytest.approx(74.374, rel=1e-4)
+    assert m["re_l_30c"] == pytest.approx(70.086, rel=1e-4)
+    assert m["re_p"] == pytest.approx(118.59, rel=1e-4)
+
+
+def test_half_amplitude_misread_fails_the_mosquito_k():
+    """21 deg (the half-amplitude) passed as Phi gives k = 1.976, which must not match."""
+    w = fs.van_veen_mosquito_wing()
+    k_wrong = fs.reduced_frequency(21.0, w.mean_chord, w.r2)
+    assert k_wrong == pytest.approx(1.976, rel=1e-3)
+    assert k_wrong != pytest.approx(fs.comparison()["mosquito"]["k"], rel=1e-4)
+
+
+def test_simulation_comparison_values():
+    """Spec "Simulation comparison values"."""
+    cmp_ = fs.comparison()
+    corpus, val = cmp_["corpus"], cmp_["validation"]
+    assert corpus["k"] == pytest.approx((0.38317, 0.60213), rel=1e-4)
+    assert corpus["re_l"] == pytest.approx((23.788, 50.575), rel=1e-4)
+    assert val["k"] == pytest.approx(0.30106, rel=1e-4)
+    assert val["re_l"] == pytest.approx(55.972, rel=1e-4)
+    assert val["re_p"] == pytest.approx(100.126, rel=1e-5)
+    assert corpus["stroke_pp"] == (70.0, 110.0)
+    assert corpus["pitch_pp"] == (60.0, 120.0)
+    assert val["stroke_pp"] == 140.0 and val["pitch_pp"] == 90.0
+
+
+def test_comparison_uses_registry_values():
+    """A changed registry entry reaches the mosquito row (registry resolved at call time)."""
+    reg = dict(fs.SOURCED)
+    reg["frequency"] = dataclasses.replace(reg["frequency"], value=579.0 * 2)
+    m = fs.comparison(registry=reg)["mosquito"]
+    assert m["re_l"] == pytest.approx(2 * 70.703, rel=1e-4)
+    assert m["k"] == pytest.approx(0.98796, rel=1e-4)
+
+
+def test_matched_point_round_trips():
+    """Spec "The matched point round-trips"."""
+    mp = fs.matched_point()
+    m = fs.comparison()["mosquito"]
+    sim = fs.sim_planform()
+    assert mp["phi0_deg"] == pytest.approx(21.331, rel=1e-4)
+    assert mp["nu_star"] == pytest.approx(0.027743, rel=1e-4)
+    k = fs.reduced_frequency(2 * mp["phi0_deg"], sim.mean_chord, sim.r2)
+    re = fs.reynolds_mean_chord_r2(
+        2 * mp["phi0_deg"], c.VALIDATED_F_STAR, sim.r2, sim.mean_chord, mp["nu_star"]
+    )
+    assert k == pytest.approx(m["k"], rel=1e-12)
+    assert re == pytest.approx(m["re_l"], rel=1e-12)
+
+
+def test_matched_caveat_comparisons(monkeypatch):
+    mp = fs.matched_point()
+    assert mp["nu_vs_validated"] == "below"
+    assert mp["re_p_vs_validated"] == "above"
+    assert mp["re_p_outside_corpus"] is True
+    monkeypatch.setattr(c, "VALIDATED_NU_STAR", 0.02)
+    assert fs.matched_point()["nu_vs_validated"] == "above"
+
+
+def test_reversal_facts():
+    """Spec "Reversal facts" (the values; the page literal is tested with the blocks)."""
+    r = fs.reversal_summary()
+    ours, s2 = r["ours"], r["s2"]
+    for at in ours["rotation_at_reversals"]:
+        assert at == pytest.approx(ours["rotation_midpoint"], abs=1e-12)
+    assert ours["deviation_pp"] == 0.0
+    assert ours["stroke_pp"] == pytest.approx(2 * c.VALIDATED_PHI_AMP_DEG, rel=1e-9)
+    assert ours["rotation_pp"] == pytest.approx(2 * c.VALIDATED_PITCH_AMP_DEG, rel=1e-9)
+    lo, hi = (a - s2["rotation_midpoint"] for a in s2["rotation_at_reversals"])
+    assert lo * hi < 0
+    assert abs(abs(lo) - abs(hi)) > 1.0
+    assert s2["deviation_pp"] > 0.0
+    assert s2["rotation_midpoint"] == pytest.approx(90.87, abs=0.05)

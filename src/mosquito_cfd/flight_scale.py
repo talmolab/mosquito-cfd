@@ -580,3 +580,200 @@ def mean_wingbeat_s2(
         out[key] = _fourier(coeffs, tau, order)
     out["frequency"] = float(s2["frequency_steadyUnfed"])
     return out
+
+
+# ---------------------------------------------------------------------------
+# Computed results
+# ---------------------------------------------------------------------------
+
+
+def _value(registry: dict[str, SourcedValue], name: str) -> float:
+    v = registry[name].value
+    if v is None:
+        raise ValueError(
+            f"registry entry {name!r} has no value ({registry[name].note})"
+        )
+    return v
+
+
+def mosquito_planform(registry: dict[str, SourcedValue] | None = None) -> Planform:
+    """The mosquito planform as held in the registry (SI units).
+
+    Args:
+        registry: Sourced values; ``None`` means :data:`SOURCED`, resolved at call time.
+
+    Returns:
+        The planform built from the registry's ``wing_length_R``, ``wing_area_S``, ``S_yy``
+        and ``c_max`` rows (``cbar = S / R``).
+    """
+    reg = SOURCED if registry is None else registry
+    length, area = _value(reg, "wing_length_R"), _value(reg, "wing_area_S")
+    return Planform(
+        length=length,
+        area=area,
+        s_yy=_value(reg, "S_yy"),
+        mean_chord=area / length,
+        max_chord=_value(reg, "c_max"),
+    )
+
+
+def _corpus_grid() -> list[dict[str, float]]:
+    return sweep.build_kinematic_grid(
+        constants.AEDES_STROKE_AMP_DEG,
+        constants.AEDES_FREQUENCY_FSTAR,
+        constants.AEDES_PITCH_AMP_DEG,
+    )
+
+
+def _span(values: list[float]) -> tuple[float, float]:
+    return (min(values), max(values))
+
+
+def comparison(registry: dict[str, SourcedValue] | None = None) -> dict[str, dict]:
+    """Definitions L and P evaluated on the mosquito, the corpus and the validation run.
+
+    The mosquito uses Table S3's frequency and total stroke at the arena temperature (with
+    20 C and 30 C alongside). The simulation uses the nominal outline and ``nu* =
+    VALIDATED_NU_STAR``. Every number goes through :func:`reynolds_mean_chord_r2`,
+    :func:`reduced_frequency` and :func:`reynolds_repo`.
+
+    Args:
+        registry: Sourced values; ``None`` means :data:`SOURCED`, resolved at call time.
+
+    Returns:
+        ``{"mosquito": ..., "corpus": ..., "validation": ...}``; corpus entries are
+        ``(min, max)`` tuples.
+    """
+    reg = SOURCED if registry is None else registry
+    mos = mosquito_planform(reg)
+    f, phi = _value(reg, "frequency"), _value(reg, "stroke_amplitude")
+    t_arena = _value(reg, "arena_temperature")
+
+    def mos_re_l(t: float) -> float:
+        nu = air_kinematic_viscosity_ussa1976(t)
+        return reynolds_mean_chord_r2(phi, f, mos.r2, mos.mean_chord, nu)
+
+    nu_arena = air_kinematic_viscosity_ussa1976(t_arena)
+    mosquito = {
+        "frequency": f,
+        "stroke_pp": phi,
+        "pitch_pp": _value(reg, "pitch_amplitude"),
+        "temperature": t_arena,
+        "mean_chord": mos.mean_chord,
+        "r2": mos.r2,
+        "aspect_ratio": mos.aspect_ratio,
+        "re_l": mos_re_l(t_arena),
+        "re_l_20c": mos_re_l(20.0),
+        "re_l_30c": mos_re_l(30.0),
+        "k": reduced_frequency(phi, mos.mean_chord, mos.r2),
+        "re_p": reynolds_repo(phi, f, nu_arena, mos.length, mos.max_chord),
+    }
+
+    sim = sim_planform()
+    nu_star = constants.VALIDATED_NU_STAR
+    grid = _corpus_grid()
+
+    def sim_row(stroke_pp: float, f_star: float) -> dict[str, float]:
+        return {
+            "re_l": reynolds_mean_chord_r2(
+                stroke_pp, f_star, sim.r2, sim.mean_chord, nu_star
+            ),
+            "k": reduced_frequency(stroke_pp, sim.mean_chord, sim.r2),
+            "re_p": reynolds_repo(
+                stroke_pp, f_star, nu_star, sim.length, sim.max_chord
+            ),
+        }
+
+    rows = [sim_row(2.0 * g["stroke_amp_deg"], g["frequency_fstar"]) for g in grid]
+    corpus = {key: _span([r[key] for r in rows]) for key in ("re_l", "k", "re_p")}
+    corpus.update(
+        frequency=_span(list(constants.AEDES_FREQUENCY_FSTAR)),
+        stroke_pp=_span([2.0 * s for s in constants.AEDES_STROKE_AMP_DEG]),
+        pitch_pp=_span([2.0 * p for p in constants.AEDES_PITCH_AMP_DEG]),
+        mean_chord=sim.mean_chord,
+        r2=sim.r2,
+        aspect_ratio=sim.length**2 / sim.area,
+    )
+    stroke_val = 2.0 * constants.VALIDATED_PHI_AMP_DEG
+    validation = sim_row(stroke_val, constants.VALIDATED_F_STAR)
+    validation.update(
+        frequency=constants.VALIDATED_F_STAR,
+        stroke_pp=stroke_val,
+        pitch_pp=2.0 * constants.VALIDATED_PITCH_AMP_DEG,
+    )
+    return {"mosquito": mosquito, "corpus": corpus, "validation": validation}
+
+
+def matched_point(registry: dict[str, SourcedValue] | None = None) -> dict[str, object]:
+    """Our outline's stroke and viscosity that reproduce the mosquito's ``k`` and ``Re_L``.
+
+    Solved at ``f* = VALIDATED_F_STAR``. Returns the comparisons the page's caveat is built
+    from: the matched ``Re_P`` against the validated ``Re_P`` and the corpus range, and the
+    matched ``nu*`` against ``VALIDATED_NU_STAR``. A reference point, not a recommendation.
+
+    Args:
+        registry: Sourced values; ``None`` means :data:`SOURCED`, resolved at call time.
+
+    Returns:
+        ``phi0_deg``, ``nu_star``, ``re_p`` and the comparison fields.
+    """
+    cmp_ = comparison(registry)
+    mos, corpus, val = cmp_["mosquito"], cmp_["corpus"], cmp_["validation"]
+    sim = sim_planform()
+    f_star = constants.VALIDATED_F_STAR
+    stroke_pp = math.degrees(math.pi * sim.mean_chord / (2.0 * mos["k"] * sim.r2))
+    u = mean_speed_at_r2(stroke_pp, f_star, sim.r2)
+    nu_star = u * sim.mean_chord / mos["re_l"]
+    re_p = reynolds_repo(stroke_pp, f_star, nu_star, sim.length, sim.max_chord)
+    lo, hi = corpus["re_p"]
+    return {
+        "phi0_deg": stroke_pp / 2.0,
+        "nu_star": nu_star,
+        "re_p": re_p,
+        "validated_re_p": val["re_p"],
+        "validated_nu_star": constants.VALIDATED_NU_STAR,
+        "nu_ratio": constants.VALIDATED_NU_STAR / nu_star,
+        "nu_vs_validated": "below"
+        if nu_star < constants.VALIDATED_NU_STAR
+        else "above",
+        "re_p_vs_validated": "above" if re_p > val["re_p"] else "below",
+        "re_p_outside_corpus": not (lo <= re_p <= hi),
+    }
+
+
+def _reversal_stats(
+    tau: np.ndarray, stroke: np.ndarray, deviation: np.ndarray, rotation: np.ndarray
+) -> dict[str, object]:
+    i_max, i_min = int(np.argmax(stroke)), int(np.argmin(stroke))
+    return {
+        "stroke_pp": float(np.ptp(stroke)),
+        "rotation_pp": float(np.ptp(rotation)),
+        "deviation_pp": float(np.ptp(deviation)),
+        "rotation_at_reversals": (float(rotation[i_max]), float(rotation[i_min])),
+        "reversal_tau": (float(tau[i_max]), float(tau[i_min])),
+        "rotation_midpoint": float((rotation.max() + rotation.min()) / 2.0),
+    }
+
+
+def reversal_summary() -> dict[str, dict]:
+    """Stroke-reversal facts for the measured mean wingbeat (S2) and our validation waveform.
+
+    Ours: ``phi = phi0 sin(2 pi tau)``, pitch ``alpha = alpha0 cos(2 pi tau)``, no deviation,
+    so the pitch passes its midpoint (horizontal) exactly at each reversal (#142). The S2
+    rotation is in Muijres's stroke-plane frame, whose zero reference is not printed.
+
+    Returns:
+        ``{"s2": ..., "ours": ...}`` with peak-to-peak stroke, rotation and deviation, the
+        rotation at the two stroke reversals and the rotation midpoint ``(max + min) / 2``.
+    """
+    wb = mean_wingbeat_s2(n=20_000)
+    tau = wb["tau"]
+    s2 = _reversal_stats(tau, wb["stroke"], wb["deviation"], wb["rotation"])
+    s2["frequency"] = wb["frequency"]
+    ours_tau = np.arange(4) / 4.0  # sin/cos extremes and zeros are exact here
+    phi0, alpha0 = constants.VALIDATED_PHI_AMP_DEG, constants.VALIDATED_PITCH_AMP_DEG
+    two_pi = 2.0 * np.pi * ours_tau
+    stroke = phi0 * np.round(np.sin(two_pi), 15)
+    rotation = alpha0 * np.round(np.cos(two_pi), 15)
+    ours = _reversal_stats(ours_tau, stroke, np.zeros_like(stroke), rotation)
+    return {"s2": s2, "ours": ours}
