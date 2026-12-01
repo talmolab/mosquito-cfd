@@ -170,6 +170,10 @@ has no symlinks and no executable modes, so it is portable.
   - *Why not now:* a MODIFIED delta must restate the whole 60-line requirement, which is a drift
     risk for a wording change.
   - *When it changes:* the next change that touches that requirement updates the wording.
+- **`comparison_figure.py:608`**, "a local `matplotlibrc`, which `git.dirty` cannot see", stays as
+  it is. The committed figures pin that file's sha256 (`renderer_sources`), so any edit, even to a
+  docstring, fails `test_committed_comparison_figures` until all three figures are re-rendered.
+  This was found during implementation (tasks 4.2). The sentence is fixed at the next re-render.
 - **The trainer's `wandb.init(dir=…)`** stays as it is. Gitignoring `wandb/` is enough.
 - **`add-apex-benchmarking/design.md:237`** stays as it is. It is a stale sketch in another
   change.

@@ -142,7 +142,9 @@ def _collect_git_info(cwd: str, env: dict[str, str] | None) -> dict[str, Any]:
 
     Raises ``subprocess.CalledProcessError`` or an ``OSError`` (e.g. ``FileNotFoundError`` if
     git isn't installed, ``NotADirectoryError`` for a bad ``cwd``) on failure — does not catch
-    them, so the caller can decide whether to retry with a different ``env``.
+    them, so the caller can decide whether to retry with a different ``env``. A failing
+    ``rev-parse --show-toplevel``, ``status`` or ``ls-files`` fails the whole collection; there
+    is never a partial result.
     """
     result: dict[str, Any] = {}
     run_kwargs: dict[str, Any] = {
@@ -236,6 +238,18 @@ def get_git_info(repo_path: Path | None = None) -> dict[str, Any]:
         reduced ``{"commit": ..., "source": "docker-image-build-arg"}`` shape with no
         branch/dirty/diff_hash/repository keys, since none of those are knowable without an
         actual ``.git`` to inspect.
+
+    ``dirty`` is true when ``git status`` lists anything, untracked non-ignored files included,
+    or a tracked file is marked skip-worktree or assume-unchanged. Gitignored files never count.
+    ``diff_hash`` (present only when dirty) is a ``version: 2`` digest of the status entries and
+    of the index entries and working-tree bytes of every changed path, computed at the top level,
+    so it does not depend on the directory this is called from. Limits:
+
+    - which files count as changed or ignored still follows line-ending, file-mode, case,
+      symlink and ``core.excludesFile`` settings, and git's stat cache;
+    - a submodule's or nested repository's contents and checked-out commit are not hashed.
+
+    Normative rule: ``openspec/specs/run-metadata`` (git provenance requirements).
 
     A Windows-created git worktree's ``.git`` pointer file names its real gitdir with a
     drive-letter path that a Linux ``git`` binary (e.g. invoked from WSL) can't resolve, causing

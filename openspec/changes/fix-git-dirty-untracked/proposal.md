@@ -45,8 +45,8 @@ directory; this change replaces it.
 - **Affected code and docs:**
   - `src/mosquito_cfd/benchmarks/metadata.py`
   - `.gitignore`
-  - the stale comments in `tests/_comparison_guards.py` and
-    `src/mosquito_cfd/force_surrogate/comparison_figure.py`
+  - the stale comment in `tests/_comparison_guards.py`. The one in `comparison_figure.py` stays:
+    the committed figures pin that file's hash (design D9, tasks 4.2).
   - `examples/prelim_sweep/README.md`
   - `docs/CHANGELOG.md`
   - tests: new `tests/test_git_dirty.py`; the argv fakes and new retry tests in

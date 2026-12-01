@@ -159,7 +159,7 @@ Without this, task 3 turns `test_benchmarks_metadata.py` and `test_metadata_capt
 
 ## 4. Documentation and stale text
 
-- [ ] 4.1 Update the `get_git_info` docstring in `metadata.py`, in about eight lines:
+- [x] 4.1 Update the `get_git_info` docstring in `metadata.py`, in about eight lines:
   - what makes a tree dirty, and that ignored files never do;
   - that `diff_hash` is a `version: 2` digest of the status, the index entries and the
     working-tree bytes of the changed paths, independent of the cwd;
@@ -167,17 +167,27 @@ Without this, task 3 turns `test_benchmarks_metadata.py` and `test_metadata_capt
     cache; submodule contents and checkout.
 
   End with "Normative rule: openspec/specs/run-metadata". Remove the stale inline comments.
-- [ ] 4.2 Replace `tests/_comparison_guards.py:11-12` with:
+- [x] 4.2 Replace `tests/_comparison_guards.py:11-12` with:
 
   > ``git.dirty`` counts tracked changes and untracked, non-ignored files (see
   > ``get_git_info``); it cannot see ignored files or configuration outside the repository.
 
-  Change `comparison_figure.py:608` to read "…a caller's rcParams or a ``matplotlibrc`` outside the
-  repository, which ``git.dirty`` cannot see…". Keep the rest of that sentence.
-- [ ] 4.3 Update `examples/prelim_sweep/README.md:~279-293`: a clean tree means nothing untracked
+  ~~Change `comparison_figure.py:608` to read "…a caller's rcParams or a ``matplotlibrc`` outside
+  the repository, which ``git.dirty`` cannot see…".~~ **Not done; see below.**
+
+  ### Why leave `comparison_figure.py` unchanged instead of editing its docstring?
+
+  The committed coarse-vs-fine figures record the sha256 of `comparison_figure.py` in
+  `renderer_sources`. `tests/test_committed_comparison_figures.py` fails if that file changes,
+  even by a docstring: "renderer_sources differ from the current renderer; re-render all three
+  figures". This was observed during implementation, and none of the three review rounds caught
+  it. Re-rendering three committed figures is out of scope for a provenance fix. The sentence
+  stays as it is, and is still true of the usual case, a `matplotlibrc` outside the repository.
+  It will be corrected the next time those figures are re-rendered (design D9).
+- [x] 4.3 Update `examples/prelim_sweep/README.md:~279-293`: a clean tree means nothing untracked
   either, and `wandb/` is gitignored, so `--wandb online` from the repository root keeps later runs
   clean.
-- [ ] 4.4 Add a `docs/CHANGELOG.md` entry under `## [Unreleased]` → `### Fixed`, in the file's
+- [x] 4.4 Add a `docs/CHANGELOG.md` entry under `## [Unreleased]` → `### Fixed`, in the file's
   style, with no personal credit:
 
   > `get_git_info` reports untracked, non-ignored files and skip-worktree/assume-unchanged files as
