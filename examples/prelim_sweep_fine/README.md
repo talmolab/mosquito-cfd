@@ -6,6 +6,9 @@ this file assumes as background — differences are called out, not re-derived).
 same holdout split and Reynolds policy, but at fine grid resolution and with **field capture
 enabled** — this corpus produces AMReX plotfiles, not just force CSVs.
 
+How this grid compares with real *Anopheles coluzzii* flight is in
+[`docs/mosquito-flight-scale.md`](../../docs/mosquito-flight-scale.md).
+
 ## What's here
 
 | File | Contents |

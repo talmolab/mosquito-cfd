@@ -125,7 +125,8 @@ steps grow in 4 of 6 targets, while fine steps mostly shrink. Grid resolution, n
 domain, may be part of the cause.
 
 These are the corpus kinematics, not measured mosquito flight. The total stroke sweep is 1.8–2.8
-times the 39° measured in male *Culex* (the *Anopheles* value is still to be sourced, #217). The
+times the 39° measured in male *Culex* (the *Anopheles* values are sourced in
+[`docs/mosquito-flight-scale.md`](../../docs/mosquito-flight-scale.md), #217). The
 stroke and pitch are sinusoidal with no deviation (#142). The result applies to these kinematics
 only.
 

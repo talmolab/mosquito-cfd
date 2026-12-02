@@ -237,3 +237,147 @@ not a recommendation.
 - **The stored `chord_mean` as c̄.** It is not S/R.
 - **Committing S1.**
 - **Mixing 577 Hz with Table S3's 42°.** Different sample sets.
+
+## D11. Implementation deviations (recorded at reconciliation, 2026-11-30)
+
+### Why 4 planform registry rows instead of 6?
+
+D2 listed six planform rows: `wing_length_R`, `wing_area_S`, `S_yy`, `r2`, `c_max` and
+`mean_chord`. The registry holds the four independent ones. `r2 = sqrt(S_yy/S)` and `cbar = S/R`
+are derived from them. As registry rows they would be duplicate inputs: their drift tests would
+move only `inputs`, and the table could disagree with the computation. Both are rendered in the
+`comparison` block instead.
+
+### Why the comparison reads the planform from the registry, not the fixture?
+
+`comparison()` builds the mosquito planform with `mosquito_planform(registry)` from the registry
+rows, so the registry is the single input that drift tests perturb. A test ties each planform row
+to `van_veen_mosquito_wing()` to rel 1e-12, so the registry cannot drift from the fixture
+unnoticed.
+
+### Why a `notes()` function?
+
+The `notes` block's ratios (marker `R_GYRATION` over the outline r₂, Dryad S1 length over the
+model R, profile over stored S_yy) are computed in `flight_scale.notes(registry)`. That keeps all
+numbers in the module and makes them reachable by the drift tests. The spec names the block, not
+the function.
+
+### Why two test files?
+
+Function tests are in `tests/test_flight_scale.py`. Block equality, drift coverage, the AST and
+import guards, and the docs tests are in `tests/test_flight_scale_blocks.py`, next to
+`tests/_flight_scale_blocks.py`. The proposal's Impact named one test file.
+
+### Why C4's tests were not run red before the renderer existed
+
+In C4 the tests and the renderer were written before the first run, so no red run was recorded
+for that group. Task 4.5's mutation check supplies the evidence that the guards can fail. Eight
+mutations were applied, one per guard, and every one turned its named test red:
+- a block digit edited;
+- a `DRIFTS` entry deleted;
+- a stale `MODULE_INPUTS` entry;
+- S = 110 K;
+- Φ read as a half-amplitude in Definition P;
+- Φ read as a half-amplitude in k;
+- the S2 order interleaved;
+- `R_MID` read instead of R/2.
+
+### Smaller rendering choices
+
+- The `comparison` block also shows viscosity, c̄, r₂, the aspect ratio, and the ratio of the
+  mosquito's k to ours.
+- Registry standard deviations are shown to three significant figures.
+- `matched_point()` also returns `f_star`, and the corpus entry also returns `nu_star`, so the
+  renderer reads no constant directly.
+- The CHANGELOG gained a Fixed entry for the `generate_planform` docstring.
+
+## D12. Changes from the PR #231 review (2026-12-01)
+
+The review found three blocking problems and several smaller ones. Each fix is its own commit,
+test-first, with the red run recorded in the commit message.
+
+### Why the comparison lists every grid level instead of the range
+
+The spec perturbs tuple constants element by element. Rendering only the extremes left the
+middle levels unreachable, so the drift tests could not satisfy it. The comparison block now
+lists every level and the configuration count; the headline keeps the extremes. `MODULE_DRIFTS`
+maps each tuple constant to one block set per element. The `SOURCED_DRIFTS` and `MODULE_DRIFTS`
+split keeps the registry keys (`name`) apart from the module keys (`(module, attribute)`); together
+they are the spec's `DRIFTS`.
+
+### Why a mid-stroke angle row instead of comparing peak-to-peak pitch
+
+A peak-to-peak value does not say where the range is centred. Ours is centred on horizontal;
+where the mosquito's is centred depends on the zero reference of η, which the sources do not
+print. So equal peak-to-peak values need not describe the same wing. The like-for-like number
+is the chord's angle to the stroke plane at mid-stroke: α₀ for ours, and 90° − |η − 90°| at S2's
+stroke-midpoint crossings for the mosquito (conditional on η = 90° being perpendicular to the
+stroke plane). Changing our kinematics is #142, out of scope here.
+
+### Why private constants are inputs
+
+`_ABSOLUTE_ZERO_C` moves three blocks but escaped the AST guard, which ignored leading-underscore
+names. The guard now counts them, resolves import aliases, chained access and literal `getattr`,
+and checks async and class-body defaults. `_ABSOLUTE_ZERO_C` is in `MODULE_INPUTS`; the exact SI
+prefix tables `_SI` and `_LENGTH_TO_M` are exempt with their reasons.
+
+### Why the renderer only formats
+
+`derived_values()` had missed numbers the renderer computed (mm values, ratios, offsets,
+percentages). Ratios and offsets now come from `comparison()` and `reversal_summary()`; unit and
+per-cent forms are listed alongside. A test requires every decimal a block renders to be a
+derived value, an input or constant, or a number quoted in registry text.
+
+### Why the matched caveat changed wording
+
+It now says the point matches k and Re_L only and quotes the mosquito's Re_P, and states ν* as
+"N× lower" or "N× higher". `matched_point()` returns `nu_factor` and `"lower"`/`"higher"` in place
+of `nu_ratio` and `"below"`/`"above"`. `c_max` now also reaches the `matched` block.
+
+### Why the η check flags a kind of claim
+
+The third re-review (of 0fe0c7c and 07e7d33) found that the check listed exact phrases, so a light
+rewording of the claim 0fe0c7c removed passed it, and that it never read the prose inside generated
+blocks. A sentence now counts as η-dependent when it pairs an orientation word (vertical,
+perpendicular, upright, horizontal, normal to, 90° to, right angle) with a reference to the
+measured wing (mosquito, measured, S2, η, Muijres, coluzzii, Anopheles, insect, Dryad), outside
+direct quotes from a source (straight or curly double quotes). Two exact phrases that make the
+claim without an orientation word also count ("mosquito's wing rotates", "closest to our lowest
+pitch level"). Paragraph breaks end a sentence; a lone capital letter and full stop followed by an
+unformatted lowercase letter (the "A." of *A. coluzzii*) does not, but "panel C." before a capital
+does, so a conditional sentence cannot cover the next one. "insect-like" counts as a reference to
+the measured wing, since contrasting our wing with it says where the insect's wing is. Generated
+block prose is checked with table rows removed; the one η-dependent cell, "Angle to stroke plane at
+mid-stroke", is checked separately. The CHANGELOG line, the "Why a mid-stroke angle row" note above
+and the page's #142 pointer were reworded so none depends on η.
+
+The check is a word-pair heuristic, not a parser. It misses a claim carried by a pronoun into the
+next sentence ("… rotates through vertical. It is upright at reversal.") and unusual words
+(edge-on, feathered), and splits at an initial before a capital ("F. T.", "U.S."), so a claim
+containing one is checked in two halves. It also flags some η-free statements about the stroke
+plane; quote the source for those rather than adding the conditional, which would mislead.
+
+### Deferred: typed result dicts
+
+The review suggested `TypedDict`s for the result dicts. The keys are documented in each
+docstring and pinned by tests; converting the nested `comparison()` result is a larger change
+with no behaviour effect, so it is left for a follow-up.
+
+### Re-review of the fixes (2026-12-01)
+
+A focused re-review reproduced each fix's red run and mutated each new guard. It found:
+- The page's "Re same order, k not" story contradicted the new ratio rows. Both are higher for the
+  mosquito, by overlapping factors for the corpus (not for the validation run, where k differs more); the difference is that Re can be matched through ν* while k is
+  set by the stroke amplitude and planform.
+- η-dependent prose that was not opened by the conditional literal.
+- Two guards that could not fail: the down/upstroke order (S2's first crossing happens to be the
+  downstroke) and the completeness check's handling of `sweep` reads. Both now have self-tests,
+  and the completeness check is a function. `_rotation_at_midstroke` treats an exact-midpoint
+  sample as above the midpoint, and computes our waveform by the same rule.
+- Smaller gaps: `vars()`, `__dict__` and star imports are flagged as opaque; counts accept numpy
+  integers but not bool or `timedelta64`; an SI-unit registry row keeps its ± and n in the table.
+
+The red runs recorded in two earlier commit messages were not exact: in 38072ec the `inputs`
+case was not red against the parent code, and in b7515f5 the 14 self-tests were red only because
+the helpers they test did not exist. The real code-level red for b7515f5 was the completeness and
+drift-coverage tests on the unlisted `_ABSOLUTE_ZERO_C`.

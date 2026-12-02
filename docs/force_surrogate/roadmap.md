@@ -164,6 +164,11 @@ predicted-vs-CFD figure. Phase lead fixed at 90°, deviation 0° (validated valu
 
 ### Verified source numbers (provenance for this program)
 
+> The flap-frequency, stroke and wing-length rows below are Bomphrey et al. 2017's numbers for
+> male *Culex quinquefasciatus*, labelled *Aedes* here (#201); they are not *Anopheles* values.
+> The sourced *A. coluzzii* values, and how our dimensionless Re and reduced frequency map onto
+> them, are in [`docs/mosquito-flight-scale.md`](../mosquito-flight-scale.md).
+
 | Quantity | Value | Source | Location |
 |---|---|---|---|
 | Aedes flap frequency | 717 ± 59 Hz | Bomphrey 2017 | vault `references.md`; repo `timestep_cfl_analysis.md:25` |
