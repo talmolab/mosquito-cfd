@@ -8,8 +8,8 @@ pure function so its red/green logic is tested on synthetic layouts
 Order matters: input hashes are checked **before** any recomputation, so a changed input fails as a
 named hash mismatch rather than as whatever the library would make of it.
 
-``git.dirty`` comes from ``git diff HEAD`` and ignores untracked files; ``dirty is False`` does not
-prove the render tree was clean (the render procedure checks ``git status`` separately).
+``git.dirty`` counts tracked changes and untracked, non-ignored files (see ``get_git_info``); it
+cannot see ignored files or configuration outside the repository.
 """
 
 from __future__ import annotations

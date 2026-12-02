@@ -131,6 +131,41 @@ def test_a_dirty_tree_exits_non_zero(driver, corpora, tmp_path, monkeypatch):
     assert driver.main(_argv(*corpora, out)) != 0 and not out.exists()
 
 
+@pytest.mark.parametrize("untracked", [True, False], ids=["untracked", "clean-control"])
+def test_bench_driver_refuses_untracked(
+    untracked, driver, corpora, tmp_path, monkeypatch, capsys
+):
+    """End to end with the real get_git_info: an untracked file refuses the run (#187)."""
+    from test_git_dirty import _make_repo
+
+    from mosquito_cfd.benchmarks import metadata
+
+    repo = _make_repo(tmp_path, monkeypatch)
+    if untracked:
+        (repo / "new.py").write_bytes(b"import os\n")
+    seen = []
+
+    def spy(*args, **kwargs):
+        seen.append(metadata.get_git_info(*args, **kwargs))
+        return seen[-1]
+
+    monkeypatch.setattr(driver, "REPO", repo)
+    monkeypatch.setattr(driver, "get_git_info", spy)
+    out = tmp_path / "out"
+
+    code = driver.main([*_argv(*corpora, out), "--entries", "ridge_fixed"])
+
+    assert len(seen) == 1 and "error" not in seen[0], seen
+    if untracked:
+        assert seen[0]["dirty"] is True and len(seen[0]["diff_hash"]) == 12
+        assert code == 2
+        assert not out.exists()
+        assert "dirty" in capsys.readouterr().err
+    else:
+        assert seen[0]["dirty"] is False
+        assert code == 0
+
+
 def test_unknown_git_state_counts_as_dirty(driver, corpora, tmp_path, monkeypatch):
     monkeypatch.setattr(driver, "get_git_info", lambda *a, **k: {"commit": "x"})
     out = tmp_path / "out"
