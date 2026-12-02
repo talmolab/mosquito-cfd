@@ -503,7 +503,9 @@ def test_overridden_settings_do_not_change_hash(tmp_path, monkeypatch):
     _write(repo, "newdir/u.txt", b"untracked\n")
     sm = repo / "sm"
     sm.mkdir()
-    _git(sm, "init", "-q", "-b", "main")
+    _git(
+        sm, "init", "-q", "-b", "main", "--object-format=sha1"
+    )  # gitlink ids are SHA-1
     _git(sm, "config", "user.name", "Test")
     _git(sm, "config", "user.email", "test@example.invalid")
     _git(sm, "config", "commit.gpgsign", "false")
@@ -649,11 +651,25 @@ def test_failing_git_command_fails_whole_collection(fail, tmp_path, monkeypatch)
     assert result == ERROR
 
 
-def test_nul_in_repo_path_is_reported_not_raised(monkeypatch):
+def _warnings_naming_value_error(caplog) -> list[logging.LogRecord]:
+    """Warnings on get_git_info's own logger that name a ValueError."""
+    return [
+        r
+        for r in caplog.records
+        if r.name == mc.__name__
+        and r.levelno == logging.WARNING
+        and "ValueError" in r.getMessage()
+    ]
+
+
+def test_nul_in_repo_path_is_reported_not_raised(monkeypatch, caplog):
     """The ValueError backstop: subprocess.run raises ValueError for an embedded NUL."""
     monkeypatch.delenv("MOSQUITO_CFD_COMMIT", raising=False)
 
-    assert mc.get_git_info(Path("a\0b")) == ERROR
+    with caplog.at_level(logging.WARNING, logger=mc.__name__):
+        assert mc.get_git_info(Path("a\0b")) == ERROR
+
+    assert _warnings_naming_value_error(caplog), caplog.text
 
 
 def test_malformed_ls_files_record_is_reported_not_raised(
@@ -674,7 +690,17 @@ def test_malformed_ls_files_record_is_reported_not_raised(
         assert mc.get_git_info(tmp_path) == ERROR
 
     # A parsing bug must not vanish silently into the fallback chain.
-    assert any("ValueError" in r.getMessage() for r in caplog.records), caplog.text
+    assert _warnings_naming_value_error(caplog), caplog.text
+
+
+def test_expected_git_failures_are_not_logged(tmp_path, monkeypatch, caplog):
+    """A missing repository is an expected failure: no warning, just the error dict."""
+    monkeypatch.delenv("MOSQUITO_CFD_COMMIT", raising=False)
+
+    with caplog.at_level(logging.WARNING, logger=mc.__name__):
+        assert mc.get_git_info(tmp_path / "not-a-repo") == ERROR
+
+    assert not caplog.records, caplog.text
 
 
 def test_missing_origin_does_not_fail_collection(tmp_path, monkeypatch):

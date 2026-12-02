@@ -302,7 +302,9 @@ NOT fail the collection.
   unset
 - **WHEN** `get_git_info` is called
 - **THEN** it returns `{"error": "git not available or not a repository"}` without raising
-- **AND** for the malformed record, a warning naming the `ValueError` is logged
+- **AND** in both cases a warning naming the `ValueError` is logged on the
+  `mosquito_cfd.benchmarks.metadata` logger
+- **AND** a directory that is not a repository returns the same error dict and logs nothing
 
 #### Scenario: a missing origin remote does not fail the collection
 
