@@ -693,12 +693,46 @@ def test_malformed_ls_files_record_is_reported_not_raised(
     assert _warnings_naming_value_error(caplog), caplog.text
 
 
-def test_expected_git_failures_are_not_logged(tmp_path, monkeypatch, caplog):
-    """A missing repository is an expected failure: no warning, just the error dict."""
+def test_retry_value_error_is_reported_not_raised(tmp_path, monkeypatch, caplog):
+    """The ValueError backstop on the WSL worktree retry logs too, not only the first attempt."""
     monkeypatch.delenv("MOSQUITO_CFD_COMMIT", raising=False)
+    calls: list[dict[str, str] | None] = []
+
+    def collect(cwd, env):
+        calls.append(env)
+        raise ValueError("retry" if env is not None else "first")
+
+    monkeypatch.setattr(mc, "_collect_git_info", collect)
+    monkeypatch.setattr(mc, "_worktree_retry_env", lambda _: {"GIT_DIR": "x"})
 
     with caplog.at_level(logging.WARNING, logger=mc.__name__):
-        assert mc.get_git_info(tmp_path / "not-a-repo") == ERROR
+        assert mc.get_git_info(tmp_path) == ERROR
+
+    assert len(calls) == 2 and calls[1] is not None
+    messages = [r.getMessage() for r in _warnings_naming_value_error(caplog)]
+    assert any("'retry'" in m for m in messages), caplog.text
+    assert any("'first'" in m for m in messages), caplog.text
+
+
+@pytest.mark.parametrize(
+    "exists",
+    [
+        pytest.param(False, id="missing-dir-OSError"),
+        pytest.param(True, id="non-repo-dir-CalledProcessError"),
+    ],
+)
+def test_expected_git_failures_are_not_logged(exists, tmp_path, monkeypatch, caplog):
+    """Expected failures (missing directory, not a repository) log nothing."""
+    _isolate_env(monkeypatch, tmp_path)
+    monkeypatch.delenv("MOSQUITO_CFD_COMMIT", raising=False)
+    # Stop git's repository discovery at tmp_path, so an enclosing repo cannot be found.
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    target = tmp_path / "not-a-repo"
+    if exists:
+        target.mkdir()
+
+    with caplog.at_level(logging.WARNING, logger=mc.__name__):
+        assert mc.get_git_info(target) == ERROR
 
     assert not caplog.records, caplog.text
 
