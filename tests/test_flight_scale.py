@@ -1,6 +1,6 @@
 """Tests for mosquito_cfd.flight_scale (add-anopheles-flight-numbers, #217).
 
-Spec: openspec/changes/add-anopheles-flight-numbers/specs/mosquito-flight-scale/spec.md.
+Spec: openspec/specs/mosquito-flight-scale/spec.md.
 Every expected value here was recomputed independently in the proposal reviews; none is
 read back from the implementation.
 """
