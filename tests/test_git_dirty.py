@@ -427,6 +427,15 @@ def test_unusual_path_names(tmp_path, monkeypatch):
     assert _dirty_hash(repo) == _expected_hash(payload)
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs on this platform")
+def test_special_file_marker_is_unreadable(tmp_path):
+    """Spec: anything that is not a file, symlink or directory is ``unreadable``."""
+    fifo = tmp_path / "pipe"
+    os.mkfifo(fifo)
+
+    assert mc._worktree_marker(str(fifo)) == "unreadable"
+
+
 @posix_only
 def test_cr_and_lf_names_hash_differently(tmp_path, monkeypatch):
     hashes = []
