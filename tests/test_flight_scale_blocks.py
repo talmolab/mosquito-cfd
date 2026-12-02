@@ -862,21 +862,42 @@ def test_rewrite_checks_every_file_before_writing_any(tmp_path):
 
 
 _CONDITIONAL = "Conditional on η = 90° being perpendicular to the stroke plane"
-# claims that depend on where eta's zero points
-_ETA_CLAIMS = (
-    "mosquito's wing rotates",
-    "upright",
-    "closest to our lowest pitch level",
-    "vertical at",
-    "perpendicular at",
-    "measured mean wingbeat does not",
-    "measured wing is",
-)
+# A claim depends on where eta's zero points when it places the measured wing at an
+# orientation: an orientation word in a sentence that refers to the measured wing.
+_ORIENTATION = re.compile(r"vertical|perpendicular|upright|horizontal", re.IGNORECASE)
+_MEASURED = re.compile(r"mosquito|measured|\bS2\b|η|Muijres", re.IGNORECASE)
+# phrasings that make the same claim without an orientation word
+_ETA_CLAIMS = ("mosquito's wing rotates", "closest to our lowest pitch level")
+
+
+def _eta_dependent(sentence: str) -> bool:
+    # a direct quote is the source's own claim (e.g. Muijres's stroke plane "oriented
+    # nearly horizontally"), so its words don't count as ours
+    own = re.sub(r'"[^"]*"', "", sentence)
+    by_kind = _ORIENTATION.search(own) and _MEASURED.search(own)
+    return bool(by_kind) or any(c in sentence for c in _ETA_CLAIMS)
 
 
 def _sentences(text: str) -> list[str]:
-    flat = re.sub(r"\s+", " ", text)
-    return [s.strip(" -") for s in re.split(_SENTENCE_BREAK, flat)]
+    out = []
+    for para in re.split(r"\n\s*\n", text):  # a paragraph break always ends a sentence
+        flat = re.sub(r"\s+", " ", para)
+        out += [s.strip(" -") for s in re.split(_SENTENCE_BREAK, flat)]
+    return out
+
+
+def _eta_violations(prose: str) -> list[str]:
+    return [
+        s
+        for s in _sentences(prose)
+        if _eta_dependent(s) and not s.startswith(_CONDITIONAL)
+    ]
+
+
+def _block_prose(name: str) -> str:
+    """A generated block's text without its table rows (cells are checked separately)."""
+    lines = fb.render(name).splitlines()
+    return "\n".join("" if ln.lstrip().startswith("|") else ln for ln in lines)
 
 
 # sentence ends: . ? ! (not after "et al.", "p.", "pp.", "Fig.", "e.g.", "i.e."), or ; :
@@ -890,13 +911,43 @@ _SENTENCE_BREAK = (
 @pytest.mark.parametrize("path", [fb.PAGE, fb.FUTURE_WORK])
 def test_eta_dependent_prose_opens_with_the_conditional(path):
     """Spec: a statement that depends on eta's zero reference begins with the literal."""
-    prose = fb.strip_blocks(path.read_text(encoding="utf-8"))
-    bad = [
-        s
-        for s in _sentences(prose)
-        if any(c in s for c in _ETA_CLAIMS) and not s.startswith(_CONDITIONAL)
-    ]
-    assert bad == []
+    assert _eta_violations(fb.strip_blocks(path.read_text(encoding="utf-8"))) == []
+
+
+@pytest.mark.parametrize("name", list(fb.BLOCKS))
+def test_eta_dependent_block_prose_opens_with_the_conditional(name):
+    """Generated prose is on the page too, so the same rule applies (#231 re-review)."""
+    assert _eta_violations(_block_prose(name)) == []
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "The measured mean wingbeat never passes through horizontal at reversal.",
+        "Our pitch rotates through horizontal and the mosquito's through vertical.",
+        "The measured chord stands nearly perpendicular when the stroke reverses.",
+        "In S2 the wing is upright at reversal.",
+    ],
+)
+def test_eta_check_flags_rewordings(claim):
+    """The check catches the kind of claim, not one phrasing of it."""
+    assert _eta_violations(f"Some context.\n\n{claim}") == [claim]
+    assert _eta_violations(f"{_CONDITIONAL}, {claim[0].lower()}{claim[1:]}") == []
+
+
+def test_eta_check_lets_a_paragraph_break_end_a_conditional_fragment():
+    text = f"{_CONDITIONAL}, see below\n\nThe measured wing is upright at reversal."
+    assert _eta_violations(text) == ["The measured wing is upright at reversal."]
+
+
+def test_eta_check_passes_claims_about_our_wing_only():
+    assert _eta_violations("Our pitch rotates through horizontal at mid-stroke.") == []
+
+
+def test_eta_check_ignores_quoted_source_text():
+    quoted = 'Muijres\'s stroke plane "is oriented nearly horizontally" (p. 3755).'
+    assert _eta_violations(quoted) == []
+    assert _eta_violations('The measured wing "x" is upright.') != []
 
 
 def test_eta_dependent_table_cells_carry_the_full_conditional():

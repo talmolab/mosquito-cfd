@@ -260,7 +260,7 @@ The `reversal` block SHALL report, for the S2 mean wingbeat and for our validati
 - the rotation midpoint, defined as (max + min)/2.
 
 The Fig. 4C note and the conditional statement SHALL be rendered inside the block. It SHALL NOT label the deviation peak-to-peak as Muijres's A_deviation. It SHALL note that
-Muijres's Fig. 4C plots S2's rotation minus 90°. Any prose statement on the page or in
+Muijres's Fig. 4C plots S2's rotation minus 90°. Any prose statement on the page (generated blocks included) or in
 future-work §1 that depends on η's zero reference SHALL begin "Conditional on η = 90° being
 perpendicular to the stroke plane". A table cell that depends on it SHALL end with "(conditional
 on η = 90° being perpendicular to the stroke plane)".

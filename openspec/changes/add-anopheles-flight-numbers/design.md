@@ -307,8 +307,9 @@ they are the spec's `DRIFTS`.
 
 ### Why a mid-stroke angle row instead of comparing peak-to-peak pitch
 
-Our pitch rotates through horizontal and the mosquito's through vertical, so equal peak-to-peak
-values describe different wings. The like-for-like number is the chord's angle to the stroke
+A peak-to-peak value does not say where the range is centred. Ours is centred on horizontal;
+where the mosquito's is centred depends on the zero reference of η, which the sources do not
+print. So equal peak-to-peak values need not describe the same wing. The like-for-like number is the chord's angle to the stroke
 plane at mid-stroke: α₀ for ours, and 90° − |η − 90°| at S2's stroke-midpoint crossings for the
 mosquito (conditional on η = 90° being perpendicular to the stroke plane). Changing our
 kinematics is #142, out of scope here.
@@ -332,6 +333,16 @@ derived value, an input or constant, or a number quoted in registry text.
 It now says the point matches k and Re_L only and quotes the mosquito's Re_P, and states ν* as
 "N× lower" or "N× higher". `matched_point()` returns `nu_factor` and `"lower"`/`"higher"` in place
 of `nu_ratio` and `"below"`/`"above"`. `c_max` now also reaches the `matched` block.
+
+### Why the η check flags a kind of claim
+
+The third re-review (of 0fe0c7c and 07e7d33) found that the check listed exact phrases, so a
+light rewording of the claim 0fe0c7c removed passed it, and that it never read the prose inside
+generated blocks. A sentence now counts as η-dependent when it pairs an orientation word
+(vertical, perpendicular, upright, horizontal) with a reference to the measured wing, outside
+direct quotes from a source. Paragraph breaks end a sentence, and generated block prose is
+checked too. The CHANGELOG line and the "Why a mid-stroke angle row" note above were reworded
+so neither depends on η.
 
 ### Deferred: typed result dicts
 
