@@ -636,6 +636,28 @@ def test_failing_git_command_fails_whole_collection(fail, tmp_path, monkeypatch)
     assert result == ERROR
 
 
+def test_nul_in_repo_path_is_reported_not_raised(monkeypatch):
+    """The ValueError backstop: subprocess.run raises ValueError for an embedded NUL."""
+    monkeypatch.delenv("MOSQUITO_CFD_COMMIT", raising=False)
+
+    assert mc.get_git_info(Path("a\0b")) == ERROR
+
+
+def test_malformed_ls_files_record_is_reported_not_raised(tmp_path, monkeypatch):
+    """The ValueError backstop: a record without a tab fails parsing, not the caller."""
+    monkeypatch.delenv("MOSQUITO_CFD_COMMIT", raising=False)
+    clean = _scripted_run()
+
+    def run(argv, **kwargs):
+        if _subcommand(argv)[:1] == ["ls-files"]:
+            return subprocess.CompletedProcess(argv, 0, b"H 100644 abc 0 nopath\0", b"")
+        return clean(argv, **kwargs)
+
+    monkeypatch.setattr(mc.subprocess, "run", run)
+
+    assert mc.get_git_info(tmp_path) == ERROR
+
+
 def test_missing_origin_does_not_fail_collection(tmp_path, monkeypatch):
     repo = _make_repo(tmp_path, monkeypatch)
 

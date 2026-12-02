@@ -202,7 +202,7 @@ Without this, task 3 turns `test_benchmarks_metadata.py` and `test_metadata_capt
 
 ## 5. Verification
 
-- [ ] 5.1 Mutation testing, in a separate worktree and never alongside another suite run. Use
+- [x] 5.1 Mutation testing, in a separate worktree and never alongside another suite run. Use
   `PYTHONDONTWRITEBYTECODE=1` and restore from saved bytes after each mutant. Run against
   `tests/test_git_dirty.py`, the two fake-based files and `tests/test_surrogate_bench_cli.py`, on
   Windows, then under WSL for the Linux-only cases. Each mutant is killed, or written up as
@@ -239,10 +239,24 @@ Without this, task 3 turns `test_benchmarks_metadata.py` and `test_metadata_capt
   Mutants i, j, p, q and dropping `hidden` from the payload are killed only by the golden constant.
   That is expected; say so. Omitting `sorted(hidden)` is equivalent, because `ls-files` output is
   already sorted. Mutant m is killed on Windows only by the fake-based unit case.
-- [ ] 5.2 Run `uv run ruff check`, `uv run ruff format --check`, the full non-GPU suite
+
+  **Result (at `120d7de`):** 33 mutants, with e, o and v split per command, plus x (drop the
+  `ValueError` backstop) and z (drop `hidden`).
+  - 31 killed.
+  - l (follow symlinks) survives only on Windows, which lacks the symlink privilege. It is killed
+    under WSL by `test_worktree_markers`.
+  - y (`sorted(hidden)` → `hidden`) is equivalent. `ls-files` emits byte-sorted paths, which match
+    the `str` order except for a raw non-UTF-8 byte against a character at U+E000 or above. Even
+    there the hash stays deterministic.
+  - **x survived. It was a real gap**: nothing reached the `ValueError` backstop. Closed by
+    `test_nul_in_repo_path_is_reported_not_raised` (`subprocess` raises `ValueError` for an
+    embedded NUL) and `test_malformed_ls_files_record_is_reported_not_raised`. Both pass, and both
+    fail with x applied. The source file was restored byte-for-byte (sha256 `0223979d…`).
+  - The per-mutant logs are in the session scratchpad. They are summarised in the PR body.
+- [x] 5.2 Run `uv run ruff check`, `uv run ruff format --check`, the full non-GPU suite
   (`uv run pytest -m "not gpu"`) on Windows, `tests/test_git_dirty.py` under WSL, and
   `openspec validate fix-git-dirty-untracked --strict`.
-- [ ] 5.3 Reconcile the implementation against the proposal, design and spec delta. Record any
+- [x] 5.3 Reconcile the implementation against the proposal, design and spec delta. Record any
   deviation as a `### Why N instead of M?` section here and in the design, and file an issue for
   any bug found.
 
@@ -250,7 +264,7 @@ Without this, task 3 turns `test_benchmarks_metadata.py` and `test_metadata_capt
 
 - [ ] 6.1 File an issue to share one porcelain/hidden-file helper between `benchmarks.metadata` and
   `force_surrogate.settling`. It is blocked until #204's freeze ends.
-- [ ] 6.2 PR structure: **one PR** (the user's choice, 2026-12-01). Task 0's proposal commit is
+- [x] 6.2 PR structure: **one PR** (the user's choice, 2026-12-01). Task 0's proposal commit is
   its first commit, followed by tasks 1–5.
 - [ ] 6.3 Write the PR body:
   - say `Fixes #187` exactly once;
