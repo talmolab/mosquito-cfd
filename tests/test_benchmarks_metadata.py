@@ -14,6 +14,8 @@ import os
 import subprocess
 
 import pytest
+from _git_fakes import git_subcommand as _git_subcommand
+from _git_fakes import text_mode as _text_mode
 
 from mosquito_cfd.benchmarks import metadata as mc
 
@@ -114,21 +116,6 @@ def _completed(stdout="", returncode=0):
     return subprocess.CompletedProcess(
         args=[], returncode=returncode, stdout=stdout, stderr=""
     )
-
-
-def _text_mode(kwargs):
-    """Whether ``subprocess.run`` would return ``str`` for these kwargs."""
-    return any(
-        kwargs.get(key) for key in ("text", "universal_newlines", "encoding", "errors")
-    )
-
-
-def _git_subcommand(argv):
-    """``argv[1:]`` without a leading ``--no-optional-locks`` (design D7)."""
-    args = list(argv[1:])
-    if args[:1] == ["--no-optional-locks"]:
-        args = args[1:]
-    return args
 
 
 def _fake_success_run(argv, **kwargs):

@@ -260,10 +260,50 @@ Without this, task 3 turns `test_benchmarks_metadata.py` and `test_metadata_capt
   deviation as a `### Why N instead of M?` section here and in the design, and file an issue for
   any bug found.
 
+- [x] 5.4 Pre-PR self-review (`/pre-merge-check` Phase 3.5, `/review-pr` in branch mode at
+  `7aed639`). Five reviewers, verdict COMMENT, no blocking findings. The important findings and
+  what was done:
+  - **The `ValueError` backstop was silent.** In the image, it falls back to a baked commit with
+    no `dirty` key, which `_provenance` accepts. Fixed: the `ValueError` is now logged at warning
+    level; git and OS failures, which are expected, are not. `_provenance` treating a missing
+    `dirty` as unknown predates this change and goes to a follow-up issue (6.1).
+  - **Sparse checkouts are always dirty** (excluded files are skip-worktree). Two reviewers
+    reproduced this. Documented as a limit in the spec, the docstring and the changelog, rather
+    than exempted: nothing here uses sparse checkout.
+  - **A record does not say which hash version made it.** The spec now says a `diff_hash`
+    recorded at a commit containing this rule is version 2. A new record key was not added.
+  - **A path under a regular file** was `missing` on Windows but `unreadable` on Linux. It is now
+    `missing` on both (`NotADirectoryError`).
+  - **The golden hash relied on git's default object format.** The fixture now runs
+    `git init --object-format=sha1`.
+  - **Pipelines recording later steps as dirty.** The changelog now says to commit or gitignore
+    each step's output first.
+  - **Cost on a dirty tree** is documented. `sweep._git_commit` uses only `commit` and still
+    pays for the full check; a plain `rev-parse` there is left to follow-up 6.1, because it
+    touches `sweep.py`.
+  - **Tests:**
+    - the duplicated fake helpers moved to `tests/_git_fakes.py`;
+    - the `.gitignore` test rejects a negated pattern;
+    - the marker test covers a path under a file and an embedded NUL;
+    - the argv test asserts no `env` on the first attempt;
+    - the hidden list is de-duplicated, as the test oracle already was.
+  - Red/green: the logging test was red on Windows; the `NotADirectoryError` case was red under
+    WSL with only that clause reverted. Both are green, and the source was restored byte-for-byte.
+
+  ### Why document the sparse-checkout limit instead of exempting it?
+
+  Exempting it would need another git call (`core.sparseCheckout`) and a rule for when an `S` entry
+  is "expected". Nothing in this repository uses sparse checkout. The limit is stated and can be
+  revisited if that changes.
+
 ## 6. Follow-ups, PR structure and PR #198
 
-- [ ] 6.1 File an issue to share one porcelain/hidden-file helper between `benchmarks.metadata` and
-  `force_surrogate.settling`. It is blocked until #204's freeze ends.
+- [ ] 6.1 File follow-up issues:
+  - share one porcelain/hidden-file helper between `benchmarks.metadata` and
+    `force_surrogate.settling` (blocked until #204's freeze ends);
+  - `_provenance` should treat a missing `git.dirty` as unknown, as `surrogate_bench.runner`
+    already does;
+  - `sweep._git_commit` should use a plain `rev-parse HEAD` rather than the full dirty check.
 - [x] 6.2 PR structure: **one PR** (the user's choice, 2026-12-01). Task 0's proposal commit is
   its first commit, followed by tasks 1–5.
 - [ ] 6.3 Write the PR body:

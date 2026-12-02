@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import os
 import re
 import socket
@@ -13,6 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from mosquito_cfd._provenance import is_full_commit_sha
+
+_LOG = logging.getLogger(__name__)
 
 _WINDOWS_GITDIR_RE = re.compile(r"^([A-Za-z]):[\\/](.*)$")
 
@@ -91,6 +94,16 @@ def _parse_ls_files(raw: bytes) -> tuple[dict[str, list[str]], list[str]]:
 
     A record is ``<tag> <mode> <object> <stage>``, a tab, then ``<path>``. A lower-case tag marks an
     assume-unchanged entry and ``S`` a skip-worktree one; both hide edits from ``git status``.
+
+    Args:
+        raw: The command's stdout bytes.
+
+    Returns:
+        ``(index, hidden)``: each path's ``"<mode> <object> <stage>"`` entries in ``ls-files``
+        order (one per stage for an unmerged path), and the hidden paths.
+
+    Raises:
+        ValueError: A record that is not in that shape.
     """
     index: dict[str, list[str]] = {}
     hidden: list[str] = []
@@ -109,8 +122,15 @@ def _parse_ls_files(raw: bytes) -> tuple[dict[str, list[str]], list[str]]:
 def _worktree_marker(path: str) -> str:
     """What the working tree holds at the absolute ``path``, for ``diff_hash``.
 
-    ``sha256:<hex>`` of a regular file's raw bytes, ``symlink:<hex>`` of a link's target (never
-    followed), ``directory``, ``missing``, or ``unreadable``. Never raises.
+    Args:
+        path: ``<top level>/<changed path>``, decoded from git with ``surrogateescape``. POSIX
+            opens it as the exact bytes git printed; Windows as the ``str``.
+
+    Returns:
+        ``sha256:<hex>`` of a regular file's raw bytes (streamed in 1 MiB chunks),
+        ``symlink:<hex>`` of a link's target (never followed), ``directory``, ``missing`` (nothing
+        is there: ``FileNotFoundError`` or ``NotADirectoryError``), or ``unreadable`` (anything
+        else, or any other ``OSError``/``ValueError``). Never raises.
     """
     target: str | bytes = (
         path if os.name == "nt" else path.encode("utf-8", "surrogateescape")
@@ -120,6 +140,8 @@ def _worktree_marker(path: str) -> str:
         if stat.S_ISLNK(mode):
             link = os.readlink(target)
             if isinstance(link, str):
+                # Windows only: a str link target may hold lone UTF-16 surrogates, which only
+                # surrogatepass can encode (surrogateescape is for git's undecodable bytes).
                 link = link.encode("utf-8", "surrogatepass")
             return "symlink:" + hashlib.sha256(link).hexdigest()
         if stat.S_ISDIR(mode):
@@ -131,7 +153,9 @@ def _worktree_marker(path: str) -> str:
             for chunk in iter(lambda: fh.read(_READ_CHUNK), b""):
                 digest.update(chunk)
         return "sha256:" + digest.hexdigest()
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
+        # A path under a regular file is FileNotFoundError on Windows, NotADirectoryError on
+        # POSIX; both mean nothing is there, so the marker is the same on every platform.
         return "missing"
     except (OSError, ValueError):
         return "unreadable"
@@ -157,8 +181,9 @@ def _collect_git_info(cwd: str, env: dict[str, str] | None) -> dict[str, Any]:
     if env is not None:
         run_kwargs["env"] = env
 
-    # Commands 3-5 are read as bytes: no text/encoding/errors kwarg, any of which would switch
-    # subprocess to text mode (universal newlines turn a file named "c\rr" into "c\nr").
+    # rev-parse --show-toplevel, status and ls-files are read as bytes: no text/encoding/errors
+    # kwarg, any of which would switch subprocess to text mode (universal newlines turn a file
+    # named "c\rr" into "c\nr").
     bytes_kwargs: dict[str, Any] = {"capture_output": True, "cwd": cwd}
     if env is not None:
         bytes_kwargs["env"] = env
@@ -188,7 +213,7 @@ def _collect_git_info(cwd: str, env: dict[str, str] | None) -> dict[str, Any]:
         payload = {
             "version": _DIFF_HASH_VERSION,
             "status": entries,
-            "hidden": sorted(hidden),
+            "hidden": sorted(set(hidden)),
             "index": {path: index.get(path, []) for path in changed},
             "worktree": {path: _worktree_marker(f"{top}/{path}") for path in changed},
         }
@@ -246,8 +271,15 @@ def get_git_info(repo_path: Path | None = None) -> dict[str, Any]:
     so it does not depend on the directory this is called from. Limits:
 
     - which files count as changed or ignored still follows line-ending, file-mode, case,
-      symlink and ``core.excludesFile`` settings, and git's stat cache;
-    - a submodule's or nested repository's contents and checked-out commit are not hashed.
+      symlink and ``core.excludesFile`` settings, and git's stat cache, so a ``diff_hash`` is
+      comparable only between checkouts with the same settings;
+    - a submodule's or nested repository's contents and checked-out commit are not hashed;
+    - a sparse checkout is always dirty (its excluded files are skip-worktree);
+    - on a dirty tree the cost grows with the bytes of changed and untracked files: keep large
+      outputs out of the checkout or gitignored.
+
+    A record does not carry the hash version: any ``diff_hash`` recorded at a commit that
+    contains this rule is version 2.
 
     Normative rule: ``openspec/specs/run-metadata`` (git provenance requirements).
 
@@ -273,15 +305,21 @@ def get_git_info(repo_path: Path | None = None) -> dict[str, Any]:
 
     try:
         return _collect_git_info(cwd, env=None)
-    except (subprocess.CalledProcessError, OSError, ValueError):
+    except (subprocess.CalledProcessError, OSError):
         pass
+    except ValueError as exc:
+        # Backstop: a git or OS failure is expected here, a ValueError is not (a parsing bug,
+        # an embedded NUL). Keep the never-raises contract, but leave a trace in the run log.
+        _LOG.warning("git provenance collection failed with %r", exc)
 
     override = _worktree_retry_env(repo_dir)
     if override is not None:
         try:
             return _collect_git_info(cwd, env={**os.environ, **override})
-        except (subprocess.CalledProcessError, OSError, ValueError):
+        except (subprocess.CalledProcessError, OSError):
             pass
+        except ValueError as exc:
+            _LOG.warning("git provenance retry failed with %r", exc)
 
     baked_commit = _baked_commit_env()
     if baked_commit is not None:

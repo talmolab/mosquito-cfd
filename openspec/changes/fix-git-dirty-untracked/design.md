@@ -116,7 +116,10 @@ gains no new shapes. A first-attempt `status` failure triggers the WSL retry, ex
 `rev-parse` failure does.
 
 `get_git_info`'s two `except` tuples gain `ValueError`, as a backstop for any decoding or path
-error that the design above missed. `get_git_info` must never raise.
+error that the design above missed. `get_git_info` must never raise. Unlike a git or OS failure,
+which is expected, the `ValueError` is logged at warning level. In the image, the fallback is a
+baked commit with no `dirty` key, so a silent parsing bug there would otherwise look like a clean
+run (pre-PR review, tasks 5.4).
 
 ## D7. Tests
 

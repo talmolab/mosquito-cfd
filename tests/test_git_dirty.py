@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import stat
 import subprocess
@@ -19,6 +20,7 @@ import time
 from pathlib import Path
 
 import pytest
+from _git_fakes import git_subcommand, text_mode
 
 from mosquito_cfd.benchmarks import metadata as mc
 
@@ -72,7 +74,9 @@ def _make_repo(
     _isolate_env(monkeypatch, tmp_path)
     repo = tmp_path / name
     repo.mkdir(parents=True)
-    _git(repo, "init", "-q", "-b", "main")
+    # SHA-1 object ids are pinned: the golden diff_hash hashes index object ids, and git 3
+    # is expected to default new repositories to SHA-256.
+    _git(repo, "init", "-q", "-b", "main", "--object-format=sha1")
     for key, value in (
         ("user.name", "Test"),
         ("user.email", "test@example.invalid"),
@@ -123,6 +127,9 @@ def test_repo_gitignore_covers_tool_output(path, tmp_path, monkeypatch):
     )
     assert proc.returncode == 0, f"{path} is not ignored: {proc.stderr}"
     assert proc.stdout.startswith(".gitignore:"), proc.stdout
+    # `check-ignore -v` also reports a matching negated rule (`!pattern`), which un-ignores.
+    source, _, pattern = proc.stdout.split("\t")[0].split(":", 2)
+    assert not pattern.startswith("!"), proc.stdout
 
 
 # ---------------------------------------------------------------------------
@@ -370,6 +377,12 @@ def test_worktree_markers(tmp_path, monkeypatch):
             "symlink:" + hashlib.sha256(b"plain.txt").hexdigest()
         )
 
+    # A path under a regular file: FileNotFoundError on Windows, NotADirectoryError on POSIX.
+    # Both mean "nothing is there", so both are ``missing`` on every platform.
+    assert marker(str(regular) + "/child.txt") == "missing"
+    # An embedded NUL makes os.lstat raise ValueError, not OSError.
+    assert marker(str(tmp_path / "nul\0name")) == "unreadable"
+
     def _denied(*args, **kwargs):
         raise PermissionError("simulated")
 
@@ -583,17 +596,8 @@ def test_get_git_info_does_not_write_index(dirty, tmp_path, monkeypatch):
     assert (index.read_bytes(), index.stat().st_mtime_ns) == before
 
 
-def _text_mode(kwargs) -> bool:
-    return any(
-        kwargs.get(k) for k in ("text", "universal_newlines", "encoding", "errors")
-    )
-
-
-def _subcommand(argv) -> list[str]:
-    args = list(argv[1:])
-    if args[:1] == ["--no-optional-locks"]:
-        args = args[1:]
-    return args
+_text_mode = text_mode
+_subcommand = git_subcommand
 
 
 def _scripted_run(status: bytes = b"", fail: list[str] | None = None, calls=None):
@@ -652,7 +656,9 @@ def test_nul_in_repo_path_is_reported_not_raised(monkeypatch):
     assert mc.get_git_info(Path("a\0b")) == ERROR
 
 
-def test_malformed_ls_files_record_is_reported_not_raised(tmp_path, monkeypatch):
+def test_malformed_ls_files_record_is_reported_not_raised(
+    tmp_path, monkeypatch, caplog
+):
     """The ValueError backstop: a record without a tab fails parsing, not the caller."""
     monkeypatch.delenv("MOSQUITO_CFD_COMMIT", raising=False)
     clean = _scripted_run()
@@ -664,7 +670,11 @@ def test_malformed_ls_files_record_is_reported_not_raised(tmp_path, monkeypatch)
 
     monkeypatch.setattr(mc.subprocess, "run", run)
 
-    assert mc.get_git_info(tmp_path) == ERROR
+    with caplog.at_level(logging.WARNING, logger=mc.__name__):
+        assert mc.get_git_info(tmp_path) == ERROR
+
+    # A parsing bug must not vanish silently into the fallback chain.
+    assert any("ValueError" in r.getMessage() for r in caplog.records), caplog.text
 
 
 def test_missing_origin_does_not_fail_collection(tmp_path, monkeypatch):
@@ -683,9 +693,19 @@ def test_git_argv_exact(dirty, tmp_path, monkeypatch):
     _write(tmp_path, "new.py", b"x\n")
     calls = []
     status = b"?? new.py\0" if dirty else b""
-    monkeypatch.setattr(mc.subprocess, "run", _scripted_run(status=status, calls=calls))
+    scripted = _scripted_run(status=status, calls=calls)
+    env_passed = []
+
+    def run(argv, **kwargs):
+        env_passed.append("env" in kwargs)
+        return scripted(argv, **kwargs)
+
+    monkeypatch.setattr(mc.subprocess, "run", run)
 
     info = mc.get_git_info(tmp_path)
+
+    # Spec: on the first attempt no command gets an env of its own; all inherit the caller's.
+    assert env_passed == [False] * 6
 
     here = str(tmp_path)
     top = os.fsdecode(os.fsencode(here))

@@ -32,6 +32,10 @@ does not override them:
 - git's stat cache, including `core.fsmonitor` and `core.untrackedCache`. An edit that restores a
   file's size and mtime is not seen.
 
+So `dirty` and `diff_hash` describe the local checkout. A `diff_hash` is comparable only between
+checkouts with the same line-ending, file-mode, case and symlink settings. A sparse checkout is
+always dirty, because sparse-checkout marks the files it excludes skip-worktree.
+
 #### Scenario: a clean tree is clean
 
 - **GIVEN** a freshly committed repository with no changes and an `origin` remote
@@ -102,7 +106,7 @@ json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).e
 - `version`: the integer `2`;
 - `status`: the list of status entries, each `"XY path"`, in git's order. The status is read with
   rename detection off, so each entry names one path;
-- `hidden`: the sorted list of hidden paths;
+- `hidden`: the sorted list of distinct hidden paths;
 - `index`: an object mapping each changed path to the list of its index entries, each
   `"<mode> <object> <stage>"`, in `ls-files` order, or `[]` when the index has none. An unmerged
   path has one entry per stage;
@@ -116,9 +120,10 @@ json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).e
   - `"symlink:<64 hex>"`, the sha256 of the link target's bytes (POSIX: `os.readlink` on the bytes
     path; Windows: the target `str` encoded `utf-8` with `surrogatepass`);
   - `"directory"` for a directory, such as a nested repository or a submodule;
-  - `"missing"` when the path does not exist;
-  - `"unreadable"` for anything else, or when reading raises a `ValueError` or an `OSError` other
-    than `FileNotFoundError`.
+  - `"missing"` when nothing is at the path: `FileNotFoundError`, or `NotADirectoryError` (a path
+    under a regular file, which Windows reports as `FileNotFoundError`);
+  - `"unreadable"` for anything else, or when reading raises a `ValueError` or any other
+    `OSError`.
 
 The **changed paths** SHALL be every path named in `status`, together with every hidden path. A
 trailing `/`, which only an untracked nested-repository entry carries, is removed. So `status`
@@ -133,6 +138,12 @@ with `/` separators.
 
 It covers neither the contents of a nested repository or submodule, nor the commit a submodule has
 checked out. Two states that differ only there have the same `diff_hash`.
+
+A record does not carry the hash version. Any `diff_hash` recorded at a commit that contains this
+requirement is version 2.
+
+On a dirty tree the cost grows with the bytes of the changed and untracked files. Large outputs
+belong outside the checkout or in `.gitignore`.
 
 #### Scenario: editing an untracked file changes the hash
 
@@ -165,7 +176,10 @@ checked out. Two states that differ only there have the same `diff_hash`.
   - a nested git repository `nest`;
   - a file the process cannot read (on Linux as non-root, or simulated by a fake that raises
     `PermissionError`);
-  - a path that does not exist
+  - a path that does not exist;
+  - a path under a regular file (`<file>/child`);
+  - a path containing a NUL character;
+  - a FIFO (where the platform has them)
 - **WHEN** `_worktree_marker` is called on each
 - **THEN** the results are, in order:
   - `sha256:<hex of the bytes>`;
@@ -173,7 +187,10 @@ checked out. Two states that differ only there have the same `diff_hash`.
   - `symlink:<hex of the target string>`;
   - `directory`;
   - `unreadable`;
-  - `missing`
+  - `missing`;
+  - `missing`, on every platform;
+  - `unreadable`;
+  - `unreadable`
 - **AND** `get_git_info` on a repository holding the untracked regular file, the nested repository
   and the unreadable file returns `commit`, `dirty: True` and a `diff_hash`, with no `error` key
 
@@ -257,7 +274,8 @@ follows the existing chain:
 3. otherwise, `{"error": "git not available or not a repository"}`.
 
 A `ValueError` raised anywhere in the collection SHALL be treated like a failing command, as a
-backstop. No partial result SHALL be returned. A worktree marker of `unreadable` or `missing` SHALL
+backstop, and SHALL be logged at warning level on the `mosquito_cfd.benchmarks.metadata` logger. A
+git or OS failure is expected and is not logged. No partial result SHALL be returned. A worktree marker of `unreadable` or `missing` SHALL
 NOT fail the collection.
 
 #### Scenario: metadata capture does not write the index, clean or dirty
@@ -276,6 +294,15 @@ NOT fail the collection.
 - **WHEN** `get_git_info(path)` is called
 - **THEN** the failing command was called, and the result is exactly
   `{"error": "git not available or not a repository"}`
+
+#### Scenario: an unexpected ValueError is caught and logged
+
+- **GIVEN** either a `repo_path` containing a NUL character (which makes `subprocess.run` raise
+  `ValueError`), or `ls-files` output with a record that has no tab, with `MOSQUITO_CFD_COMMIT`
+  unset
+- **WHEN** `get_git_info` is called
+- **THEN** it returns `{"error": "git not available or not a repository"}` without raising
+- **AND** for the malformed record, a warning naming the `ValueError` is logged
 
 #### Scenario: a missing origin remote does not fail the collection
 
@@ -298,6 +325,7 @@ NOT fail the collection.
 - **THEN** both recorded sequences equal the six commands above, with their `cwd`s, literally
 - **AND** commands 3, 4 and 5 were run in bytes mode: none of `text`, `universal_newlines`,
   `encoding` or `errors` was set
+- **AND** no command was given an `env` keyword, so all six inherit the caller's environment
 
 ## MODIFIED Requirements
 
