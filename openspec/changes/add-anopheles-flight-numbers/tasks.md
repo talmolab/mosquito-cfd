@@ -173,8 +173,11 @@ uv run --frozen pytest -m "not gpu"
 
 ## 6. Wrap-up
 
-- [ ] 6.1 Draft follow-up issues; each body says "advances #217", and the user approves before
-  filing.
+- [x] 6.1 Draft follow-up issues; each body says "advances #217", and the user approves before
+  filing. Filed 2026-12-02: new issue #237 (stale claims; Bomphrey's 39° is peak-to-peak);
+  comments on #207 (R_GYRATION, already tracked there), #204 (matched point), #201 (species, and
+  the 39° anchor read as a half-amplitude) and #79 (Dryad fixture). The force-surrogate
+  "Aedes-anchored" title and `project.md` "Aedes" were already in #201 and #79.
   - Stale claims:
     - `arbitrary-geometry` spec: "600 Hz exactly", "Re 100–300";
     - `force-surrogate` spec: "Aedes-anchored";
