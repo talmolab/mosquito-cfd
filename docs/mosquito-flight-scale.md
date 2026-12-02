@@ -154,7 +154,7 @@ The like-for-like number is the angle between the chord and the stroke plane at 
 Conditional on η = 90° being perpendicular to the stroke plane (the Muijres et al. 2014
 convention, which the 2017 paper defers to), the mosquito is closest to our lowest pitch level on
 that measure, and the corpus's largest pitch is the least mosquito-like. Changing our kinematics
-to rotate through vertical is #142.
+is #142.
 
 Muijres's pitch amplitude is the peak-to-peak wing rotation in a stroke-plane frame fixed at
 47.5° pitch-down from the body axis, which "for steady flight … is oriented nearly

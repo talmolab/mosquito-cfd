@@ -864,8 +864,13 @@ def test_rewrite_checks_every_file_before_writing_any(tmp_path):
 _CONDITIONAL = "Conditional on η = 90° being perpendicular to the stroke plane"
 # A claim depends on where eta's zero points when it places the measured wing at an
 # orientation: an orientation word in a sentence that refers to the measured wing.
-_ORIENTATION = re.compile(r"vertical|perpendicular|upright|horizontal", re.IGNORECASE)
-_MEASURED = re.compile(r"mosquito|measured|\bS2\b|η|Muijres", re.IGNORECASE)
+_ORIENTATION = re.compile(
+    r"vertical|perpendicular|upright|horizontal|normal to|90° to|right angle",
+    re.IGNORECASE,
+)
+_MEASURED = re.compile(
+    r"mosquito|measured|\bS2\b|η|Muijres|coluzzii|Anopheles|insect|Dryad", re.IGNORECASE
+)
 # phrasings that make the same claim without an orientation word
 _ETA_CLAIMS = ("mosquito's wing rotates", "closest to our lowest pitch level")
 
@@ -873,7 +878,7 @@ _ETA_CLAIMS = ("mosquito's wing rotates", "closest to our lowest pitch level")
 def _eta_dependent(sentence: str) -> bool:
     # a direct quote is the source's own claim (e.g. Muijres's stroke plane "oriented
     # nearly horizontally"), so its words don't count as ours
-    own = re.sub(r'"[^"]*"', "", sentence)
+    own = re.sub(r'"[^"]*"|“[^”]*”', "", sentence)
     by_kind = _ORIENTATION.search(own) and _MEASURED.search(own)
     return bool(by_kind) or any(c in sentence for c in _ETA_CLAIMS)
 
@@ -900,10 +905,11 @@ def _block_prose(name: str) -> str:
     return "\n".join("" if ln.lstrip().startswith("|") else ln for ln in lines)
 
 
-# sentence ends: . ? ! (not after "et al.", "p.", "pp.", "Fig.", "e.g.", "i.e."), or ; :
-# before a capital, or a list bullet
+# sentence ends: . ? ! (not after "et al.", "p.", "pp.", "Fig.", "e.g.", "i.e.", or an
+# initial such as the "A." of "A. coluzzii"), or ; : before a capital, or a list bullet
 _SENTENCE_BREAK = (
-    r"(?<!\bal\.)(?<!\bp\.)(?<!\bpp\.)(?<!Fig\.)(?<!e\.g\.)(?<!i\.e\.)(?<=[.?!])\s+"
+    r"(?<!\bal\.)(?<!\bp\.)(?<!\bpp\.)(?<!Fig\.)(?<!e\.g\.)(?<!i\.e\.)(?<!\b[A-Z]\.)"
+    r"(?<=[.?!])\s+"
     r"|(?<=[;:])\s+(?=[A-Z])|\s+(?=- )"
 )
 
@@ -927,6 +933,13 @@ def test_eta_dependent_block_prose_opens_with_the_conditional(name):
         "Our pitch rotates through horizontal and the mosquito's through vertical.",
         "The measured chord stands nearly perpendicular when the stroke reverses.",
         "In S2 the wing is upright at reversal.",
+        "At reversal the measured chord is normal to the stroke plane.",
+        "The measured wing is at 90° to the stroke plane at reversal.",
+        "The measured wing is nearly at right angles to the stroke plane at reversal.",
+        "In Anopheles the wing is upright at reversal.",
+        "The insect's wing is upright at reversal.",
+        "The wing in the Dryad record is upright at reversal.",
+        "In *A. coluzzii* the wing is upright at reversal.",
     ],
 )
 def test_eta_check_flags_rewordings(claim):
@@ -947,6 +960,8 @@ def test_eta_check_passes_claims_about_our_wing_only():
 def test_eta_check_ignores_quoted_source_text():
     quoted = 'Muijres\'s stroke plane "is oriented nearly horizontally" (p. 3755).'
     assert _eta_violations(quoted) == []
+    curly = "Muijres's stroke plane “is oriented nearly horizontally” (p. 3755)."
+    assert _eta_violations(curly) == []
     assert _eta_violations('The measured wing "x" is upright.') != []
 
 

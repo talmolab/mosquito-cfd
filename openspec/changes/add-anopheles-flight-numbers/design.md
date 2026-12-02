@@ -309,10 +309,10 @@ they are the spec's `DRIFTS`.
 
 A peak-to-peak value does not say where the range is centred. Ours is centred on horizontal;
 where the mosquito's is centred depends on the zero reference of η, which the sources do not
-print. So equal peak-to-peak values need not describe the same wing. The like-for-like number is the chord's angle to the stroke
-plane at mid-stroke: α₀ for ours, and 90° − |η − 90°| at S2's stroke-midpoint crossings for the
-mosquito (conditional on η = 90° being perpendicular to the stroke plane). Changing our
-kinematics is #142, out of scope here.
+print. So equal peak-to-peak values need not describe the same wing. The like-for-like number
+is the chord's angle to the stroke plane at mid-stroke: α₀ for ours, and 90° − |η − 90°| at S2's
+stroke-midpoint crossings for the mosquito (conditional on η = 90° being perpendicular to the
+stroke plane). Changing our kinematics is #142, out of scope here.
 
 ### Why private constants are inputs
 
@@ -339,10 +339,20 @@ of `nu_ratio` and `"below"`/`"above"`. `c_max` now also reaches the `matched` bl
 The third re-review (of 0fe0c7c and 07e7d33) found that the check listed exact phrases, so a
 light rewording of the claim 0fe0c7c removed passed it, and that it never read the prose inside
 generated blocks. A sentence now counts as η-dependent when it pairs an orientation word
-(vertical, perpendicular, upright, horizontal) with a reference to the measured wing, outside
-direct quotes from a source. Paragraph breaks end a sentence, and generated block prose is
-checked too. The CHANGELOG line and the "Why a mid-stroke angle row" note above were reworded
-so neither depends on η.
+(vertical, perpendicular, upright, horizontal, normal to, 90° to, right angle) with a reference
+to the measured wing (mosquito, measured, S2, η, Muijres, coluzzii, Anopheles, insect, Dryad),
+outside direct quotes from a source (straight or curly). Two exact phrases that make the claim
+without an orientation word also count ("mosquito's wing rotates", "closest to our lowest pitch
+level"). Paragraph breaks end a sentence; an initial such as the "A." of *A. coluzzii* does
+not. Generated block prose is checked with table rows removed; the one η-dependent cell,
+"Angle to stroke plane at mid-stroke", is checked separately.
+The CHANGELOG line, the "Why a mid-stroke angle row" note above and the page's #142 pointer were
+reworded so none depends on η.
+
+The check is a word-pair heuristic, not a parser. It misses a claim carried by a pronoun into the
+next sentence ("… rotates through vertical. It is upright at reversal.") and unusual words
+(edge-on, feathered). It also flags some η-free statements about the stroke plane; quote the
+source for those rather than adding the conditional, which would mislead.
 
 ### Deferred: typed result dicts
 
