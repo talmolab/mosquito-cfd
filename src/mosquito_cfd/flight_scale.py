@@ -844,9 +844,7 @@ def _rotation_at_midstroke(
     j = (i + 1) % d.size
     w = d[i] / (d[i] - d[j])
     rot = rotation[i] + w * (rotation[j] - rotation[i])
-    falling = d[j] < d[i]
-    if falling.sum() != 1:
-        raise ValueError("expected one falling and one rising mid-stroke crossing")
+    falling = d[j] < d[i]  # two crossings of a periodic signal: one falls, one rises
     return (float(rot[falling][0]), float(rot[~falling][0]))
 
 

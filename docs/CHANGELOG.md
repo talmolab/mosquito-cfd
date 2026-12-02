@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Real *Anopheles coluzzii* flight numbers and how our dimensionless values map onto them (`add-anopheles-flight-numbers`, #217). `docs/mosquito-flight-scale.md` gives:
   - every sourced value with its page and a flight-state tag. Sources are Muijres et al. 2017, its supplement Table S3 and its Dryad data, and van Veen et al. 2022; values no source prints stay unknown;
-  - two Reynolds-number definitions and a reduced frequency k, each applied by the same function to the mosquito and to our runs;
+  - two Reynolds-number definitions and a reduced frequency k, each applied by the same function to the mosquito and to our runs, with the mosquito-to-simulation ratio of each;
+  - pitch compared by the chord's angle to the stroke plane at mid-stroke, since our pitch rotates through horizontal and the mosquito's through vertical (conditional on the measured rotation's zero reference);
   - a matched configuration, with its caveats;
   - a comparison of our stroke reversal with the measured mean wingbeat (#142).
 

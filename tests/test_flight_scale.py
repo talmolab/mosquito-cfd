@@ -635,3 +635,23 @@ def test_our_midstroke_rotation_uses_the_same_rule():
     ours = fs.reversal_summary()["ours"]
     a = c.VALIDATED_PITCH_AMP_DEG
     assert ours["rotation_at_midstroke"] == pytest.approx((-a, a), abs=1e-12)
+
+
+def test_unknown_s2_order_is_rejected():
+    with pytest.raises(ValueError, match="order must be"):
+        fs.mean_wingbeat_s2(order="bogus")
+
+
+def test_comparison_refuses_an_unknown_registry_value():
+    reg = dict(fs.SOURCED)
+    reg["frequency"] = dataclasses.replace(
+        reg["frequency"], value=None, note="not printed"
+    )
+    with pytest.raises(ValueError, match="has no value"):
+        fs.comparison(reg)
+
+
+def test_midstroke_needs_exactly_two_crossings():
+    tau = np.arange(400) / 400.0
+    with pytest.raises(ValueError, match="found 4"):
+        fs._rotation_at_midstroke(tau, np.sin(4 * np.pi * tau), np.zeros_like(tau))
