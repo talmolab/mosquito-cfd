@@ -336,16 +336,18 @@ of `nu_ratio` and `"below"`/`"above"`. `c_max` now also reaches the `matched` bl
 
 ### Why the η check flags a kind of claim
 
-The third re-review (of 0fe0c7c and 07e7d33) found that the check listed exact phrases, so a
-light rewording of the claim 0fe0c7c removed passed it, and that it never read the prose inside
-generated blocks. A sentence now counts as η-dependent when it pairs an orientation word
-(vertical, perpendicular, upright, horizontal, normal to, 90° to, right angle) with a reference
-to the measured wing (mosquito, measured, S2, η, Muijres, coluzzii, Anopheles, insect, Dryad),
-outside direct quotes from a source (straight or curly). Two exact phrases that make the claim
-without an orientation word also count ("mosquito's wing rotates", "closest to our lowest pitch
-level"). Paragraph breaks end a sentence; an initial such as the "A." of *A. coluzzii* does
-not. Generated block prose is checked with table rows removed; the one η-dependent cell,
-"Angle to stroke plane at mid-stroke", is checked separately.
+The third re-review (of 0fe0c7c and 07e7d33) found that the check listed exact phrases, so a light
+rewording of the claim 0fe0c7c removed passed it, and that it never read the prose inside generated
+blocks. A sentence now counts as η-dependent when it pairs an orientation word (vertical,
+perpendicular, upright, horizontal, normal to, 90° to, right angle) with a reference to the
+measured wing (mosquito, measured, S2, η, Muijres, coluzzii, Anopheles, insect, Dryad), outside
+direct quotes from a source (straight or curly double quotes). Two exact phrases that make the
+claim without an orientation word also count ("mosquito's wing rotates", "closest to our lowest
+pitch level"). Paragraph breaks end a sentence; a capital letter and full stop followed by a
+lowercase word (the "A." of *A. coluzzii*) does not, but "panel C." before a capital does, so a
+conditional sentence cannot cover the next one. "insect-like" describes our kinematics, so it does
+not count as a reference to the measured wing. Generated block prose is checked with table rows
+removed; the one η-dependent cell, "Angle to stroke plane at mid-stroke", is checked separately.
 The CHANGELOG line, the "Why a mid-stroke angle row" note above and the page's #142 pointer were
 reworded so none depends on η.
 

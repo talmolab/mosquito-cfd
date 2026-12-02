@@ -869,7 +869,8 @@ _ORIENTATION = re.compile(
     re.IGNORECASE,
 )
 _MEASURED = re.compile(
-    r"mosquito|measured|\bS2\b|η|Muijres|coluzzii|Anopheles|insect|Dryad", re.IGNORECASE
+    r"mosquito|measured|\bS2\b|η|Muijres|coluzzii|Anopheles|insect(?!-like)|Dryad",
+    re.IGNORECASE,
 )
 # phrasings that make the same claim without an orientation word
 _ETA_CLAIMS = ("mosquito's wing rotates", "closest to our lowest pitch level")
@@ -905,11 +906,12 @@ def _block_prose(name: str) -> str:
     return "\n".join("" if ln.lstrip().startswith("|") else ln for ln in lines)
 
 
-# sentence ends: . ? ! (not after "et al.", "p.", "pp.", "Fig.", "e.g.", "i.e.", or an
-# initial such as the "A." of "A. coluzzii"), or ; : before a capital, or a list bullet
+# sentence ends: . ? ! (not after "et al.", "p.", "pp.", "Fig.", "e.g.", "i.e.", nor after
+# a capital letter when a lowercase word follows, as in "A. coluzzii"), or ; : before a
+# capital, or a list bullet
 _SENTENCE_BREAK = (
-    r"(?<!\bal\.)(?<!\bp\.)(?<!\bpp\.)(?<!Fig\.)(?<!e\.g\.)(?<!i\.e\.)(?<!\b[A-Z]\.)"
-    r"(?<=[.?!])\s+"
+    r"(?<!\bal\.)(?<!\bp\.)(?<!\bpp\.)(?<!Fig\.)(?<!e\.g\.)(?<!i\.e\.)"
+    r"(?<=[.?!])(?!(?<=[A-Z]\.)\s+[a-z])\s+"
     r"|(?<=[;:])\s+(?=[A-Z])|\s+(?=- )"
 )
 
@@ -951,6 +953,21 @@ def test_eta_check_flags_rewordings(claim):
 def test_eta_check_lets_a_paragraph_break_end_a_conditional_fragment():
     text = f"{_CONDITIONAL}, see below\n\nThe measured wing is upright at reversal."
     assert _eta_violations(text) == ["The measured wing is upright at reversal."]
+
+
+@pytest.mark.parametrize(
+    "ending", ["Fig. 4, panel C.", "Table S3 column B.", "Fig. 4C."]
+)
+def test_eta_check_ends_a_conditional_sentence_at_a_letter_before_a_capital(ending):
+    """A conditional sentence ending in a lone letter must not cover the next one."""
+    claim = "The measured wing is vertical at reversal."
+    text = f"{_CONDITIONAL}, the measured wing is upright, see {ending} {claim}"
+    assert _eta_violations(text) == [claim]
+
+
+def test_eta_check_does_not_read_insect_like_as_the_measured_wing():
+    assert _eta_violations("Our wing is horizontal at reversal, not insect-like.") == []
+    assert _eta_violations("Our horizontal reversal is non-insect-like.") == []
 
 
 def test_eta_check_passes_claims_about_our_wing_only():
