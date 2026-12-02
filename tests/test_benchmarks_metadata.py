@@ -14,6 +14,8 @@ import os
 import subprocess
 
 import pytest
+from _git_fakes import git_subcommand as _git_subcommand
+from _git_fakes import text_mode as _text_mode
 
 from mosquito_cfd.benchmarks import metadata as mc
 
@@ -117,15 +119,22 @@ def _completed(stdout="", returncode=0):
 
 
 def _fake_success_run(argv, **kwargs):
-    if argv[:2] == ["git", "rev-parse"]:
-        return _completed("abc123\n")
-    if argv[:2] == ["git", "symbolic-ref"]:
-        return _completed("main\n")
-    if argv[:2] == ["git", "diff"]:
-        return _completed("")
-    if argv[:2] == ["git", "remote"]:
-        return _completed("git@github.com:talmolab/mosquito-cfd.git\n")
-    raise AssertionError(f"unexpected subprocess call: {argv}")
+    """A clean repository: answers every git call ``get_git_info`` makes, in either mode."""
+    assert argv[0] == "git", f"unexpected subprocess call: {argv}"
+    args = _git_subcommand(argv)
+    if args[:2] == ["rev-parse", "--show-toplevel"]:
+        out = os.fsencode(kwargs["cwd"]) + b"\n"
+    elif args[:1] == ["rev-parse"]:
+        out = b"abc123\n"
+    elif args[:1] == ["symbolic-ref"]:
+        out = b"main\n"
+    elif args[:1] in (["status"], ["ls-files"]):
+        out = b""
+    elif args[:1] == ["remote"]:
+        out = b"git@github.com:talmolab/mosquito-cfd.git\n"
+    else:
+        raise AssertionError(f"unexpected subprocess call: {argv}")
+    return _completed(os.fsdecode(out) if _text_mode(kwargs) else out)
 
 
 def test_get_git_info_unaffected_when_first_attempt_succeeds(tmp_path, monkeypatch):
@@ -210,6 +219,69 @@ def test_get_git_info_retries_with_translated_env_on_worktree_failure(
         for key, value in os.environ.items():
             assert env.get(key) == value
     assert all(kwargs.get("cwd") == str(tmp_path) for kwargs in calls)
+
+
+def _windows_pointer(tmp_path):
+    (tmp_path / ".git").write_text(
+        "gitdir: C:/repos/mosquito-cfd/.git/worktrees/foo\n", encoding="utf-8"
+    )
+
+
+def test_worktree_retry_reports_new_semantics(tmp_path, monkeypatch):
+    """Spec: the Windows-worktree retry reports the same dirty semantics (#187)."""
+    _windows_pointer(tmp_path)
+    (tmp_path / "new.py").write_bytes(b"x = 1\n")
+    retried = []
+
+    def fake_run(argv, **kwargs):
+        if kwargs.get("env") is None:
+            raise subprocess.CalledProcessError(128, argv)
+        args = _git_subcommand(argv)
+        retried.append(
+            (args[:1] if args[0] != "rev-parse" else args[:2], kwargs["env"])
+        )
+        if args[:1] == ["status"]:
+            return _completed(b"?? new.py\0")
+        return _fake_success_run(argv, **kwargs)
+
+    monkeypatch.setattr(mc.subprocess, "run", fake_run)
+
+    result = mc.get_git_info(tmp_path)
+
+    assert "error" not in result, result
+    assert result["dirty"] is True
+    assert len(result["diff_hash"]) == 12
+    seen = {tuple(cmd) for cmd, _ in retried}
+    assert {("rev-parse", "--show-toplevel"), ("status",), ("ls-files",)} <= seen
+    for _, env in retried:
+        assert env["GIT_DIR"] == "/mnt/c/repos/mosquito-cfd/.git/worktrees/foo"
+        assert env["GIT_WORK_TREE"] == str(tmp_path)
+
+
+def test_failing_status_triggers_worktree_retry(tmp_path, monkeypatch):
+    """Spec: a failing status call triggers the Windows-worktree retry (#187)."""
+    _windows_pointer(tmp_path)
+    status_envs = []
+
+    def fake_run(argv, **kwargs):
+        args = _git_subcommand(argv)
+        if args[:1] == ["status"]:
+            status_envs.append(kwargs.get("env"))
+            if kwargs.get("env") is None:
+                if kwargs.get("check"):
+                    raise subprocess.CalledProcessError(128, argv)
+                return _completed(b"", returncode=128)
+        return _fake_success_run(argv, **kwargs)
+
+    monkeypatch.setattr(mc.subprocess, "run", fake_run)
+
+    result = mc.get_git_info(tmp_path)
+
+    assert result["commit"] == "abc123"
+    assert result["dirty"] is False
+    assert "error" not in result
+    assert status_envs[0] is None
+    assert status_envs[-1]["GIT_DIR"] == "/mnt/c/repos/mosquito-cfd/.git/worktrees/foo"
 
 
 def test_get_git_info_falls_back_to_error_when_retry_also_fails(tmp_path, monkeypatch):

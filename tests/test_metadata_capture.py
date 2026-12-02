@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from pathlib import Path
 
 import pytest
+from _git_fakes import git_subcommand, text_mode
 from _json_payloads import FIVE, UNPARSEABLE, UNPARSEABLE_THREE
 
 from mosquito_cfd._provenance import is_pinned_image_ref
@@ -62,14 +64,23 @@ class _FakeCompleted:
 
 
 def _fake_subprocess_run(argv, **kwargs):
-    if argv[:2] == ["git", "rev-parse"]:
-        return _FakeCompleted(0, "0" * 40 + "\n")
-    if argv[:2] == ["git", "symbolic-ref"]:
-        return _FakeCompleted(0, "main\n")
-    if argv[:2] == ["git", "diff"]:
-        return _FakeCompleted(0, "")
-    if argv[:2] == ["git", "remote"]:
-        return _FakeCompleted(0, "https://github.com/talmolab/mosquito-cfd.git\n")
+    if argv[0] == "git":
+        # Answer bytes unless a text-mode kwarg is set, exactly as subprocess.run would
+        # (fix-git-dirty-untracked design D7).
+        args = git_subcommand(argv)
+        if args[:2] == ["rev-parse", "--show-toplevel"]:
+            out = os.fsencode(kwargs["cwd"]) + b"\n"
+        elif args[:1] == ["rev-parse"]:
+            out = b"0" * 40 + b"\n"
+        elif args[:1] == ["symbolic-ref"]:
+            out = b"main\n"
+        elif args[:1] in (["status"], ["ls-files"]):
+            out = b""
+        elif args[:1] == ["remote"]:
+            out = b"https://github.com/talmolab/mosquito-cfd.git\n"
+        else:
+            raise AssertionError(f"unexpected git call in fixture-drift test: {argv}")
+        return _FakeCompleted(0, os.fsdecode(out) if text_mode(kwargs) else out)
     if argv[0] == "nvidia-smi":
         return _FakeCompleted(0, "NVIDIA A40, 46068, 550.90.07\n")
     if argv[0] == "nvcc":

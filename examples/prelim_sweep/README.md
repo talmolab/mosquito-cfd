@@ -292,7 +292,8 @@ Pass `--group train` on **every** `uv run` (a bare `uv run` re-syncs the default
 remove torch). Do not export `GIT_DIR`/`GIT_WORK_TREE`: `run_metadata.json`'s git capture already
 resolves a Windows worktree from WSL (#78), and an export records the wrong commit. Leave
 `CUBLAS_WORKSPACE_CONFIG` unset, as the committed runs did. Train from a clean, committed tree so
-the record says `dirty: false`.
+the record says `dirty: false`: an untracked, non-ignored file also makes the tree dirty (#187).
+`wandb/`, which `--wandb online` writes in the working directory, is gitignored, so it does not.
 
 **Reproducibility (honest scope).** Seeds + `torch.use_deterministic_algorithms` are set. The
 **torch-free CPU helper chain** (features/split/standardizer/metrics) is **bitwise-reproducible**
