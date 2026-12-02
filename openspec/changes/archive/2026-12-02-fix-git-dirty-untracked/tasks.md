@@ -298,7 +298,7 @@ Without this, task 3 turns `test_benchmarks_metadata.py` and `test_metadata_capt
 
 ## 6. Follow-ups, PR structure and PR #198
 
-- [ ] 6.1 File follow-up issues:
+- [x] 6.1 File follow-up issues (#233, #234, #235, filed 2026-12-02):
   - share one porcelain/hidden-file helper between `benchmarks.metadata` and
     `force_surrogate.settling` (blocked until #204's freeze ends);
   - `_provenance` should treat a missing `git.dirty` as unknown, as `surrogate_bench.runner`
@@ -306,10 +306,10 @@ Without this, task 3 turns `test_benchmarks_metadata.py` and `test_metadata_capt
   - `sweep._git_commit` should use a plain `rev-parse HEAD` rather than the full dirty check.
 - [x] 6.2 PR structure: **one PR** (the user's choice, 2026-12-01). Task 0's proposal commit is
   its first commit, followed by tasks 1–5.
-- [ ] 6.3 Write the PR body:
+- [x] 6.3 Write the PR body (PR #232; the squash commit `ca82ceb` kept the trailer):
   - say `Fixes #187` exactly once;
   - refer to #198 only as "supersedes PR #198 by @jwalith4418-Mj", with no closing keyword near it;
   - include the mutation results and the rollback note (design D8);
   - before the user merges, check that the squash preview keeps the `Co-authored-by` trailer.
-- [ ] 6.4 After merge, close #198 with a thank-you comment. It links our PR, says what was kept (the
+- [x] 6.4 After merge, close #198 (closed 2026-12-02) with a thank-you comment. It links our PR, says what was kept (the
   `status --porcelain` approach) and what changed, and notes the co-author credit.
