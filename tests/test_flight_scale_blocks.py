@@ -869,7 +869,7 @@ _ORIENTATION = re.compile(
     re.IGNORECASE,
 )
 _MEASURED = re.compile(
-    r"mosquito|measured|\bS2\b|η|Muijres|coluzzii|Anopheles|insect(?!-like)|Dryad",
+    r"mosquito|measured|\bS2\b|η|Muijres|coluzzii|Anopheles|insect|Dryad",
     re.IGNORECASE,
 )
 # phrasings that make the same claim without an orientation word
@@ -907,7 +907,7 @@ def _block_prose(name: str) -> str:
 
 
 # sentence ends: . ? ! (not after "et al.", "p.", "pp.", "Fig.", "e.g.", "i.e.", nor after
-# a capital letter when a lowercase word follows, as in "A. coluzzii"), or ; : before a
+# a lone capital letter when an unformatted lowercase letter follows, as in "A. coluzzii"), or ; : before a
 # capital, or a list bullet
 _SENTENCE_BREAK = (
     r"(?<!\bal\.)(?<!\bp\.)(?<!\bpp\.)(?<!Fig\.)(?<!e\.g\.)(?<!i\.e\.)"
@@ -965,9 +965,23 @@ def test_eta_check_ends_a_conditional_sentence_at_a_letter_before_a_capital(endi
     assert _eta_violations(text) == [claim]
 
 
-def test_eta_check_does_not_read_insect_like_as_the_measured_wing():
-    assert _eta_violations("Our wing is horizontal at reversal, not insect-like.") == []
-    assert _eta_violations("Our horizontal reversal is non-insect-like.") == []
+@pytest.mark.parametrize(
+    "claim",
+    [
+        # contrasting ours with "insect-like" says where the insect's wing is
+        "Our wing is horizontal at reversal, which is not insect-like.",
+        "An insect-like wing stands vertical at reversal.",
+    ],
+)
+def test_eta_check_reads_insect_like_as_the_measured_wing(claim):
+    assert _eta_violations(claim) == [claim]
+
+
+def test_eta_check_ends_a_sentence_before_a_lowercase_word_after_a_word():
+    """Only a lone capital and full stop keep a lowercase word in the same sentence."""
+    claim = "the measured wing is vertical at reversal."
+    for ending in ("see the table.", "see S2a.", "see 4."):
+        assert _eta_violations(f"{_CONDITIONAL}, {ending} {claim}") == [claim]
 
 
 def test_eta_check_passes_claims_about_our_wing_only():

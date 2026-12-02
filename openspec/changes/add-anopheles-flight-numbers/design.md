@@ -343,18 +343,19 @@ perpendicular, upright, horizontal, normal to, 90° to, right angle) with a refe
 measured wing (mosquito, measured, S2, η, Muijres, coluzzii, Anopheles, insect, Dryad), outside
 direct quotes from a source (straight or curly double quotes). Two exact phrases that make the
 claim without an orientation word also count ("mosquito's wing rotates", "closest to our lowest
-pitch level"). Paragraph breaks end a sentence; a capital letter and full stop followed by a
-lowercase word (the "A." of *A. coluzzii*) does not, but "panel C." before a capital does, so a
-conditional sentence cannot cover the next one. "insect-like" describes our kinematics, so it does
-not count as a reference to the measured wing. Generated block prose is checked with table rows
-removed; the one η-dependent cell, "Angle to stroke plane at mid-stroke", is checked separately.
-The CHANGELOG line, the "Why a mid-stroke angle row" note above and the page's #142 pointer were
-reworded so none depends on η.
+pitch level"). Paragraph breaks end a sentence; a lone capital letter and full stop followed by an
+unformatted lowercase letter (the "A." of *A. coluzzii*) does not, but "panel C." before a capital
+does, so a conditional sentence cannot cover the next one. "insect-like" counts as a reference to
+the measured wing, since contrasting our wing with it says where the insect's wing is. Generated
+block prose is checked with table rows removed; the one η-dependent cell, "Angle to stroke plane at
+mid-stroke", is checked separately. The CHANGELOG line, the "Why a mid-stroke angle row" note above
+and the page's #142 pointer were reworded so none depends on η.
 
 The check is a word-pair heuristic, not a parser. It misses a claim carried by a pronoun into the
 next sentence ("… rotates through vertical. It is upright at reversal.") and unusual words
-(edge-on, feathered). It also flags some η-free statements about the stroke plane; quote the
-source for those rather than adding the conditional, which would mislead.
+(edge-on, feathered), and splits at an initial before a capital ("F. T.", "U.S."), so a claim
+containing one is checked in two halves. It also flags some η-free statements about the stroke
+plane; quote the source for those rather than adding the conditional, which would mislead.
 
 ### Deferred: typed result dicts
 
