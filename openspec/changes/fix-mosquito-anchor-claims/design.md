@@ -311,7 +311,7 @@ ENCL     bracket\w*
 ANCHOR   biologically[-\s]+anchored|mosquito[-\s]+anchored|re-?anchor\w*
 FSTAR    (?:(?<!\w)f\\?\*|(?<![A-Za-z0-9])(?:f_star|fstar))
 FHZ      FSTAR.{0,60}?\d+(?:\.\d+)?\s*Hz
-TOK(n)   N.{0,20}Hz|Hz.{0,20}N   with N = (?<![\d.])(?:n)(?![\d.])
+TOK(n)   N.{0,20}HZ|HZ.{0,20}N   with N = (?<![\w.])(?:n)(?![\d.]) and HZ = (?<![A-Za-z])Hz(?![A-Za-z0-9])
 ```
 
 Every pattern, including "Bomphrey" and "Hz", is matched case-insensitively; only the Celsius

@@ -139,8 +139,11 @@ _FHZ = re.compile(_FSTAR_SRC + r".{0,60}?\d+(?:\.\d+)?\s*Hz", _I)
 
 
 def _hz_token(numbers: str) -> re.Pattern[str]:
-    n = rf"(?<![\d.])(?:{numbers})(?![\d.])"
-    return re.compile(rf"{n}.{{0,20}}Hz|Hz.{{0,20}}{n}", _I)
+    # The number may not follow a letter, and Hz must stand alone, so base64 data such as
+    # "825z5kvJdT3l55YJhz" does not match.
+    n = rf"(?<![\w.])(?:{numbers})(?![\d.])"
+    hz = r"(?<![A-Za-z])Hz(?![A-Za-z0-9])"
+    return re.compile(rf"{n}.{{0,20}}{hz}|{hz}.{{0,20}}{n}", _I)
 
 
 _HZ_PRODUCTS = _hz_token("609|825")  # the outer f* levels times Bomphrey's frequency
@@ -405,6 +408,9 @@ _MUST_FIRE = {
         "VALIDATED_F_STAR = 1.0  # 700 Hz",
         "(609/825 Hz)",
         "(609 hz)",
+        "about 825 Hz",
+        "Hz: 609",
+        "the 825Hz level",
         "Bomphrey's 717 Hz corresponds to f* = 1.0.",
     ),
 }
@@ -459,6 +465,8 @@ _MUST_PASS = (
     "phi0 = 39.5",
     "f* is dimensionless. " + "x" * 61 + " The mosquito flaps at 579 Hz.",
     "AAAAAAAEDEsifHS and QWxsAEDESx",
+    "825z5kvJdT3l55YJhz and 609h3+eVmJhZ",
+    "Q825q0Hzk and x609yHZ2",
     "39° ± 4° peak-to-peak",
     "Bomphrey's 39° ± 4° is peak to peak.",
     "a 39° peak–to–peak stroke",
