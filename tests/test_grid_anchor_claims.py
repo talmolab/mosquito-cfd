@@ -768,6 +768,11 @@ _CORRECTED: tuple[tuple[str, str, str], ...] = (
         "This is a cited measurement, not a basis of the",
     ),
     (
+        _ROADMAP,
+        "No frequency was an input to the grid",
+        "not from a frequency in hertz, so nothing in the decks fixes a physical frequency",
+    ),
+    (
         "examples/heaving_ellipsoid/README.md",
         "Matches mosquito wing",
         "3:1 (span : maximum chord)",
