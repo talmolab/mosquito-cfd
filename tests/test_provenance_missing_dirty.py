@@ -152,3 +152,25 @@ def test_the_baked_commit_source_is_defined_once_in_provenance():
     from mosquito_cfd import _provenance
 
     assert getattr(_provenance, "BAKED_COMMIT_SOURCE", None) == "docker-image-build-arg"
+
+
+def test_one_baked_shape_block_gets_two_verdicts():
+    # fix-provenance-missing-dirty D4, a deliberate pin on a private function: the field corpus
+    # accepts the baked-commit shape, while the bench, judging its own checkout, counts it dirty.
+    from mosquito_cfd._provenance import BAKED_COMMIT_SOURCE
+    from mosquito_cfd.surrogate_bench.runner import _is_dirty
+
+    git = {"commit": "c" * 40, "source": BAKED_COMMIT_SOURCE}
+    record = {
+        "config": "c",
+        "status": "completed",
+        "run_id": "r",
+        "git": git,
+        "docker_image": _VALID_IMAGE,
+    }
+
+    assert _is_dirty(git) is True
+    assert (
+        run_provenance(record, config_id="c", path=Path("run_metadata.json"))[0]
+        == "c" * 40
+    )
