@@ -145,3 +145,10 @@ def test_every_tracked_run_record_keeps_its_verdict():
     expected = {path: EXPECTED_VERDICTS.get(path, "<no row>") for path in actual}
 
     assert actual == expected
+
+
+def test_the_baked_commit_source_is_defined_once_in_provenance():
+    # Looked up at call time, so a missing name fails this test alone, not the module's collection.
+    from mosquito_cfd import _provenance
+
+    assert getattr(_provenance, "BAKED_COMMIT_SOURCE", None) == "docker-image-build-arg"

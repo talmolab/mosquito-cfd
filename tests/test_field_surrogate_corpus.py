@@ -879,6 +879,50 @@ def yt_tripwire(monkeypatch):
     return calls
 
 
+_BAKED = "docker-image-build-arg"
+
+
+def _missing_dirty_cases():
+    """fix-provenance-missing-dirty (#234): a ``git`` block judged by the ``dirty`` rule.
+
+    A present ``dirty`` must be ``False`` whatever the source; with no ``dirty`` the block must be
+    exactly ``{commit, source: "docker-image-build-arg"}``. Every case reports ``git.dirty``.
+    """
+    present = [
+        (f"baked_dirty_{name}", value)
+        for name, value in (
+            ("true", True),
+            ("str", "no"),
+            ("null", None),
+            ("zero", 0),
+            ("false_str", "false"),
+        )
+    ]
+    sources = [
+        ("source_absent", _MISSING),
+        ("source_null", None),
+        ("source_cli_override", "cli-override"),
+        ("source_case", "Docker-Image-Build-Arg"),
+        ("source_trailing_space", _BAKED + " "),
+        ("source_empty", ""),
+        ("source_int", 5),
+        ("source_list", [_BAKED]),
+    ]
+    cases = [
+        (case_id, {"git": {"commit": _COMMIT, "source": _BAKED, "dirty": value}})
+        for case_id, value in present
+    ]
+    for case_id, source in sources:
+        git = {"commit": _COMMIT}
+        if source is not _MISSING:
+            git["source"] = source
+        cases.append((f"no_dirty_{case_id}", {"git": git}))
+    for extra in ("diff_hash", "branch", "error", "repository"):
+        git = {"commit": _COMMIT, "source": _BAKED, extra: "x"}
+        cases.append((f"no_dirty_baked_plus_{extra}", {"git": git}))
+    return [(case_id, spec, "git.dirty") for case_id, spec in cases]
+
+
 def _bad_metadata_cases():
     run_dir_file = "run_metadata.json"
     commit_key = "git.commit"
@@ -911,6 +955,7 @@ def _bad_metadata_cases():
         ("commit_short", {"git": {"commit": _COMMIT[:7]}}, commit_key),
         ("commit_upper", {"git": {"commit": _COMMIT.upper()}}, commit_key),
         ("commit_newline", {"git": {"commit": _COMMIT + "\n"}}, commit_key),
+        *_missing_dirty_cases(),
         ("image_absent", {"docker_image": _MISSING}, "docker_image"),
         ("image_int", {"docker_image": 5}, "docker_image"),
         (
@@ -989,6 +1034,101 @@ def test_valid_provenance_reaches_the_read_and_is_carried_verbatim(
         assert getattr(snap, attr).tobytes() == getattr(want, attr).tobytes(), attr
     for attr in ("time", "max_level", "field_names", "source"):
         assert getattr(snap, attr) == getattr(want, attr), attr
+
+
+@pytest.mark.parametrize(
+    "git",
+    [
+        {"commit": _COMMIT, "source": _BAKED},
+        {"commit": _COMMIT, "dirty": False},
+        {"commit": _COMMIT, "dirty": False, "source": _BAKED},
+        {"commit": _COMMIT, "dirty": False, "source": "cli-override"},
+    ],
+    ids=["baked_shape", "clean", "clean_baked_source", "clean_cli_override"],
+)
+def test_a_missing_dirty_is_accepted_only_in_the_baked_shape(
+    tmp_path, yt_tripwire, git
+):
+    # fix-provenance-missing-dirty (#234). The values travel through JSON, as in a real corpus,
+    # so the source compared is never the module constant object itself.
+    root = _corpus(tmp_path)
+    _write_run_metadata(root / "runs" / _CFG, git=git)
+    snap = FieldCorpus(root).snapshot(_CFG, 100)
+    assert snap.git_commit == _COMMIT
+    assert len(yt_tripwire) == 1
+
+
+_MISSING_DIRTY_DETAIL = (
+    "git.dirty: is absent, so git must be exactly {'commit', 'source'} with source "
+    "'docker-image-build-arg'; got keys "
+)
+
+
+@pytest.mark.parametrize(
+    ("git", "ending"),
+    [
+        ({"commit": "a" * 40}, "['commit'] and source absent"),
+        ({"commit": "a" * 40, "source": None}, "['commit', 'source'] and source None"),
+        (
+            {"commit": "a" * 40, "source": "cli-override"},
+            "['commit', 'source'] and source 'cli-override'",
+        ),
+        ({"commit": "a" * 40, "source": 5}, "['commit', 'source'] and source 5"),
+        (
+            {"commit": "a" * 40, "diff_hash": "x"},
+            "['commit', 'diff_hash'] and source absent",
+        ),
+        (
+            # Insertion order is deliberately not sorted: the keys must be reported sorted.
+            {"diff_hash": "x", "commit": "a" * 40, "source": _BAKED, "branch": "main"},
+            "['branch', 'commit', 'diff_hash', 'source'] and source 'docker-image-build-arg'",
+        ),
+    ],
+    ids=[
+        "no_source",
+        "source_null",
+        "cli_override",
+        "source_int",
+        "diff_hash",
+        "extra_keys",
+    ],
+)
+def test_the_refusal_of_a_missing_dirty_says_why(tmp_path, git, ending):
+    from mosquito_cfd._provenance import run_provenance
+
+    path = tmp_path / "run_metadata.json"
+    meta = {**_pod_metadata(), "git": git}
+    with pytest.raises(ValueError) as excinfo:
+        run_provenance(meta, config_id=_CFG, path=path)
+    assert str(excinfo.value) == _prefix(_CFG, path) + _MISSING_DIRTY_DETAIL + ending
+
+
+def test_a_present_null_dirty_keeps_the_present_dirty_message(tmp_path):
+    # Contrast case: a present ``dirty: null`` is judged by the present-dirty rule, never by the
+    # absent branch. It is the only test that tells ``"dirty" in git`` from
+    # ``git.get("dirty") is not None`` as the branch condition.
+    from mosquito_cfd._provenance import run_provenance
+
+    path = tmp_path / "run_metadata.json"
+    meta = {
+        **_pod_metadata(),
+        "git": {"commit": "a" * 40, "source": _BAKED, "dirty": None},
+    }
+    with pytest.raises(ValueError) as excinfo:
+        run_provenance(meta, config_id=_CFG, path=path)
+    assert str(excinfo.value) == (
+        _prefix(_CFG, path) + "git.dirty: must be false when present, got None"
+    )
+
+
+def test_a_bad_commit_is_reported_before_a_missing_dirty(tmp_path):
+    from mosquito_cfd._provenance import run_provenance
+
+    path = tmp_path / "run_metadata.json"
+    meta = {**_pod_metadata(), "git": {"commit": "abc1234"}}
+    with pytest.raises(ValueError) as excinfo:
+        run_provenance(meta, config_id=_CFG, path=path)
+    assert str(excinfo.value).startswith(_prefix(_CFG, path) + "git.commit: ")
 
 
 def test_run_metadata_is_read_through_and_fresh(tmp_path):
