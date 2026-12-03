@@ -604,6 +604,7 @@ def test_units_are_the_same_for_both_line_endings():
         ("docs/figures/a.PNG", False),
         ("experiments/data/arr.npz", False),
         ("examples/other/test_grid_anchor_claims.py", True),
+        ("docs/notes/tests/fixtures/copy.md", True),
         ("tests/test_grid_anchor_tree.py", True),
         ("openspec/project.md", True),
         ("README.md", True),

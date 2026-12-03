@@ -14,6 +14,9 @@ from pathlib import Path
 import _spec_claims
 import pytest
 from test_grid_anchor_claims import (
+    BINARY_EXTENSIONS,
+    EXCLUDED_FILES,
+    EXCLUDED_PREFIXES,
     in_scope,
     reynolds_values,
     scan,
@@ -66,6 +69,52 @@ def test_the_scan_set_is_the_tree():
     assert "docs/CHANGELOG.md" not in scanned
     assert "tests/test_grid_anchor_claims.py" not in scanned
     assert "tests/test_grid_anchor_tree.py" in scanned
+
+
+# A second, literal copy of the exclusions (design D4), so that widening them in the claims
+# file fails here instead of silently shrinking the scan.
+_UNSCANNED_PREFIXES = ("openspec/changes/", "openspec/specs/", "tests/fixtures/")
+_UNSCANNED_FILES = ("docs/CHANGELOG.md", "tests/test_grid_anchor_claims.py")
+_UNSCANNED_EXTENSIONS = frozenset(
+    "png jpg jpeg gif ico pdf xlsx xls parquet pt pth ckpt mat npy npz".split()
+)
+
+
+def test_the_exclusions_are_exactly_the_listed_ones():
+    assert tuple(EXCLUDED_PREFIXES) == _UNSCANNED_PREFIXES
+    assert tuple(EXCLUDED_FILES) == _UNSCANNED_FILES
+    assert BINARY_EXTENSIONS == _UNSCANNED_EXTENSIONS
+
+
+def test_nothing_else_is_skipped():
+    for path in tracked_files(_REPO):
+        if in_scope(path):
+            continue
+        name = path.rsplit("/", 1)[-1]
+        extension = name.rsplit(".", 1)[-1].lower() if "." in name else None
+        assert (
+            path.startswith(_UNSCANNED_PREFIXES)
+            or path in _UNSCANNED_FILES
+            or extension in _UNSCANNED_EXTENSIONS
+        ), path
+
+
+def test_the_specification_scan_reads_every_capability():
+    specs = _spec_claims.SPECS_DIR
+    capabilities = sorted(p.parent.name for p in specs.glob("*/spec.md"))
+    assert len(capabilities) >= 15
+    assert {"force-surrogate", "mosquito-flight-scale", "arbitrary-geometry"} <= set(
+        capabilities
+    )
+    # Every tracked file under openspec/specs/ is a capability's spec.md, the only file
+    # the specification scan reads there.
+    stray = [
+        p
+        for p in tracked_files(_REPO)
+        if p.startswith("openspec/specs/")
+        and not re.fullmatch(r"openspec/specs/[^/]+/spec\.md", p)
+    ]
+    assert stray == []
 
 
 # --------------------------------------------------------------------------------------------
