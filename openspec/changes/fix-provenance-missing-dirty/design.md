@@ -217,11 +217,11 @@ The Z: test is a thin wrapper: `_fine_runs_root()` reads `MOSQUITO_CFD_FINE_RUNS
   - the two match once the CRs are stripped. `*.vertex` has no `.gitattributes` eol rule.
 
   The geometry matches the commit, but a rebuild from the commit does not reproduce the bytes the
-  solver read. This predates this change and is a follow-up.
+  solver read. This predates this change; follow-up #244.
 - The recorded `docker_image` digest is checked only for its format. Nothing checks that it is the
   image that ran: the Argo template takes `image` and `docker-digest` as separate parameters. The
   baked commit could be checked against the image's `com.mosquito-cfd.commit` label at that
-  digest. This is a follow-up.
+  digest. Follow-up #245.
 - The baked shape can also come from code outside the image:
   - a checkout mounted without its `.git`, such as an exported tree;
   - `MOSQUITO_CFD_COMMIT` set by hand on a host with no repository visible.
@@ -229,7 +229,7 @@ The Z: test is a thin wrapper: `_fine_runs_root()` reads `MOSQUITO_CFD_FINE_RUNS
   In both cases no repository is visible, so the gate cannot tell. The 27 fine records are
   unaffected: the Argo pod runs the image's own venv from `/opt/cfd/mosquito-cfd`.
 - `run_provenance` does not check `git.repository`. A record that names another repository with
-  `dirty: false`, such as a pod run from under a solver clone (below), passes.
+  `dirty: false`, such as a pod run from under a solver clone (below), passes. Follow-up #245.
 - The image contains other `.git` entries: directories for the three solver clones, and uv's
   empty marker file `/root/.cache/uv/sdists-v9/.git`. None is on the pod's walk. Only the pod's working
   directory keeps `get_git_info` from finding them. A pod run from under `/opt/cfd/IAMReX` would
