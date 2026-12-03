@@ -672,9 +672,9 @@ def mosquito_planform(registry: dict[str, SourcedValue] | None = None) -> Planfo
 
 def _corpus_grid() -> list[dict[str, float]]:
     return sweep.build_kinematic_grid(
-        constants.AEDES_STROKE_AMP_DEG,
-        constants.AEDES_FREQUENCY_FSTAR,
-        constants.AEDES_PITCH_AMP_DEG,
+        constants.PRELIM_GRID_STROKE_AMP_DEG,
+        constants.PRELIM_GRID_FREQUENCY_FSTAR,
+        constants.PRELIM_GRID_PITCH_AMP_DEG,
     )
 
 
@@ -696,7 +696,7 @@ def comparison(registry: dict[str, SourcedValue] | None = None) -> dict[str, dic
     Returns:
         ``{"mosquito": ..., "corpus": ..., "validation": ...}``. The corpus ``re_l``, ``k``
         and ``re_p`` are ``(min, max)`` tuples over the grid; ``frequency``, ``stroke_pp``
-        and ``pitch_pp`` are the grid levels in ``constants.AEDES_*`` order; ``n_configs``
+        and ``pitch_pp`` are the grid levels in ``constants.PRELIM_GRID_*`` order; ``n_configs``
         is the number of grid configurations.
     """
     reg = SOURCED if registry is None else registry
@@ -743,11 +743,11 @@ def comparison(registry: dict[str, SourcedValue] | None = None) -> dict[str, dic
     corpus = {key: _span([r[key] for r in rows]) for key in ("re_l", "k", "re_p")}
     corpus.update(
         n_configs=len(grid),
-        frequency=tuple(constants.AEDES_FREQUENCY_FSTAR),
-        stroke_pp=tuple(2.0 * s for s in constants.AEDES_STROKE_AMP_DEG),
-        pitch_pp=tuple(2.0 * p for p in constants.AEDES_PITCH_AMP_DEG),
+        frequency=tuple(constants.PRELIM_GRID_FREQUENCY_FSTAR),
+        stroke_pp=tuple(2.0 * s for s in constants.PRELIM_GRID_STROKE_AMP_DEG),
+        pitch_pp=tuple(2.0 * p for p in constants.PRELIM_GRID_PITCH_AMP_DEG),
         # pitch through horizontal: the chord is alpha0 from the stroke plane at mid-stroke
-        midstroke_angle=tuple(constants.AEDES_PITCH_AMP_DEG),
+        midstroke_angle=tuple(constants.PRELIM_GRID_PITCH_AMP_DEG),
         mean_chord=sim.mean_chord,
         r2=sim.r2,
         aspect_ratio=sim.length**2 / sim.area,
@@ -926,9 +926,9 @@ MODULE_INPUTS = (
     ("constants", "VALIDATED_F_STAR"),
     ("constants", "VALIDATED_PHI_AMP_DEG"),
     ("constants", "VALIDATED_PITCH_AMP_DEG"),
-    ("constants", "AEDES_STROKE_AMP_DEG"),
-    ("constants", "AEDES_FREQUENCY_FSTAR"),
-    ("constants", "AEDES_PITCH_AMP_DEG"),
+    ("constants", "PRELIM_GRID_STROKE_AMP_DEG"),
+    ("constants", "PRELIM_GRID_FREQUENCY_FSTAR"),
+    ("constants", "PRELIM_GRID_PITCH_AMP_DEG"),
     ("flight_scale", "USSA_BETA"),
     ("flight_scale", "USSA_SUTHERLAND_S_K"),
     ("flight_scale", "USSA_R_STAR"),

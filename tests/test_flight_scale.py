@@ -113,7 +113,9 @@ def test_definition_p_reproduces_the_corpus_manifest():
     nu = manifest["nu_star"]
     assert nu == c.VALIDATED_NU_STAR
     grid = sweep.build_kinematic_grid(
-        c.AEDES_STROKE_AMP_DEG, c.AEDES_FREQUENCY_FSTAR, c.AEDES_PITCH_AMP_DEG
+        c.PRELIM_GRID_STROKE_AMP_DEG,
+        c.PRELIM_GRID_FREQUENCY_FSTAR,
+        c.PRELIM_GRID_PITCH_AMP_DEG,
     )
     re = [
         fs.reynolds_repo(
@@ -534,7 +536,7 @@ def test_midstroke_angle_to_stroke_plane():
         (c.VALIDATED_PITCH_AMP_DEG, c.VALIDATED_PITCH_AMP_DEG), abs=1e-12
     )
     cmp_ = fs.comparison()
-    assert cmp_["corpus"]["midstroke_angle"] == tuple(c.AEDES_PITCH_AMP_DEG)
+    assert cmp_["corpus"]["midstroke_angle"] == tuple(c.PRELIM_GRID_PITCH_AMP_DEG)
     assert cmp_["validation"]["midstroke_angle"] == c.VALIDATED_PITCH_AMP_DEG
 
 

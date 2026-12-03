@@ -48,13 +48,13 @@ import numpy as np
 
 from mosquito_cfd.benchmarks.metadata import get_git_info, hash_file
 from mosquito_cfd.force_surrogate.constants import (
-    AEDES_FREQUENCY_FSTAR,
-    AEDES_PITCH_AMP_DEG,
-    AEDES_STROKE_AMP_DEG,
     DT,
     HOLDOUT_SEED,
     N_HOLDOUT,
     N_WINGBEATS,
+    PRELIM_GRID_FREQUENCY_FSTAR,
+    PRELIM_GRID_PITCH_AMP_DEG,
+    PRELIM_GRID_STROKE_AMP_DEG,
     R_MID,
     VALIDATED_NU_STAR,
 )
@@ -75,9 +75,9 @@ _MANIFEST_UNITS = {
 
 
 def build_kinematic_grid(
-    stroke_amp_deg: Sequence[float] = AEDES_STROKE_AMP_DEG,
-    frequency_fstar: Sequence[float] = AEDES_FREQUENCY_FSTAR,
-    pitch_amp_deg: Sequence[float] = AEDES_PITCH_AMP_DEG,
+    stroke_amp_deg: Sequence[float] = PRELIM_GRID_STROKE_AMP_DEG,
+    frequency_fstar: Sequence[float] = PRELIM_GRID_FREQUENCY_FSTAR,
+    pitch_amp_deg: Sequence[float] = PRELIM_GRID_PITCH_AMP_DEG,
 ) -> list[dict[str, float]]:
     """Build the kinematic sweep grid as a pure function of its level inputs.
 

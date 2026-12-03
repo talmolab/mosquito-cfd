@@ -27,9 +27,9 @@ from mosquito_cfd.force_surrogate import (
     select_holdout,
 )
 from mosquito_cfd.force_surrogate.constants import (
-    AEDES_FREQUENCY_FSTAR,
-    AEDES_PITCH_AMP_DEG,
-    AEDES_STROKE_AMP_DEG,
+    PRELIM_GRID_FREQUENCY_FSTAR,
+    PRELIM_GRID_PITCH_AMP_DEG,
+    PRELIM_GRID_STROKE_AMP_DEG,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -109,7 +109,9 @@ def test_build_kinematic_grid_default():
 
     expected = list(
         itertools.product(
-            AEDES_STROKE_AMP_DEG, AEDES_FREQUENCY_FSTAR, AEDES_PITCH_AMP_DEG
+            PRELIM_GRID_STROKE_AMP_DEG,
+            PRELIM_GRID_FREQUENCY_FSTAR,
+            PRELIM_GRID_PITCH_AMP_DEG,
         )
     )
     for i in (0, 13, 26):
@@ -118,6 +120,13 @@ def test_build_kinematic_grid_default():
             grid[i]["frequency_fstar"],
             grid[i]["pitch_amp_deg"],
         ) == expected[i]
+
+
+def test_preliminary_grid_constants_keep_their_values():
+    """The level constants hold the committed corpora's values, pinned as literals."""
+    assert PRELIM_GRID_STROKE_AMP_DEG == (35.0, 45.0, 55.0)
+    assert PRELIM_GRID_FREQUENCY_FSTAR == (0.85, 1.0, 1.15)
+    assert PRELIM_GRID_PITCH_AMP_DEG == (30.0, 45.0, 60.0)
 
 
 def test_build_kinematic_grid_custom_levels():

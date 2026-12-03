@@ -41,9 +41,9 @@ N_WINGBEATS = 2  # whole wingbeats each sweep config must cover (run-duration sc
 # centred on the validated 45 deg. The Hz figures are Bomphrey's male *Culex* numbers (#201),
 # not a mapping to *Anopheles coluzzii*; that comparison (Re and reduced frequency, not f* to Hz)
 # is in docs/mosquito-flight-scale.md.
-AEDES_STROKE_AMP_DEG = (35.0, 45.0, 55.0)  # stroke amplitude levels [deg]
-AEDES_FREQUENCY_FSTAR = (0.85, 1.0, 1.15)  # dimensionless frequency levels (f*)
-AEDES_PITCH_AMP_DEG = (30.0, 45.0, 60.0)  # pitch amplitude levels [deg]
+PRELIM_GRID_STROKE_AMP_DEG = (35.0, 45.0, 55.0)  # stroke amplitude levels [deg]
+PRELIM_GRID_FREQUENCY_FSTAR = (0.85, 1.0, 1.15)  # dimensionless frequency levels (f*)
+PRELIM_GRID_PITCH_AMP_DEG = (30.0, 45.0, 60.0)  # pitch amplitude levels [deg]
 
 # Held-out split for the eventual predicted-vs-CFD figure (CC-4): seeded, non-corner.
 N_HOLDOUT = 6  # number of held-out configs (training-exclusion label only)
