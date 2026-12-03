@@ -122,7 +122,8 @@ _LABEL = re.compile(r"peak[- –]to[- –]peak|total stroke", _I)
 _HALF = re.compile(
     r"±\s*39(?:\.0)?(?!\d|\.\d)"
     r"|(?:φ0|φ_0|phi_?0|phi_amp|half-amplitude)"
-    r"\s*(?:=|:|≈|~|of|is|was)?\s*±?\s*39(?:\.0)?(?!\d|\.\d)",
+    # One whitespace run per gap: three adjacent optional \s* backtrack cubically on spaces.
+    r"\s*(?:(?:=|:|≈|~|of|is|was)\s*)?(?:±\s*)?39(?:\.0)?(?!\d|\.\d)",
     _I,
 )
 _ENCL = re.compile(r"bracket\w*", _I)
@@ -483,6 +484,35 @@ _MUST_PASS = (
 @pytest.mark.parametrize("text", _MUST_PASS)
 def test_look_alikes_and_corrected_text_pass(text):
     assert fired(text) == set()
+
+
+@pytest.mark.parametrize("name", ["phi0", "half-amplitude", "PHI_AMP"])
+def test_half_amplitude_rule_is_linear_in_padding(name):
+    import time
+
+    text = name + " " * 1500 + "x"
+    start = time.perf_counter()
+    assert not half_amplitude(text)
+    # Linear matching takes well under a millisecond; the cubic pattern took seconds.
+    assert time.perf_counter() - start < 0.5
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "phi0=39",
+        "phi0 = 39",
+        "phi0   :   39",
+        "φ₀ ≈ ±39",
+        "phi0 ±39",
+        "phi0 ± 39.0",
+        "half-amplitude of 39",
+        "half-amplitude is39",
+        "phi_amp ~ 39",
+    ],
+)
+def test_half_amplitude_spacing_forms_fire(text):
+    assert half_amplitude(units(text)[0])
 
 
 def test_total_alone_and_a_word_starting_with_c_do_not_excuse():
