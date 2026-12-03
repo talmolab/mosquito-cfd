@@ -782,6 +782,26 @@ _CORRECTED: tuple[tuple[str, str, str], ...] = (
         "The added-mass fractions (15% lift, 31% drag)",
     ),
     (
+        "README.md",
+        "validating against",
+        "The target species is the malaria mosquito *Anopheles coluzzii*.",
+    ),
+    (
+        "openspec/project.md",
+        "experimental data",
+        "a consistency check against a model, not against measurements",
+    ),
+    (
+        "openspec/project.md",
+        "validating against van Veen",
+        "The target species is the malaria mosquito *Anopheles coluzzii*",
+    ),
+    (
+        "openspec/project.md",
+        "wings via",
+        "the committed wing is an ellipse, not a digitized mosquito wing",
+    ),
+    (
         "docs/coordinate-convention.md",
         "literature the project validates against",
         "The angle names (stroke φ, pitch α, deviation θ) follow **Bomphrey et al. (2017)**",
