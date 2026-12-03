@@ -174,3 +174,132 @@ def test_one_baked_shape_block_gets_two_verdicts():
         run_provenance(record, config_id="c", path=Path("run_metadata.json"))[0]
         == "c" * 40
     )
+
+
+# --- The real fine pod records (design D5) ---------------------------------------------------
+
+FINE_RUNS_ENV = "MOSQUITO_CFD_FINE_RUNS_ROOT"
+_FINE_MANIFEST = REPO_ROOT / "examples" / "prelim_sweep_fine" / "sweep_manifest.json"
+_BAKED_KEYS = {"commit", "source"}
+
+
+def _fine_runs_root() -> Path | None:
+    """The pod run directory named by ``MOSQUITO_CFD_FINE_RUNS_ROOT``, or ``None`` to skip.
+
+    Unset or empty: ``None``. Set to anything that is not a directory (a nonexistent path, a
+    file, ``" "``): a failure, so a mistyped root can never pass by skipping.
+    """
+    value = os.environ.get(FINE_RUNS_ENV)
+    if not value:
+        return None
+    root = Path(value)
+    if not root.is_dir():
+        pytest.fail(f"{FINE_RUNS_ENV}={value!r} is set but is not a directory")
+    return root
+
+
+def _check_fine_runs(root: Path) -> None:
+    """Every fine config's pod record passes ``run_provenance`` in the exact baked-commit shape.
+
+    The directory names under ``root`` must be exactly the committed fine manifest's config
+    names, so a missing, extra or renamed run fails.
+    """
+    from mosquito_cfd._manifest import load_manifest_configs
+    from mosquito_cfd._provenance import BAKED_COMMIT_SOURCE, read_run_metadata
+
+    expected = {config["name"] for config in load_manifest_configs(_FINE_MANIFEST)}
+    found = {path.name for path in root.iterdir()}
+    assert found == expected, (sorted(found - expected), sorted(expected - found))
+    for config_id in sorted(found):
+        path = root / config_id / "run_metadata.json"
+        meta = read_run_metadata(path, config_id=config_id)
+        run_provenance(meta, config_id=config_id, path=path)
+        git = meta["git"]
+        assert set(git) == _BAKED_KEYS, (config_id, sorted(git))
+        assert git["source"] == BAKED_COMMIT_SOURCE, (config_id, git["source"])
+
+
+def _write_fine_runs(root: Path, configs, git=None) -> Path:
+    """A synthetic pod run directory: one valid record per config."""
+    from mosquito_cfd._provenance import BAKED_COMMIT_SOURCE
+
+    for config_id in configs:
+        run = root / config_id
+        run.mkdir(parents=True)
+        record = {
+            "config": config_id,
+            "status": "completed",
+            "run_id": f"{config_id}-run",
+            "git": git or {"commit": "c" * 40, "source": BAKED_COMMIT_SOURCE},
+            "docker_image": _VALID_IMAGE,
+        }
+        (run / "run_metadata.json").write_text(json.dumps(record), encoding="utf-8")
+    return root
+
+
+def test_the_synthetic_full_fine_run_set_passes(tmp_path):
+    _check_fine_runs(_write_fine_runs(tmp_path, _FINE_CONFIGS))
+
+
+@pytest.mark.parametrize(
+    "change", ["missing_config", "extra_directory", "clean_not_baked", "refused_record"]
+)
+def test_a_bad_fine_run_set_fails(tmp_path, change):
+    configs = list(_FINE_CONFIGS)
+    if change == "missing_config":
+        configs.pop()
+    root = _write_fine_runs(tmp_path, configs)
+    if change == "extra_directory":
+        (root / "s99_f999_p99").mkdir()
+    elif change == "clean_not_baked":
+        record = root / configs[0] / "run_metadata.json"
+        meta = json.loads(record.read_text(encoding="utf-8"))
+        meta["git"] = {"commit": "c" * 40, "dirty": False}
+        record.write_text(json.dumps(meta), encoding="utf-8")
+    elif change == "refused_record":
+        record = root / configs[0] / "run_metadata.json"
+        meta = json.loads(record.read_text(encoding="utf-8"))
+        meta["status"] = "failed"
+        record.write_text(json.dumps(meta), encoding="utf-8")
+
+    with pytest.raises((AssertionError, ValueError)):
+        _check_fine_runs(root)
+
+
+@pytest.mark.parametrize("value", [None, ""], ids=["unset", "empty"])
+def test_an_unset_fine_runs_root_skips(monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv(FINE_RUNS_ENV, raising=False)
+    else:
+        monkeypatch.setenv(FINE_RUNS_ENV, value)
+
+    assert _fine_runs_root() is None
+
+
+@pytest.mark.parametrize("kind", ["nonexistent", "file", "space"])
+def test_a_fine_runs_root_that_is_not_a_directory_fails(tmp_path, monkeypatch, kind):
+    target = {"nonexistent": tmp_path / "nope", "file": tmp_path / "f", "space": " "}[
+        kind
+    ]
+    if kind == "file":
+        target.write_text("x", encoding="utf-8")
+    monkeypatch.setenv(FINE_RUNS_ENV, str(target))
+
+    with pytest.raises(pytest.fail.Exception):
+        _fine_runs_root()
+
+
+def test_a_fine_runs_root_directory_is_returned(tmp_path, monkeypatch):
+    monkeypatch.setenv(FINE_RUNS_ENV, str(tmp_path))
+
+    assert _fine_runs_root() == tmp_path
+
+
+def test_the_real_fine_pod_records_still_pass():
+    """Z: data. Run with MOSQUITO_CFD_FINE_RUNS_ROOT=<fine corpus>/runs (design D5)."""
+    root = _fine_runs_root()
+    if root is None:
+        pytest.skip(
+            f"{FINE_RUNS_ENV} is not set (needs the fine corpus's pod run directory)"
+        )
+    _check_fine_runs(root)
