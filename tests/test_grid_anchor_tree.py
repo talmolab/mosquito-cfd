@@ -76,8 +76,16 @@ def test_the_scan_set_is_the_tree():
 def _section(path: str, heading: str) -> str:
     text = (_REPO / path).read_text(encoding="utf-8")
     start = text.index(f"\n{heading}\n")
-    end = text.find("\n## ", start + 1)
-    return " ".join(text[start : end if end != -1 else None].split())
+    ends = [
+        i for i in (text.find(m, start + 1) for m in ("\n## ", "\n### ")) if i != -1
+    ]
+    return " ".join(text[start : min(ends) if ends else None].split())
+
+
+def test_section_ends_at_the_next_heading_of_either_level():
+    assert _section("docs/force_surrogate/roadmap.md", "## Sweep design").endswith(
+        "not a mosquito value."
+    )
 
 
 @pytest.mark.parametrize(
@@ -89,6 +97,14 @@ def _section(path: str, heading: str) -> str:
         "time unit",
         "*Anopheles coluzzii*",
         _FLIGHT_SCALE_PAGE,
+        # One per statement the force-surrogate delta requires of this section.
+        "the project's own choices",
+        "half-amplitudes; the peak-to-peak values are twice the levels",
+        "717 ± 59 Hz",
+        "39° ± 4° peak-to-peak",
+        "Their time unit is ℓ²ν\\*/ν",
+        "The peak-to-peak stroke of every level is above it",
+        "centred on the validated α₀ = 45°",
     ],
 )
 def test_the_roadmap_home_states_the_facts(phrase):
@@ -100,7 +116,12 @@ def test_the_roadmap_home_states_the_facts(phrase):
     [
         (
             "src/mosquito_cfd/force_surrogate/constants.py",
-            ("not anchored", "half-amplitude", _FLIGHT_SCALE_PAGE),
+            (
+                "the project's own choices",
+                "not anchored",
+                "half-amplitudes",
+                _FLIGHT_SCALE_PAGE,
+            ),
         ),
         ("openspec/project.md", ("*Anopheles coluzzii*", "ellipse", "quasi-steady")),
         ("README.md", ("*Anopheles coluzzii*", "quasi-steady")),
