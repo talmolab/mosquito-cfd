@@ -1,6 +1,6 @@
 """Kinematic sweep generator for the force surrogate (Track B, PR2).
 
-Produces a reproducible corpus of IAMReX input decks over the Aedes-anchored 3-parameter
+Produces a reproducible corpus of IAMReX input decks over the preliminary 3-parameter
 kinematic grid (stroke amplitude x dimensionless frequency x pitch amplitude), reusing a
 snapshot of the validated deck (``examples/prelim_sweep/base_inputs.3d.validation``) as the base.
 NB Tier T2a re-oriented the live ``examples/flapping_wing/inputs.3d.validation`` to the van Veen
@@ -85,9 +85,9 @@ def build_kinematic_grid(
     outermost, pitch innermost) so the order is canonical and reproducible.
 
     Args:
-        stroke_amp_deg: Stroke amplitude levels [deg]. Defaults to the Aedes levels.
-        frequency_fstar: Dimensionless frequency levels (f*). Defaults to the Aedes levels.
-        pitch_amp_deg: Pitch amplitude levels [deg]. Defaults to the Aedes levels.
+        stroke_amp_deg: Stroke amplitude levels [deg]. Defaults to the preliminary-grid levels.
+        frequency_fstar: Dimensionless frequency levels (f*). Defaults to the preliminary-grid levels.
+        pitch_amp_deg: Pitch amplitude levels [deg]. Defaults to the preliminary-grid levels.
 
     Returns:
         One dict per grid point with keys ``stroke_amp_deg``, ``frequency_fstar``,

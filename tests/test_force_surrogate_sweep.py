@@ -95,7 +95,7 @@ def _render_default(base: str, **overrides) -> str:
 
 
 def test_build_kinematic_grid_default():
-    """27 configs over the Aedes levels, canonical product order, exact schema keys."""
+    """27 configs over the preliminary-grid levels, canonical product order, exact schema keys."""
     grid = build_kinematic_grid()
     assert len(grid) == 27
     assert {c["stroke_amp_deg"] for c in grid} == {35.0, 45.0, 55.0}

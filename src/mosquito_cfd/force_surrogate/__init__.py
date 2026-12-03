@@ -2,7 +2,7 @@
 
 Provides the single source of force/moment-coefficient normalization, a dimensionless
 units-sidecar convention, a provenance wrapper that pins the Docker image digest, the
-Aedes-anchored kinematic sweep generator (PR2), the forces-to-tidy-dataset extractor
+preliminary-grid kinematic sweep generator (PR2), the forces-to-tidy-dataset extractor
 (PR4: ``build_dataset``/``write_dataset``/``build_run_metadata``), and the PhysicsNeMo
 kinematics(+phase) -> force-coefficient surrogate trainer (PR5: ``run_training`` plus the
 torch-free feature/split/metrics helpers).

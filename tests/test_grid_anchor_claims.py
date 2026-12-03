@@ -448,6 +448,12 @@ _MUST_PASS = (
     "The levels are not anchored on measured mosquito kinematics.",
     "anchored to the hinge",
     "Comparing f* with Hz needs a chosen time scale",
+    # Sentences this change writes.
+    "# They are the project's own choices and are not anchored on\n"
+    "# measured mosquito kinematics. The stroke and pitch levels are half-amplitudes (phi_0 and\n"
+    "# alpha_0; the peak-to-peak values are twice the levels), and f* is dimensionless.",
+    "the CFL-WORST config of the 27-config preliminary grid",
+    "Defaults to the preliminary-grid levels.",
 )
 
 
