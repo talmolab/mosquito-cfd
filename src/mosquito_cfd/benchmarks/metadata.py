@@ -13,14 +13,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from mosquito_cfd._provenance import is_full_commit_sha
+from mosquito_cfd._provenance import BAKED_COMMIT_SOURCE, is_full_commit_sha
 
 _LOG = logging.getLogger(__name__)
 
 _WINDOWS_GITDIR_RE = re.compile(r"^([A-Za-z]):[\\/](.*)$")
 
 _UNKNOWN_COMMIT_SENTINEL = "unknown"  # must match docker/Dockerfile.fp64's ARG default
-_SOURCE_DOCKER_BUILD_ARG = "docker-image-build-arg"
 
 # git provenance (openspec/specs/run-metadata, fix-git-dirty-untracked). Each flag overrides a
 # user setting that would otherwise change the output: status.showUntrackedFiles,
@@ -251,6 +250,45 @@ def _baked_commit_env() -> str | None:
     return commit
 
 
+def _repository_visible(repo_dir: Path | str) -> bool:
+    """Whether a repository may be visible from ``repo_dir``, so the baked commit must not be used.
+
+    ``True`` when ``GIT_DIR`` is set (non-empty), or when a ``.git`` entry (file, directory or
+    symlink) exists in ``repo_dir`` or any parent, walking both ``os.path.realpath`` (the
+    physical path git discovers from) and ``os.path.abspath`` (the logical parents of a path
+    reached through a link, which only over-detects). Fails closed (normative rule:
+    ``openspec/specs/run-metadata``, baked-commit requirement):
+
+    - any error while making the two paths, ``FileNotFoundError`` for a deleted working directory
+      included, counts as visible;
+    - each candidate is checked with ``os.lstat``, looked up on ``os`` at call time:
+      ``FileNotFoundError`` or ``NotADirectoryError`` means absent, any other ``OSError`` or a
+      ``ValueError`` counts as visible. ``os.path.lexists``/``exists`` are not used: they return
+      ``False`` on every error.
+
+    Not detected: a bare repository, or a git directory used as the working directory.
+    """
+    if os.environ.get("GIT_DIR"):
+        return True
+    try:
+        starts = {
+            Path(os.path.realpath(repo_dir)),
+            Path(os.path.abspath(repo_dir)),
+        }
+    except (OSError, ValueError):
+        return True
+    for start in starts:
+        for directory in (start, *start.parents):
+            try:
+                os.lstat(directory / ".git")
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except (OSError, ValueError):
+                return True
+            return True
+    return False
+
+
 def get_git_info(repo_path: Path | None = None) -> dict[str, Any]:
     """Get git repository information for provenance tracking.
 
@@ -260,7 +298,7 @@ def get_git_info(repo_path: Path | None = None) -> dict[str, Any]:
     Returns:
         Dictionary with git commit, branch, dirty status, and diff hash -- or, when git itself is
         completely unavailable and a build-time-baked commit was supplied (see below), the
-        reduced ``{"commit": ..., "source": "docker-image-build-arg"}`` shape with no
+        reduced ``{"commit": ..., "source": BAKED_COMMIT_SOURCE}`` shape with no
         branch/dirty/diff_hash/repository keys, since none of those are knowable without an
         actual ``.git`` to inspect.
 
@@ -293,7 +331,11 @@ def get_git_info(repo_path: Path | None = None) -> dict[str, Any]:
     environment variable (baked into the ``:fp64`` image at build time, see
     :func:`_baked_commit_env`) before finally falling back to the existing honest error -- this is
     how a pod-side container with no ``.git`` directory at all (issue #66) still yields git
-    provenance. Never raises: any OS-level failure (a missing/unreadable repo directory, a deleted
+    provenance. The baked commit is used only when no repository is visible
+    (fix-provenance-missing-dirty, #234): no attempt raised ``ValueError``, ``GIT_DIR`` is unset
+    or empty, and :func:`_repository_visible` finds no ``.git`` at or above ``repo_path``.
+    Otherwise git ran on, or could have run on, a tree the baked commit may not describe, and the
+    result is the error dict. Never raises: any OS-level failure (a missing/unreadable repo directory, a deleted
     cwd, permissions) is reported the same way as "not a repository", not propagated to the
     caller.
     """
@@ -303,14 +345,17 @@ def get_git_info(repo_path: Path | None = None) -> dict[str, Any]:
         return {"error": "git not available or not a repository"}
     cwd = str(repo_dir)
 
+    value_error = False
     try:
         return _collect_git_info(cwd, env=None)
     except (subprocess.CalledProcessError, OSError):
         pass
     except ValueError as exc:
         # Backstop: a git or OS failure is expected here, a ValueError is not (a parsing bug,
-        # an embedded NUL). Keep the never-raises contract, but leave a trace in the run log.
+        # an embedded NUL). Keep the never-raises contract, but leave a trace in the run log; it
+        # also blocks the baked commit, since it does not show that no tree was there.
         _LOG.warning("git provenance collection failed with %r", exc)
+        value_error = True
 
     override = _worktree_retry_env(repo_dir)
     if override is not None:
@@ -320,10 +365,12 @@ def get_git_info(repo_path: Path | None = None) -> dict[str, Any]:
             pass
         except ValueError as exc:
             _LOG.warning("git provenance retry failed with %r", exc)
+            value_error = True
 
-    baked_commit = _baked_commit_env()
-    if baked_commit is not None:
-        return {"commit": baked_commit, "source": _SOURCE_DOCKER_BUILD_ARG}
+    if not value_error and not _repository_visible(repo_dir):
+        baked_commit = _baked_commit_env()
+        if baked_commit is not None:
+            return {"commit": baked_commit, "source": BAKED_COMMIT_SOURCE}
 
     return {"error": "git not available or not a repository"}
 

@@ -103,9 +103,9 @@ from mosquito_cfd.force_surrogate.sidecar import (
     validate_image_digest,
 )
 
-_SOURCE_CLI_OVERRIDE = (
-    "cli-override"  # mirrors benchmarks.metadata._SOURCE_DOCKER_BUILD_ARG
-)
+# A ``git.source`` value, like mosquito_cfd._provenance.BAKED_COMMIT_SOURCE; it is not baked, so
+# the field corpus's run_provenance never accepts a block with this source and no ``dirty``.
+_SOURCE_CLI_OVERRIDE = "cli-override"
 # Anchored to "[The Arena]" specifically -- a real GPU-build run.log typically also emits
 # "[The Device Arena]"/"[The Managed Arena]"/"[The Pinned Arena]" lines, which report different
 # (and sometimes larger) figures; matching "Arena" unanchored would silently report the wrong
