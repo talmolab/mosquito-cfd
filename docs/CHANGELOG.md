@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- A guard against describing the preliminary sweep grid as mosquito-anchored: `tests/test_grid_anchor_claims.py` (the rules and their tests) and `tests/test_grid_anchor_tree.py` (a scan of every tracked file and of the effective specifications, plus three known-answer tests) (`fix-mosquito-anchor-claims`, advances #201, #237, #79).
 - Real *Anopheles coluzzii* flight numbers and how our dimensionless values map onto them (`add-anopheles-flight-numbers`, #217). `docs/mosquito-flight-scale.md` gives:
   - every sourced value with its page and a flight-state tag. Sources are Muijres et al. 2017, its supplement Table S3 and its Dryad data, and van Veen et al. 2022; values no source prints stay unknown;
   - two Reynolds-number definitions and a reduced frequency k, each applied by the same function to the mosquito and to our runs, with the mosquito-to-simulation ratio of each;
@@ -95,6 +96,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - T3c local run script `t3c_run_local.sh` for reproducible A5000 re-runs with D6 dt/step overrides (#52)
 
 ### Changed
+- **BREAKING (internal):** the sweep-grid level constants in `mosquito_cfd.force_surrogate.constants` are renamed: `AEDES_STROKE_AMP_DEG`, `AEDES_FREQUENCY_FSTAR` and `AEDES_PITCH_AMP_DEG` become `PRELIM_GRID_STROKE_AMP_DEG`, `PRELIM_GRID_FREQUENCY_FSTAR` and `PRELIM_GRID_PITCH_AMP_DEG`. The values are unchanged, no alias is kept, and the package does not re-export them. No corpus, deck or manifest changes (`fix-mosquito-anchor-claims`, advances #201, #237, #79).
 - `docs/future-work.md` §1 now answers its question (#217). A generated headline table and a link to `docs/mosquito-flight-scale.md` replace the placeholder table. The chord unit is described as the ellipse's maximum chord, at mid-span.
 - Pointers to `docs/mosquito-flight-scale.md` instead of restated numbers (#217):
   - the roadmap's "Verified source numbers" table gets a note that its rows are *Culex* numbers (#201);
@@ -140,6 +142,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - T4 per-component force-decomposition (`make_force_decomposition_figure.py`, `fig_force_decomposition`) now compares the van Veen quasi-steady model against the fine 256³ grid (`forces_fine.csv`, T3c) instead of the coarse 64³ grid. `decompose_wing_force` is no longer called with `medium_csv` here — pairing the finest grid as the 2-grid GCI function's "coarse" role inverted the convergence-direction semantics; RESULTS.md's T4 section and Validation Status row now cite the T3c 3-grid Richardson/GCI numbers instead
 
 ### Fixed
+- The 27-configuration sweep grid is no longer described as *Aedes aegypti*-anchored or as bracketing Bomphrey's 39°. Bomphrey et al. 2017 measured male *Culex quinquefasciatus*, and its 39° stroke is peak-to-peak, below every grid level's peak-to-peak stroke. The levels are described as the project's own choices and half-amplitudes. The f\*-to-Hz equivalents and the "pre-APEX" ranges are removed, and the roadmap section "Verified source numbers" is renamed "Validated-baseline provenance (this repo's values)" (`fix-mosquito-anchor-claims`, advances #201, #237, #79). Corrected:
+  - `docs/force_surrogate/roadmap.md` ("Sweep design" now states the facts once), `docs/field_surrogate/roadmap.md` and `docs/future-work.md` §1;
+  - `examples/prelim_sweep/README.md` and `examples/prelim_sweep_fine/README.md`;
+  - comments and docstrings in `force_surrogate/constants.py`, `sweep.py` and `__init__.py`, `generate_full_corpus.py`, `submit_workflow.sh` and three test files;
+  - `examples/heaving_ellipsoid/README.md` and `RESULTS.md` and `benchmarks/METHODS.md`: "matches mosquito wing" and the Bomphrey reference go;
+  - `docs/coordinate-convention.md`: which paper gives the wing frame and which the angle names;
+  - `openspec/project.md` and `README.md`: the target species is *Anopheles coluzzii*, and the CFD is checked against a quasi-steady model, not against experimental data;
+  - the `force-surrogate`, `mosquito-flight-scale` and `arbitrary-geometry` specifications.
 - `geometry.parametric_planform.generate_planform`'s docstring said the elliptic planform's maximum chord is at the wing root; it is at mid-span (#217).
 - `get_git_info` reports untracked, non-ignored files and skip-worktree/assume-unchanged files as `dirty: true`, so bench runs refuse such trees and the field corpus refuses records captured from them. `diff_hash` is now a version-2 digest of the status, index entries and working-tree contents of every changed path. It no longer depends on the working directory, and `git diff` is no longer run, so metadata capture never writes `.git/index`. **BREAKING (minor):** `diff_hash` values differ from earlier records. A multi-step pipeline whose earlier step leaves uncommitted, non-ignored output records the later steps as dirty, so commit or gitignore each step's output first. A sparse checkout is always dirty. `wandb/`, `/build/`, `/dist/` and `.claude/worktrees/` are gitignored (`fix-git-dirty-untracked`, #187).
 - The coordinate-convention page now says which frame each force is in, and writes `ω_peak` in `F_ref` (#181, #161).
