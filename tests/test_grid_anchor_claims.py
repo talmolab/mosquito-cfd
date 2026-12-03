@@ -380,9 +380,11 @@ _MUST_FIRE = {
         "phi0 = 39.0",
         "the half-amplitude is 39.0 in that file",
         "phi_amp: 39,",
+        "φ_0 = 39",
     ),
     "enclosure": (
         "the levels bracket Bomphrey's stroke",
+        "the levels bracket the 39° peak-to-peak stroke",
         "levels bracketing bomphrey",
     ),
     "anchor": (
@@ -406,6 +408,7 @@ _MUST_FIRE = {
         "fstar = 1 is 700 Hz",
         "frequency_fstar = 1.0 corresponds to 700 Hz",
         "VALIDATED_F_STAR = 1.0  # 700 Hz",
+        "f* = 1.0, which in the old notes corresponded to 700 Hz",
         "(609/825 Hz)",
         "(609 hz)",
         "about 825 Hz",
@@ -478,6 +481,12 @@ _MUST_PASS = (
     "The levels are not anchored on measured mosquito kinematics.",
     "anchored to the hinge",
     "Comparing f* with Hz needs a chosen time scale",
+    # Controls for each boundary in the patterns.
+    "609 samples were taken over a long while at 50 Hz",
+    "a footnote mark: shelf* (sampled at 600 Hz)",
+    "paraedes_x",
+    "kQ825+Hz/a",
+    "the T39° probe",
     # Sentences this change writes.
     "# They are the project's own choices and are not anchored on\n"
     "# measured mosquito kinematics. The stroke and pitch levels are half-amplitudes (phi_0 and\n"
@@ -523,6 +532,7 @@ def test_half_amplitude_rule_is_linear_in_padding(name):
         "phi0 = 39",
         "phi0   :   39",
         "φ₀ ≈ ±39",
+        "φ₀ ≈ 39",
         "phi0 ±39",
         "phi0 ± 39.0",
         "half-amplitude of 39",
