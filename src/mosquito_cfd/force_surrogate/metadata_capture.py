@@ -16,7 +16,8 @@ artifact — nothing is re-typed by a human:
   pod's own ``git`` block, verbatim (see :func:`extract_git_info`). A pod-produced ``git`` block
   can itself already be a build-time-baked fallback rather than a live ``git`` query (see
   :func:`mosquito_cfd.benchmarks.metadata.get_git_info`); either fallback path (CLI override or
-  baked-image) adds a ``source`` key (``"cli-override"`` / ``"docker-image-build-arg"``) absent
+  baked-image) adds a ``source`` key (``"cli-override"`` /
+  :data:`mosquito_cfd._provenance.BAKED_COMMIT_SOURCE`) absent
   from a normal live-git-derived block, and omits ``branch``/``dirty``/``diff_hash``/
   ``repository`` since none of those are knowable without an actual ``.git`` to inspect.
 - ``docker_image``: the pod's digest-pinned reference (``<repo>@sha256:<64 hex>``), recorded

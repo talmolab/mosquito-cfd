@@ -90,8 +90,9 @@ class FieldSnapshot:
         git_commit: Full 40-character mosquito-cfd **repository** commit the pod recorded -- for
             the fine corpus, the commit baked into the image at build (``git.source ==
             mosquito_cfd._provenance.BAKED_COMMIT_SOURCE``); a record with ``dirty: false`` is
-            accepted too. Not the solver's commit, which is pinned by the image digest. Copied from the run's own
-            ``run_metadata.json``; ``None`` unless set by ``FieldCorpus.snapshot``.
+            accepted too. Not the solver's commit, which is pinned by the image digest. Copied
+            from the run's own ``run_metadata.json``; ``None`` unless set by
+            ``FieldCorpus.snapshot``.
         docker_image: Digest-pinned image reference (``<repo>@sha256:<64 hex>``) the run used,
             copied from the run's ``run_metadata.json``; ``None`` unless set by
             ``FieldCorpus.snapshot``. Never inferred or fabricated.
