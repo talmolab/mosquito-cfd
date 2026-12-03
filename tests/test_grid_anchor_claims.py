@@ -379,6 +379,7 @@ _MUST_FIRE = {
     ),
     "frequency": (
         "f* = 1.0 corresponds to\n717 Hz",
+        "f* = 1.0 corresponds to\nabout 700 Hz",
         "f\\* = 1.0 is about 700 Hz",
         "f_star 1.15, or 825 Hz",
         "(609/825 Hz)",
@@ -627,6 +628,9 @@ def test_the_allowlist_is_narrow(tmp_path):
     assert len(scan(tmp_path, [b], allow)) == 1
     assert len(scan(tmp_path, [c], allow)) == 1
     found = scan(tmp_path, [d], allow)
+    assert len(found) == 1 and "[identifier]" in found[0]
+    e = _write(tmp_path, "docs/e.md", "The AEDES_X name.\n")
+    found = scan(tmp_path, [e], frozenset({("docs/e.md", "AEDES_X")}))
     assert len(found) == 1 and "[identifier]" in found[0]
 
 
