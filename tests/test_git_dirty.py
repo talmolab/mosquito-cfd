@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 import pytest
+from _git_fakes import all_fail_run as _all_fail_run
 from _git_fakes import git_subcommand, text_mode
 
 from mosquito_cfd.benchmarks import metadata as mc
@@ -800,17 +801,12 @@ _BAKED_DICT = {"commit": _BAKED_SHA, "source": "docker-image-build-arg"}
 _POSIX = pytest.mark.skipif(os.name == "nt", reason="POSIX-only filesystem behaviour")
 
 
-def _all_fail_run(argv, **kwargs):
-    raise subprocess.CalledProcessError(128, argv)
-
-
 @pytest.fixture
 def baked_recorder(monkeypatch):
     """A valid baked commit, with ``_baked_commit_env`` replaced by a recorder.
 
-    The recorder returns a valid SHA, so on a gate that consults it the result is the baked dict,
-    which is what the red output shows. It never raises ``ValueError``, which the backstop would
-    swallow.
+    The recorder returns a valid SHA, so a gate that wrongly consults it returns the baked dict and
+    the failure shows it. It never raises ``ValueError``, which the backstop would swallow.
     """
     monkeypatch.setenv("MOSQUITO_CFD_COMMIT", _BAKED_SHA)
     calls: list[bool] = []
@@ -838,6 +834,8 @@ def _make_dir_link(link: Path, target: Path) -> None:
 # (a)-(d): an unexpected ValueError never yields the baked commit.
 
 
+# Case (a) does not isolate the ValueError flag: a NUL also makes the .git check fail closed.
+# Cases (b)-(d) carry the flag.
 def test_value_error_nul_path_never_yields_baked_commit(
     no_repo_above, baked_recorder, caplog
 ):
@@ -1116,8 +1114,8 @@ def test_the_baked_commit_is_still_used_when_no_repository_is_visible(
 
 
 def test_the_baked_source_is_the_provenance_constant(no_repo_above, monkeypatch):
-    # Red until the writer imports the reader's constant. Looked up inside the test, so a
-    # missing name fails this test alone.
+    # The writer must return the reader's constant itself, not an equal literal. Looked up
+    # inside the test, so a missing name fails this test alone.
     from mosquito_cfd import _provenance
 
     monkeypatch.setenv("MOSQUITO_CFD_COMMIT", _BAKED_SHA)

@@ -133,7 +133,8 @@ def test_every_tracked_run_record_is_in_the_table():
     listed = set(EXPECTED_VERDICTS)
 
     assert sorted(tracked - listed) == [], (
-        "tracked records with no verdict in the table"
+        "tracked records with no verdict: add a row to EXPECTED_VERDICTS in "
+        "tests/test_provenance_missing_dirty.py with the verdict _verdict(path) gives"
     )
     assert sorted(listed - tracked) == [], (
         "table rows for records that are no longer tracked"
@@ -147,7 +148,8 @@ def test_every_tracked_run_record_keeps_its_verdict():
     assert actual == expected
 
 
-def test_the_baked_commit_source_is_defined_once_in_provenance():
+def test_the_baked_commit_source_has_its_on_disk_value():
+    # The value records carry. "Defined once" is the AST test in test_benchmarks_metadata.py.
     # Looked up at call time, so a missing name fails this test alone, not the module's collection.
     from mosquito_cfd import _provenance
 

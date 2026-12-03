@@ -16,6 +16,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from _git_fakes import all_fail_run as _always_fails_run
 from _git_fakes import git_subcommand as _git_subcommand
 from _git_fakes import text_mode as _text_mode
 
@@ -429,10 +430,6 @@ def test_get_git_info_handles_non_utf8_worktree_pointer(tmp_path, monkeypatch):
 # Every test here that relies on no repository being visible uses ``no_repo_above``
 # (fix-provenance-missing-dirty, #234): without it, a ``.git`` above pytest's temporary directory
 # would block the baked commit, and the error-dict tests would pass for the wrong reason.
-
-
-def _always_fails_run(argv, **kwargs):
-    raise subprocess.CalledProcessError(1, argv)
 
 
 @pytest.mark.usefixtures("no_repo_above")
