@@ -128,7 +128,9 @@ _HALF = re.compile(
 )
 _ENCL = re.compile(r"bracket\w*", _I)
 _BOMPHREY = re.compile("Bomphrey", _I)
-_ANCHOR = re.compile(r"biologically[- ]anchored|mosquito[- ]anchored|re-anchor\w*", _I)
+_ANCHOR = re.compile(
+    r"biologically[-\s]+anchored|mosquito[-\s]+anchored|re-?anchor\w*", _I
+)
 _FSTAR_SRC = r"(?<!\w)(?:f\\?\*|f_star|fstar)"
 _FSTAR = re.compile(_FSTAR_SRC, _I)
 _FHZ = re.compile(_FSTAR_SRC + r".{0,60}?\d+(?:\.\d+)?\s*Hz", _I)
@@ -386,6 +388,9 @@ _MUST_FIRE = {
         "the sweep re-anchors on it",
         "the sweep re-anchored on it",
         "re-anchoring the sweep",
+        "the grid is biologically\nanchored on the insect",
+        "the mosquito-\nanchored grid",
+        "the sweep reanchors on it",
     ),
     "frequency": (
         "f* = 1.0 corresponds to\n717 Hz",

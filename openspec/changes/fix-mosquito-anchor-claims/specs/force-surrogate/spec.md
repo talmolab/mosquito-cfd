@@ -140,7 +140,8 @@ that it passes its own guard:
 - **enclosure**: the verb "to bracket", in any inflection, in a unit that also holds a
   thirty-nine-degree token as above or the surname of the first author of the *Culex* paper;
 - **anchor**: the phrases that called the grid anchored on biology or on a mosquito, written with
-  a hyphen or a space, and the verb "to anchor" with the prefix "re-", in any inflection;
+  a hyphen or whitespace (a line break included), and the verb "to anchor" with the prefix
+  "re", with or without a hyphen, in any inflection;
 - **frequency**: within one unit, with line breaks treated as spaces, f\* (or `f_star`, `fstar`)
   followed within 60 characters by a number and "Hz"; either product of an outer f\* level with
   Bomphrey's frequency, as a whole token within 20 characters of "Hz"; and Bomphrey's frequency
