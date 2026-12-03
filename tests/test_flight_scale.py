@@ -679,3 +679,5 @@ def test_time_unit_relation_matches_the_matched_point():
     matched_length = mosquito.mean_chord / fs.sim_planform().mean_chord
     assert physical_frequency(matched_length) == pytest.approx(measured, rel=1e-12)
     assert abs(physical_frequency(mosquito.max_chord) - measured) > 0.1 * measured
+    # Known answer for the maximum chord (the change's design.md gives 661, rounded).
+    assert physical_frequency(mosquito.max_chord) == pytest.approx(660.67, abs=0.01)
