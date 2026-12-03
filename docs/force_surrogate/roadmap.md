@@ -128,7 +128,7 @@ H100 award.
 > what the *project* will do next.
 
 ### CC-7. Reynolds handling in the sweep (RESOLVED in PR2: hold ν\* fixed).
-The validated ν\* = 0.115 sets Re≈100 at the 70° point. Changing stroke amplitude / frequency
+The validated ν\* = 0.115 sets Re≈100 at the φ₀ = 70° point. Changing stroke amplitude / frequency
 changes the wing velocity and therefore Re unless ν\* is rescaled per config. PR2 (sweep-config) must choose
 and document one policy: **(a) hold ν\* fixed** (Re varies across the sweep — simpler, surrogate
 sees a Re range) or **(b) hold Re fixed** (rescale ν\* per config — cleaner kinematics isolation).

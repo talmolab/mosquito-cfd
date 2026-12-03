@@ -25,8 +25,8 @@ RHO = 1.0  # fluid density [dimensionless]
 
 # Validated reference kinematics (the van Veen-style demo point documented in RESULTS.md).
 VALIDATED_F_STAR = 1.0  # dimensionless flap frequency (1 wingbeat per time unit)
-VALIDATED_PHI_AMP_DEG = 70.0  # stroke amplitude [deg]
-VALIDATED_PITCH_AMP_DEG = 45.0  # pitch amplitude [deg]
+VALIDATED_PHI_AMP_DEG = 70.0  # stroke half-amplitude [deg]
+VALIDATED_PITCH_AMP_DEG = 45.0  # pitch half-amplitude [deg]
 VALIDATED_NU_STAR = (
     0.115  # dimensionless viscosity (ns.vel_visc_coef); Re~100 at phi=70
 )
