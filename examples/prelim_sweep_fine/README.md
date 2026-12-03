@@ -6,7 +6,7 @@ preliminary kinematic grid (φ₀ ∈ {35,45,55}°, f\* ∈ {0.85,1.0,1.15}, α�
 same holdout split and Reynolds policy, but at fine grid resolution and with **field capture
 enabled** — this corpus produces AMReX plotfiles, not just force CSVs.
 
-The levels are the project's own choices
+The levels are the project's own choices, and φ₀ and α₀ are half-amplitudes
 ([Sweep design](../../docs/force_surrogate/roadmap.md#sweep-design)).
 How this grid compares with real *Anopheles coluzzii* flight is in
 [`docs/mosquito-flight-scale.md`](../../docs/mosquito-flight-scale.md).

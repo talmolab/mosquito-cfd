@@ -13,7 +13,7 @@ IAMReX only supports sphere, ellipsoid, and cylinder geometries. This example us
 | Semi-axis a | 0.5 | Chord direction (x) |
 | Semi-axis b | 0.02 | Thickness (y) - very thin |
 | Semi-axis c | 1.5 | Span direction (z) |
-| Aspect ratio | 3:1 (span : maximum chord) | The wing's shape numbers are in [`docs/mosquito-flight-scale.md`](../../docs/mosquito-flight-scale.md) |
+| Aspect ratio | 3:1 (span : maximum chord) | Mosquito-wing shape numbers (R²/S) are in [`docs/mosquito-flight-scale.md`](../../docs/mosquito-flight-scale.md) |
 
 ## Physics
 

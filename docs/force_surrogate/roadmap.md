@@ -169,8 +169,8 @@ this grid compares with them, are in
 [`docs/mosquito-flight-scale.md`](../mosquito-flight-scale.md).
 
 **Why f\* has no value in hertz.** The decks are dimensionless. Their time unit is ℓ²ν\*/ν, where
-ℓ is the physical length given to the deck's unit length (the simulated wing's maximum chord), ν
-is the fluid's kinematic viscosity and ν\* is the deck's dimensionless viscosity
+ℓ is the physical length given to the deck's unit length (the simulated wing's nominal maximum
+chord), ν is the fluid's kinematic viscosity and ν\* is the deck's dimensionless viscosity
 (`ns.vel_visc_coef`). So once ℓ and the fluid are chosen, ν\* fixes the time unit. ν\* = 0.115
 was set from Re ≈ 100 at φ₀ = 70°, not from a frequency in hertz, so nothing in the decks fixes a
 physical frequency. The flight-scale page makes the comparison that does not depend on that

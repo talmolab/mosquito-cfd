@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- A guard against describing the preliminary sweep grid as mosquito-anchored: `tests/test_grid_anchor_claims.py` (the rules and their tests) and `tests/test_grid_anchor_tree.py` (a scan of every tracked file and of the effective specifications, plus three known-answer tests) (`fix-mosquito-anchor-claims`, advances #201, #237, #79).
+- A guard against describing the preliminary sweep grid as mosquito-anchored: `tests/test_grid_anchor_claims.py` (the rules and their tests) and `tests/test_grid_anchor_tree.py` (a scan of every tracked file and of the effective specifications, plus three known-answer tests), and a test in `tests/test_flight_scale.py` that the time-unit relation returns the mosquito's wingbeat frequency at the flight-scale page's matched point (`fix-mosquito-anchor-claims`, advances #201, #237, #79).
 - Real *Anopheles coluzzii* flight numbers and how our dimensionless values map onto them (`add-anopheles-flight-numbers`, #217). `docs/mosquito-flight-scale.md` gives:
   - every sourced value with its page and a flight-state tag. Sources are Muijres et al. 2017, its supplement Table S3 and its Dryad data, and van Veen et al. 2022; values no source prints stay unknown;
   - two Reynolds-number definitions and a reduced frequency k, each applied by the same function to the mosquito and to our runs, with the mosquito-to-simulation ratio of each;
@@ -148,8 +148,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - comments and docstrings in `force_surrogate/constants.py`, `sweep.py` and `__init__.py`, `generate_full_corpus.py`, `submit_workflow.sh` and three test files;
   - `examples/heaving_ellipsoid/README.md` and `RESULTS.md` and `benchmarks/METHODS.md`: "matches mosquito wing" and the Bomphrey reference go;
   - `docs/coordinate-convention.md`: which paper gives the wing frame and which the angle names;
-  - `openspec/project.md` and `README.md`: the target species is *Anopheles coluzzii*, and the CFD is checked against a quasi-steady model, not against experimental data;
-  - the `force-surrogate`, `mosquito-flight-scale` and `arbitrary-geometry` specifications.
+  - `openspec/project.md` and `README.md`: the target species is *Anopheles coluzzii*, and the flapping-wing CFD is checked against a quasi-steady model, not against experimental data;
+  - the `force-surrogate`, `mosquito-flight-scale` and `arbitrary-geometry` spec deltas; the live specifications change when the change is archived.
 - `geometry.parametric_planform.generate_planform`'s docstring said the elliptic planform's maximum chord is at the wing root; it is at mid-span (#217).
 - `get_git_info` reports untracked, non-ignored files and skip-worktree/assume-unchanged files as `dirty: true`, so bench runs refuse such trees and the field corpus refuses records captured from them. `diff_hash` is now a version-2 digest of the status, index entries and working-tree contents of every changed path. It no longer depends on the working directory, and `git diff` is no longer run, so metadata capture never writes `.git/index`. **BREAKING (minor):** `diff_hash` values differ from earlier records. A multi-step pipeline whose earlier step leaves uncommitted, non-ignored output records the later steps as dirty, so commit or gitignore each step's output first. A sparse checkout is always dirty. `wandb/`, `/build/`, `/dist/` and `.claude/worktrees/` are gitignored (`fix-git-dirty-untracked`, #187).
 - The coordinate-convention page now says which frame each force is in, and writes `ω_peak` in `F_ref` (#181, #161).

@@ -2,8 +2,8 @@
 
 Change ``fix-mosquito-anchor-claims`` (#201, #237, #79). The grid's levels are the project's own
 choices. Earlier text named a species no cited source measured, said the stroke levels surrounded
-a stroke that is in fact a peak-to-peak value below all of them, and gave the dimensionless
-frequency a value in hertz.
+a stroke that is in fact a peak-to-peak value, below every level's peak-to-peak value, and gave
+the dimensionless frequency a value in hertz.
 
 This file holds the helpers, the rules and every test that needs a forbidden literal. It is the
 one file the tree scan excludes, so no other test may quote the stale strings. The scan of the

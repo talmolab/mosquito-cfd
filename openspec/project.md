@@ -10,7 +10,7 @@ GPU-accelerated CFD simulations of mosquito flight aerodynamics using IAMReX (Im
 
 ## Goals
 
-1. **Simulation Accuracy**: Check the CFD against (a) the literature drag of a sphere, after a confinement correction; (b) the self-consistency of a heaving ellipsoid; (c) grid convergence, which is reported and not graded; and (d) the quasi-steady force model of van Veen et al. (2022), a numerical study, evaluated on our own kinematics and graded on the normal-force peak magnitude. The last is a consistency check against a model, not against measurements. Status by tier is in `docs/aerodynamics_validation/roadmap.md`
+1. **Simulation Accuracy**: Check the CFD against (a) the literature drag of a sphere, after a confinement correction; (b) the self-consistency of a heaving ellipsoid; (c) grid convergence, which is reported and not graded; and (d) the quasi-steady force model of van Veen et al. (2022), a numerical study, evaluated on our own kinematics and graded on the normal-force peak magnitude and the closure of the force decomposition. The last is a consistency check against a model, not against measurements. Status by tier is in `docs/aerodynamics_validation/roadmap.md`
 2. **GPU Performance**: Leverage NVIDIA A100 GPUs with FP64 for high-throughput simulations
 3. **Reproducibility**: Capture comprehensive metadata for all simulation runs to ensure scientific reproducibility
 4. **Scalability**: Design for eventual deployment on large-scale GPU allocations (H100 grant target) for large-scale mosquito swarm simulations
