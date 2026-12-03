@@ -209,7 +209,27 @@ The Z: test is a thin wrapper: `_fine_runs_root()` reads `MOSQUITO_CFD_FINE_RUNS
 - The writer gate does not detect a bare repository, or a git directory used as the working
   directory. Neither occurs in the pod.
 - `wing.vertex` is staged from NFS (`run_one_config.py:261`), and the record does not hash it. It is
-  pinned by neither the digest nor `dirty`.
+  pinned by neither the digest nor `dirty`. The pre-PR review found that the staged copy is not
+  byte-identical to the committed file:
+  - the NFS copy, `Z:/.../prelim_sweep_fine/wing.vertex`, has sha256 `9fe1f07c…`, and is the
+    Windows CRLF working copy;
+  - the committed blob is LF, with sha256 `f56e0d69…`;
+  - the two match once the CRs are stripped. `*.vertex` has no `.gitattributes` eol rule.
+
+  The geometry matches the commit, but a rebuild from the commit does not reproduce the bytes the
+  solver read. This predates this change and is a follow-up.
+- The recorded `docker_image` digest is checked only for its format. Nothing checks that it is the
+  image that ran: the Argo template takes `image` and `docker-digest` as separate parameters. The
+  baked commit could be checked against the image's `com.mosquito-cfd.commit` label at that
+  digest. This is a follow-up.
+- The baked shape can also come from code outside the image:
+  - a checkout mounted without its `.git`, such as an exported tree;
+  - `MOSQUITO_CFD_COMMIT` set by hand on a host with no repository visible.
+
+  In both cases no repository is visible, so the gate cannot tell. The 27 fine records are
+  unaffected: the Argo pod runs the image's own venv from `/opt/cfd/mosquito-cfd`.
+- `run_provenance` does not check `git.repository`. A record that names another repository with
+  `dirty: false`, such as a pod run from under a solver clone (below), passes.
 - The image contains other `.git` entries: directories for the three solver clones, and uv's
   empty marker file `/root/.cache/uv/sdists-v9/.git`. None is on the pod's walk. Only the pod's working
   directory keeps `get_git_info` from finding them. A pod run from under `/opt/cfd/IAMReX` would
@@ -227,14 +247,34 @@ checked against the code and the tests. Two small deviations remain.
 
 ### Why `sorted(git, key=str)` instead of `sorted(git)`?
 
-The message spec says `<K>` is `repr(sorted(meta["git"]))`. The code sorts with `key=str`.
+The approved message spec said `<K>` is `repr(sorted(meta["git"]))`. The code sorts with `key=str`.
 - For a block read from JSON, every key is a `str`, so the output is identical. The message tests
   pin it exactly.
 - `run_provenance` can also be handed a dict directly. `sorted` on mixed key types would then raise
   `TypeError`, breaking the module's contract that every error is a `ValueError` with the stated
   prefix.
 
-No spec text changes: the observable message is the one specified.
+The pre-PR review asked for the spec to say the same, so the field-surrogate delta now reads
+`repr(sorted(meta["git"], key=str))`.
+
+### Why a warning when the baked commit is refused?
+
+Not in the approved proposal. The pre-PR review (code quality item 1 and reproducibility I3) found
+that a refused baked commit leaves no trace. The pod writes `{"error": ...}`, and the record is
+refused only later, after the cluster run has been paid for.
+
+`get_git_info` now logs one warning naming the reason: `GIT_DIR` set, the `.git` found, or the
+path that could not be checked. It does this without reading `MOSQUITO_CFD_COMMIT`, which the
+spec requires, so a refusal is logged whether or not a baked commit was supplied.
+- To make that possible, the gate became `_repository_visible_reason`, which returns the reason or
+  `None`, and the walk order is fixed (realpath, then abspath).
+- The spec delta and a scenario were added.
+- It was built test-first (red `bf76924`), and the writer mutants were re-run against the
+  refactored gate.
+
+Reading the env variable first, as one reviewer suggested to skip the walk off-pod, was not done.
+The spec says `MOSQUITO_CFD_COMMIT` is read only when every condition holds, and the
+`baked_recorder` tests pin that.
 
 ### Why `gh-04` instead of WSL for the POSIX-only mutants?
 
