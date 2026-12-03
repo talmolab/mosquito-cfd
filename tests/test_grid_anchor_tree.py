@@ -125,7 +125,8 @@ def test_the_corrected_documents_state_the_facts(path, phrases):
 # --------------------------------------------------------------------------------------------
 
 # Bomphrey et al. 2017, Nature 544:92-95, doi:10.1038/nature21727: male Culex
-# quinquefasciatus, stroke mean and s.d. in degrees, peak-to-peak (its Fig. 1c and 1d).
+# quinquefasciatus. The stroke mean and s.d. in degrees are from the text; they are read as
+# peak-to-peak from its Fig. 1c and 1d.
 BOMPHREY_STROKE_PEAK_TO_PEAK_DEG = (39.0, 4.0)
 
 

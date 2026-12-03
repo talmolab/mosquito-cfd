@@ -160,8 +160,9 @@ The stroke and pitch levels are half-amplitudes; the peak-to-peak values are twi
 
 **What was measured.** Bomphrey et al. 2017 (*Nature* 544:92–95, doi:10.1038/nature21727)
 measured male *Culex quinquefasciatus*: a wingbeat frequency of 717 ± 59 Hz and a stroke of
-39° ± 4° peak-to-peak, so φ₀ ≈ 19.5°. The paper's word is "amplitude"; its Fig. 1c and 1d show a
-whole stroke of about 44° for one individual. This is a cited measurement, not a basis of the
+39° ± 4° peak-to-peak, so φ₀ ≈ 19.5°. The paper's word is "amplitude". Its Fig. 1d prints 44° on
+the mosquito's stroke sector, and its Fig. 1c, the stroke cycle of one individual, spans a
+similar range between reversals. This is a cited measurement, not a basis of the
 grid. The peak-to-peak stroke of every level is above it, and above the stroke of
 *Anopheles coluzzii*, the project's target species. The sourced values for that species, and how
 this grid compares with them, are in

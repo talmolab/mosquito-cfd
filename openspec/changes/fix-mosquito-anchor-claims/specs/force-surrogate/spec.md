@@ -83,8 +83,8 @@ The facts behind this requirement SHALL be stated once, in the "Sweep design" se
   are twice the levels;
 - as a cited measurement, not as a basis of the grid: Bomphrey et al. 2017 (*Nature* 544:92–95,
   doi:10.1038/nature21727), male *Culex quinquefasciatus*, 717 ± 59 Hz, stroke 39° ± 4°
-  peak-to-peak. The paper's text says "amplitude"; its Fig. 1c and 1d show a whole stroke
-  of about 44° for one individual;
+  peak-to-peak. The paper's text says "amplitude"; its Fig. 1d prints 44° on the mosquito's
+  stroke sector, and its Fig. 1c, the stroke cycle of one individual, spans a similar range;
 - that the peak-to-peak value of every stroke level is above that stroke and above the
   *Anopheles coluzzii* stroke on `docs/mosquito-flight-scale.md`;
 - that the frequency levels are dimensionless and carry no value in hertz: the time unit is
