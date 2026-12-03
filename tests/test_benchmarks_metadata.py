@@ -424,10 +424,16 @@ def test_get_git_info_handles_non_utf8_worktree_pointer(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
+# Every test here that relies on no repository being visible uses ``no_repo_above``
+# (fix-provenance-missing-dirty, #234): without it, a ``.git`` above pytest's temporary directory
+# would block the baked commit, and the error-dict tests would pass for the wrong reason.
+
+
 def _always_fails_run(argv, **kwargs):
     raise subprocess.CalledProcessError(1, argv)
 
 
+@pytest.mark.usefixtures("no_repo_above")
 def test_get_git_info_uses_baked_commit_when_git_unavailable(tmp_path, monkeypatch):
     monkeypatch.setattr(mc.subprocess, "run", _always_fails_run)
     monkeypatch.setenv("MOSQUITO_CFD_COMMIT", "c" * 40)
@@ -437,6 +443,7 @@ def test_get_git_info_uses_baked_commit_when_git_unavailable(tmp_path, monkeypat
     assert result == {"commit": "c" * 40, "source": "docker-image-build-arg"}
 
 
+@pytest.mark.usefixtures("no_repo_above")
 def test_get_git_info_treats_unknown_sentinel_as_absent(tmp_path, monkeypatch):
     monkeypatch.setattr(mc.subprocess, "run", _always_fails_run)
     monkeypatch.setenv("MOSQUITO_CFD_COMMIT", "unknown")
@@ -446,6 +453,7 @@ def test_get_git_info_treats_unknown_sentinel_as_absent(tmp_path, monkeypatch):
     assert result == {"error": "git not available or not a repository"}
 
 
+@pytest.mark.usefixtures("no_repo_above")
 def test_get_git_info_no_baked_commit_env_falls_through_unchanged(
     tmp_path, monkeypatch
 ):
@@ -494,6 +502,7 @@ def test_get_git_info_ignores_baked_commit_when_worktree_retry_succeeds(
     assert "source" not in result
 
 
+@pytest.mark.usefixtures("no_repo_above")
 def test_get_git_info_attempts_direct_query_before_baked_commit_fallback(
     tmp_path, monkeypatch
 ):
@@ -512,6 +521,7 @@ def test_get_git_info_attempts_direct_query_before_baked_commit_fallback(
     assert result == {"commit": "c" * 40, "source": "docker-image-build-arg"}
 
 
+@pytest.mark.usefixtures("no_repo_above")
 def test_get_git_info_treats_malformed_baked_commit_as_absent_whitespace(
     tmp_path, monkeypatch
 ):
@@ -527,6 +537,7 @@ def test_get_git_info_treats_malformed_baked_commit_as_absent_whitespace(
     assert result == {"error": "git not available or not a repository"}
 
 
+@pytest.mark.usefixtures("no_repo_above")
 def test_get_git_info_treats_malformed_baked_commit_as_absent_truncated(
     tmp_path, monkeypatch
 ):
@@ -540,6 +551,7 @@ def test_get_git_info_treats_malformed_baked_commit_as_absent_truncated(
     assert result == {"error": "git not available or not a repository"}
 
 
+@pytest.mark.usefixtures("no_repo_above")
 def test_get_git_info_treats_malformed_baked_commit_as_absent_uppercase(
     tmp_path, monkeypatch
 ):
@@ -553,6 +565,7 @@ def test_get_git_info_treats_malformed_baked_commit_as_absent_uppercase(
     assert result == {"error": "git not available or not a repository"}
 
 
+@pytest.mark.usefixtures("no_repo_above")
 def test_get_git_info_treats_malformed_baked_commit_as_absent_trailing_newline(
     tmp_path, monkeypatch
 ):
