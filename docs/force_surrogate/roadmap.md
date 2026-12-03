@@ -135,52 +135,58 @@ sees a Re range) or **(b) hold Re fixed** (rescale ν\* per config — cleaner k
 Record the choice in the dataset metadata either way.
 
 > **Resolved (PR2, `add-force-surrogate-sweep-config`):** policy **(a) — ν\* held at 0.115**; Re ≈ 43–90
-> varies deterministically with φ, f\*; per-config Re recorded in `examples/prelim_sweep/sweep_manifest.json`.
-> Rationale: the (φ, f\*, α)→force map stays well-posed (Re is a function of the inputs, no hidden
-> confounder), biological fidelity (Re co-varies with kinematics), and every deck differs from the
+> varies deterministically with φ₀, f\*; per-config Re recorded in `examples/prelim_sweep/sweep_manifest.json`.
+> Rationale: the (φ₀, f\*, α₀)→force map stays well-posed (Re is a function of the inputs, no hidden
+> confounder), and every deck differs from the
 > validated base in only the swept/derived keys. See the change `design.md` D1.
 
 ---
 
 ## Sweep design
 
-3-parameter grid, **biologically anchored on *Aedes aegypti*** (Bomphrey 2017), grounded in the
-documented pre-APEX ranges (`cfd-approach.md`):
+A 3-parameter grid. The levels are the project's own choices and are **not anchored on measured
+mosquito kinematics**.
 
-| Parameter | Levels | Grounding |
+| Parameter | Levels | Basis |
 |---|---|---|
-| Stroke amplitude φ | **{35, 45, 55}°** | brackets Bomphrey 39°±4°; within pre-APEX 35–50° |
-| Dimensionless frequency f\* | **{0.85, 1.0, 1.15}** | ≡ ~609 / 717 / 825 Hz (f\*=1.0 ≡ Bomphrey 717 Hz); within pre-APEX 600–800 Hz |
-| Pitch amplitude α | **{30, 45, 60}°** | within pre-APEX 30–60°; centred on validated 45° |
+| Stroke half-amplitude φ₀ | **{35, 45, 55}°** | own choice |
+| Dimensionless frequency f\* | **{0.85, 1.0, 1.15}** | own choice; no value in hertz (below) |
+| Pitch half-amplitude α₀ | **{30, 45, 60}°** | centred on the validated α₀ = 45° |
 
 = **27 configs** (~65 min total A40 wall-clock at ~2.4 min each). **Hold out ~6 configs** for the
 predicted-vs-CFD figure. Phase lead fixed at 90°, deviation 0° (validated values).
 
-> **Provenance note.** The validated demo run uses a **70°** stroke, which is *not* the mosquito
-> value — it is a generic large-amplitude demo (RESULTS.md loosely attributes it to van Veen 2022,
-> which is a sweep study, not a 70° prescription). This sweep deliberately re-anchors on the Aedes
-> 39° (Bomphrey). A one-line RESULTS.md clarification of the 70°-vs-39° distinction is a nice-to-have
-> follow-up.
+The stroke and pitch levels are half-amplitudes; the peak-to-peak values are twice the levels.
 
-### Verified source numbers (provenance for this program)
+**What was measured.** Bomphrey et al. 2017 (*Nature* 544:92–95, doi:10.1038/nature21727)
+measured male *Culex quinquefasciatus*: a wingbeat frequency of 717 ± 59 Hz and a stroke of
+39° ± 4° peak-to-peak, so φ₀ ≈ 19.5°. The paper's word is "amplitude"; its Fig. 1c and 1d show a
+whole stroke of about 44° for one individual. This is a cited measurement, not a basis of the
+grid. The peak-to-peak stroke of every level is above it, and above the stroke of
+*Anopheles coluzzii*, the project's target species. The sourced values for that species, and how
+this grid compares with them, are in
+[`docs/mosquito-flight-scale.md`](../mosquito-flight-scale.md).
 
-> The flap-frequency, stroke and wing-length rows below are Bomphrey et al. 2017's numbers for
-> male *Culex quinquefasciatus*, labelled *Aedes* here (#201); they are not *Anopheles* values.
-> The sourced *A. coluzzii* values, and how our dimensionless Re and reduced frequency map onto
-> them, are in [`docs/mosquito-flight-scale.md`](../mosquito-flight-scale.md).
+**Why f\* has no value in hertz.** The decks are dimensionless. Their time unit is ℓ²ν\*/ν, where
+ℓ is the physical length given to the deck's unit length (the simulated wing's maximum chord), ν
+is the fluid's kinematic viscosity and ν\* is the deck's dimensionless viscosity
+(`ns.vel_visc_coef`). So once ℓ and the fluid are chosen, ν\* fixes the time unit. No frequency
+was an input to the grid. The flight-scale page makes the comparison that does not depend on
+that choice, in Reynolds number and reduced frequency.
+
+> **Provenance note.** The validated demo run uses φ₀ = 70° (140° peak-to-peak), a generic
+> large-amplitude case, not a mosquito value.
+
+### Validated-baseline provenance (this repo's values)
 
 | Quantity | Value | Source | Location |
 |---|---|---|---|
-| Aedes flap frequency | 717 ± 59 Hz | Bomphrey 2017 | vault `references.md`; repo `timestep_cfl_analysis.md:25` |
-| Aedes stroke amplitude | 39° ± 4° | Bomphrey 2017 | repo `timestep_cfl_analysis.md:24` |
-| Aedes wing length R | 3.0 mm | Bomphrey 2017 | repo `timestep_cfl_analysis.md:23` |
-| Validated baseline kinematics | φ 70°, α 45°, f\* 1.0, dev 0°, phase-lead 90° | this repo | `inputs.3d.validation` (`kinematics_*`), `RESULTS.md:44–48` |
+| Validated baseline kinematics | φ₀ 70°, α₀ 45°, f\* 1.0, dev 0°, phase-lead 90° | this repo | `inputs.3d.validation` (`kinematics_*`), `RESULTS.md:44–48` |
 | Force reference (van Veen) | F_ref = 200.27 (q_ref 85.0 × S 2.356; u_ref 13.04 at r_gyr 1.6985) | this repo | `RESULTS.md`, `generate_all_figures.py`, `constants.py` (`R_GYRATION`) |
 | Grid / dt / steps / ν\* | 64×32×64 / 5e-4 / 2000 / 0.115 | this repo | `inputs.3d.validation`, `RESULTS.md:70–76` |
 | Wing normalization-convention factor | 3.12× = (r_tip/r_gyr)² (peak-tip → van Veen radius-of-gyration); NOT the sphere's 2.64× extraction bug | this repo | `standardize-force-normalization`; van Veen 2022 |
 
-Citations: **Bomphrey et al. 2017**, *Nature* 544:92–95, DOI 10.1038/nature21727. **van Veen et al.
-2022**, *J. Fluid Mech.* 936:A3, DOI 10.1017/jfm.2022.31.
+Citations: **van Veen et al. 2022**, *J. Fluid Mech.* 936:A3, DOI 10.1017/jfm.2022.31.
 
 ---
 
@@ -192,7 +198,7 @@ one GitHub issue. Issues + OpenSpec changes authored just-in-time.
 | # | OpenSpec change-id | Scope | Env | Status |
 |---|---|---|---|---|
 | 1 | `add-force-surrogate-foundation` | `mosquito_cfd` surrogate-prep module skeleton; force-coefficient/normalization helpers (CC-3) **+ refactor the inline `F_ref` in `examples/flapping_wing/generate_all_figures.py` to source from the helper (closes CC-3 DRY)**; **reusable cluster-free fixtures** (CC-2); module constants; `run_metadata` + `units.json` sidecar conventions (CC-1, CC-5). Local, TDD. [PR #2](https://github.com/talmolab/mosquito-cfd/pull/2) | local | ✅ |
-| 2 | `add-force-surrogate-sweep-config` | Sweep generator → 27 input files over the φ×f\*×α grid; `amr.plot_int=-1`; **resolve + document the Re policy (CC-7 → ν\* fixed)**; tested against fixtures. [PR #5](https://github.com/talmolab/mosquito-cfd/pull/5) | local | ✅ |
+| 2 | `add-force-surrogate-sweep-config` | Sweep generator → 27 input files over the φ₀×f\*×α₀ grid; `amr.plot_int=-1`; **resolve + document the Re policy (CC-7 → ν\* fixed)**; tested against fixtures. [PR #5](https://github.com/talmolab/mosquito-cfd/pull/5) | local | ✅ |
 | 3 | `add-force-surrogate-sweep-runner` | RunAI A40 batch runner looping the sweep through the pinned `:fp64` container; per-config output dir; `run_metadata` + `run.log` per run; injected-executor mocked test path; operator `--csv-name`/`--docker-digest`. [PR #9](https://github.com/talmolab/mosquito-cfd/pull/9) | cluster | ✅ |
 | 3b | `add-force-surrogate-argo-sweep` | Cluster-side **Argo Workflows** make the corpus production robust: one A40 pod per config (main process = `mpirun`, no `runai exec` stream to drop, no orphaned GPU), `retryStrategy`, manifest-derived fan-out, `check_completion` gate. Reuses the PR3 library via a new tested `run_one_config` entrypoint baked into `:fp64`. Supersedes PR3's laptop driver as the production path (run_sweep.py = local/dev fallback) after it lost 26/27 configs to exec-stream/orphan cascade. [PR #16](https://github.com/talmolab/mosquito-cfd/pull/16) | cluster | ✅ |
 | 4 | `add-force-surrogate-dataset` | `scripts/extract_forces.py`: IB-particle CSV → coefficients (PR1 helper) → tidy `dataset.parquet` + `units.json`; tested against fixtures. **Data + provenance committed once PR3's corpus landed (the PR #16 Argo corpus)**; PR4 committed the tested extractor/driver + the `dataset.units.json` contract (no fixture-derived data — scientific honesty, change `design.md` D10). [PR #7](https://github.com/talmolab/mosquito-cfd/pull/7) | local | ✅ |

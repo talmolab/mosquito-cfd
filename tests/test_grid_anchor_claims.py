@@ -454,6 +454,19 @@ _MUST_PASS = (
     "# alpha_0; the peak-to-peak values are twice the levels), and f* is dimensionless.",
     "the CFL-WORST config of the 27-config preliminary grid",
     "Defaults to the preliminary-grid levels.",
+    "**What was measured.** Bomphrey et al. 2017 (*Nature* 544:92–95, doi:10.1038/nature21727)\n"
+    "measured male *Culex quinquefasciatus*: a wingbeat frequency of 717 ± 59 Hz and a stroke of\n"
+    "39° ± 4° peak-to-peak, so φ₀ ≈ 19.5°. The peak-to-peak stroke of every level is above it.",
+    "**Why f\\* has no value in hertz.** The decks are dimensionless. Their time unit is "
+    "ℓ²ν\\*/ν. So once ℓ and the fluid are chosen, ν\\* fixes the time unit.",
+    "| Dimensionless frequency f\\* | **{0.85, 1.0, 1.15}** | own choice; no value in hertz |",
+    "> **Provenance note.** The validated demo run uses φ₀ = 70° (140° peak-to-peak), a generic\n"
+    "> large-amplitude case, not a mosquito value.",
+    "> **Note on the kinematics.** These levels are the project's own choices; they are not\n"
+    "> measured mosquito kinematics.",
+    "f\\* has no value in hertz until a wing size and a fluid are chosen, which with ν\\*, the\n"
+    "deck's dimensionless viscosity, fix the time unit. Bomphrey et al. 2017 measured male\n"
+    "*Culex*, not *Anopheles*.",
 )
 
 
@@ -740,7 +753,17 @@ def test_reynolds_helper_accepts_names_and_other_numbers():
 # --------------------------------------------------------------------------------------------
 
 # (file, stale phrase that must be absent, phrase that must be present)
-_CORRECTED: tuple[tuple[str, str, str], ...] = ()
+_ROADMAP = "docs/force_surrogate/roadmap.md"
+_CORRECTED: tuple[tuple[str, str, str], ...] = (
+    (_ROADMAP, "pre-APEX", "| own choice |"),
+    (_ROADMAP, "cfd-approach.md", "Validated-baseline provenance (this repo's values)"),
+    (_ROADMAP, "biological fidelity", "Re is a function of the inputs"),
+    (
+        _ROADMAP,
+        "Verified source numbers",
+        "This is a cited measurement, not a basis of the",
+    ),
+)
 
 
 @pytest.mark.parametrize(("path", "stale", "required"), _CORRECTED)
