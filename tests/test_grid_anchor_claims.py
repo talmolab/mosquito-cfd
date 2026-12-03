@@ -131,7 +131,9 @@ _BOMPHREY = re.compile("Bomphrey", _I)
 _ANCHOR = re.compile(
     r"biologically[-\s]+anchored|mosquito[-\s]+anchored|re-?anchor\w*", _I
 )
-_FSTAR_SRC = r"(?<!\w)(?:f\\?\*|f_star|fstar)"
+# f* itself after a non-word character; f_star and fstar also after an underscore, as in
+# the repo's own names (frequency_fstar, VALIDATED_F_STAR).
+_FSTAR_SRC = r"(?:(?<!\w)f\\?\*|(?<![A-Za-z0-9])(?:f_star|fstar))"
 _FSTAR = re.compile(_FSTAR_SRC, _I)
 _FHZ = re.compile(_FSTAR_SRC + r".{0,60}?\d+(?:\.\d+)?\s*Hz", _I)
 
@@ -397,6 +399,10 @@ _MUST_FIRE = {
         "f* = 1.0 corresponds to\nabout 700 Hz",
         "f\\* = 1.0 is about 700 Hz",
         "f_star 1.15, or 825 Hz",
+        "f_star 1.0 is 700 Hz",
+        "fstar = 1 is 700 Hz",
+        "frequency_fstar = 1.0 corresponds to 700 Hz",
+        "VALIDATED_F_STAR = 1.0  # 700 Hz",
         "(609/825 Hz)",
         "(609 hz)",
         "Bomphrey's 717 Hz corresponds to f* = 1.0.",
