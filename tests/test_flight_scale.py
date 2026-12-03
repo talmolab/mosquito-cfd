@@ -657,3 +657,25 @@ def test_midstroke_needs_exactly_two_crossings():
     tau = np.arange(400) / 400.0
     with pytest.raises(ValueError, match="found 4"):
         fs._rotation_at_midstroke(tau, np.sin(4 * np.pi * tau), np.zeros_like(tau))
+
+
+def test_time_unit_relation_matches_the_matched_point():
+    """A deck's time unit is ``l**2 * nu_star / nu`` (change ``fix-mosquito-anchor-claims``).
+
+    ``l`` is the physical length given to the deck's unit length, ``nu`` the fluid's kinematic
+    viscosity and ``nu_star`` the deck's dimensionless viscosity. At the matched point, with
+    ``l`` chosen so that the mean chords are equal, the dimensionless frequency converts to
+    exactly the mosquito's measured wingbeat frequency. With the mosquito's maximum chord as
+    ``l`` it does not, so the choice of length matters.
+    """
+    mosquito = fs.mosquito_planform()
+    nu = fs.air_kinematic_viscosity_ussa1976(fs.SOURCED["arena_temperature"].value)
+    nu_star = fs.matched_point()["nu_star"]
+    measured = fs.SOURCED["frequency"].value
+
+    def physical_frequency(unit_length: float) -> float:
+        return c.VALIDATED_F_STAR * nu / (unit_length**2 * nu_star)
+
+    matched_length = mosquito.mean_chord / fs.sim_planform().mean_chord
+    assert physical_frequency(matched_length) == pytest.approx(measured, rel=1e-12)
+    assert abs(physical_frequency(mosquito.max_chord) - measured) > 0.1 * measured

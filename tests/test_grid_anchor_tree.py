@@ -1,0 +1,172 @@
+"""The repository states nothing that ties the preliminary sweep grid to a mosquito.
+
+Change ``fix-mosquito-anchor-claims`` (#201, #237, #79). The rules, their tests and the forbidden
+literals are in ``test_grid_anchor_claims.py``; this file runs them over every tracked file and
+over the effective specifications, checks that the corrected documents state the facts, and pins
+the numbers the correction rests on. It holds no forbidden literal and is itself scanned.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import _spec_claims
+import pytest
+from test_grid_anchor_claims import (
+    in_scope,
+    reynolds_values,
+    scan,
+    scan_specs,
+    tracked_files,
+)
+
+from mosquito_cfd import flight_scale as fs
+from mosquito_cfd.force_surrogate import constants as c
+
+_REPO = Path(__file__).resolve().parents[1]
+_FLIGHT_SCALE_PAGE = "mosquito-flight-scale.md"
+
+
+def _collapsed(path: str) -> str:
+    return " ".join((_REPO / path).read_text(encoding="utf-8").split())
+
+
+# --------------------------------------------------------------------------------------------
+# The scans
+# --------------------------------------------------------------------------------------------
+
+
+def test_no_tracked_file_claims_a_mosquito_anchor():
+    assert scan(_REPO, tracked_files(_REPO)) == []
+
+
+def test_no_specification_claims_a_mosquito_anchor():
+    assert scan_specs(_spec_claims.SPECS_DIR, _spec_claims.CHANGES_DIR) == []
+
+
+_SENTINELS = (
+    "src/mosquito_cfd/force_surrogate/constants.py",
+    "docs/force_surrogate/roadmap.md",
+    "examples/prelim_sweep/README.md",
+    "examples/heaving_ellipsoid/RESULTS.md",
+    "examples/prelim_sweep/inputs/inputs.3d.s35_f085_p30",
+    "cluster/argo/scripts/submit_workflow.sh",
+    "openspec/project.md",
+    "README.md",
+    "benchmarks/METHODS.md",
+)
+
+
+def test_the_scan_set_is_the_tree():
+    scanned = [p for p in tracked_files(_REPO) if in_scope(p)]
+    assert len(scanned) > 400
+    assert set(_SENTINELS) <= set(scanned)
+    assert not [p for p in scanned if p.startswith("openspec/changes/")]
+    assert "docs/CHANGELOG.md" not in scanned
+    assert "tests/test_grid_anchor_claims.py" not in scanned
+    assert "tests/test_grid_anchor_tree.py" in scanned
+
+
+# --------------------------------------------------------------------------------------------
+# Positive anchors: the corrected documents state the facts
+# --------------------------------------------------------------------------------------------
+
+
+def _section(path: str, heading: str) -> str:
+    text = (_REPO / path).read_text(encoding="utf-8")
+    start = text.index(f"\n{heading}\n")
+    end = text.find("\n## ", start + 1)
+    return " ".join(text[start : end if end != -1 else None].split())
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "*Culex quinquefasciatus*",
+        "peak-to-peak",
+        "not anchored on measured mosquito kinematics",
+        "time unit",
+        "*Anopheles coluzzii*",
+        _FLIGHT_SCALE_PAGE,
+    ],
+)
+def test_the_roadmap_home_states_the_facts(phrase):
+    assert phrase in _section("docs/force_surrogate/roadmap.md", "## Sweep design")
+
+
+@pytest.mark.parametrize(
+    ("path", "phrases"),
+    [
+        (
+            "src/mosquito_cfd/force_surrogate/constants.py",
+            ("not anchored", "half-amplitude", _FLIGHT_SCALE_PAGE),
+        ),
+        ("openspec/project.md", ("*Anopheles coluzzii*", "ellipse", "quasi-steady")),
+        ("README.md", ("*Anopheles coluzzii*", "quasi-steady")),
+        (
+            "examples/prelim_sweep/README.md",
+            ("project's own choices", _FLIGHT_SCALE_PAGE),
+        ),
+        (
+            "examples/prelim_sweep_fine/README.md",
+            ("project's own choices", _FLIGHT_SCALE_PAGE),
+        ),
+    ],
+)
+def test_the_corrected_documents_state_the_facts(path, phrases):
+    text = _collapsed(path)
+    for phrase in phrases:
+        assert phrase in text
+
+
+# --------------------------------------------------------------------------------------------
+# Known answers
+# --------------------------------------------------------------------------------------------
+
+# Bomphrey et al. 2017, Nature 544:92-95, doi:10.1038/nature21727: male Culex
+# quinquefasciatus, stroke mean and s.d. in degrees, peak-to-peak (its Fig. 1c and 1d).
+BOMPHREY_STROKE_PEAK_TO_PEAK_DEG = (39.0, 4.0)
+
+
+def test_every_stroke_level_is_above_the_measured_strokes():
+    smallest = 2.0 * min(c.PRELIM_GRID_STROKE_AMP_DEG)
+    measured = fs.SOURCED["stroke_amplitude"]
+    assert measured.unit == "deg"
+    assert "peak-to-peak" in measured.note
+    assert smallest > measured.value
+    assert smallest > measured.value + 3.0 * measured.sd
+    mean, sd = BOMPHREY_STROKE_PEAK_TO_PEAK_DEG
+    assert smallest > mean
+    assert smallest > mean + 3.0 * sd
+
+
+_KEY = re.compile(r"^\s*([\w.]+)\s*=\s*(\S+)")
+
+
+def _deck_keys(path: str) -> dict[str, str]:
+    keys = {}
+    for line in (_REPO / path).read_text(encoding="utf-8").splitlines():
+        m = _KEY.match(line.split("#", 1)[0])
+        if m:
+            keys[m.group(1).rsplit(".", 1)[-1]] = m.group(2)
+    return keys
+
+
+def test_every_deck_with_wing_motion_sets_a_dimensionless_frequency():
+    decks = [p for p in tracked_files(_REPO) if "inputs.3d." in p.rsplit("/", 1)[-1]]
+    moving = [p for p in decks if _deck_keys(p).get("do_prescribed_motion") == "1"]
+    assert len(moving) >= 73
+    for path in moving:
+        frequency = _deck_keys(path).get("kinematics_frequency")
+        assert frequency is not None, path
+        assert 0.0 < float(frequency) <= 2.0, path
+
+
+def test_reference_kinematics_requirement_gives_no_reynolds_value():
+    block = _spec_claims.effective_block(
+        "arbitrary-geometry", "Reference Kinematic Parameters"
+    )
+    assert reynolds_values(block) == []
+    assert "typical tip velocit" not in block
+    assert f"docs/{_FLIGHT_SCALE_PAGE}" in block
