@@ -763,6 +763,29 @@ _CORRECTED: tuple[tuple[str, str, str], ...] = (
         "Verified source numbers",
         "This is a cited measurement, not a basis of the",
     ),
+    (
+        "examples/heaving_ellipsoid/README.md",
+        "Matches mosquito wing",
+        "3:1 (span : maximum chord)",
+    ),
+    (
+        "examples/heaving_ellipsoid/RESULTS.md",
+        "Matches mosquito wing",
+        "3:1 (span : maximum chord)",
+    ),
+    ("benchmarks/METHODS.md", "matches mosquito wing", "3:1 (span : maximum chord;"),
+    ("benchmarks/METHODS.md", "Bomphrey", "Johnson, T. A., & Patel, V. C. (1999)"),
+    ("examples/heaving_ellipsoid/README.md", "## References", "## Future Work"),
+    (
+        "examples/heaving_ellipsoid/RESULTS.md",
+        "Bomphrey",
+        "The added-mass fractions (15% lift, 31% drag)",
+    ),
+    (
+        "docs/coordinate-convention.md",
+        "literature the project validates against",
+        "The angle names (stroke φ, pitch α, deviation θ) follow **Bomphrey et al. (2017)**",
+    ),
 )
 
 
@@ -771,3 +794,22 @@ def test_corrected_passages_stay_corrected(path, stale, required):
     text = " ".join((_REPO / path).read_text(encoding="utf-8").split())
     assert stale not in text
     assert required in text
+
+
+def test_heaving_ellipsoid_deck_is_deliberately_untouched():
+    """The deck's comment still likens its aspect ratio to a mosquito wing's.
+
+    Its hash is pinned by the run metadata, so the comment is left as it is; it is the one known
+    exception to the aspect-ratio rows above.
+    """
+    import hashlib
+    import json
+
+    deck = _REPO / "examples/heaving_ellipsoid/inputs.3d.heaving_ellipsoid"
+    meta = json.loads(
+        (_REPO / "examples/heaving_ellipsoid/run_metadata_t2b.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert meta["inputs"]["hash"] == hashlib.sha256(deck.read_bytes()).hexdigest()
+    assert "matching mosquito wing AR=3" in deck.read_text(encoding="utf-8")

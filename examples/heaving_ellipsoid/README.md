@@ -13,7 +13,7 @@ IAMReX only supports sphere, ellipsoid, and cylinder geometries. This example us
 | Semi-axis a | 0.5 | Chord direction (x) |
 | Semi-axis b | 0.02 | Thickness (y) - very thin |
 | Semi-axis c | 1.5 | Span direction (z) |
-| Aspect ratio | 3:1 | Matches mosquito wing AR |
+| Aspect ratio | 3:1 (span : maximum chord) | The wing's shape numbers are in [`docs/mosquito-flight-scale.md`](../../docs/mosquito-flight-scale.md) |
 
 ## Physics
 
@@ -68,8 +68,3 @@ runai submit heaving-ellipsoid \
 - Extend IAMReX to support `geometry_type=4` for flat plate from marker file
 - Use IBAMR for immediate flat plate support (CPU-only)
 - See [cfd-approach.md](C:\vaults\physics surrogate models\cfd-approach.md) for solver comparison
-
-## References
-
-- van Veen et al. (2022). Wing geometry for Aedes aegypti
-- Bomphrey et al. (2017). Mosquito kinematics (f=717 Hz, phi_0=39 deg)

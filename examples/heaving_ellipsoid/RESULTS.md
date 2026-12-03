@@ -21,7 +21,7 @@ Thin ellipsoid heaving through fluid at Re=100, approximating a flat plate wing 
 | Semi-axis a | 0.5 | Chord direction (x) |
 | Semi-axis b | 0.02 | Thickness (y) - very thin |
 | Semi-axis c | 1.5 | Span direction (z) |
-| Aspect ratio | 3:1 | Matches mosquito wing AR |
+| Aspect ratio | 3:1 (span : maximum chord) | The wing's shape numbers are in [`docs/mosquito-flight-scale.md`](../../docs/mosquito-flight-scale.md) |
 | Center | (5.0, 5.0, 5.0) | Domain center |
 | Freestream | 1.0 (x) | Inflow velocity |
 | Heave velocity | 0.5 (y) | Prescribed heaving |
@@ -270,6 +270,6 @@ CL = abs(F_lift) / (q * A_planform)  # 0.085
 
 ## References
 
-- van Veen et al. (2022). Wing geometry for Aedes aegypti
-- Bomphrey et al. (2017). Mosquito kinematics (f=717 Hz, φ₀=39°)
+- van Veen et al. (2022), *J. Fluid Mech.* 936:A3. The added-mass fractions (15% lift, 31% drag)
+  used as a reference in "T2b re-validation"
 - Li et al. (2024). IAMReX solver description

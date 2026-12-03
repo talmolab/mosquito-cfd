@@ -87,7 +87,7 @@ CFD solvers are typically **memory-bandwidth limited** due to the stencil operat
 |-----------|-------|
 | Geometry | Ellipsoid (IAMReX type 2) |
 | Semi-axes | a=0.5, b=0.02, c=1.5 |
-| Aspect ratio | 3:1 (matches mosquito wing) |
+| Aspect ratio | 3:1 (span : maximum chord; shape numbers in [`docs/mosquito-flight-scale.md`](../docs/mosquito-flight-scale.md)) |
 | Freestream velocity | 1.0 (x-direction) |
 | Heave velocity | 0.5 (y-direction) |
 | Domain | 20 × 10 × 10 |
@@ -287,5 +287,4 @@ Each benchmark run produces `run_metadata.json`:
 ## References
 
 - Johnson, T. A., & Patel, V. C. (1999). Flow past a sphere up to a Reynolds number of 300. *J. Fluid Mech.*, 378, 19-70.
-- Bomphrey, R. J., et al. (2017). Smart wing rotation and trailing-edge vortices enable high frequency mosquito flight. *Nature*, 544, 92-95.
 - Li, X., et al. (2024). An open-source, adaptive solver for particle-resolved simulations. *Phys. Fluids*, 36(11), 113335.
