@@ -51,7 +51,7 @@ Rules for every commit and push:
   `examples/settling_check/DECISION.md` must keep the paragraph that says "total stroke" (its
   flight-scale link is already required by `test_linking_doc_points_to_the_page_without_restating`).
   Posted on #204 after approval.
-- [ ] P.7 After PR 1 merges (design D7): `git fetch origin`; confirm the branch's tree equals
+- [x] P.7 After PR 1 merges (design D7): `git fetch origin`; confirm the branch's tree equals
   main's (`git diff --quiet origin/main fix-mosquito-anchor-claims`); `git worktree remove` the
   PR 1 worktree; `git branch -D fix-mosquito-anchor-claims`; then create the worktree
   `.claude/worktrees/fix-mosquito-anchor-claims-impl` on a new branch
@@ -62,10 +62,10 @@ Rules for every commit and push:
 Both guard files stay untracked in the worktree's `tests/` until commits 2 and 7 stage them.
 Until commit 7, run the suite with `--ignore=tests/test_grid_anchor_tree.py`.
 
-- [ ] 0.1 Write the tests of `tests/test_grid_anchor_claims.py` (design D4) with no helper
+- [x] 0.1 Write the tests of `tests/test_grid_anchor_claims.py` (design D4) with no helper
   defined. Run the file. Expected: NameError on the helpers. This is the red output for
   commit 2.
-- [ ] 0.2 Add the helpers and rules to that file and write `tests/test_grid_anchor_tree.py`. Run
+- [x] 0.2 Add the helpers and rules to that file and write `tests/test_grid_anchor_tree.py`. Run
   the tree file. Expected failures: the tree scan, on the 18 files listed in the design's Risks
   section, and the positive anchors, because the corrected wording is not written yet (the
   roadmap home, the `constants.py` comment, `openspec/project.md`, both corpus READMEs). The
@@ -75,27 +75,27 @@ Until commit 7, run the suite with `--ignore=tests/test_grid_anchor_tree.py`.
 
 ## 1. Rename the constants (commit 1)
 
-- [ ] 1.1 Tests first. In `tests/test_force_surrogate_sweep.py`, `tests/test_flight_scale.py` and
+- [x] 1.1 Tests first. In `tests/test_force_surrogate_sweep.py`, `tests/test_flight_scale.py` and
   `tests/test_flight_scale_blocks.py` change every use to `PRELIM_GRID_*`, including
   `MODULE_DRIFTS` and the `monkeypatch.setattr` strings in `test_pitch_levels_reach_the_comparison`
   and `test_configuration_count_follows_the_grid`. Add literal value pins of the three tuples to
   `test_force_surrogate_sweep.py`. No old name is written in these files. Run. Expected:
   collection errors (ImportError in the sweep tests; AttributeError at the parametrize in the
   blocks tests).
-- [ ] 1.2 Rename in `force_surrogate/constants.py`, `sweep.py` and `flight_scale.py`
+- [x] 1.2 Rename in `force_surrogate/constants.py`, `sweep.py` and `flight_scale.py`
   (`_corpus_grid`, `comparison`, its docstring including the `constants.…_*` mention,
   `MODULE_INPUTS`). Values untouched.
-- [ ] 1.3 Run the sweep, full-corpus and flight-scale tests. Expected: green, including both
+- [x] 1.3 Run the sweep, full-corpus and flight-scale tests. Expected: green, including both
   byte-identity regeneration tests, the drift-table test and the AST tests.
-- [ ] 1.4 Run `uv run python tests/_flight_scale_blocks.py`; `git diff --exit-code
+- [x] 1.4 Run `uv run python tests/_flight_scale_blocks.py`; `git diff --exit-code
   docs/mosquito-flight-scale.md docs/future-work.md` must pass.
 
 ## 2. Guard helpers, rules and their tests (commit 2)
 
-- [ ] 2.1 The tests of design D4, "Tests in `test_grid_anchor_claims.py`", except the
+- [x] 2.1 The tests of design D4, "Tests in `test_grid_anchor_claims.py`", except the
   (file, stale, required) table and the deliberately-untouched deck test, which go in with the
   commits that make them true (3.x). Seen red in 0.1, before the helpers existed (NameError).
-- [ ] 2.2 `in_scope`, `units`, the seven rule functions, `scan`, `scan_specs` and the empty
+- [x] 2.2 `in_scope`, `units`, the seven rule functions, `scan`, `scan_specs` and the empty
   allowlist, with the patterns of the design D4 rule table. Expected: green. Run
   `ruff format --check` on the file.
 
@@ -104,7 +104,7 @@ Until commit 7, run the suite with `--ignore=tests/test_grid_anchor_tree.py`.
 Follow design D3. In each commit, add the sentences it writes to the guard's must-pass list, and
 its rows to the (file, stale, required) table. After each file, rerun the tests listed for it.
 
-- [ ] 3.1 (commit 3) `force_surrogate/constants.py`: the comment above the three constants
+- [x] 3.1 (commit 3) `force_surrogate/constants.py`: the comment above the three constants
   (project's own choices; half-amplitudes φ₀ and α₀; f\* dimensionless; a link to
   `docs/mosquito-flight-scale.md`). The species word becomes "preliminary grid", with nothing
   added, in: `sweep.py` (module and `build_kinematic_grid` docstrings);
@@ -113,7 +113,7 @@ its rows to the (file, stale, required) table. After each file, rerun the tests 
   `tests/test_submit_workflow_smoke_guards.py`, `tests/test_force_surrogate_sweep.py`.
   Tests that read `submit_workflow.sh`: `test_submit_workflow_smoke_guards.py`,
   `test_argo_workflows*.py`.
-- [ ] 3.2 (commit 4) `docs/force_surrogate/roadmap.md`:
+- [x] 3.2 (commit 4) `docs/force_surrogate/roadmap.md`:
   - "Sweep design": the home (design D3): lead, table with a Basis column, "What was measured",
     "Why f\* has no value in hertz";
   - remove the three "within pre-APEX" clauses and the `cfd-approach.md` citation;
@@ -132,7 +132,7 @@ its rows to the (file, stale, required) table. After each file, rerun the tests 
   "`CF_chord`" and "0.923"; no "explain", "resolv" or "settle" in a sentence or row with
   "chord"); `test_no_false_diffused_ib_claim.py` (keep "2.4 min"; no "still applies");
   `test_coordinate_convention_sign.py` (keep the sign-convention link).
-- [ ] 3.3 (commit 4) `examples/prelim_sweep/README.md`: lines 3 and 25–36 (the sentence and link;
+- [x] 3.3 (commit 4) `examples/prelim_sweep/README.md`: lines 3 and 25–36 (the sentence and link;
   no hertz equivalents; "These levels are the project's own choices" in place of the sentence
   that anchored the sweep on a species); φ₀ and α₀ at lines 17, 41–42 and 75–76.
   `examples/prelim_sweep_fine/README.md`: lines 5 and 16. Tests that read them:
@@ -143,12 +143,12 @@ its rows to the (file, stale, required) table. After each file, rerun the tests 
   `test_force_surrogate_scale_invariance.py`; and for the fine README `test_t4_stale_claims.py`,
   `test_surrogate_bench_readme.py`, `test_committed_comparison_figures.py`,
   `test_force_surrogate_architecture.py`.
-- [ ] 3.4 (commit 4) `docs/field_surrogate/roadmap.md:241` (species word only; keep the
+- [x] 3.4 (commit 4) `docs/field_surrogate/roadmap.md:241` (species word only; keep the
   sign-convention link, `test_coordinate_convention_sign.py`). `docs/future-work.md` §1: the two
   edits of design D3, with ν\* introduced as the deck's dimensionless viscosity and no decimal
   number (`test_future_work_section_1_prose_has_no_derived_number`,
   `test_future_work_section_1_is_answered`, `test_t4_stale_claims.py`).
-- [ ] 3.5 (commit 5) `examples/heaving_ellipsoid/RESULTS.md`: delete the Bomphrey reference;
+- [x] 3.5 (commit 5) `examples/heaving_ellipsoid/RESULTS.md`: delete the Bomphrey reference;
   reword the van Veen reference to the added-mass fractions used in "T2b re-validation"; reword
   the aspect-ratio row. `examples/heaving_ellipsoid/README.md`: delete both references and the
   `## References` heading they leave empty; reword the aspect-ratio row. `benchmarks/METHODS.md`:
@@ -159,23 +159,23 @@ its rows to the (file, stale, required) table. After each file, rerun the tests 
   `test_heaving_ellipsoid.py`, `test_methods_pin_consistent.py`, `test_kinematics_attribution.py`,
   `test_convention_frames_and_omega.py`, `test_coordinate_convention_sign.py`,
   `test_new_convention_deck_and_docs.py`, `test_t4_stale_claims.py`.
-- [ ] 3.6 (commit 6) `openspec/project.md` lines 5, 13 and 56 and `README.md:10` (design D3,
+- [x] 3.6 (commit 6) `openspec/project.md` lines 5, 13 and 56 and `README.md:10` (design D3,
   "Project statements"). Leave `project.md:39` as it is. Tests: `test_kinematics_attribution.py`;
   `test_coordinate_convention_sign.py` (it sweeps the root `README.md`).
 
 ## 4. Tree guard, anchors and known-answer tests (commit 7)
 
-- [ ] 4.1 Stage `tests/test_grid_anchor_tree.py`, drafted in 0.2. Expected: green.
-- [ ] 4.2 Add `test_time_unit_relation_matches_the_matched_point` to `tests/test_flight_scale.py`
+- [x] 4.1 Stage `tests/test_grid_anchor_tree.py`, drafted in 0.2. Expected: green.
+- [x] 4.2 Add `test_time_unit_relation_matches_the_matched_point` to `tests/test_flight_scale.py`
   (design D4). Sensitivity step: assert the equality with the mosquito's maximum chord as the
   length; see it fail (about 661 against 579); correct it. Keep f\* names more than 60 characters
   away from any number in hertz in the test's text.
-- [ ] 4.3 Run `tests/test_live_spec_claims.py` and `tests/test_settling_preregistration.py`.
+- [x] 4.3 Run `tests/test_live_spec_claims.py` and `tests/test_settling_preregistration.py`.
   Expected: green.
 
 ## 5. Changelog (commit 8)
 
-- [ ] 5.1 `docs/CHANGELOG.md`, under `[Unreleased]`, each bullet ending
+- [x] 5.1 `docs/CHANGELOG.md`, under `[Unreleased]`, each bullet ending
   "(`fix-mosquito-anchor-claims`, advances #201, #237, #79)":
   - **Changed**, `**BREAKING (internal):**` the rename, old and new names, values unchanged, no
     alias, not re-exported by the package; no corpus, deck or manifest changes;
@@ -187,7 +187,7 @@ its rows to the (file, stale, required) table. After each file, rerun the tests 
 
 ## 6. Verify (before the first push of PR 2; all of it again after review fixes)
 
-- [ ] 6.1 Mutation-test the guard, one mutant at a time. Save the original bytes, mutate, run
+- [x] 6.1 Mutation-test the guard, one mutant at a time. Save the original bytes, mutate, run
   with `PYTHONDONTWRITEBYTECODE=1`, restore from the saved bytes in a `finally`; no other pytest
   in the tree meanwhile. List the mutants and results in the PR description.
   - Reintroduce a stale phrase into a scanned file, one per rule (seven), spread over a Markdown
@@ -216,12 +216,12 @@ its rows to the (file, stale, required) table. After each file, rerun the tests 
     reading raw live files; the preamble dropped; only the first capability scanned; the
     coverage assertion removed; the file set emptied; a top-level directory added to the
     exclusions; `in_scope` applied after reading.
-- [ ] 6.2 Archive check, at the final head. In a throwaway detached worktree,
+- [x] 6.2 Archive check, at the final head. In a throwaway detached worktree,
   `.claude/worktrees/archive-check-fix-mosquito-anchor-claims`: `uv sync --frozen --group viz`,
   `openspec archive fix-mosquito-anchor-claims --yes`, then run both guard files,
   `tests/test_live_spec_claims.py` and `openspec validate --strict --specs`. Expected: green.
   Remove it with `git worktree remove --force`. Repeat after commit 9.
-- [ ] 6.3 Every commit green. In one throwaway detached worktree, synced once, check out each
+- [x] 6.3 Every commit green. In one throwaway detached worktree, synced once, check out each
   commit of `origin/main..HEAD` in turn. Full suite at commit 1 and at the head. At commits 2–8:
   `tests/test_grid_anchor_claims.py`, `tests/test_live_spec_claims.py`,
   `tests/test_flight_scale_blocks.py`, `tests/test_force_surrogate_sweep.py`, and every test
@@ -229,22 +229,45 @@ its rows to the (file, stale, required) table. After each file, rerun the tests 
   `git diff --stat <c>^ <c> -- '*.py' ':!tests/test_grid_anchor_claims.py'` is empty: their only
   Python change is the must-pass list and the (file, stale, required) table. For commit 8,
   `git diff --stat <c>^ <c> -- '*.py'` is empty.
-- [ ] 6.4 Lint as CI runs it:
+- [x] 6.4 Lint as CI runs it:
   `uv run ruff check src/ tests/ scripts/ examples/prelim_sweep/ examples/prelim_sweep_fine_pilot/ examples/prelim_sweep_fine/ examples/settling_check/`;
   the same paths with `uv run ruff format --check`;
   `openspec validate fix-mosquito-anchor-claims --strict`.
-- [ ] 6.5 Untouched files: `git diff --exit-code origin/main...HEAD -- src/mosquito_cfd/force_surrogate/settling.py examples/settling_check/ examples/heaving_ellipsoid/inputs.3d.heaving_ellipsoid`;
+- [x] 6.5 Untouched files: `git diff --exit-code origin/main...HEAD -- src/mosquito_cfd/force_surrogate/settling.py examples/settling_check/ examples/heaving_ellipsoid/inputs.3d.heaving_ellipsoid`;
   and `git diff --stat origin/main...HEAD` shows nothing under `examples/prelim_sweep/inputs/` or
   `examples/prelim_sweep_fine/inputs/`, no `sweep_manifest.json`, no run record, and nothing under
   `openspec/changes/archive/` or `openspec/changes/add-apex-benchmarking/`.
-- [ ] 6.6 Recount: `git grep -il aedes -- . ':!openspec/changes'` lists `docs/CHANGELOG.md`,
+- [x] 6.6 Recount: `git grep -il aedes -- . ':!openspec/changes'` lists `docs/CHANGELOG.md`,
   `tests/test_grid_anchor_claims.py`, `openspec/specs/force-surrogate/spec.md` and
   `openspec/specs/mosquito-flight-scale/spec.md`. The last two clear at archive (6.2 shows it).
 
 ## 7. Record (commit 9, the last before the push)
 
-- [ ] 7.1 Reconcile the implementation with `proposal.md`, `design.md`, the deltas and this file;
+- [x] 7.1 Reconcile the implementation with `proposal.md`, `design.md`, the deltas and this file;
   update them if anything deviated, with the reason. Tick the tasks.
+
+## Implementation record (PR 2)
+
+What differed from the plan above, and why:
+
+- **Ten commits, not nine.** Mutation testing (6.1) left one mutant alive, "frequency rule
+  applied per line": the only two-line test string also held Bomphrey's frequency, which
+  another branch catches. A test string with a different value was added, and an allowlist
+  case in which the entry is itself the old prefix. They are their own commit, after the
+  changelog; all 68 mutants are then killed.
+- **Step 0.2 saw 43 hits in 15 files, not 59 in 18.** It ran after commit 1, which had already
+  removed the identifier hits in `flight_scale.py`, `test_flight_scale.py` and
+  `test_flight_scale_blocks.py`. The 15 files are the other 15 of the 18.
+- **Patterns.** `39.0`, the spread before the degree sign, the space in the anchor phrases and
+  the 717-with-f\* branch are as design D4 gives them. A scan unit has its leading and trailing
+  newlines removed, so a unit at the end of a file equals the same unit elsewhere.
+- **The coverage check reports a section's heading line as well as its text**, since neither is
+  in a requirement block or before the first one.
+- **`README.md` has its own positive anchors** in the tree file (the species and
+  "quasi-steady"), beside `openspec/project.md`'s.
+- **6.2** ran at `85f67dc`, before this record commit, which changes only this file.
+- **6.3** ran the listed test files, `ruff check` and `ruff format --check` at each of the nine
+  commits, and the full suite at commit 1 (4330 passed) and at commit 8 (4502 passed).
 
 ## 8. Archive (its own pull request, after PR 2 merges)
 
