@@ -12,6 +12,7 @@ repository itself is in ``test_grid_anchor_tree.py``.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import unicodedata
@@ -222,7 +223,8 @@ def _hits(text: str, excused: Iterable[str] = ()) -> list[tuple[str, str]]:
             subject = unit
             if name == "species":
                 for phrase in excused:
-                    subject = subject.replace(phrase, "")
+                    # A space, not "", so the text either side cannot join into one word.
+                    subject = subject.replace(phrase, " ")
             if rule(subject):
                 found.append((name, unit))
     return found
@@ -258,6 +260,10 @@ def scan(
             continue
         except UnicodeDecodeError:
             found.append(f"{path}: file is not UTF-8")
+            continue
+        except OSError as err:
+            # A directory entry, such as a submodule or a symlink to a directory.
+            found.append(f"{path}: cannot be read ({type(err).__name__})")
             continue
         excused = [phrase for file, phrase in allowlist if file == path]
         found.extend(_violations(path, text, excused))
@@ -711,6 +717,23 @@ def test_the_allowlist_is_narrow(tmp_path):
     e = _write(tmp_path, "docs/e.md", "The AEDES_X name.\n")
     found = scan(tmp_path, [e], frozenset({("docs/e.md", "AEDES_X")}))
     assert len(found) == 1 and "[identifier]" in found[0]
+
+
+def test_an_excused_phrase_cannot_hide_a_neighbouring_mention(tmp_path):
+    path = _write(
+        tmp_path, "docs/j.md", "The Aedes (formerly the Aedes grid) levels.\n"
+    )
+    found = scan(tmp_path, [path], frozenset({(path, " (formerly the Aedes grid) ")}))
+    assert len(found) == 1 and "[species]" in found[0]
+
+
+def test_scan_reports_a_directory_entry(tmp_path):
+    (tmp_path / "vendor" / "sub").mkdir(parents=True)
+    assert scan(tmp_path, ["vendor/sub"]) == [
+        "vendor/sub: cannot be read ("
+        + ("PermissionError" if os.name == "nt" else "IsADirectoryError")
+        + ")"
+    ]
 
 
 def test_the_allowlist_is_empty():
