@@ -114,9 +114,11 @@ SHALL fail if the file set is missing any of a fixed list of sentinel files.
 
 Before the rules are applied, the masculine ordinal indicator and the ring-above character are
 mapped to the degree sign, Unicode NFKC normalisation is applied, and line endings are
-normalised. A scan unit is a run of non-blank lines, except that each Markdown table row and each
-Markdown list item (with its continuation lines) is its own unit; a line holding only a
-block-quote marker counts as blank. A label in a table's header row does not label its body rows.
+normalised. A line holding only a block-quote marker or only a comment marker (`#`) counts as
+blank, and leading block-quote markers are then stripped from every line. A scan unit is a run of
+non-blank lines, except that each Markdown table row (indented or not) and each Markdown list
+item (with its continuation lines) is its own unit, also inside a block quote. A label in a
+table's header row does not label its body rows.
 
 The guard SHALL apply the rules below. Their exact patterns are in
 `tests/test_grid_anchor_claims.py`; this specification describes them without the literals, so
@@ -127,18 +129,24 @@ that it passes its own guard:
 - **identifier**: the genus or the epithet joined to a following underscore, as in the earlier
   constant prefix. The allowlist does not excuse it;
 - **stroke label**: a unit in which the number thirty-nine, as a whole token (optionally with a
-  trailing ".0"), is followed by a degree sign, "deg", "degree", "degrees" or "-degree" and not
-  by a capital C standing alone (Celsius), SHALL also contain "peak-to-peak" or "total stroke";
-- **half-amplitude**: thirty-nine written directly after a plus-minus sign, or after a
-  half-amplitude symbol or word (φ₀ and its ASCII spellings, "phi_amp", "half-amplitude")
-  with at most one of "=", ":", "≈", "~", "of", "is" or "was" between them;
+  trailing ".0", and optionally with a plus-minus sign and a spread before the unit), is followed
+  by a degree sign, "deg", "degree", "degrees" or "-degree" and not by a capital C standing alone
+  (Celsius), SHALL also contain "peak-to-peak" (its hyphens may be spaces or en dashes) or "total
+  stroke";
+- **half-amplitude**: thirty-nine, optionally with a trailing ".0", written directly after a
+  plus-minus sign, or after a half-amplitude symbol or word (φ₀ and its ASCII spellings,
+  "phi_amp", "half-amplitude") with at most one of "=", ":", "≈", "~", "of", "is" or "was"
+  between them;
 - **enclosure**: the verb "to bracket", in any inflection, in a unit that also holds a
   thirty-nine-degree token as above or the surname of the first author of the *Culex* paper;
-- **anchor**: the phrases that called the grid anchored on biology or on a mosquito, and the
-  verb "to anchor" with the prefix "re-", in any inflection;
+- **anchor**: the phrases that called the grid anchored on biology or on a mosquito, written with
+  a hyphen or a space, and the verb "to anchor" with the prefix "re-", in any inflection;
 - **frequency**: within one unit, with line breaks treated as spaces, f\* (or `f_star`, `fstar`)
-  followed within 60 characters by a number and "Hz"; and either product of an outer f\* level
-  with Bomphrey's frequency, as a whole token within 20 characters of "Hz".
+  followed within 60 characters by a number and "Hz"; either product of an outer f\* level with
+  Bomphrey's frequency, as a whole token within 20 characters of "Hz"; and Bomphrey's frequency
+  itself, as such a token, in a unit that also names f\*.
+
+The rules apply to all scanned text, whichever grid a sentence describes.
 
 For each rule the tests SHALL include a sentence that violates only that rule and makes exactly
 that rule fire, and the corrected text this change writes, which no rule may fire on.

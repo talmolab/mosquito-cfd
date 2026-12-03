@@ -15,8 +15,9 @@ Rules for every commit and push:
   fix, fixes, fixed, resolve, resolves, resolved) directly before an issue reference, even
   negated. Subjects end "(advances #N)". The change id and the `fix(...)` commit type are allowed
   where no issue reference follows. Before each push,
-  `git log origin/main..HEAD --format=%B | grep -nEi '\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b[: ]*#'`
-  prints nothing; the same check is run on the PR body.
+  `git log origin/main..HEAD --format=%B | grep -nEi '\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b[: ]*(#|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#|https?://github\.com/[^ ]+/issues/)'`
+  prints nothing; the same check is run on the PR body. It also covers a reference written as
+  `owner/repo#N` or as an issue URL.
 - Each commit ends with the Co-Authored-By trailer. The squash message is GitHub's default.
 - Work in worktrees under `.claude/worktrees/`; never check out a branch in the main checkout.
 - Tests run from Git Bash: `uv sync --frozen --group viz`, then
@@ -31,32 +32,46 @@ Rules for every commit and push:
 
 ## P. PR 1 of 2: the proposal (branch `fix-mosquito-anchor-claims`)
 
-- [ ] P.1 `git status --short` shows only `?? openspec/changes/fix-mosquito-anchor-claims/`.
-- [ ] P.2 `openspec validate fix-mosquito-anchor-claims --strict` and
+- [x] P.1 `git status --short` shows only `?? openspec/changes/fix-mosquito-anchor-claims/`.
+- [x] P.2 `openspec validate fix-mosquito-anchor-claims --strict` and
   `openspec validate --strict --specs`.
-- [ ] P.3 `uv run --frozen pytest tests/test_live_spec_claims.py tests/test_flight_scale.py
+- [x] P.3 `uv run --frozen pytest tests/test_live_spec_claims.py tests/test_flight_scale.py
   tests/test_flight_scale_blocks.py tests/test_force_surrogate_sweep.py
   tests/test_convention_frames_and_omega.py tests/test_settling_preregistration.py -q`, then the
   full suite once. This shows CI is green with the deltas active while the code still carries
   the old names.
-- [ ] P.4 `git add openspec/changes/fix-mosquito-anchor-claims/`; one commit,
+- [x] P.4 `git add openspec/changes/fix-mosquito-anchor-claims/`; one proposal commit,
   `docs(openspec): propose fix-mosquito-anchor-claims (advances #201, #237, #79)`;
-  `git diff --stat origin/main...HEAD` shows seven files.
-- [ ] P.5 The pre-push steps of the rules above; stop for approval;
+  `git diff --stat origin/main...HEAD` shows seven files. Review fixes follow as their own
+  commits, in the same seven files.
+- [x] P.5 The pre-push steps of the rules above; stop for approval;
   `git push -u origin fix-mosquito-anchor-claims`. PR title: "Propose correcting the
-  mosquito-anchor claims (#201, #237, #79), PR 1 of 2".
-- [ ] P.6 Draft, for approval, a note for #204: the guard will scan its new files, and
+  mosquito-anchor claims (#201, #237, #79), PR 1 of 2". Opened as #239.
+- [x] P.6 Draft, for approval, a note for #204: the guard will scan its new files, and
   `examples/settling_check/DECISION.md` must keep the paragraph that says "total stroke" (its
   flight-scale link is already required by `test_linking_doc_points_to_the_page_without_restating`).
+  Posted on #204 after approval.
+- [ ] P.7 After PR 1 merges (design D7): `git fetch origin`; confirm the branch's tree equals
+  main's (`git diff --quiet origin/main fix-mosquito-anchor-claims`); `git worktree remove` the
+  PR 1 worktree; `git branch -D fix-mosquito-anchor-claims`; then create the worktree
+  `.claude/worktrees/fix-mosquito-anchor-claims-impl` on a new branch
+  `fix-mosquito-anchor-claims-impl` from `origin/main`, and `uv sync --frozen --group viz` in it.
 
 ## 0. Red first (local only, nothing committed)
 
-- [ ] 0.1 Write both guard files (design D4) untracked in the worktree's `tests/`; they are
-  staged only in commits 2 and 7. Run `tests/test_grid_anchor_tree.py`. Expected failures: the 18
-  files listed in the design's Risks section. The specification scan passes, because the change
-  is active and the effective text is already clean. If a file outside the proposal's Impact
-  list fails, add it to the proposal before fixing it. Until commit 7, run the suite with
-  `--ignore=tests/test_grid_anchor_tree.py`.
+Both guard files stay untracked in the worktree's `tests/` until commits 2 and 7 stage them.
+Until commit 7, run the suite with `--ignore=tests/test_grid_anchor_tree.py`.
+
+- [ ] 0.1 Write the tests of `tests/test_grid_anchor_claims.py` (design D4) with no helper
+  defined. Run the file. Expected: NameError on the helpers. This is the red output for
+  commit 2.
+- [ ] 0.2 Add the helpers and rules to that file and write `tests/test_grid_anchor_tree.py`. Run
+  the tree file. Expected failures: the tree scan, on the 18 files listed in the design's Risks
+  section, and the positive anchors, because the corrected wording is not written yet (the
+  roadmap home, the `constants.py` comment, `openspec/project.md`, both corpus READMEs). The
+  specification scan passes, because the change is active and the effective text is already
+  clean. If a file outside the proposal's Impact list fails, add it to the proposal before
+  fixing it. This is the red output for commit 7.
 
 ## 1. Rename the constants (commit 1)
 
@@ -79,7 +94,7 @@ Rules for every commit and push:
 
 - [ ] 2.1 The tests of design D4, "Tests in `test_grid_anchor_claims.py`", except the
   (file, stale, required) table and the deliberately-untouched deck test, which go in with the
-  commits that make them true (3.x). Seen red in 0.1 before the helpers existed (NameError).
+  commits that make them true (3.x). Seen red in 0.1, before the helpers existed (NameError).
 - [ ] 2.2 `in_scope`, `units`, the seven rule functions, `scan`, `scan_specs` and the empty
   allowlist, with the patterns of the design D4 rule table. Expected: green. Run
   `ruff format --check` on the file.
@@ -150,7 +165,7 @@ its rows to the (file, stale, required) table. After each file, rerun the tests 
 
 ## 4. Tree guard, anchors and known-answer tests (commit 7)
 
-- [ ] 4.1 Stage `tests/test_grid_anchor_tree.py`, drafted in 0.1. Expected: green.
+- [ ] 4.1 Stage `tests/test_grid_anchor_tree.py`, drafted in 0.2. Expected: green.
 - [ ] 4.2 Add `test_time_unit_relation_matches_the_matched_point` to `tests/test_flight_scale.py`
   (design D4). Sensitivity step: assert the equality with the mosquito's maximum chord as the
   length; see it fail (about 661 against 579); correct it. Keep f\* names more than 60 characters
@@ -170,7 +185,7 @@ its rows to the (file, stale, required) table. After each file, rerun the tests 
   - **Added**: one bullet for the guard.
   `test_t4_stale_claims.py` reads this file.
 
-## 6. Verify (before the first push of PR 2; 6.1, 6.2 and 6.4–6.6 again after review fixes)
+## 6. Verify (before the first push of PR 2; all of it again after review fixes)
 
 - [ ] 6.1 Mutation-test the guard, one mutant at a time. Save the original bytes, mutate, run
   with `PYTHONDONTWRITEBYTECODE=1`, restore from the saved bytes in a `finally`; no other pytest
@@ -179,16 +194,23 @@ its rows to the (file, stale, required) table. After each file, rerun the tests 
     file, a Python comment, a shell comment and an ADDED or MODIFIED block of a spec delta;
     delete "total stroke" from the DECISION.md paragraph. Expected: the named rule fails in the
     tree or specification scan.
+  - Put "Re ≈ 150" into the body of "Reference Kinematic Parameters" in the `arbitrary-geometry`
+    delta. Expected: the Reynolds known-answer test fails.
   - Weaken the guard; expected: a named test in `test_grid_anchor_claims.py` fails for each:
     case-insensitivity dropped; species word boundary dropped; the identifier rule limited to
     the prefix followed by a letter; bare "total" accepted; the Celsius exclusion made
-    case-insensitive; whole-file units; single-line units; table rows not split; list items not
-    split; block-quote markers not stripped; the degree-character mapping removed; NFKC removed;
-    each degree-unit alternative dropped; the 39 token boundary removed; the `±39` branch
-    removed; the half-amplitude connector list widened to any three tokens; the half-amplitude
-    tail refusing a sentence-ending full stop; the enclosure rule's "Bomphrey" branch removed;
-    each anchor alternative dropped; the 609/825 boundaries removed; the f\*-with-hertz rule
-    removed; that rule applied per line; its window widened to 200 characters; the allowlist
+    case-insensitive; whole-file units; single-line units; table rows not split; indented table
+    rows not split; list items not split; block-quote markers not stripped; a `#`-only line not
+    treated as blank; the degree-character mapping removed; NFKC removed; each degree-unit
+    alternative dropped; the 39 token boundary removed; the spread before the degree unit not
+    accepted; the label accepted only with hyphens; the `±39` branch removed; the
+    half-amplitude connector list widened to any three tokens; the half-amplitude tail refusing
+    a sentence-ending full stop; that tail refusing ".0"; the enclosure rule's "Bomphrey" branch
+    removed; that branch made case-sensitive; each anchor alternative dropped; the anchor
+    phrases accepted only with a hyphen; the 609/825 boundaries removed; that branch made
+    case-sensitive; the 717-with-f\* branch removed; the f\*-with-hertz rule removed; that rule
+    applied per line; its window widened to 200 characters; the Reynolds helper accepting any
+    digit; the allowlist
     matched by phrase only; the identifier excused by the allowlist; own-file exclusion by
     basename; `openspec/changes/` exclusion narrowed to `archive/`; the specification scan
     reading raw live files; the preamble dropped; only the first capability scanned; the
@@ -203,8 +225,10 @@ its rows to the (file, stale, required) table. After each file, rerun the tests 
   commit of `origin/main..HEAD` in turn. Full suite at commit 1 and at the head. At commits 2–8:
   `tests/test_grid_anchor_claims.py`, `tests/test_live_spec_claims.py`,
   `tests/test_flight_scale_blocks.py`, `tests/test_force_surrogate_sweep.py`, and every test
-  file that names a file the commit touches. `git diff <c>^ <c> -- '*.py'` is empty for commits
-  4, 6 and 8.
+  file that names a file the commit touches. For commits 4, 5 and 6,
+  `git diff --stat <c>^ <c> -- '*.py' ':!tests/test_grid_anchor_claims.py'` is empty: their only
+  Python change is the must-pass list and the (file, stale, required) table. For commit 8,
+  `git diff --stat <c>^ <c> -- '*.py'` is empty.
 - [ ] 6.4 Lint as CI runs it:
   `uv run ruff check src/ tests/ scripts/ examples/prelim_sweep/ examples/prelim_sweep_fine_pilot/ examples/prelim_sweep_fine/ examples/settling_check/`;
   the same paths with `uv run ruff format --check`;
@@ -224,9 +248,10 @@ its rows to the (file, stale, required) table. After each file, rerun the tests 
 
 ## 8. Archive (its own pull request, after PR 2 merges)
 
-- [ ] 8.1 Remove the merged worktrees first (`git worktree remove`), then `/cleanup-merged`:
-  archive the change, confirm both guard files and the spec tests are green on the result, and
-  compare trees before deleting the merged branches with `git branch -D`.
+- [ ] 8.1 Remove the implementation worktree first (`git worktree remove`; the PR 1 worktree
+  went in P.7), then `/cleanup-merged`: archive the change, confirm both guard files and the
+  spec tests are green on the result, and compare trees before deleting the merged branch with
+  `git branch -D`.
 
 ## 9. Follow-ups (drafted for the maintainer's approval, not filed)
 

@@ -163,6 +163,11 @@ a line that mentions *Anopheles*, *coluzzii*, reduced frequency or Re_L. Checked
 repo's `derived_values()`: 1.0, 2.8, 3.0, 3.89, 21.33 and 70.7 collide; 19.5, 0.85, 1.15 and
 0.115 do not. So the f\* levels stay off lines that name *A. coluzzii*.
 
+**Wording the guard requires.** The half-amplitude of Bomphrey's stroke is written only as
+"φ₀ ≈ 19.5°", never as a division of 39°. The enclosure verb is not used, even negated: the
+text says the levels are "above" the measured stroke. Bomphrey's measured frequency
+(717 ± 59 Hz) is not written in a paragraph, row or list item that also names f\*.
+
 **Notation.** In the roadmap and the two READMEs, every φ or α that means a stroke or pitch
 amplitude becomes φ₀ or α₀: the home, the Reynolds-policy note, the baseline row, the PR table
 row, the deck-name templates and the README summaries. The code name `φ_amp` stays. The time unit
@@ -272,9 +277,11 @@ scanned, so new files are `git add`-ed before the guard is run.
 - `in_scope(posix_path) -> bool`;
 - `units(text) -> list[str]`: map U+00BA and U+02DA to the degree sign, apply NFKC (which would
   otherwise turn those two into a letter and a space), normalise line endings, treat a line
-  holding only `>` as blank, strip leading block-quote markers, split on blank lines, then make
-  each Markdown table row (a line starting with `|`) and each list item (a line matching
-  `^\s*(?:[-*+]|\d+[.)])\s+`, with its continuation lines) a unit of its own;
+  holding only `>` or only `#` as blank (so an empty comment line separates the paragraphs of a
+  Python or shell comment block), strip leading block-quote markers, split on blank lines, then
+  make each Markdown table row (a line whose first non-blank character is `|`) and each list
+  item (a line matching `^\s*(?:[-*+]|\d+[.)])\s+`, with its continuation lines) a unit of its
+  own;
 - one function per rule, `rule(unit) -> bool`;
 - `scan(root, paths, allowlist=ALLOWLIST)` and `scan_specs(specs_dir, changes_dir)`.
 
@@ -282,20 +289,56 @@ scanned, so new files are `git add`-ed before the guard is run.
 normalised unit. `G` stands for the genus, `E` for the epithet and `P` for the old constant
 prefix, which this file leaves out so that the description matches the specification.
 
-| Rule | Pattern | Notes |
+| Rule | Fires when | Notes |
 |---|---|---|
-| species | `\bG\b` or `\bE\b` | whole words, so base64 data does not match; (file, phrase) allowlist, empty at merge |
-| identifier | `(?<![a-z0-9])(?:G|E)_` | catches the prefix before a letter, `*` or a backtick; never excused by the allowlist |
-| stroke label | `(?<![\w.])39(?:\.0)?\s*(?:°|deg\b|degrees?\b|-degree)(?!\s*(?-i:C)(?![A-Za-z]))` in a unit without "peak-to-peak" or "total stroke" | "total" alone does not count |
-| half-amplitude | `±\s*39(?!\d|\.\d)`, or `(?:φ0|φ_0|phi_?0|phi_amp|half-amplitude)\s*(?:=|:|≈|~|of|is|was)?\s*±?\s*39(?!\d|\.\d)` | "φ₀ ≈ 19.5° (Bomphrey's 39° peak-to-peak)" passes |
-| enclosure | `bracket\w*` in a unit that also has a 39-degree token or "Bomphrey" | inflections of one verb only |
-| anchor | `biologically[- ]anchored`, `mosquito-anchored`, `re-anchor\w*` | "anchored to" in tests does not match |
-| frequency | with line breaks as spaces: `(?<!\w)(?:f\\?\*|f_star|fstar).{0,60}?\d+(?:\.\d+)?\s*Hz`; and `(?<![\d.])(?:609|825)(?![\d.])` with "Hz" within 20 characters | a row "579 Hz, then f\* 1.0" passes: the hertz comes first |
+| species | the unit has `SPECIES` | whole words, so base64 data does not match; (file, phrase) allowlist, empty at merge |
+| identifier | the unit has `IDENT` | catches the prefix before a letter, `*` or a backtick; never excused by the allowlist |
+| stroke label | the unit has `D39` and no `LABEL` | "total" alone does not count; the value may carry its spread before the unit ("39 ± 4°") |
+| half-amplitude | the unit has `HALF` | "φ₀ ≈ 19.5° (Bomphrey's 39° peak-to-peak)" passes; "39.0" fires, "39.5" does not |
+| enclosure | the unit has `ENCL` and also `D39` or "Bomphrey" | inflections of one verb only |
+| anchor | the unit has `ANCHOR` | "anchored to" in tests does not match |
+| frequency | with line breaks as spaces, the unit has `FHZ`, or `TOK(609\|825)`, or both `TOK(717)` and `FSTAR` | a row "579 Hz, then f\* 1.0" passes: the hertz comes first. "717 ± 59 Hz" alone passes: it is what Bomphrey measured |
+
+The patterns, in a block so that their `|` characters do not split the table:
+
+```text
+SPECIES  \bG\b|\bE\b
+IDENT    (?<![a-z0-9])(?:G|E)_
+D39      (?<![\w.])39(?:\.0)?(?:\s*±\s*\d+(?:\.\d+)?)?\s*(?:°|deg\b|degrees?\b|-degree)(?!\s*(?-i:C)(?![A-Za-z]))
+LABEL    peak[- –]to[- –]peak|total stroke
+HALF     ±\s*39(?:\.0)?(?!\d|\.\d)|(?:φ0|φ_0|phi_?0|phi_amp|half-amplitude)\s*(?:=|:|≈|~|of|is|was)?\s*±?\s*39(?:\.0)?(?!\d|\.\d)
+ENCL     bracket\w*
+ANCHOR   biologically[- ]anchored|mosquito[- ]anchored|re-anchor\w*
+FSTAR    (?<!\w)(?:f\\?\*|f_star|fstar)
+FHZ      FSTAR.{0,60}?\d+(?:\.\d+)?\s*Hz
+TOK(n)   N.{0,20}Hz|Hz.{0,20}N   with N = (?<![\d.])(?:n)(?![\d.])
+```
+
+Every pattern, including "Bomphrey" and "Hz", is matched case-insensitively; only the Celsius
+`C` inside `D39` is case-sensitive. The second character class of `LABEL` holds a hyphen, a
+space and an en dash.
 
 `examples/settling_check/DECISION.md:127-128` ("The total stroke sweep is … the 39° measured in
 male *Culex*") passes unedited. Wider wordings of the enclosure and anchor claims ("straddle",
 "anchored to Bomphrey") are not guarded: the positive anchors below catch a rewritten home, and
 widening the anchor rule would fire on this requirement's own first sentence.
+
+**The rules apply to all scanned text, not only to text about the preliminary grid.** A rule
+cannot tell which grid a sentence describes. Three consequences, each accepted:
+- The second change, which defines a mosquito-like configuration, cannot use the `ANCHOR`
+  phrases or the enclosure verb beside Bomphrey's name. It words around them or amends the rule
+  in its own proposal.
+- Correct text can fire: the enclosure verb negated ("do not bracket Bomphrey's stroke"), and a
+  derivation written "φ₀ = 39°/2". D3 therefore fixes the wording: the enclosure verb is not
+  used, and the half-amplitude is written only as "φ₀ ≈ 19.5°".
+- The list-item pattern also splits wrapped prose whose line starts with a number and `)` or
+  `.`, such as a year closing a citation. A label earlier in that sentence then no longer
+  covers a value after the break, and the fix is to rewrap. Today's tree has two such splits
+  and neither holds a value.
+
+**Not scanned:** a capability that exists only in an active change's delta (none of this
+change's; `add-apex-benchmarking` adds one) is read by the specification scan only once it is
+archived into `openspec/specs/`.
 
 **Tests in `test_grid_anchor_claims.py`.**
 - The old constant names are absent from `constants`, and no attribute name of `constants`
@@ -305,23 +348,28 @@ widening the anchor rule would fire on this requirement's own first sentence.
 - For each rule: a sentence that violates only that rule fires exactly that rule. Must-fire
   strings include the lower-case and upper-case species; the old prefix before `*` and before
   a backtick, and the epithet joined to an underscore; "±39°"; "φ₀ = 39" and the same ending
-  a sentence; "the 39° total sweep"; "39° Culex stroke" and "39° compared with"; the enclosure
-  verb with "Bomphrey's stroke" and no number; each anchor phrase and each inflection of the
-  "re-" verb; and f\* on one line with the hertz value on the next.
+  a sentence; "phi0 = 39.0" and "the half-amplitude is 39.0"; "the 39° total sweep"; "39°
+  Culex stroke" and "39° compared with"; "a stroke amplitude of 39 ± 4° in male Culex" and the
+  same as a table row with "39±4°"; the enclosure verb with "Bomphrey's stroke" and no number,
+  and with the name in lower case; each anchor phrase, with a hyphen and with a space, and each
+  inflection of the "re-" verb; f\* on one line with the hertz value on the next; "(609 hz)";
+  and "Bomphrey's 717 Hz corresponds to f\* = 1.0", where the hertz comes first.
 - The coarse README's earlier note on the kinematics (its three quoted lines, as one unit)
   fires exactly species, stroke label, enclosure and anchor.
 - Every degree unit, including the two look-alike characters, fires through `units()` and then
   the rule, which is the path a scanned file takes.
 - Must-pass strings: the look-alikes ("39 %", "~39;", "139°", "1.39°", "#39", "39 °C",
-  "1609 Hz", "495.825 Hz", "8250 Hz", "717 ± 59 Hz", "φ₀ ≈ 19.5°", "39.5°", f\* and a number in
-  hertz more than 60 characters apart, and a base64 run that contains the genus letters); the
+  "1609 Hz", "495.825 Hz", "8250 Hz", "717 ± 59 Hz", "φ₀ ≈ 19.5°", "39.5°", "phi0 = 39.5",
+  f\* and a number in hertz more than 60 characters apart, and a base64 run that contains the
+  genus letters); "39° ± 4° peak-to-peak" and "Bomphrey's 39° ± 4° is peak to peak"; the
   DECISION.md paragraph;
   the two generated rows that give 579 Hz before an f\* level; "φ₀ ≈ 19.5° (Bomphrey's 39°
   peak-to-peak)" and "the half-amplitude of Bomphrey's 39° peak-to-peak stroke is 19.5°"; and
   every sentence this change writes, added to the list in the commit that writes it.
 - Units: a label in another paragraph, table row or list item does not excuse a value, also
   inside a block quote; a header label does not label a body row; a line holding only `>`
-  separates units; `units` returns the same list for `\r\n` and `\n` input.
+  separates units, and so does a line holding only `#`; an indented table row is its own unit;
+  `units` returns the same list for `\r\n` and `\n` input.
 - `in_scope` over a path table: each exclusion; one path per top-level directory; an
   extensionless deck; a shell script; a binary extension; a file with the guard's basename in
   another directory (in scope); a path under `openspec/changes/` that is not under `archive/`
@@ -349,8 +397,8 @@ widening the anchor rule would fire on this requirement's own first sentence.
   coarse README, the heaving RESULTS, the deck `inputs.3d.s35_f085_p30`, `submit_workflow.sh`,
   `openspec/project.md`, `README.md`, `benchmarks/METHODS.md`) and no excluded path.
 - Positive anchors, matched on text with runs of whitespace collapsed. The roadmap section from "## Sweep design" to the next "## " names "*Culex
-  quinquefasciatus*", "peak-to-peak", "not anchored on measured mosquito kinematics" and the
-  flight-scale link. The `constants.py` comment says "not anchored" and "half-amplitude".
+  quinquefasciatus*", "peak-to-peak", "not anchored on measured mosquito kinematics", "time
+  unit", "*Anopheles coluzzii*" and the flight-scale link. The `constants.py` comment says "not anchored" and "half-amplitude".
   `openspec/project.md` says "*Anopheles coluzzii*", "ellipse" and "quasi-steady". Both corpus
   READMEs say "project's own choices" and keep the flight-scale link.
 - Known-answer tests:
@@ -360,9 +408,12 @@ widening the anchor rule would fire on this requirement's own first sentence.
     degrees and its note says peak-to-peak;
   - every tracked `*inputs.3d.*` file that sets `do_prescribed_motion = 1` (comments stripped)
     sets `kinematics_frequency` with 0 < f ≤ 2, and there are at least 73 of them;
-  - the effective `arbitrary-geometry` "Reference Kinematic Parameters" block contains none of
-    "100–300", "100-300", "100 to 300" or "typical tip velocit", and names
-    `docs/mosquito-flight-scale.md`.
+  - the effective `arbitrary-geometry` "Reference Kinematic Parameters" block gives no
+    Reynolds-number value: no sentence of it that matches `\bRe\b`, `Re_\w+` or "Reynolds"
+    holds a digit outside those names (a helper, tested on "Re ≈ 150", "Re is 100–300" and
+    "Reynolds number of about 100", which it must reject, and on the block's own sentence about
+    Re_L and Re_P, which it must accept); the block does not contain "typical tip velocit"; and
+    it names `docs/mosquito-flight-scale.md`.
 
 **One test in `tests/test_flight_scale.py`**, `test_time_unit_relation_matches_the_matched_point`:
 with the unit chord's length set to the ratio of the mosquito's mean chord to the simulation's,
@@ -397,6 +448,12 @@ fine-grid corpus decks reuse the unmodified sweep generator…" both say "the ex
 docstrings in `sweep.py`, so both deltas say "unmodified in behaviour" and "no change to the
 behaviour of `sweep.py`". The titles stay, because a retitle would need RENAMED (D2). The pilot
 scenario's "the existing, unmodified formula" is still true and stays.
+
+**Solver scenarios of `arbitrary-geometry`.** The four scenarios of "Prescribed Sinusoidal
+Kinematics" and the two of "Force Output Compatibility" describe the solver's behaviour. No test
+in this repository runs the solver, and this change adds none: it changes only how those
+scenarios name the period and the two amplitudes (the deck's keys in place of fixed values).
+How they are verified is unchanged by this change and is not restated here.
 
 ### D7. Delivery and commits
 
@@ -435,7 +492,7 @@ closing keyword directly before an issue reference; the tasks give the check.
 ## Risks
 
 - **A missed site.** The guard scans the tree, not a list. A simulation of the final rules on
-  today's tree found 57 (unit, rule) hits in 18 files, each one a site the tasks fix, and no
+  today's tree found 59 (unit, rule) hits in 18 files, each one a site the tasks fix, and no
   false positive; the specification scan is clean while this change is active. The 18 files:
   `src/mosquito_cfd/flight_scale.py`; `src/mosquito_cfd/force_surrogate/constants.py`,
   `sweep.py` and `__init__.py`; `examples/prelim_sweep_fine/generate_full_corpus.py`;

@@ -74,7 +74,8 @@ corpora stay byte-identical.
   - `arbitrary-geometry`: "Reference Kinematic Parameters" names the source that gives 600 Hz,
     says the values are deck-overridable fork defaults, and drops its Reynolds range for a
     pointer to the flight-scale page's definitions; the two period scenarios use the deck's
-    frequency.
+    frequency, and two scenarios of "Prescribed Sinusoidal Kinematics" name the deck's stroke
+    and pitch amplitudes in place of 70° and 45°.
 - **Project statements**: `openspec/project.md` (lines 5, 13 and 56) and `README.md:10` say what
   the CFD is checked against and name *Anopheles coluzzii* as the target species (design D3).
 - **Other unsourced mosquito claims**: "3:1 matches mosquito wing AR"

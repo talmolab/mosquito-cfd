@@ -51,15 +51,15 @@ Force data from moving bodies SHALL be extractable using the existing analysis p
 
 ### Requirement: Reference Kinematic Parameters
 
-The implementation SHALL use the project's reference kinematic parameters. They are the project's own
-choices. They are not a parameter set simulated by van Veen et al. (2022), whose simulations hold the
+The pinned IAMReX fork SHALL default to the project's reference kinematic parameters. They are the
+project's own choices. They are not a parameter set simulated by van Veen et al. (2022), whose simulations hold the
 angle of attack constant over single strokes, and they are not measured mosquito kinematics. How they
 compare with *Anopheles coluzzii* flight is on `docs/mosquito-flight-scale.md`. They are the defaults of
 the pinned IAMReX fork (`Source/WingKinematics.H` and `Source/DiffusedIB.cpp` at the `IAMREX_COMMIT` of
 `docker/build-args.env`), which a deck overrides; the fork is outside this repository, so the three
 default scenarios are verified by inspection at the pin.
 
-#### Scenario: Default frequency is 600, a rounded citation
+#### Scenario: Default frequency is 600, the value van Veen et al. cite
 
 **Given** the kinematics defaults in the pinned IAMReX fork
 **When** the default wingbeat frequency is read
@@ -82,10 +82,10 @@ dimensionless f\*, so no committed deck uses the default
 **Then** the pitch half-amplitude is 45°, so |α| = 45° at mid-stroke (+45° and −45° on alternate
 half-strokes)
 
-#### Scenario: This requirement states no Reynolds number without its definition
+#### Scenario: This requirement gives no Reynolds-number value
 
 **Given** this requirement
-**When** it is searched for a Reynolds number or range
+**When** it is searched for a numerical Reynolds number or range
 **Then** it contains none
-**And** it points to `docs/mosquito-flight-scale.md`, where Re_L and Re_P name their speed, their
-length and their viscosity (with the air temperature, for a dimensional value)
+**And** it points to `docs/mosquito-flight-scale.md`, where Re_L and Re_P are defined with their speed,
+their length and their viscosity (with the air temperature, for a dimensional value)
