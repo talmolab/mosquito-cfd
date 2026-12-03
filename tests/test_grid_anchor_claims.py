@@ -657,9 +657,16 @@ def test_the_allowlist_is_empty():
     assert ALLOWLIST == frozenset()
 
 
-def test_tracked_files_fails_outside_a_checkout(tmp_path):
+def test_tracked_files_fails_outside_a_checkout(tmp_path, monkeypatch):
+    # Stop git's repository discovery at tmp_path, and drop variables a git hook sets, so an
+    # enclosing repository cannot be found (as in tests/test_git_dirty.py).
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        monkeypatch.delenv(name, raising=False)
+    target = tmp_path / "not-a-repo"
+    target.mkdir()
     with pytest.raises(subprocess.CalledProcessError):
-        tracked_files(tmp_path)
+        tracked_files(target)
 
 
 # --------------------------------------------------------------------------------------------
