@@ -306,7 +306,7 @@ SPECIES  \bG\b|\bE\b
 IDENT    (?<![a-z0-9])(?:G|E)_
 D39      (?<![\w.])39(?:\.0)?(?:\s*±\s*\d+(?:\.\d+)?)?\s*(?:°|deg\b|degrees?\b|-degree)(?!\s*(?-i:C)(?![A-Za-z]))
 LABEL    peak[- –]to[- –]peak|total stroke
-HALF     ±\s*39(?:\.0)?(?!\d|\.\d)|(?:φ0|φ_0|phi_?0|phi_amp|half-amplitude)\s*(?:=|:|≈|~|of|is|was)?\s*±?\s*39(?:\.0)?(?!\d|\.\d)
+HALF     ±\s*39(?:\.0)?(?!\d|\.\d)|(?:φ0|φ_0|phi_?0|phi_amp|half-amplitude)\s*(?:(?:=|:|≈|~|of|is|was)\s*)?(?:±\s*)?39(?:\.0)?(?!\d|\.\d)
 ENCL     bracket\w*
 ANCHOR   biologically[-\s]+anchored|mosquito[-\s]+anchored|re-?anchor\w*
 FSTAR    (?:(?<!\w)f\\?\*|(?<![A-Za-z0-9])(?:f_star|fstar))

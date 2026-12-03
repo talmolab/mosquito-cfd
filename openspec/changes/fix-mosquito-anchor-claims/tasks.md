@@ -269,6 +269,53 @@ What differed from the plan above, and why:
 - **6.3** ran the listed test files, `ruff check` and `ruff format --check` at each of the nine
   commits, and the full suite at commit 1 (4330 passed) and at commit 8 (4502 passed).
 
+## PR review of #242 and its fixes
+
+`/review-pr` (five reviewers) posted a REQUEST_CHANGES verdict as a comment: one blocking
+sentence and eleven important findings, none in the rename or the values. Each fix is its own
+commit:
+
+| Finding | Commit | Change |
+|---|---|---|
+| B1: "No frequency was an input to the grid" was unsupported | `205a550` | narrowed to what the decks show |
+| D1: Fig. 1c and 1d both said to show one individual's 44° | `f452814` | what each panel shows; the delta bullet likewise |
+| D2: amplitudes not labelled as half-amplitudes | `85ac18d` | comments and docstrings |
+| G1: the rule tests and the scans used separate loops | `c00b061` | one loop; every must-fire sentence through `scan()` |
+| G9: an environment-dependent test | `f5c2fd7` | `GIT_CEILING_DIRECTORIES`, hook variables cleared |
+| G6: cubic backtracking in the half-amplitude rule | `6b85216` | equivalent linear pattern and a timing test |
+| G4: anchor phrases wrapped over a line break | `97629a8` | **pattern amended** (D4): any whitespace or a hyphen; "reanchor" |
+| G5: `frequency_fstar` and `VALIDATED_F_STAR` invisible | `06c13ea` | **pattern amended** (D4): f\* names after an underscore |
+| G7: hertz tokens matched random base64 | `8f22f95` | **pattern amended** (D4): number not after a letter; Hz standing alone |
+| G3: rule alternatives without a test | `5920c7b` | one string each |
+| G2: required statements of the home deletable | `4a24a61` | an anchor per statement; the section ends at `##` or `###` |
+| G8: the scan set and the spec scan not pinned | `ed7091f` | literal copy of the exclusions; at least 15 capabilities |
+| suggestions: allowlist joining words; a directory entry raising | `b8a964e` | replace with a space; report as a violation |
+| suggestions: wording | `3bcfcfd` | six documents |
+| suggestion: the 660.67 known answer | `5f17b7e` | pinned |
+
+### Why the D4 patterns changed
+
+The approved patterns missed text a person would plausibly write (G4, G5) and fired on data the
+repository will hold (G7). None of the three changes fires on a tracked file. G6 replaces the
+half-amplitude pattern with an equivalent one; the block above shows it.
+
+### Mutation testing of the fixes
+
+Twenty-seven new mutants (rule alternatives, the amended patterns, the scan path, the
+exclusions, the two robustness fixes) and eight document deletions. All are killed except
+"the optional plus-minus after a half-amplitude name dropped", which is equivalent: the rule's
+first branch already catches a plus-minus before 39.
+
+### Suggestions not taken in this PR
+
+- Reporting text around the match instead of a unit's first 200 characters, the deck test's
+  handling of non-0/1 flags and repeated keys, `reynolds_values` misses (lower-case
+  "reynolds", abbreviations), and splitting units at Markdown headings and in comment blocks:
+  each is a guard change beyond what review found wrong, kept for a follow-up.
+- `kinematics_stroke_amp = 39.0` firing: a new rule, a design amendment; in the follow-up draft
+  (9.1) with the other items outside this PR (a stale `RESULTS.md` line citation in the roadmap,
+  "~2.4 min each", the APEX sentence in `README.md`, a local path in the heaving README).
+
 ## 8. Archive (its own pull request, after PR 2 merges)
 
 - [ ] 8.1 Remove the implementation worktree first (`git worktree remove`; the PR 1 worktree
