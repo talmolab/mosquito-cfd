@@ -202,12 +202,12 @@ RULES: dict[str, Callable[[str], bool]] = {
 ALLOWLIST: frozenset[tuple[str, str]] = frozenset()
 
 
-def fired(text: str) -> set[str]:
-    """The rules that fire on any unit of ``text``, by the path a scanned file takes."""
-    return {name for unit in units(text) for name, rule in RULES.items() if rule(unit)}
+def _hits(text: str, excused: Iterable[str] = ()) -> list[tuple[str, str]]:
+    """``(rule, unit)`` for every rule that fires on a unit of ``text``.
 
-
-def _violations(label: str, text: str, excused: Iterable[str] = ()) -> list[str]:
+    The one loop both :func:`fired` and the scans use. An excused phrase is removed before the
+    species rule only; no other rule is ever excused.
+    """
     found = []
     for unit in units(text):
         for name, rule in RULES.items():
@@ -216,8 +216,17 @@ def _violations(label: str, text: str, excused: Iterable[str] = ()) -> list[str]
                 for phrase in excused:
                     subject = subject.replace(phrase, "")
             if rule(subject):
-                found.append(f"{label}: [{name}] {unit[:200]!r}")
+                found.append((name, unit))
     return found
+
+
+def fired(text: str) -> set[str]:
+    """The rules that fire on any unit of ``text``, by the path a scanned file takes."""
+    return {name for name, _ in _hits(text)}
+
+
+def _violations(label: str, text: str, excused: Iterable[str] = ()) -> list[str]:
+    return [f"{label}: [{name}] {unit[:200]!r}" for name, unit in _hits(text, excused)]
 
 
 def scan(
@@ -570,6 +579,16 @@ def _write(root: Path, path: str, data: str | bytes) -> str:
     else:
         target.write_text(data, encoding="utf-8")
     return path
+
+
+@pytest.mark.parametrize(
+    ("rule", "text"),
+    [(rule, text) for rule, texts in _MUST_FIRE.items() for text in texts],
+)
+def test_scan_reports_each_rule_on_a_scanned_file(tmp_path, rule, text):
+    path = _write(tmp_path, "docs/page.md", f"Intro.\n\n{text}\n")
+    found = scan(tmp_path, [path])
+    assert {v.split("[", 1)[1].split("]", 1)[0] for v in found} == {rule}
 
 
 def test_scan_reports_file_rule_and_unit(tmp_path):
