@@ -219,3 +219,35 @@ The Z: test is a thin wrapper: `_fine_runs_root()` reads `MOSQUITO_CFD_FINE_RUNS
 
 - **Allowlist the 27 committed records by path or run id:** a frozen list every new corpus would
   have to grow, against the project's "allowlists must not grow" practice.
+
+## Implementation notes (reconciled against this design and the spec deltas)
+
+Each behaviour, structure and mechanism named in the proposal, this design and the spec deltas was
+checked against the code and the tests. Two small deviations remain.
+
+### Why `sorted(git, key=str)` instead of `sorted(git)`?
+
+The message spec says `<K>` is `repr(sorted(meta["git"]))`. The code sorts with `key=str`.
+- For a block read from JSON, every key is a `str`, so the output is identical. The message tests
+  pin it exactly.
+- `run_provenance` can also be handed a dict directly. `sorted` on mixed key types would then raise
+  `TypeError`, breaking the module's contract that every error is a `ValueError` with the stated
+  prefix.
+
+No spec text changes: the observable message is the one specified.
+
+### Why `gh-04` instead of WSL for the POSIX-only mutants?
+
+Task 3.4 says to run the POSIX-only mutants in WSL. WSL stopped answering during implementation
+(`Wsl/Service/WSAETIMEDOUT` on every call, while `wsl -l` showed Ubuntu running). Restarting it with
+`wsl --shutdown` would also have stopped docker-desktop under other active sessions, so it was left
+alone.
+
+The mutants were run instead on `gh-04`, the lab's Linux machine:
+- Ubuntu, non-root (uid 1000);
+- a separate worktree `~/wt-234` at the pushed branch head `b9e2682`;
+- a separate uv environment.
+
+Results: (k), (m), (o) and (r) were each killed by their planned POSIX tests. That covers (h2) the
+locked parent, (h3) the dangling symlink, (h4) the deleted working directory, and the file
+`repo_path`. The gate tests had already passed in WSL, at green, before it became unreachable.

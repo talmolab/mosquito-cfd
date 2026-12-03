@@ -21,13 +21,13 @@ Mutation runs:
 
 ## 1. The reader (field-surrogate, D1/D2/D5)
 
-- [ ] 1.1 **Pin (green on main).** `tests/test_provenance_missing_dirty.py` (new): the
+- [x] 1.1 **Pin (green on main).** `tests/test_provenance_missing_dirty.py` (new): the
   committed-record verdict table (design D5) and its test. Commit body: every row has the same
   verdict on main and under the new rule, so this is a regression pin, not red/green.
   - The test fails if git cannot run, if a tracked path is missing from the table, or if a table
     path is no longer tracked.
   - Write the table from `git ls-files` output, not from memory.
-- [ ] 1.2 **Audit (no commit if empty).** Search `tests/` for `git` blocks that reach
+- [x] 1.2 **Audit (no commit if empty).** Search `tests/` for `git` blocks that reach
   `run_provenance` or `FieldCorpus.snapshot` with no `dirty` and not exactly the baked shape. Both
   reviews found none:
   - `_pod_metadata` at `tests/test_field_surrogate_corpus.py:826` is the exact baked shape, reused
@@ -36,7 +36,7 @@ Mutation runs:
   - `:909` is refused on `git.commit` first.
 
   Say so in the 1.3 commit body. If one turns up, fix it in its own `test:` commit before 1.3.
-- [ ] 1.3 **Red.** `test(field-surrogate): a missing git.dirty needs the exact baked shape (advances #234)`
+- [x] 1.3 **Red.** `test(field-surrogate): a missing git.dirty needs the exact baked shape (advances #234)`
   - In `tests/test_field_surrogate_corpus.py`, extend the "refused before any read" parametrization
     with every new case in the field-surrogate scenario "Missing or unverifiable provenance is
     refused before any read". Each expects field `git.dirty` and `yt.load` never called. The
@@ -54,7 +54,7 @@ Mutation runs:
   - In `tests/test_provenance_missing_dirty.py`:
     `getattr(_provenance, "BAKED_COMMIT_SOURCE", None) == "docker-image-build-arg"`. Use `getattr`,
     so a missing name fails one test instead of erroring at collection and masking 1.1.
-- [ ] 1.4 **Green.** `fix(provenance): refuse a missing git.dirty unless the block is the exact baked shape (advances #234)`
+- [x] 1.4 **Green.** `fix(provenance): refuse a missing git.dirty unless the block is the exact baked shape (advances #234)`
   - `src/mosquito_cfd/_provenance.py`:
     - `BAKED_COMMIT_SOURCE`;
     - the rule and the message template;
@@ -72,7 +72,7 @@ Mutation runs:
     see `openspec/specs/surrogate-comparison-bench`". It goes here so that the 2.1 commit is
     test-only.
   - The module stays standard-library only; the existing AST import test passes unchanged.
-- [ ] 1.5 Mutation-test the reader. Each mutant must be killed by the named test:
+- [x] 1.5 Mutation-test the reader. Each mutant must be killed by the named test:
   - (a) drop the absent-`dirty` branch: 1.3 refusals;
   - (b) compare `source` after `strip()` or `lower()`: 1.3 `"docker-image-build-arg "` and
     `"Docker-Image-Build-Arg"`;
@@ -105,7 +105,7 @@ Mutation runs:
 
 ## 2. The bench pin (surrogate-comparison-bench, D4)
 
-- [ ] 2.1 **Pin.** `test(surrogate-bench): the bench stays stricter than the corpus (advances #234)`.
+- [x] 2.1 **Pin.** `test(surrogate-bench): the bench stays stricter than the corpus (advances #234)`.
   This goes after 1.4, because it imports `BAKED_COMMIT_SOURCE`.
   - `tests/test_provenance_missing_dirty.py`: on the baked-shape block, `_is_dirty` returns `True`
     and `run_provenance` returns the commit.
@@ -122,7 +122,7 @@ Mutation runs:
 
 ## 3. The writer (run-metadata, D2/D3)
 
-- [ ] 3.1 **Precondition fixture (green on main).** `test(metadata): isolate the baked-commit tests from the environment (advances #234)`
+- [x] 3.1 **Precondition fixture (green on main).** `test(metadata): isolate the baked-commit tests from the environment (advances #234)`
   - The check is a plain function `repo_entry_above(path) -> Path | None` in
     `tests/_repo_guard.py`, unit-tested directly. It walks `abspath` and `realpath` of `path` and
     their parents with its own `os.lstat` loop, not the code under test.
@@ -140,7 +140,7 @@ Mutation runs:
     pinning `_baked_commit_env`'s validation rather than passing because a `.git` is visible.
   - It fails rather than skips, because a skip would silently drop the only coverage of the pod
     path. Fixture unit test: with a `.git` planted above a directory, the fixture's check reports it.
-- [ ] 3.2 **Red.** `test(metadata): the baked commit only when no repository is visible (advances #234)`
+- [x] 3.2 **Red.** `test(metadata): the baked commit only when no repository is visible (advances #234)`
   - In `tests/test_git_dirty.py`, the scenarios:
     - "an unexpected ValueError never yields the baked commit", (a)–(d);
     - "a visible repository never yields the baked commit", (e)–(i);
@@ -174,7 +174,7 @@ Mutation runs:
   - `tests/test_benchmarks_metadata.py`: the AST scenario "the source string has one definition".
     It is red on main: the literal is in `benchmarks/metadata.py`. Its docstring states the limit:
     a concatenated or f-string literal evades it.
-- [ ] 3.3 **Green.** `fix(metadata): no baked commit when a repository is visible or a ValueError was raised (advances #234)`
+- [x] 3.3 **Green.** `fix(metadata): no baked commit when a repository is visible or a ValueError was raised (advances #234)`
   - `src/mosquito_cfd/benchmarks/metadata.py`:
     - record whether any attempt raised `ValueError`;
     - add `_repository_visible(repo_dir)`, which checks `GIT_DIR`, then makes the `realpath` and
@@ -187,7 +187,7 @@ Mutation runs:
     - update the `get_git_info` docstring (lines ~261-264, ~292-296) and the backstop comment
       (~311-312).
   - `force_surrogate/metadata_capture.py:107`: correct the comment (D2).
-- [ ] 3.4 Mutation-test the writer. Each mutant must be killed by the named test:
+- [x] 3.4 Mutation-test the writer. Each mutant must be killed by the named test:
   - (a) ignore the `ValueError` flag: (b)–(d). Case (a) is also blocked by the `.git` check (a NUL
     is a `ValueError`, counted as present), so it does not isolate the flag; record that;
   - (b) set the flag only on the direct attempt: (d);
@@ -234,7 +234,7 @@ Mutation runs:
 
 ## 4. The real pod records (D5)
 
-- [ ] 4.1 `test(field-surrogate): the real fine pod records still pass (advances #234)`
+- [x] 4.1 `test(field-surrogate): the real fine pod records still pass (advances #234)`
   - In `tests/test_provenance_missing_dirty.py`:
     - `_check_fine_runs(root)`, with CI unit tests on synthetic roots (design D5);
     - `_fine_runs_root()`, with CI unit tests: unset → skip; `""` → skip; a nonexistent path,
@@ -249,18 +249,18 @@ Mutation runs:
 
 ## 5. Docs and checks
 
-- [ ] 5.1 `docs/CHANGELOG.md`, last, to keep the conflict window with other branches short. Under
+- [x] 5.1 `docs/CHANGELOG.md`, last, to keep the conflict window with other branches short. Under
   `[Unreleased]` → `### Changed` (add the subsection if absent), one entry ending
   `(fix-provenance-missing-dirty, #234)`, marked **BREAKING (minor)**, covering both rules. It
   notes:
   - that no tracked record and none of the 27 real fine pod records changes verdict;
   - the `docker run -v $(pwd):/workspace` effect.
-- [ ] 5.2 `openspec validate fix-provenance-missing-dirty --strict`.
-- [ ] 5.3 Checks, each run alone:
+- [x] 5.2 `openspec validate fix-provenance-missing-dirty --strict`.
+- [x] 5.3 Checks, each run alone:
   - `uv run pytest -v -m "not gpu"`;
   - `uv run ruff check src/ tests/ scripts/`;
   - `uv run ruff format --check src/ tests/ scripts/`.
-- [ ] 5.4 Reconcile the implementation against `proposal.md`, `design.md` and the spec deltas.
+- [x] 5.4 Reconcile the implementation against `proposal.md`, `design.md` and the spec deltas.
   Record any deviation in `design.md` as a `### Why N instead of M?` section, and file an issue for
   any bug found along the way.
 - [ ] 5.5 `git fetch && git merge origin/main` before opening PR 2; then `/pre-merge-check`.
