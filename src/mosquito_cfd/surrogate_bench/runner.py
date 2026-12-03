@@ -143,7 +143,12 @@ _DEVICE = re.compile(r"cpu|cuda")
 
 
 def _is_dirty(git_state: Mapping[str, Any]) -> bool:
-    """Only an explicit ``dirty: False`` is clean; an unknown state counts as dirty."""
+    """Only an explicit ``dirty: False`` is clean; an unknown state counts as dirty.
+
+    Stricter than the field corpus's ``run_provenance`` on purpose: the bench judges its own
+    checkout at launch, where git is expected to work, so a baked-commit block counts as dirty
+    here (see ``openspec/specs/surrogate-comparison-bench``).
+    """
     return git_state.get("dirty") is not False
 
 
