@@ -1127,3 +1127,56 @@ def test_the_baked_source_is_the_provenance_constant(no_repo_above, monkeypatch)
 
     assert result == _BAKED_DICT
     assert result["source"] is _provenance.BAKED_COMMIT_SOURCE
+
+
+def _gate_warnings(caplog) -> list[str]:
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == mc.__name__
+        and r.levelno == logging.WARNING
+        and "baked" in r.getMessage()
+    ]
+
+
+@pytest.mark.parametrize("case", ["git_dir_entry", "git_dir_env", "uncheckable"])
+def test_a_refused_baked_commit_leaves_a_warning_naming_why(
+    no_repo_above, monkeypatch, caplog, case
+):
+    monkeypatch.delenv("MOSQUITO_CFD_COMMIT", raising=False)
+    monkeypatch.setattr(mc.subprocess, "run", _all_fail_run)
+    git = no_repo_above / ".git"
+    if case == "git_dir_entry":
+        git.mkdir()
+        expected = [str(git)]
+    elif case == "git_dir_env":
+        monkeypatch.setenv("GIT_DIR", str(no_repo_above / "elsewhere.git"))
+        expected = ["GIT_DIR"]
+    else:
+        real = os.lstat
+
+        def lstat(path, *args, **kwargs):
+            if os.path.basename(os.fspath(path)) == ".git":
+                raise PermissionError(13, "denied", os.fspath(path))
+            return real(path, *args, **kwargs)
+
+        monkeypatch.setattr(mc.os, "lstat", lstat)
+        expected = [str(git), "cannot be checked"]
+
+    with caplog.at_level(logging.WARNING, logger=mc.__name__):
+        assert mc.get_git_info(no_repo_above) == ERROR
+
+    warnings = _gate_warnings(caplog)
+    assert len(warnings) == 1, caplog.text
+    for text in expected:
+        assert text in warnings[0], warnings[0]
+
+
+def test_no_repository_visible_logs_no_gate_warning(no_repo_above, monkeypatch, caplog):
+    monkeypatch.delenv("MOSQUITO_CFD_COMMIT", raising=False)
+    monkeypatch.setattr(mc.subprocess, "run", _all_fail_run)
+
+    with caplog.at_level(logging.WARNING, logger=mc.__name__):
+        assert mc.get_git_info(no_repo_above) == ERROR
+
+    assert not caplog.records, caplog.text

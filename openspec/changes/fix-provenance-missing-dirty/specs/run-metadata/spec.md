@@ -41,6 +41,13 @@ the only source of that code. The conditions are:
   this check: they return `False` on every error, which would let the baked commit through when the
   check could not be completed.
 
+When the `GIT_DIR` or `.git` condition fails, `get_git_info` SHALL log one warning on the
+`mosquito_cfd.benchmarks.metadata` logger naming it: `GIT_DIR` set, the `.git` path found, or the
+path that could not be checked (or that the calling directory could not be resolved). It SHALL do
+so without reading `MOSQUITO_CFD_COMMIT`. A `ValueError` is already logged when it is caught.
+When every condition holds, nothing new is logged, so a directory outside any repository still
+logs nothing.
+
 Git can fail part-way on a real tree, for example when `rev-parse HEAD` succeeds and `status`
 fails, or when it refuses a mounted checkout for "dubious ownership". The `.git` condition makes
 those cases end in the error dict rather than in a commit that may not describe the tree. The
@@ -175,6 +182,18 @@ recorded, as before.
 - **WHEN** `get_git_info` is called
 - **THEN** each returns exactly `{"error": "git not available or not a repository"}`, and the
   recorder was never called
+
+#### Scenario: a refused baked commit leaves a warning naming why
+
+- **GIVEN** every command failing, `MOSQUITO_CFD_COMMIT` unset, and in turn:
+  - a directory holding a `.git` directory;
+  - a directory with no `.git` at or above it and `GIT_DIR` set to a non-empty path;
+  - a directory with no `.git` at or above it and `os.lstat` raising `PermissionError` for `.git`
+- **WHEN** `get_git_info` is called
+- **THEN** it returns the error dict and logs one warning on the `mosquito_cfd.benchmarks.metadata`
+  logger containing, in turn, that `.git` path, `GIT_DIR`, and that `.git` path with "cannot be
+  checked"
+- **AND** a directory with no `.git` at or above it and `GIT_DIR` unset logs no warning
 
 #### Scenario: the baked commit is still used when no repository is visible
 
