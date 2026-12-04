@@ -315,14 +315,29 @@ def _real_entries():
     return {n: {} for n in [*names, rep.ZONLY_RUN]}
 
 
+def _records(entries):
+    """Each run's record holds Header hashes at steps 0 and 1."""
+    return {
+        n: {"field_output": {"plotfile_header_sha256": {"0": "a" * 64, "1": "b" * 64}}}
+        for n in entries
+    }
+
+
 def _complete_fields(entries):
     wake = {
-        n: {"frames": [{"header_sha256": "a" * 64}], "flagged": False} for n in entries
+        n: {
+            "frames": [
+                {"step": 0, "header_sha256": "a" * 64},
+                {"step": 1, "header_sha256": "b" * 64},
+            ],
+            "flagged": False,
+        }
+        for n in entries
     }
     near = {
         f"{o}/{c}": {
-            "other_header_sha256": {"0": "b" * 64},
-            "current_header_sha256": {"0": "c" * 64},
+            "other_header_sha256": {"0": "a" * 64},
+            "current_header_sha256": {"1": "b" * 64},
         }
         for o, c in rep.domain_pairs()
     }
@@ -331,7 +346,12 @@ def _complete_fields(entries):
 
 def test_complete_field_sections_pass():
     entries = _real_entries()
-    assert rep.field_section_problems(_complete_fields(entries), entries) == []
+    assert (
+        rep.field_section_problems(
+            _complete_fields(entries), entries, _records(entries)
+        )
+        == []
+    )
     assert len(rep.domain_pairs()) == 4
 
 
@@ -366,6 +386,12 @@ def test_complete_field_sections_pass():
         ),
         (lambda f: f.update(wake_front={}), "no frames"),
         (
+            lambda f: f["near_wing"]["large_s35_f085_p30/current_s35_f085_p30"].update(
+                other_header_sha256={"0": "c" * 64}
+            ),
+            "record holds",
+        ),
+        (
             lambda f: f["wake_front"]["current_s35_f085_p30"].update(frames=[]),
             "no frames",
         ),
@@ -375,7 +401,7 @@ def test_field_sections_fail_closed(edit, match):
     entries = _real_entries()
     fields = _complete_fields(entries)
     edit(fields)
-    problems = rep.field_section_problems(fields, entries)
+    problems = rep.field_section_problems(fields, entries, _records(entries))
     assert problems and any(match in p for p in problems)
 
 

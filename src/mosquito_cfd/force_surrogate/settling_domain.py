@@ -661,6 +661,16 @@ def check_study_precedence(
         manifest = _load_json(
             study_dir / "settling_manifest.json", failures, "settling_manifest.json"
         )
+        groups = ("runs", "controls", "probes")
+        if manifest is not None and (
+            not isinstance(manifest, dict)
+            or not all(isinstance(manifest.get(g, []), list) for g in groups)
+        ):
+            failures.append(
+                "settling_manifest.json: not an object whose runs, controls and probes are "
+                "lists"
+            )
+            manifest = None
         if isinstance(manifest, dict):
             declared = {
                 "records": {
@@ -956,6 +966,13 @@ def domain_d12(
         missing = [n for n in (large, current) if n not in datasets]
         if missing:
             errors[c] = f"no dataset rows for {', '.join(missing)}"
+            continue
+        repeated = [
+            n for n in (large, current) if datasets[n]["time"].duplicated().any()
+        ]
+        if repeated:
+            # Two extractions of one run in a dataset would silently skew d12.
+            errors[c] = f"repeated times in the dataset rows of {', '.join(repeated)}"
             continue
         try:
             d12[c] = domain_difference(

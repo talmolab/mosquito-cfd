@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -288,7 +289,11 @@ def render_wake_front(data: Mapping):
 
 
 def write_wake_front_figure(
-    data_path: Path | str, out_dir: Path | str, *, git_commit: str
+    data_path: Path | str,
+    out_dir: Path | str,
+    *,
+    git_commit: str,
+    git_dirty: bool | None = None,
 ) -> dict:
     """Render ``wake_front_192.png`` and its sidecars from the committed JSON alone.
 
@@ -317,6 +322,7 @@ def write_wake_front_figure(
     metadata = {
         "script": "scripts/make_wake_front_figure.py",
         "git_commit": git_commit,
+        "git_dirty": git_dirty,
         "source": data["source"],
         "inputs": {data_path.name: _sha(raw)},
         "outputs": ["wake_front_192.png", "wake_front_192_metrics.json"],
@@ -459,7 +465,11 @@ def render_domain_figure(metrics: Mapping):
 
 
 def write_domain_figure(
-    study_dir: Path | str, out_dir: Path | str, *, git_commit: str
+    study_dir: Path | str,
+    out_dir: Path | str,
+    *,
+    git_commit: str,
+    git_dirty: bool | None = None,
 ) -> dict:
     """Write ``domain_figure.png`` and sidecars, or raise (writing nothing) on a disagreement."""
     import matplotlib.pyplot as plt
@@ -490,6 +500,7 @@ def write_domain_figure(
     meta = {
         "script": "scripts/make_domain_figure.py",
         "git_commit": git_commit,
+        "git_dirty": git_dirty,
         "inputs": inputs,
     }
     (out_dir / f"{DOMAIN_FIGURE}_run_metadata.json").write_text(
@@ -541,13 +552,17 @@ def decision_problems(text: str, report: Mapping) -> list[str]:
         for field in DECISION_FIELDS
         if have.get(field) != want[field]
     ]
-    if outcome["action"].startswith("regenerate") and "fine grid" not in text:
+    lowered = text.lower()
+    if outcome["action"].startswith("regenerate") and not re.search(
+        r"fine[- ]grid confirmation", lowered
+    ):
         problems.append(
             "DECISION.md does not state the fine-grid confirmation a regeneration needs"
         )
     for run, flagged in sorted((report.get("wake_flags") or {}).items()):
+        named = re.compile(rf"(?<![\w]){re.escape(run.lower())}(?![\w])")
         if flagged and not any(
-            "wake flag" in line.lower() and run in line for line in text.splitlines()
+            "wake flag" in line and named.search(line) for line in lowered.splitlines()
         ):
             problems.append(f"DECISION.md does not state the wake flag of {run}")
     return problems

@@ -705,3 +705,14 @@ def test_precedence_names_a_bad_recorded_hash_and_a_missing_gated_file(script, t
         "no recorded study SHA-256" in p and "settling_domain.py" in p for p in problems
     )
     assert any("is missing" in p and "PREREGISTRATION.md" in p for p in problems)
+
+
+@pytest.mark.parametrize("manifest", [[], {"runs": 5}, {"runs": [], "probes": "x"}])
+def test_precedence_names_a_malformed_manifest(t, manifest):
+    (t["study"] / "settling_manifest.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    problems = sd.check_study_precedence(
+        t["study"], repo_root=t["repo"], require_complete=True
+    )
+    assert any("not an object whose runs" in p for p in problems)

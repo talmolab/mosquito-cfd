@@ -441,3 +441,17 @@ def test_compute_outcome_names_why_d12_is_missing(tmp_path):
     assert out["action"] == sd.STOP and out["row"] == 1
     assert "beat 12" in out["reason"] and "large_s35_f085_p30" in out["reason"]
     assert set(out["d12_errors"]) == set(C)
+
+
+def test_repeated_times_in_a_dataset_stop_with_a_reason(tmp_path):
+    study = _study(tmp_path)
+    data = pd.read_parquet(study / "large" / "dataset.parquet")
+    twice = data[data["config_name"] == "s45_f100_p30"]
+    pd.concat([data, twice]).to_parquet(
+        study / "large" / "dataset.parquet", index=False
+    )
+    out = sd.compute_outcome(study, settling_report=_report_all(), precedence=[])
+    assert out["action"] == sd.STOP and "repeated times" in out["reason"]
+    assert out["d12_errors"] == {
+        "s45_f100_p30": "repeated times in the dataset rows of large_s45_f100_p30"
+    }

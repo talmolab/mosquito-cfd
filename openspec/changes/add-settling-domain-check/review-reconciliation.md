@@ -577,3 +577,15 @@ demo's z outflow) were opened, with cross-references on #204, #192, #219, #40, #
 - Stale deck comments ("Domain: 8 x 4 x 8") in the large and zonly decks (science): the large-domain decks are redesigned after #247.
 - Plotfile reads are full-grid. `read_field_snapshot` always builds the full covering grid. The extraction time (about 30–90 min over Z:, a reviewer's estimate) is noted in design D7.
 - Recording the image digest from the container runtime (science): the command names the digest and the label comes from that digest; #245 tracks image-digest checking repo-wide.
+
+### Re-review of the fix commit `f1a509f` (by reproduction, 2026-12-04)
+
+No blocking finding. Fixed in the next commit, each new guard mutation-checked (7, all killed):
+
+| finding | fix |
+|---|---|
+| Carried field sections are format-checked only: a stale or invented section passed, including its wake flag (fail-open) | `field_section_problems` takes the records: each wake section's frames must be exactly the record's plotfile steps with the record's `Header` hash per step, and each near-wing hash must be one its run's record holds |
+| The figure scripts refused a dirty tree, which the documented results workflow always has at that point | they record `git_dirty` in `_run_metadata.json` and refuse only an unknown commit, like the report driver |
+| `check_study_precedence` raised on `{"runs": 5}` and passed a list manifest | a manifest that is not an object of lists is a named failure |
+| `decision_problems` fooled by negation ("No fine grid check") and run-name prefixes | requires the phrase "fine-grid confirmation"; run names match as whole words |
+| Repeated times in a dataset would skew d12 silently | `domain_d12` records the configuration as an error, which stops the outcome naming it |

@@ -500,13 +500,21 @@ def _sha_problems(values: object, where: str) -> list[str]:
     ]
 
 
-def field_section_problems(
-    fields: Mapping, entries: Mapping[str, Mapping]
-) -> list[str]:
-    """Field-section problems; fails closed on anything missing.
+def _recorded_headers(record: Mapping | None) -> dict[str, str]:
+    output = (record or {}).get("field_output") or {}
+    headers = output.get("plotfile_header_sha256")
+    return dict(headers) if isinstance(headers, Mapping) else {}
 
-    Every long run needs a wake section with frames, each with a 64-hex ``Header`` hash, and a
-    boolean flag; every domain pair needs a near-wing section with hashes on both sides.
+
+def field_section_problems(
+    fields: Mapping, entries: Mapping[str, Mapping], records: Mapping[str, Mapping]
+) -> list[str]:
+    """Field-section problems; fails closed on anything missing or not tied to a record.
+
+    Every long run needs a wake section whose frames are exactly its record's plotfile steps,
+    each frame carrying the ``Header`` SHA-256 its record holds for that step, and a boolean
+    flag. Every domain pair needs a near-wing section whose hashes on each side are hashes the
+    side's record holds for the same steps. A stale or invented section therefore fails.
     """
     problems = []
     wake = fields.get("wake_front")
@@ -516,28 +524,52 @@ def field_section_problems(
     for name in entries:
         section = wake.get(name)
         frames = section.get("frames") if isinstance(section, Mapping) else None
-        if not frames:
+        if not frames or not isinstance(frames, list):
             problems.append(f"reported.wake_front.{name}: no frames")
             continue
+        recorded = _recorded_headers(records.get(name))
+        steps = [str(f.get("step")) if isinstance(f, Mapping) else None for f in frames]
+        if steps != sorted(recorded, key=int):
+            problems.append(
+                f"reported.wake_front.{name}: its frames are not the plotfile steps its "
+                "record lists"
+            )
         for i, frame in enumerate(frames):
             sha = frame.get("header_sha256") if isinstance(frame, Mapping) else None
             if not (isinstance(sha, str) and _SHA.fullmatch(sha)):
                 problems.append(
                     f"reported.wake_front.{name}.frames[{i}]: not a SHA-256 ({sha!r})"
                 )
+            elif recorded.get(steps[i]) != sha:
+                problems.append(
+                    f"reported.wake_front.{name}.frames[{i}]: Header hash differs from the "
+                    f"record's for step {steps[i]}"
+                )
         if not isinstance(section.get("flagged"), bool):
             problems.append(f"reported.wake_front.{name}: flagged is not a boolean")
     for other, current in domain_pairs():
         if other not in entries or current not in entries:
             continue
+        where = f"reported.near_wing.{other}/{current}"
         pair = near.get(f"{other}/{current}")
         if not isinstance(pair, Mapping):
-            problems.append(f"reported.near_wing.{other}/{current}: missing")
+            problems.append(f"{where}: missing")
             continue
-        for side in ("other_header_sha256", "current_header_sha256"):
-            problems += _sha_problems(
-                pair.get(side), f"reported.near_wing.{other}/{current}.{side}"
-            )
+        for side, run in (
+            ("other_header_sha256", other),
+            ("current_header_sha256", current),
+        ):
+            values = pair.get(side)
+            found = _sha_problems(values, f"{where}.{side}")
+            problems += found
+            if found:
+                continue
+            recorded = _recorded_headers(records.get(run))
+            for step, sha in values.items():
+                if recorded.get(str(step)) != sha:
+                    problems.append(
+                        f"{where}.{side}[{step}]: not the Header hash {run}'s record holds"
+                    )
     return problems
 
 
@@ -572,7 +604,11 @@ def build_domain_report(
     if fields is None:
         carried = (committed or {}).get("reported") or {}
         fields = {k: carried.get(k) for k in ("wake_front", "near_wing")}
-    problems = field_section_problems(fields, entries)
+    records = {
+        path.stem: _load_record(path)
+        for path in sorted((study_dir / "records").glob("*.json"))
+    }
+    problems = field_section_problems(fields, entries, records)
     if problems:
         raise DomainReportError("; ".join(problems))
     settling = build_settling_report(
@@ -584,10 +620,6 @@ def build_domain_report(
         name: bool(section["flagged"])
         for name, section in fields["wake_front"].items()
         if entries.get(name, {}).get("grid") in ("large", "zonly")
-    }
-    records = {
-        path.stem: _load_record(path)
-        for path in sorted((study_dir / "records").glob("*.json"))
     }
     seconds = {
         name: float(r["seconds_per_step"])

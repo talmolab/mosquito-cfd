@@ -29,14 +29,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     git = get_git_info()
     commit = git.get("commit")
-    if not commit or git.get("dirty") is not False:
-        print(
-            "figure not written: run from a clean checkout so the figure names its commit "
-            f"(commit {commit!r}, dirty {git.get('dirty')!r})"
-        )
+    if not commit:
+        print("figure not written: the git commit is unknown (run from a git checkout)")
         return 1
+    # The results PR renders figures before committing the records, datasets and report, so
+    # the tree is dirty then: the dirty state is recorded, not refused.
+    dirty = git.get("dirty")
     try:
-        write_domain_figure(args.study_dir, args.study_dir, git_commit=commit)
+        write_domain_figure(
+            args.study_dir, args.study_dir, git_commit=commit, git_dirty=dirty
+        )
     except (OSError, ValueError, KeyError) as exc:
         print(f"figure not written: {' '.join(str(exc).split())}")
         return 1

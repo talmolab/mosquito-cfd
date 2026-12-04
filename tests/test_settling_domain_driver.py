@@ -92,25 +92,37 @@ def s(study_template, tmp_path):
     return copy(study_template, tmp_path / "study")
 
 
-def _wake(flagged: bool = False) -> dict:
-    frame = {
-        "step": 0,
-        "time": 0.0,
-        "header_sha256": "a" * 64,
-        "q_foot": {},
-        "q_plane": {},
-    }
+def _wake(record: dict, flagged: bool = False) -> dict:
+    """A carried wake section tied to ``record``: its steps and Header hashes."""
+    headers = record["field_output"]["plotfile_header_sha256"]
+    frames = [
+        {
+            "step": int(step),
+            "time": int(step) * 5e-4,
+            "header_sha256": sha,
+            "q_foot": {},
+            "q_plane": {},
+        }
+        for step, sha in sorted(headers.items(), key=lambda kv: int(kv[0]))
+    ]
     return {
-        "frames": [frame],
+        "frames": frames,
         "arrivals": {"q_foot": {}, "q_plane": {}},
         "flagged": flagged,
     }
 
 
-def _fields() -> dict:
-    """Carried field sections for the synthetic study (its runs are not in the real pairs)."""
+def _fields(s) -> dict:
+    """Carried field sections for the synthetic study, tied to its records (its runs are not
+    in the real domain pairs, so there is no near-wing section to carry)."""
+    records = {
+        name: json.loads(
+            (s["study"] / "records" / f"{name}.json").read_text(encoding="utf-8")
+        )
+        for name in ("current_cfg", "large_cfg")
+    }
     return {
-        "wake_front": {"current_cfg": _wake(), "large_cfg": _wake()},
+        "wake_front": {name: _wake(record) for name, record in records.items()},
         "near_wing": {},
     }
 
@@ -139,7 +151,7 @@ def _write_committed(s, fields):
 
 
 def test_report_labels_settling_as_192s_and_carries_fields_byte_for_byte(driver, s):
-    fields = _fields()
+    fields = _fields(s)
     _write_committed(s, fields)
     _main(driver, s)
     raw = (s["study"] / "domain_report.json").read_bytes()
@@ -160,7 +172,7 @@ def test_report_labels_settling_as_192s_and_carries_fields_byte_for_byte(driver,
 
 @pytest.mark.parametrize("where", ["hash", "no_frames", "no_section"])
 def test_a_missing_or_malformed_carried_hash_fails(driver, s, where, capsys):
-    fields = _fields()
+    fields = _fields(s)
     if where == "hash":
         fields["wake_front"]["large_cfg"]["frames"][0]["header_sha256"] = "xyz"
     elif where == "no_frames":
@@ -197,7 +209,7 @@ def test_an_invalid_probe_exits_non_zero_and_writes_nothing(driver, s, capsys):
 
 
 def test_a_stop_outcome_on_a_complete_report_still_writes_it(driver, s):
-    _write_committed(s, _fields())
+    _write_committed(s, _fields(s))
     # The synthetic study has one configuration, not the three the rule needs: row 1 stops.
     code = _main(driver, s)
     report = json.loads((s["study"] / "domain_report.json").read_text(encoding="utf-8"))
@@ -206,7 +218,7 @@ def test_a_stop_outcome_on_a_complete_report_still_writes_it(driver, s):
 
 
 def test_a_failed_control_reports_and_exits_non_zero(driver, s):
-    _write_committed(s, _fields())
+    _write_committed(s, _fields(s))
     path = s["study"] / "records" / "current_cfg.json"
     record = json.loads(path.read_text(encoding="utf-8"))
     record["controls"]["C5"]["passed"] = False
@@ -221,7 +233,7 @@ def test_a_failed_control_reports_and_exits_non_zero(driver, s):
 
 
 def _report_for_figure(driver, s):
-    _write_committed(s, _fields())
+    _write_committed(s, _fields(s))
     _main(driver, s)
     return json.loads((s["study"] / "domain_report.json").read_text(encoding="utf-8"))
 
@@ -311,7 +323,7 @@ def test_a_regenerate_decision_must_state_the_fine_grid_confirmation():
     report = _outcome_report(action="regenerate_large_domain_needs_cost_approval", n=10)
     text = _decision(action="regenerate_large_domain_needs_cost_approval", n="10")
     assert any("fine-grid" in p for p in fig.decision_problems(text, report))
-    text += "\nN is confirmed on the fine grid before any regeneration.\n"
+    text += "\nFine-grid confirmation: N is confirmed on the fine grid first.\n"
     assert fig.decision_problems(text, report) == []
 
 
@@ -348,3 +360,41 @@ def test_precedence_is_checked_before_any_plotfile_is_read(
     assert _main(driver, s, "--field-root", str(s["root"] / "nowhere")) == 1
     assert "records/large_cfg.json is missing" in capsys.readouterr().out
     assert not (s["study"] / "domain_report.json").exists()
+
+
+def test_a_stale_carried_section_fails(driver, s, capsys):
+    fields = _fields(s)
+    fields["wake_front"]["large_cfg"]["frames"][3]["header_sha256"] = "e" * 64
+    _write_committed(s, fields)
+    assert _main(driver, s) == 1
+    assert "differs from the record's" in capsys.readouterr().out
+
+
+def test_a_carried_section_with_other_steps_fails(driver, s, capsys):
+    fields = _fields(s)
+    fields["wake_front"]["current_cfg"]["frames"].pop()
+    _write_committed(s, fields)
+    assert _main(driver, s) == 1
+    assert "not the plotfile steps its record lists" in capsys.readouterr().out
+
+
+def test_decision_checks_are_not_fooled_by_negation_or_prefixes():
+    report = {
+        **_outcome_report(action="regenerate_large_domain_needs_cost_approval", n=10),
+        "wake_flags": {"large_s5": True},
+    }
+    text = _decision(action="regenerate_large_domain_needs_cost_approval", n="10")
+    text += "\nNo fine grid check is needed.\nThere is no wake flag on large_s55_f115_p30.\n"
+    problems = fig.decision_problems(text, report)
+    assert any("fine-grid" in p for p in problems)
+    assert any("wake flag of large_s5" in p for p in problems)
+
+
+def test_the_domain_figure_records_a_dirty_tree(driver, s):
+    _write_committed(s, _fields(s))
+    _main(driver, s)
+    fig.write_domain_figure(s["study"], s["study"], git_commit="e" * 40, git_dirty=True)
+    meta = json.loads(
+        (s["study"] / "domain_figure_run_metadata.json").read_text(encoding="utf-8")
+    )
+    assert meta["git_commit"] == "e" * 40 and meta["git_dirty"] is True
