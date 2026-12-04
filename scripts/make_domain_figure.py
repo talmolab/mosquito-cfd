@@ -37,7 +37,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     dirty = git.get("dirty")
     try:
         write_domain_figure(
-            args.study_dir, args.study_dir, git_commit=commit, git_dirty=dirty
+            args.study_dir,
+            args.study_dir,
+            git_commit=commit,
+            git_dirty=dirty,
+            git_diff_hash=git.get("diff_hash"),
         )
     except (OSError, ValueError, KeyError) as exc:
         print(f"figure not written: {' '.join(str(exc).split())}")

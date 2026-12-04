@@ -13,7 +13,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -294,6 +293,7 @@ def write_wake_front_figure(
     *,
     git_commit: str,
     git_dirty: bool | None = None,
+    git_diff_hash: str | None = None,
 ) -> dict:
     """Render ``wake_front_192.png`` and its sidecars from the committed JSON alone.
 
@@ -323,6 +323,7 @@ def write_wake_front_figure(
         "script": "scripts/make_wake_front_figure.py",
         "git_commit": git_commit,
         "git_dirty": git_dirty,
+        "git_diff_hash": git_diff_hash,
         "source": data["source"],
         "inputs": {data_path.name: _sha(raw)},
         "outputs": ["wake_front_192.png", "wake_front_192_metrics.json"],
@@ -470,6 +471,7 @@ def write_domain_figure(
     *,
     git_commit: str,
     git_dirty: bool | None = None,
+    git_diff_hash: str | None = None,
 ) -> dict:
     """Write ``domain_figure.png`` and sidecars, or raise (writing nothing) on a disagreement."""
     import matplotlib.pyplot as plt
@@ -501,6 +503,7 @@ def write_domain_figure(
         "script": "scripts/make_domain_figure.py",
         "git_commit": git_commit,
         "git_dirty": git_dirty,
+        "git_diff_hash": git_diff_hash,
         "inputs": inputs,
     }
     (out_dir / f"{DOMAIN_FIGURE}_run_metadata.json").write_text(
@@ -513,7 +516,15 @@ def write_domain_figure(
 
 _DECISION_START = "<!-- domain-decision:start -->"
 _DECISION_END = "<!-- domain-decision:end -->"
-DECISION_FIELDS = ("action", "n", "s55_verdict", "deciding_run", "confinement_biased")
+DECISION_FIELDS = (
+    "action",
+    "n",
+    "s55_verdict",
+    "deciding_run",
+    "confinement_biased",
+    "fine_grid_confirmation",
+    "wake_flags",
+)
 
 
 def decision_block(text: str) -> dict[str, str]:
@@ -537,32 +548,33 @@ def decision_block(text: str) -> dict[str, str]:
 
 
 def decision_problems(text: str, report: Mapping) -> list[str]:
-    """Fields where the ``domain-decision`` block disagrees with the report's outcome."""
+    """Fields where the ``domain-decision`` block disagrees with the report.
+
+    Besides the outcome, the block states the fine-grid confirmation (``required`` for a
+    regenerate action, ``not needed`` otherwise) and the wake-flagged runs (``none`` when no run
+    is flagged). They are block fields, compared exactly, rather than prose matched by keywords,
+    which cannot tell "required" from "not needed".
+    """
     outcome = report["outcome"]
+    flagged = sorted(
+        run for run, flag in (report.get("wake_flags") or {}).items() if flag
+    )
     want = {
         "action": str(outcome["action"]),
         "n": "none" if outcome["n"] is None else str(outcome["n"]),
         "s55_verdict": str(outcome["headline_verdict"]),
         "deciding_run": "none" if outcome["run"] is None else str(outcome["run"]),
         "confinement_biased": ", ".join(outcome["confinement_biased"]) or "none",
+        "fine_grid_confirmation": (
+            "required"
+            if str(outcome["action"]).startswith("regenerate")
+            else "not needed"
+        ),
+        "wake_flags": ", ".join(flagged) or "none",
     }
     have = decision_block(text)
-    problems = [
+    return [
         f"{field}: DECISION.md says {have.get(field)!r}, the report {want[field]!r}"
         for field in DECISION_FIELDS
         if have.get(field) != want[field]
     ]
-    lowered = text.lower()
-    if outcome["action"].startswith("regenerate") and not re.search(
-        r"fine[- ]grid confirmation", lowered
-    ):
-        problems.append(
-            "DECISION.md does not state the fine-grid confirmation a regeneration needs"
-        )
-    for run, flagged in sorted((report.get("wake_flags") or {}).items()):
-        named = re.compile(rf"(?<![\w]){re.escape(run.lower())}(?![\w])")
-        if flagged and not any(
-            "wake flag" in line and named.search(line) for line in lowered.splitlines()
-        ):
-            problems.append(f"DECISION.md does not state the wake flag of {run}")
-    return problems

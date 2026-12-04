@@ -386,6 +386,10 @@ def test_complete_field_sections_pass():
         ),
         (lambda f: f.update(wake_front={}), "no frames"),
         (
+            lambda f: f["wake_front"].update(ghost={"frames": [], "flagged": "no"}),
+            "not a long run",
+        ),
+        (
             lambda f: f["near_wing"]["large_s35_f085_p30/current_s35_f085_p30"].update(
                 other_header_sha256={"0": "c" * 64}
             ),

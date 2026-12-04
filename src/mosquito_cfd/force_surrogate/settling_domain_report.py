@@ -485,9 +485,12 @@ def check_inputs(study_dir: Path | str, *, repo_root: Path | str) -> list[str]:
 
     The driver runs this before it reads any plotfile or writes anything.
     """
-    return check_study_precedence(
+    precedence = check_study_precedence(
         study_dir, repo_root=repo_root, require_complete=True
-    ) + record_problems(study_dir)
+    )
+    # Record checks read the manifest; when precedence fails (a malformed manifest among the
+    # reasons), its named failures are the message.
+    return precedence or record_problems(study_dir)
 
 
 def _sha_problems(values: object, where: str) -> list[str]:
@@ -521,6 +524,8 @@ def field_section_problems(
     near = fields.get("near_wing")
     if not isinstance(wake, Mapping) or not isinstance(near, Mapping):
         return ["reported.wake_front and reported.near_wing must both be present"]
+    for name in sorted(set(wake) - set(entries)):
+        problems.append(f"reported.wake_front.{name}: not a long run of the manifest")
     for name in entries:
         section = wake.get(name)
         frames = section.get("frames") if isinstance(section, Mapping) else None

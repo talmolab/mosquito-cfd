@@ -286,6 +286,8 @@ def _decision(**fields):
         "s55_verdict": "not_shown",
         "deciding_run": "current_s35_f085_p30",
         "confinement_biased": "none",
+        "fine_grid_confirmation": "not needed",
+        "wake_flags": "none",
     }
     base.update(fields)
     body = "\n".join(f"{k}: {v}" for k, v in base.items())
@@ -317,30 +319,6 @@ def test_the_committed_decision_agrees_with_the_report():
         pytest.skip("no DECISION.md yet (written in the results PR)")
     report = json.loads((STUDY / "domain_report.json").read_text(encoding="utf-8"))
     assert fig.decision_problems(decision.read_text(encoding="utf-8"), report) == []
-
-
-def test_a_regenerate_decision_must_state_the_fine_grid_confirmation():
-    report = _outcome_report(action="regenerate_large_domain_needs_cost_approval", n=10)
-    text = _decision(action="regenerate_large_domain_needs_cost_approval", n="10")
-    assert any("fine-grid" in p for p in fig.decision_problems(text, report))
-    text += "\nFine-grid confirmation: N is confirmed on the fine grid first.\n"
-    assert fig.decision_problems(text, report) == []
-
-
-def test_a_flagged_wake_must_be_stated_beside_its_run():
-    report = {
-        **_outcome_report(),
-        "wake_flags": {"large_s55_f115_p30": True, "large_s35_f085_p30": False},
-    }
-    problems = fig.decision_problems(_decision(), report)
-    assert problems == [
-        "DECISION.md does not state the wake flag of large_s55_f115_p30"
-    ]
-    text = (
-        _decision()
-        + "\nWake flag: large_s55_f115_p30's front reached 13.94 before beat 12.\n"
-    )
-    assert fig.decision_problems(text, report) == []
 
 
 def test_a_fence_with_a_language_tag_is_read():
@@ -378,18 +356,6 @@ def test_a_carried_section_with_other_steps_fails(driver, s, capsys):
     assert "not the plotfile steps its record lists" in capsys.readouterr().out
 
 
-def test_decision_checks_are_not_fooled_by_negation_or_prefixes():
-    report = {
-        **_outcome_report(action="regenerate_large_domain_needs_cost_approval", n=10),
-        "wake_flags": {"large_s5": True},
-    }
-    text = _decision(action="regenerate_large_domain_needs_cost_approval", n="10")
-    text += "\nNo fine grid check is needed.\nThere is no wake flag on large_s55_f115_p30.\n"
-    problems = fig.decision_problems(text, report)
-    assert any("fine-grid" in p for p in problems)
-    assert any("wake flag of large_s5" in p for p in problems)
-
-
 def test_the_domain_figure_records_a_dirty_tree(driver, s):
     _write_committed(s, _fields(s))
     _main(driver, s)
@@ -398,3 +364,37 @@ def test_the_domain_figure_records_a_dirty_tree(driver, s):
         (s["study"] / "domain_figure_run_metadata.json").read_text(encoding="utf-8")
     )
     assert meta["git_commit"] == "e" * 40 and meta["git_dirty"] is True
+
+
+def test_a_regenerate_decision_must_state_the_fine_grid_confirmation():
+    report = _outcome_report(action="regenerate_large_domain_needs_cost_approval", n=10)
+    text = _decision(action="regenerate_large_domain_needs_cost_approval", n="10")
+    assert fig.decision_problems(text, report) == [
+        "fine_grid_confirmation: DECISION.md says 'not needed', the report 'required'"
+    ]
+    text = _decision(
+        action="regenerate_large_domain_needs_cost_approval",
+        n="10",
+        fine_grid_confirmation="required",
+    )
+    assert fig.decision_problems(text, report) == []
+
+
+def test_the_wake_flags_field_lists_exactly_the_flagged_runs():
+    report = {
+        **_outcome_report(),
+        "wake_flags": {
+            "large_s55_f115_p30": True,
+            "large_s35_f085_p30": False,
+            "large_s5": True,
+        },
+    }
+    assert fig.decision_problems(_decision(), report) == [
+        "wake_flags: DECISION.md says 'none', the report 'large_s5, large_s55_f115_p30'"
+    ]
+    prose = _decision() + "\nlarge_s55_f115_p30 and large_s5 have a wake flag.\n"
+    assert fig.decision_problems(
+        prose, report
+    )  # prose outside the block does not count
+    text = _decision(wake_flags="large_s5, large_s55_f115_p30")
+    assert fig.decision_problems(text, report) == []

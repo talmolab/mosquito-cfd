@@ -662,7 +662,7 @@ def check_study_precedence(
             study_dir / "settling_manifest.json", failures, "settling_manifest.json"
         )
         groups = ("runs", "controls", "probes")
-        if manifest is not None and (
+        if not (study_dir / "settling_manifest.json").exists() or (
             not isinstance(manifest, dict)
             or not all(isinstance(manifest.get(g, []), list) for g in groups)
         ):

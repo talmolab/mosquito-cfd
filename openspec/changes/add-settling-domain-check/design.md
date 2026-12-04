@@ -526,8 +526,11 @@ It recomputes every force number from the datasets, and refuses to write if any 
   grid): expect roughly 30–90 minutes (a review estimate, not measured).
 - **`DECISION.md`:** written by hand.
   - Its `<!-- domain-decision:start/end -->` block is checked against the report by a test: the
-    action, `n`, the `s55` verdict, the deciding run and `confinement_biased`.
-  - It states the fine-grid confirmation requirement, the wake flags and the margins.
+    action, `n`, the `s55` verdict, the deciding run, `confinement_biased`,
+    `fine_grid_confirmation` (`required` or `not needed`) and `wake_flags` (the flagged runs or
+    `none`). The last two are block fields rather than prose, because keyword matching cannot tell
+    "required" from "not needed".
+  - Its prose explains the fine-grid confirmation, the wake flags and the margins.
 
 ## D8. Alternatives considered
 

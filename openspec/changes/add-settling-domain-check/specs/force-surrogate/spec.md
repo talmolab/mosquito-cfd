@@ -454,8 +454,9 @@ disagrees with `domain_report.json`.
 
 Once `examples/settling_check_domain/DECISION.md` exists, a test SHALL fail unless its
 `<!-- domain-decision:start -->` / `<!-- domain-decision:end -->` block equals the report's
-action, `n`, `s55` verdict, deciding run and `confinement_biased`. `DECISION.md` SHALL state the
-fine-grid confirmation requirement for any regenerate action, and any wake flag.
+action, `n`, `s55` verdict, deciding run and `confinement_biased`, and its
+`fine_grid_confirmation` (`required` for a regenerate action, `not needed` otherwise) and
+`wake_flags` (the flagged runs, or `none`). These are block fields compared exactly, not prose.
 
 #### Scenario: A report that disagrees with the data stops the figure
 

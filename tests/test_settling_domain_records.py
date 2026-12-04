@@ -707,7 +707,9 @@ def test_precedence_names_a_bad_recorded_hash_and_a_missing_gated_file(script, t
     assert any("is missing" in p and "PREREGISTRATION.md" in p for p in problems)
 
 
-@pytest.mark.parametrize("manifest", [[], {"runs": 5}, {"runs": [], "probes": "x"}])
+@pytest.mark.parametrize(
+    "manifest", [None, [], "x", {"runs": 5}, {"runs": [], "probes": "x"}]
+)
 def test_precedence_names_a_malformed_manifest(t, manifest):
     (t["study"] / "settling_manifest.json").write_text(
         json.dumps(manifest), encoding="utf-8"
@@ -715,4 +717,15 @@ def test_precedence_names_a_malformed_manifest(t, manifest):
     problems = sd.check_study_precedence(
         t["study"], repo_root=t["repo"], require_complete=True
     )
+    assert any("not an object whose runs" in p for p in problems)
+
+
+@pytest.mark.parametrize("manifest", [None, [], {"runs": 5}])
+def test_check_inputs_names_a_malformed_manifest_without_raising(t, manifest):
+    from mosquito_cfd.force_surrogate.settling_domain_report import check_inputs
+
+    (t["study"] / "settling_manifest.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    problems = check_inputs(t["study"], repo_root=t["repo"])
     assert any("not an object whose runs" in p for p in problems)

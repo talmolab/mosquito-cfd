@@ -48,7 +48,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     # the tree is dirty then: the dirty state is recorded, not refused.
     dirty = git.get("dirty")
     metrics = write_wake_front_figure(
-        args.data, args.out_dir, git_commit=commit, git_dirty=dirty
+        args.data,
+        args.out_dir,
+        git_commit=commit,
+        git_dirty=dirty,
+        git_diff_hash=git.get("diff_hash"),
     )
     for config, arrivals in metrics["arrivals"].items():
         cells = [

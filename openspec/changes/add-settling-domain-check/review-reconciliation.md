@@ -589,3 +589,18 @@ No blocking finding. Fixed in the next commit, each new guard mutation-checked (
 | `check_study_precedence` raised on `{"runs": 5}` and passed a list manifest | a manifest that is not an object of lists is a named failure |
 | `decision_problems` fooled by negation ("No fine grid check") and run-name prefixes | requires the phrase "fine-grid confirmation"; run names match as whole words |
 | Repeated times in a dataset would skew d12 silently | `domain_d12` records the configuration as an error, which stops the outcome naming it |
+
+### Re-review of `ed0a208` (by reproduction, 2026-12-04)
+
+No blocking finding. Fixed, with 5 more mutations, all killed:
+
+| finding | fix |
+|---|---|
+| The `DECISION.md` keyword checks pass negations ("No fine-grid confirmation is needed", "has no wake flag"), and paths count as whole-word run names | Replaced by two block fields compared exactly: `fine_grid_confirmation` (`required` / `not needed`) and `wake_flags` (the flagged runs, or `none`). Prose outside the block no longer counts. The earlier row claiming the negation was fixed is withdrawn |
+| A `null` manifest passed precedence, and `check_inputs` crashed in `record_problems` before the named failure could appear | A missing or non-object manifest is a named failure; `check_inputs` returns precedence's failures without reading records |
+| Wake sections for runs not in the manifest were carried unchecked | named as "not a long run of the manifest" |
+| Figure metadata on a dirty tree lacks the diff hash | `git_diff_hash` recorded; the committed wake-front metadata is re-rendered on a clean tree |
+
+**Deferred:**
+- The near-wing step sets are not required to equal `pair_frames` of the record's steps. Each hash must still be one its run's record holds, and the `--field-root` path recomputes them. The section is reported only.
+- Wake `arrivals`/`flagged` are not recomputed from carried frames: the carried frames hold no flux values once the hashes are checked against the records, and recomputing needs `--field-root`.
