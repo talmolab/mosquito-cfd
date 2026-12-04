@@ -244,11 +244,13 @@ def scan(
     root: Path,
     paths: Iterable[str],
     allowlist: frozenset[tuple[str, str]] = ALLOWLIST,
+    scanned: list[str] | None = None,
 ) -> list[str]:
     """Violations in the in-scope files among ``paths`` (POSIX, relative to ``root``).
 
     A path out of scope is not read. An in-scope file that is missing, unreadable (a directory
-    entry) or not UTF-8 is a violation, never a skip.
+    entry) or not UTF-8 is a violation, never a skip. Each file whose text was scanned is
+    appended to ``scanned``, when given, so a test can check what was read.
     """
     found = []
     for path in paths:
@@ -268,18 +270,23 @@ def scan(
             continue
         excused = [phrase for file, phrase in allowlist if file == path]
         found.extend(_violations(path, text, excused))
+        if scanned is not None:
+            scanned.append(path)
     return found
 
 
 _REQUIREMENT = re.compile(r"^###\s+Requirement:", re.MULTILINE)
 
 
-def scan_specs(specs_dir: Path, changes_dir: Path) -> list[str]:
+def scan_specs(
+    specs_dir: Path, changes_dir: Path, scanned: list[str] | None = None
+) -> list[str]:
     """Violations in the effective text of every capability under ``specs_dir``.
 
     The effective text is the live requirements with every active change's delta applied. The
     text before a live spec's first requirement is scanned too. A non-blank line of a live spec
-    that is in neither is a violation, so a section added later cannot go unscanned.
+    that is in neither is a violation, so a section added later cannot go unscanned. Each
+    capability scanned is appended to ``scanned``, when given.
     """
     found = []
     for spec in sorted(specs_dir.glob("*/spec.md")):
@@ -300,6 +307,8 @@ def scan_specs(specs_dir: Path, changes_dir: Path) -> list[str]:
             capability, specs_dir=specs_dir, changes_dir=changes_dir
         )
         found.extend(_violations(f"spec {capability}", effective + "\n\n" + preamble))
+        if scanned is not None:
+            scanned.append(capability)
     return found
 
 

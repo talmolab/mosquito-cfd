@@ -41,11 +41,23 @@ def _collapsed(path: str) -> str:
 
 
 def test_no_tracked_file_claims_a_mosquito_anchor():
-    assert scan(_REPO, tracked_files(_REPO)) == []
+    tracked = tracked_files(_REPO)
+    scanned: list[str] = []
+    assert scan(_REPO, tracked, scanned=scanned) == []
+    # What scan() read is exactly what in_scope() admits, so a skip added inside scan()
+    # cannot shrink the scan unnoticed.
+    assert scanned == [p for p in tracked if in_scope(p)]
 
 
 def test_no_specification_claims_a_mosquito_anchor():
-    assert scan_specs(_spec_claims.SPECS_DIR, _spec_claims.CHANGES_DIR) == []
+    scanned: list[str] = []
+    found = scan_specs(
+        _spec_claims.SPECS_DIR, _spec_claims.CHANGES_DIR, scanned=scanned
+    )
+    assert found == []
+    assert scanned == sorted(
+        p.parent.name for p in _spec_claims.SPECS_DIR.glob("*/spec.md")
+    )
 
 
 _SENTINELS = (
