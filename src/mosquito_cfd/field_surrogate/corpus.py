@@ -364,7 +364,8 @@ class FieldCorpus:
                 :meth:`plotfile` raises; a missing or unverifiable ``run_metadata.json`` (absent,
                 unreadable, not a JSON object, a ``config`` naming another run, a ``status``
                 other than ``"completed"``, an empty ``run_id``, a commit that is not 40
-                lowercase hex characters, ``git.dirty`` set, or an image that is not
+                lowercase hex characters, ``git.dirty`` set, ``git.dirty`` absent from a ``git``
+                block that is not exactly the baked-commit shape, or an image that is not
                 ``<repo>@sha256:<64 hex>``); anything ``read_field_snapshot`` raises; and a
                 region with zero cells on any axis (refused after the read, which costs nothing
                 for such a region).

@@ -97,6 +97,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **BREAKING (internal):** the sweep-grid level constants in `mosquito_cfd.force_surrogate.constants` are renamed: `AEDES_STROKE_AMP_DEG`, `AEDES_FREQUENCY_FSTAR` and `AEDES_PITCH_AMP_DEG` become `PRELIM_GRID_STROKE_AMP_DEG`, `PRELIM_GRID_FREQUENCY_FSTAR` and `PRELIM_GRID_PITCH_AMP_DEG`. The values are unchanged, no alias is kept, and the package does not re-export them. No corpus, deck or manifest changes (`fix-mosquito-anchor-claims`, advances #201, #237, #79).
+- A missing `git.dirty` is clean only for a commit baked into the image (`fix-provenance-missing-dirty`, #234):
+  - `run_provenance`, which gates every `FieldCorpus.snapshot`, accepts a `git` block with no `dirty` key only when it is exactly `{commit, source: "docker-image-build-arg"}`. That shape is defined once, as `mosquito_cfd._provenance.BAKED_COMMIT_SOURCE`. A present `dirty` must still be `false`.
+  - `get_git_info` records the baked `MOSQUITO_CFD_COMMIT` only when all of these hold:
+    - no attempt raised an unexpected `ValueError`;
+    - `GIT_DIR` is unset or empty;
+    - no `.git` entry is at or above `repo_path`, or the working directory when it is `None` (checked with `os.lstat` on the resolved and the absolute path, failing closed).
+
+    Otherwise it returns the error dict and logs a warning naming the reason. Before, a part-way git failure on a real checkout could record the baked commit in place of the checkout's own HEAD.
+  - The surrogate bench keeps its stricter rule on purpose: any state without an explicit `dirty: false` counts as dirty.
+  - **BREAKING (minor):** `run_provenance` refuses a record with no `dirty` whose `git` is not exactly the baked shape. No tracked record and none of the 27 real fine pod records changes verdict; `tests/test_provenance_missing_dirty.py` pins every tracked record's verdict and checks the pod records when `MOSQUITO_CFD_FINE_RUNS_ROOT` is set.
+  - **BREAKING (minor):** `get_git_info` returns the error dict, not the baked commit, after an unexpected `ValueError`, with `GIT_DIR` set, or when a `.git` is visible or cannot be checked. The Argo pod (working directory `/opt/cfd/mosquito-cfd`) is unaffected. The documented `docker run -v $(pwd):/workspace ...:fp64` workflow, run from a checkout, now records the error dict whenever git fails on the mounted checkout.
 - `docs/future-work.md` §1 now answers its question (#217). A generated headline table and a link to `docs/mosquito-flight-scale.md` replace the placeholder table. The chord unit is described as the ellipse's maximum chord, at mid-span.
 - Pointers to `docs/mosquito-flight-scale.md` instead of restated numbers (#217):
   - the roadmap's "Verified source numbers" table gets a note that its rows are *Culex* numbers (#201);

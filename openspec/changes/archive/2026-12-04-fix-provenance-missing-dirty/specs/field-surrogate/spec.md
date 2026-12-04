@@ -41,7 +41,7 @@ any of the following holds:
   nothing about the tree. The field tag is `git.dirty`, and `<detail>` SHALL be exactly
   `is absent, so git must be exactly {'commit', 'source'} with source 'docker-image-build-arg'; got keys <K> and source <S>`,
   where `{'commit', 'source'}` is literal text (not the `repr` of a set, whose order depends on the
-  hash seed), `<K>` is `repr(sorted(meta["git"]))`, and `<S>` is `repr(meta["git"]["source"])`
+  hash seed), `<K>` is `repr(sorted(meta["git"], key=str))`, and `<S>` is `repr(meta["git"]["source"])`
   when `source` is present and the word `absent` otherwise. The commit check above runs first, so a
   block with a bad commit and no `dirty` reports `git.commit`. The surrogate bench applies a
   stricter rule on purpose (see the `surrogate-comparison-bench` capability): it judges its own
