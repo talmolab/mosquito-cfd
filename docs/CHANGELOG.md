@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `docs/iamrex-upstream-survey-2026-12.md`: a dated, read-only survey of how our IAMReX fork (`f93dc794`) relates to upstream IAMReX (`3f2797ec`), written to inform the kinematics fix (#142). It covers what changed upstream since the fork diverged, which of our additions upstream has, a dry-run merge, the AMReX pin drift, upstream's published contribution guidelines, and a comparison of the serial and parallel immersed-boundary variants for a single wing. Nothing was built or run for it; one item, the wing pose lag of #166, was checked against the output of an existing run.
 - Real *Anopheles coluzzii* flight numbers and how our dimensionless values map onto them (`add-anopheles-flight-numbers`, #217). `docs/mosquito-flight-scale.md` gives:
   - every sourced value with its page and a flight-state tag. Sources are Muijres et al. 2017, its supplement Table S3 and its Dryad data, and van Veen et al. 2022; values no source prints stay unknown;
   - two Reynolds-number definitions and a reduced frequency k, each applied by the same function to the mosquito and to our runs, with the mosquito-to-simulation ratio of each;
