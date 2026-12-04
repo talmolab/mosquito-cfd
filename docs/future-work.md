@@ -1,14 +1,17 @@
-# Future work: open questions from the 2026-11-24 lab meeting
+# Future work: open questions
 
-This page records the questions and suggestions raised at the 2026-11-24 lab meeting, why each
-one matters, what we already know, and what result would answer it. It is written to be quoted
-when motivating future work in talks and grant proposals. Each item's work is scheduled in its own
-GitHub issue; tracking issue [#222](https://github.com/talmolab/mosquito-cfd/issues/222) lists
-them and gives a suggested order.
+This page records open questions about the project, why each one matters, what we already know,
+and what result would answer it. Sections 1 to 5 were raised at the 2026-11-24 lab meeting;
+section 6 was added afterwards. It is written to be quoted
+when motivating future work in talks and grant proposals. The work for each of sections 1 to 5 is
+scheduled in its own GitHub issue; tracking issue
+[#222](https://github.com/talmolab/mosquito-cfd/issues/222) lists them and gives a suggested
+order. Section 6 has no issue yet.
 
 **Keeping it current.** Every section ends with "What would answer it". When an item is answered,
 replace that paragraph with the answer and a link to the evidence (PR, figure or results file),
-and keep the question. The issue links carry the status; this page doesn't duplicate it.
+and keep the question. The issue links carry the status; this page doesn't duplicate it. A section with no issue says so
+in its first line and in its table row; replace both with the issue link when one is opened.
 
 The CFD numbers quoted here are copies. Their source of truth is
 [`examples/flapping_wing/RESULTS.md`](../examples/flapping_wing/RESULTS.md) (sections "T4
@@ -30,6 +33,7 @@ wing-frame components only at the rest pose ([#203](https://github.com/talmolab/
 | 3 | Why does the chordwise force break down? | [#219](https://github.com/talmolab/mosquito-cfd/issues/219) |
 | 4 | What do AMR and further grid-convergence work tell us? | [#220](https://github.com/talmolab/mosquito-cfd/issues/220) |
 | 5 | What changes with a deformable wing with realistic stiffness? | [#221](https://github.com/talmolab/mosquito-cfd/issues/221) |
+| 6 | What does manoeuvrability need from the CFD? | none yet (added 2026-12-03, after the meeting) |
 
 ---
 
@@ -229,6 +233,125 @@ its source or what it was tuned to.
 rigid run at the same kinematics, which bounds how much deformation matters before any structural
 modelling. [#221](https://github.com/talmolab/mosquito-cfd/issues/221) starts with a design note,
 then an OpenSpec proposal for step 1.
+
+## 6. Manoeuvrability and a body that moves
+
+Added 2026-12-03, after the lab meeting; it has no issue yet. This section is a proposal recorded
+for discussion. None of it is scheduled, and none of the pieces it mentions (a two-wing deck, a
+body model, a rigid-body integrator, a learning environment) exists in this repository.
+
+**Why it matters.** The surrogate roadmaps name reinforcement learning with the surrogate in the
+loop as an eventual use of this work and list it as deferred
+([`field_surrogate/roadmap.md`](field_surrogate/roadmap.md), Vision and "Out of scope";
+[`force_surrogate/roadmap.md`](force_surrogate/roadmap.md)). As currently envisaged, the surrogate
+would return the aerodynamic forces and moments for a commanded wingbeat, and a rigid-body
+calculation inside the loop would move the insect's body. On that design the CFD does not have to
+simulate a freely responding body to produce training data. It does have to cover what the loop
+will visit: a turn comes from the left and right wings doing different things while the body
+translates and rotates. A surrogate can only be trusted for conditions its training data covered,
+and a learning agent can find and exploit the places where it is wrong.
+
+**What we know.**
+- *The surrogate.* Every flapping-wing run so far is one wing repeating one beat about a fixed
+  hinge. The force surrogate's inputs are three wingbeat parameters (stroke amplitude, frequency,
+  pitch amplitude) plus the phase within the beat (`FEATURE_COLUMNS` in
+  `src/mosquito_cfd/force_surrogate/train.py`). No committed model has inputs for earlier beats.
+- *History.* The force already changes from beat to beat at fixed kinematics. The settling study
+  found that no beat count up to 8 settled on every run; on the two runs closest to settling, mean
+  lift still drifts by 0.3–2.6% per beat at beats 6–8
+  ([`examples/settling_check/DECISION.md`](../examples/settling_check/DECISION.md),
+  [#192](https://github.com/talmolab/mosquito-cfd/issues/192)). The same document notes that the
+  drift may partly come from the small domain, through its walls and its periodic images
+  ([#204](https://github.com/talmolab/mosquito-cfd/issues/204)). The corpus runs are 2 beats long.
+- *No body.* Forces and moments are reported for one wing, with moments about that wing's hinge
+  ([`coordinate-convention.md`](coordinate-convention.md)). The repository defines no body
+  geometry, no centre of mass, no hinge positions relative to it and no moments of inertia. A body
+  mass is sourced in [`mosquito-flight-scale.md`](mosquito-flight-scale.md).
+- *Validation.* Several of the quantities a turn depends on are among the least validated. The
+  chordwise force is not grid-converged, and the moments have had no grid-convergence study
+  (§3).
+- *The solver we build.* Our image compiles the serial immersed-boundary variant of our IAMReX
+  fork (`f93dc794`), which handles one prescribed wing. From reading the source, not from a test,
+  two wings would not work as written: the wing inputs our fork added (geometry file, hinge,
+  kinematics) are single values applied to every body, and our fork looks up a wing's marker data
+  by its marker count, so two wings with the same number of markers would both take the first
+  wing's positions without an error. Two wings therefore need a solver change and a rebuilt image.
+- *Upstream IAMReX* (`development` at `3f2797ec`; read, not run). Its parallel immersed-boundary
+  variant, which our image does not build, tags each marker with its body. Its free-motion solve
+  covers rigid spheres and ellipsoids, two or more at a time with collisions. It also has
+  prescribed thin open surfaces ("fins"), parallel variant only; their phase is set per fin, and
+  one tutorial runs two of them in tandem in one case, at the same phase. Its documentation
+  states that these open surfaces are not compatible with the free-motion solve. We did not find a
+  way there to attach a prescribed wing to a moving body.
+- *The domain.* The current domain is periodic along the span (`geometry.is_periodic = 0 1 0`,
+  8×4×8 in chord units). Two wings with different kinematics need a wider, non-periodic domain,
+  and with it a new single-wing baseline. A body that moves along a path needs a longer domain,
+  refinement that follows the body (§4 lists AMR with our wing as unverified), or a frame that
+  moves with the body.
+- *The pipeline.* Extraction reads one `IB_Particle_1.csv` per run and rejects a run whose moment
+  origin is not constant (`src/mosquito_cfd/force_surrogate/dataset.py`), so two wings or a moving
+  body need reader changes as well as solver changes.
+- *Measured kinematics.* The committed series is the mean steady wingbeat (§1). The same dataset
+  (Muijres et al. 2017) also holds the blood-fed modification of that wingbeat and, in its
+  database S1 (not committed here), per-flight take-off kinematics. S1 has separate left- and
+  right-wing stroke, deviation and rotation angles and the body's roll, pitch and yaw for 76
+  take-off sequences. These are escape manoeuvres, not designed turns. Only the field names and
+  rough ranges have been read; the units have not been checked.
+
+**Steps, smallest first.**
+1. No new CFD: mirror existing single-wing runs to estimate body moments from left-right
+   differences, assuming the two wings do not affect each other. This only ranks the inputs: the
+   existing runs are in the span-periodic domain, so they already include an interaction with a
+   periodic image. It needs a sourced body geometry (where the hinges sit relative to the centre
+   of mass).
+2. One wing, with kinematics that change mid-run. These are the commanded-change runs already
+   planned in the field-surrogate roadmap (its F3 stage, the model comparison: "The decision",
+   item 3; how to produce them is its open question 6). They need a kinematics input that can vary
+   in time, or a restart from a checkpoint with edited inputs, which is not faithful today
+   ([#205](https://github.com/talmolab/mosquito-cfd/issues/205)). Steady forward flight of the body
+   can also be studied on one wing, as a uniform inflow past a fixed hinge.
+3. Body held fixed, two wings, different kinematics on each, in the new non-periodic domain. The
+   reference is the mirrored sum of single-wing runs in the same domain; the difference is the
+   wing-wing interaction.
+4. Wings on a body that rotates or accelerates along a prescribed path, from measured flights
+   (database S1 is the candidate source) or a designed sweep of turn rates. The solver computes
+   the forces along the way.
+5. Fully coupled free flight in the CFD, where the body responds to the forces, only as an
+   occasional check that the surrogate-driven loop behaves like the coupled physics. This is
+   outside what either code base was built for: the wing is an open surface, and nothing attaches
+   a wing to a body. The rigid-body model would also have to supply the wings' own inertia, which
+   a CFD with prescribed wing motion does not contain.
+
+**Cost.** Rough extrapolations from §4's numbers, not measurements. A span wide enough for two
+wings is about 2 to 4 times the cells of today's fine grid, before any change in the other two
+directions (#204). That fits the cluster's A40s but not the local A5000, whose recipe caps the
+memory arena at 12 GiB (`openspec/project.md`). Per-wing parameters plus body velocity and rotation
+rate take the inputs from 3 to a dozen or more, and a three-level grid like the 27-run corpus is
+out of reach at that size (3¹² is about 530,000 runs). A corpus needs a reduction first: mirror
+symmetry, superposition if step 3 shows the interaction is small, a linear treatment of body
+velocity and rotation rate, or a sparse sampling design.
+
+**What this would change if pursued.**
+- A kinematics input that is set per wing and can change over time would avoid a second solver
+  change later. That is worth weighing when the approach for
+  [#142](https://github.com/talmolab/mosquito-cfd/issues/142) is chosen; it is not a requirement
+  on #142 today.
+- Decisions to make before any corpus is designed: whether the surrogate predicts forces within
+  the beat or averaged over it; the frame of its outputs, which would have to move with the body
+  ([#203](https://github.com/talmolab/mosquito-cfd/issues/203)); and which wingbeat parameters are
+  the controls. The three parameters swept today may not be the ones an insect turns with. We have
+  not reviewed the manoeuvre literature.
+- §1 shows that the real mosquito's operating point lies outside the range the corpus covers, so a
+  controller trained on the present range would be trained below a mosquito's Reynolds number and
+  reduced frequency.
+
+**What would answer it.** For history (step 2): the commanded-change runs, together with matched
+runs that do not switch, one at each command for the same number of beats, so that the history
+effect is the excess over ordinary beat-to-beat drift. Compare both with what a surrogate that
+sees only the current kinematics predicts, judged against a per-component CFD uncertainty fixed
+before the runs. For interaction (step 3): the two-wing run against the mirrored single-wing sum
+in the same domain, with the body moment compared and the threshold for "small" fixed before the
+run. An issue, and an OpenSpec proposal for the first step that needs code, would follow.
 
 ## References
 
