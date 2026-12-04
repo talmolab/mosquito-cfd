@@ -26,6 +26,9 @@
 # only) missed both base decks AND this fixtures directory, letting Windows autocrlf silently
 # bake a platform-dependent sha256 into committed sweep_provenance.json / test fixture hashes.
 **/*inputs.3d.* text eol=lf
+# IB marker files (wing.vertex): the boundary pilot's manifest pins their sha256, so they must
+# hash the same on Windows and Linux (they were text=auto, i.e. CRLF under Windows autocrlf).
+*.vertex text eol=lf
 
 # Documentation
 *.rst text eol=lf

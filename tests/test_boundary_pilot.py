@@ -549,6 +549,21 @@ def test_the_git_attributes_of_pilot_files():
         assert _check_attr("text", path) == "unset"
 
 
+def test_every_hashed_input_is_lf_on_every_platform():
+    """Every input the manifest hashes is pinned LF, so a Windows (autocrlf) checkout and a
+    Linux checkout hash the same bytes (wing.vertex was text=auto: CRLF on Windows)."""
+    manifest = _manifest()
+    inputs = [
+        manifest["wing_vertex"]["path"],
+        manifest["c2_reference"]["path"],
+        *(k["base_deck"] for k in manifest["kinematics"].values()),
+        *manifest["protected_files"],
+    ]
+    for rel in inputs:
+        assert _check_attr("eol", rel) == "lf", rel
+        assert b"\r" not in (REPO / rel).read_bytes(), rel
+
+
 def test_the_manifest_entries():
     """Manifest: sha256 equals the deck bytes, cells is the product of n_cell, margins at 1e-6."""
     for entry in _manifest()["decks"]:

@@ -12,7 +12,7 @@
   "gate_phases_per_beat": 4000,
   "wing_vertex": {
     "path": "examples/flapping_wing/wing.vertex",
-    "sha256": "9fe1f07c209533b87d2f76df3bbe69183bff6e22f6fa9275f9fc326d3717f4b2"
+    "sha256": "f56e0d6967cb798eb861f5cfbdb70be8acf41f8cffa48b13f39ce271d1cb21f6"
   },
   "kinematics": {
     "s55": {
