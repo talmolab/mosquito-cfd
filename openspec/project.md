@@ -38,7 +38,8 @@ mosquito-cfd/
 │   ├── flow_past_sphere/     # Classic CFD validation case
 │   ├── flapping_wing/        # Validated flapping-wing demo (generic sinusoidal kinematics, van Veen axis convention)
 │   ├── prelim_sweep/         # Force-surrogate kinematic sweep corpus + dataset contract
-│   └── settling_check/       # 8-beat settling runs that set the corpus beat count (#192; see its PREREGISTRATION.md)
+│   ├── settling_check/       # 8-beat settling runs that set the corpus beat count (#192; see its PREREGISTRATION.md)
+│   └── settling_check_domain/  # 12-beat coarse domain study of settling (#204; see its PREREGISTRATION.md)
 ├── cluster/argo/             # Argo Workflows for cluster-side sweep orchestration (production)
 │   ├── workflow-templates/   # Single-config WorkflowTemplate (one A40 pod = one mpirun)
 │   ├── workflows/            # Fan-out sweep Workflow over the manifest configs
@@ -216,7 +217,7 @@ Use `uv` for all Python operations:
 ```bash
 uv run python script.py
 uv run pytest
-uv run ruff check src/ tests/ scripts/ examples/prelim_sweep/ examples/prelim_sweep_fine_pilot/ examples/prelim_sweep_fine/ examples/settling_check/
+uv run ruff check src/ tests/ scripts/ examples/prelim_sweep/ examples/prelim_sweep_fine_pilot/ examples/prelim_sweep_fine/ examples/settling_check/ examples/settling_check_domain/
 uv run generate-wing-planform --output wing.vertex
 ```
 

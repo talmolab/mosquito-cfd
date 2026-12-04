@@ -1,0 +1,42 @@
+{
+  "configs": [
+    {
+      "check_per": 0.8695652173913044,
+      "frequency_fstar": 1.15,
+      "index": 24,
+      "input_file": "inputs/inputs.3d.s55_f115_p30",
+      "max_step": 20870,
+      "name": "s55_f115_p30",
+      "nu_star": 0.115,
+      "pitch_amp_deg": 30.0,
+      "plot_per": 0.043478260869565216,
+      "reynolds": 90.47137367665243,
+      "split": "train",
+      "stop_time": 10.434782608695652,
+      "stroke_amp_deg": 55.0
+    }
+  ],
+  "dt": 0.0005,
+  "grid": {
+    "frequency_fstar": [
+      0.85,
+      1.0,
+      1.15
+    ],
+    "pitch_amp_deg": [
+      30.0,
+      45.0,
+      60.0
+    ],
+    "stroke_amp_deg": [
+      35.0,
+      45.0,
+      55.0
+    ]
+  },
+  "n_wingbeats": 12,
+  "nu_star": 0.115,
+  "r_mid": 1.5,
+  "reynolds_policy": "nu_star_fixed",
+  "schema_version": 1
+}
