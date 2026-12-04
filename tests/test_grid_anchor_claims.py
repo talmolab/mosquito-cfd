@@ -423,6 +423,10 @@ _MUST_FIRE = {
         "Hz: 609",
         "the 825Hz level",
         "FREQ_825_HZ",
+        # The windows at their limits; the must-pass list holds each one character beyond.
+        "f*" + "a" * 60 + "700 Hz",
+        "609" + "-" * 20 + "Hz",
+        "Hz" + "-" * 20 + "609",
         "Bomphrey's 717 Hz corresponds to f* = 1.0.",
     ),
 }
@@ -499,6 +503,10 @@ _MUST_PASS = (
     "the pre-anchored hinge and a preanchored mesh",
     "kQ825+Hz/a",
     "the 825 Hz7 and 609 Hzq",
+    "f*" + "a" * 61 + "7 Hz",
+    "609" + "-" * 21 + "Hz",
+    "Hz" + "-" * 21 + "609",
+    "a 825.5 Hz tone",
     "the T39° probe",
     # Sentences this change writes.
     "# They are the project's own choices and are not anchored on\n"
@@ -550,6 +558,7 @@ def test_half_amplitude_rule_is_linear_in_padding(name):
         "phi0 ± 39.0",
         "half-amplitude of 39",
         "half-amplitude is39",
+        "half-amplitude was 39",
         "phi_amp ~ 39",
     ],
 )
