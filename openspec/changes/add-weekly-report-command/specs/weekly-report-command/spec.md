@@ -113,7 +113,11 @@ It returns `ReportWindow(start: date, end: date, start_source: str)`, a `NamedTu
      `reports_dir` does not exist, the state is `no_repo`.
   2. It runs `git -C <reports_dir> rev-parse --verify -q HEAD`.
      - Exit 0: the state is `head`.
-     - Exit 1 with empty stderr: the state is `unborn`.
+     - Exit 1 with empty stderr: the state is `unborn`, provided
+       `git -C <reports_dir> for-each-ref` also exits 0 with empty stderr. A broken branch ref
+       (for example a zero-byte `refs/heads/main` left by a sync conflict) gives the same exit
+       1, but `for-each-ref` then warns `ignoring broken ref`, and that raises a
+       `RuntimeError`.
      - Exit 128 with stderr containing `not a git repository`: the state is `no_repo`.
   3. Anything else, including git missing from `PATH`, raises a `RuntimeError` naming
      `reports_dir`.
@@ -122,7 +126,8 @@ It returns `ReportWindow(start: date, end: date, start_source: str)`, a `NamedTu
   are listed with one `git -C <reports_dir> ls-tree -r -z --name-only HEAD -- .`.
   - Its pathspec and output are relative to `reports_dir`, so `reports_dir` may sit anywhere
     below the repo root.
-  - The candidates are the names that **fully** match `\d{4}-\d{2}-\d{2}/metadata\.json`.
+  - The candidates are the names that **fully** match
+    `[0-9]{4}-[0-9]{2}-[0-9]{2}/metadata\.json` (ASCII digits only).
   - Previous reports are read from the currently checked-out HEAD. A report committed on another
     branch is not seen.
   - A nonzero exit raises a `RuntimeError` naming `reports_dir`. A missed week is never silently
@@ -192,9 +197,16 @@ It returns `ReportWindow(start: date, end: date, start_source: str)`, a `NamedTu
 - **WHEN** the window for `2026-12-07` is computed
 - **THEN** `start_source` is `fallback_7d`
 
+#### Scenario: Broken branch ref raises
+
+- **GIVEN** a repo whose `refs/heads/main` file is empty
+- **WHEN** `report_window` runs
+- **THEN** it raises a `RuntimeError` naming `reports_dir`, and does not return `fallback_7d`
+
 #### Scenario: Listing failure raises
 
-- **GIVEN** a repo whose HEAD tree object has been deleted from `.git/objects`
+- **GIVEN** a repo whose HEAD tree object has been deleted from `.git/objects` (on Windows, the
+  test first runs `os.chmod(path, stat.S_IWRITE)`, because git object files are read-only)
 - **WHEN** `report_window` runs
 - **THEN** it raises a `RuntimeError` naming `reports_dir`
 
@@ -483,7 +495,9 @@ The rules:
   - The unit SHALL be an exact member of `REPORT_UNITS`: `–` (U+2013), `wingbeats`, `chords`,
     `deg`, `deg/s`, `rad`, `rad/s`, `%`, `s`, `ms`, `Hz`, `1/s`, `m/s`, `mm/s`, `mm`, `mm²`,
     `mm⁴`, `m²/s`, `mg`, `N`, `mN`, `μN`, `N·m`, `Pa`, `°C`, `GPU-h`, `h`, `cells` and `steps`.
-  - `(-)`, `(−)` and `(—)` are rejected with the hint `use (–)`.
+  - `(-)`, `(−)` and `(—)` are rejected with the hint `use (–)`. Likewise, `(µN)` with the
+    micro sign U+00B5 is rejected with `use μN (U+03BC)`, and `(N⋅m)` with U+22C5 is rejected
+    with `use N·m`.
 - **Time axes.** The quantity is the label text before the unit.
   - It is a time axis when it is exactly `t`, or matches `(?i)\btime\b`.
   - Exceptions:
@@ -508,23 +522,22 @@ The rules:
   - the case-sensitive symbol pattern
     `\bC_?[FMLD]_?[xyz]?\b|\bC[FM]_|\bCd\b|\b[FM]_?(?:[xyz]|normal|chord)\b`;
   - the case-insensitive word pattern
-    `\b(?:lift|drag|thrust|forces?|torque)\b|\bmoments?\b(?! (?:of (?:area|inertia)|arm))`.
+    `\b(?:lift|drag|thrust|forces?|torque)\b|\bmoments?\b(?! of (?:area|inertia)|[- ]arm)`.
 
   It is a **moment** when the unit is `N·m`, or when either of these matches:
   - the case-sensitive `\bC_?M(?:_?[xyz])?\b|\bCM_|\bCF_m[xyz]\b|\bM_?[xyz]\b`;
-  - the case-insensitive `\b(?:moments?(?! (?:of (?:area|inertia)|arm))|torque)\b`.
+  - the case-insensitive `\b(?:moments?(?! of (?:area|inertia)|[- ]arm)|torque)\b`.
+
+  The checks on a matching label:
+
   - **Frame phrase.** Every matching axis label, colorbar label or legend entry (the texts of
     drawn axes and figure `Legend`s) SHALL contain a frame phrase. The phrases are `lab-frame`,
     `lab frame`, `wing-frame`, `wing frame`, `body-frame` and `body frame`. Each is matched
     case-insensitively as `(?<![\w-])<phrase>(?![\w-])`.
   - **Sign wording.** `on wing` and `on the wing` name a sign, not a frame.
   - **Normalization.** When a matching label has unit `(–)`, the caption SHALL contain
-    `normalized by` and the reference it uses:
-    - `M_ref` for a moment;
-    - `F_ref` for a force;
-    - both, for a label that matches both force and moment symbols.
-
-    Moment coefficients are normalized by `M_ref` (`compute_moment_reference`).
+    `normalized by` and the reference it uses: `M_ref` when the label is a moment, otherwise
+    `F_ref`. Moment coefficients are normalized by `M_ref` (`compute_moment_reference`).
   - **Moment reference.** When a moment matches, the caption SHALL contain `about the hinge`.
   - **Old normalization.** A caption containing `624.79`, the superseded tip-speed F_ref, is
     rejected.
@@ -614,6 +627,12 @@ The rules:
 
 - **WHEN** a legend entry is `lab framework force`
 - **THEN** a missing-frame problem is reported
+
+#### Scenario: Moment normalized by M_ref accepted
+
+- **WHEN** a label is `lab-frame C_M,y (–)` and the caption reads "… normalized by M_ref, about
+  the hinge"
+- **THEN** no normalization or caption problem is reported
 
 #### Scenario: Moment normalized by the wrong reference
 
@@ -1186,7 +1205,7 @@ In Step 7 (Review gate), the `/weekly-report` command SHALL ask the user to chec
 before asking for approval to commit:
 
 1. Open `report.html` in a browser. The command prints its absolute path, together with a
-   `file:///` link.
+   `file:///` link built with `Path.resolve().as_uri()`, so spaces are percent-encoded.
 2. Press Ctrl+A, then Ctrl+C.
 3. Paste into the subgroup Google Doc, or a scratch doc.
 4. Confirm that the headings, PR links and every figure arrived, at a readable size.
@@ -1198,14 +1217,15 @@ text. It does not commit until the user has either confirmed the paste or chosen
 #### Scenario: Paste check comes before the commit OK
 
 - **WHEN** the command file is read
-- **THEN** Step 7 contains the four paste-check steps and the fallback, before the request for
-  the commit OK
+- **THEN** Step 7 contains every paste-check anchor, and the "only after the user's explicit
+  OK" commit anchor appears only in a later section
 
 #### Scenario: Failed paste offers the fallback
 
 - **WHEN** the user reports that the images did not arrive
 - **THEN** the command gives the drag-in-each-PNG fallback, with the file names, and does not
-  commit until the user has chosen it
+  commit until the user has chosen it. This is runtime behaviour, covered only by the Step 7
+  text pin.
 
 ### Requirement: Vault Commit Gate
 
@@ -1245,9 +1265,12 @@ order:
 7. Check that `git show -z --name-only --format= HEAD` lists exactly the expected set. On any
    difference, do not reset or amend automatically. Print the commit SHA and offer an undo. The
    undo runs only after the user's explicit OK:
+   - first, check that `git rev-parse HEAD` still equals the printed SHA, and stop if it does
+     not;
    - `git reset --soft HEAD~1` normally;
    - `git update-ref -d HEAD` when the commit has no parent;
-   - then `git rm -r --cached --quiet -- <folder>`, so the report is a draft again.
+   - then `git rm -r --cached --quiet -- <folder>`, so the report is a draft again. A failure of
+     this unstage is reported; the folder then stays staged, and the next run stops at step 2.
 
 Never `git add -A`, `git push`, `--amend` or `--no-verify`. When the user rejects the report or asks for
 revisions, the draft stays untracked, and the command does not delete it. These rules are
@@ -1324,8 +1347,9 @@ explicit OK. It SHALL NOT write to Google Docs.
 - `in_window`, `mergedAt`, `updatedAt`, `createdAt`, `closedAt` and `committer date`, in
   Step 2;
 - `gh api --paginate`, in Step 3;
-- the paste-check steps (`Ctrl+A`, `Ctrl+C`, "headings, PR links and every figure") and the
-  drag-in fallback, in Step 7;
+- the paste-check anchors `file:///`, `Ctrl+A`, `Ctrl+C`, "headings, PR links and every figure"
+  and "drag in each PNG from `figures/`", in Step 7. Because the commit-OK anchor is pinned in
+  Step 8, section order puts the paste check before the commit OK;
 - `advances #N`, in Step 9;
 - `git reset --soft HEAD~1`, `git update-ref -d HEAD` and `git rm -r --cached`, in Step 8;
 - the Figure Lint rule names, the open convention issues, and the `origin/main` requirement, in

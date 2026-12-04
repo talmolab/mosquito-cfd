@@ -170,8 +170,13 @@ Commit 5: `feat(weekly-report): CLI`. Commit 6: `feat(weekly-report): /weekly-re
      the worked example.
 
   The docstring states that the test pins the prompt text and cannot check runtime behavior. It
-  names Vault Commit Gate step 7 ("Wrong committed set is not auto-repaired") as covered only by
-  this text pin.
+  names, as covered only by this text pin:
+  - Vault Commit Gate step 7 ("Wrong committed set is not auto-repaired");
+  - "Failed paste offers the fallback";
+  - the recorded paste answer.
+
+  "Paste check comes before the commit OK" gets a synthetic-document self-test: deleting the
+  fallback anchor from Step 7 fails.
   Mutation: delete each anchor from the real file and confirm a failure.
 - [ ] 5.3 Add a pointer-only bullet for `/weekly-report` next to the `/submit-cluster-sweep`
   paragraph in `openspec/project.md`. Include it in commit 6.
@@ -186,7 +191,8 @@ Commit 5: `feat(weekly-report): CLI`. Commit 6: `feat(weekly-report): /weekly-re
   - `lint` passed;
   - the report has at most 5 items, every PR link, no excluded PRs, and jargon explained;
   - pasting `report.html` (Ctrl+A, Ctrl+C) into a scratch Google Doc carries images, links and
-    headings at design size, as confirmed by the user;
+    headings at design size, as confirmed by the user in the Step 7 paste check, and the
+    command's summary records that answer;
   - after the OK, `git -C <scratch root> show --name-only --format= HEAD` lists exactly the
     expected files, and nothing was pushed;
   - with a file staged in the scratch repo, the command stops at Vault Commit Gate step 2;

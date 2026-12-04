@@ -480,3 +480,33 @@ The script is not kept in the repo; the same cases become `lint_figure` tests in
   supersession notes already point forward.
 - **TDD note (`git -C <repo>/.git`):** `reports_dir` is never a `.git` directory in practice,
   and the command resolves it from the user's vault path.
+
+## Narrow review (after user approval, before merging PR 1)
+
+One opus reviewer looked only at text changed after round 5:
+- repo-state detection;
+- `init` reuse;
+- Paste Check Before Approval;
+- the Figure Lint normalization and unit backstop;
+- the step 7 undo.
+
+It verified the behaviour by experiment. **No BLOCKING findings.** It confirmed by experiment:
+- the exit codes for each repo state;
+- the subdirectory listing with spaces in the path;
+- the step 7 undo leaving the folder untracked in both the index and HEAD;
+- every Figure Lint scenario label.
+
+| ID | Finding (excerpt) | Where addressed |
+|---|---|---|
+| I-1 | The "both references" rule rejects correctly captioned moments: every moment pattern is a subset of the force pattern. "`M_ref` when the label is a moment, otherwise `F_ref`." | S §Figure Lint, Normalization, verbatim. New scenario "Moment normalized by M_ref accepted". Supersedes the round-5 S5-5 "both references" clause. |
+| I-2 | Paste check untestable as written: no order rule within a section; no literal fallback anchor; only three of the four steps pinned; scenarios not mapped in tasks | S §CI-Enforced Command Structure: the anchors `file:///`, `Ctrl+A`, `Ctrl+C`, "headings, PR links and every figure", "drag in each PNG from `figures/`", with section order to Step 8 carrying the ordering. The scenario's THEN is rewritten verbatim. T 5.2 adds the synthetic self-test and names what the text pin alone covers; T 6.1 records the paste answer. |
+
+**Suggestions taken:**
+- S-1: a broken branch ref is told apart from an unborn HEAD with `for-each-ref`, and raises. Scenario "Broken branch ref raises". Verified: unborn gives `for-each-ref` exit 0 with no stderr; a zero-byte ref gives `warning: ignoring broken ref`.
+- S-2: before the undo, HEAD is checked against the printed SHA; a failed unstage is reported.
+- S-3: the Frames bullet nesting is fixed.
+- S-4: `[- ]arm` is excluded (verified: "moment-arm length (mm)" is not a force); the `µN` and `N⋅m` lookalike hints are added; dates use ASCII digits.
+- S-5: the Windows `chmod` note is added.
+- S-6: the link uses `Path.resolve().as_uri()`.
+
+**Not taken:** having `window` raise on a missing `reports_dir`. A first run legitimately has no reports folder yet, and the command always passes the path from its Step 1 example. A typo would surface at `init`, which prints the folder it creates.
