@@ -141,7 +141,7 @@ _FHZ = re.compile(_FSTAR_SRC + r".{0,60}?\d+(?:\.\d+)?\s*Hz", _I)
 
 
 def _hz_token(numbers: str) -> re.Pattern[str]:
-    # The number may not follow a letter or a digit, and Hz must stand alone, so base64 data such as
+    # The number may not follow a letter, a digit or a dot, and Hz must stand alone, so base64 data such as
     # "825z5kvJdT3l55YJhz" does not match.
     n = rf"(?<![A-Za-z\d.])(?:{numbers})(?![\d.])"
     hz = r"(?<![A-Za-z])Hz(?![A-Za-z0-9])"
@@ -415,6 +415,8 @@ _MUST_FIRE = {
         "the mosquito-\nanchored grid",
         "the sweep reanchors on it",
         "the sweep re-\nanchors on it",
+        "- the sweep re-\n  anchors on it",
+        "Re-anchoring the sweep",
     ),
     "frequency": (
         "f* = 1.0 corresponds to\n717 Hz",
@@ -425,6 +427,7 @@ _MUST_FIRE = {
         "fstar = 1 is 700 Hz",
         "frequency_fstar = 1.0 corresponds to 700 Hz",
         "VALIDATED_F_STAR = 1.0  # 700 Hz",
+        "F_STAR_DEFAULT = 1.0  # 700 Hz",
         "f* = 1.0, which in the old notes corresponded to 700 Hz",
         "(609/825 Hz)",
         "(609 hz)",
@@ -510,6 +513,7 @@ _MUST_PASS = (
     "buff_star 1.0 is 700 Hz",
     "t_f_start = 0  # sampled at 50 Hz",
     "the pre-anchored hinge and a preanchored mesh",
+    "THE PRE-ANCHORED HINGE",
     "kQ825+Hz/a",
     "the 825 Hz7 and 609 Hzq",
     "f*" + "a" * 61 + "7 Hz",
