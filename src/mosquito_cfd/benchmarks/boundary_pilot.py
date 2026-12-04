@@ -191,6 +191,7 @@ _AXES = "xyz"
 CURRENT_X = (0, 8)
 CURRENT_Y = (0, 4)
 SLIP_WALL = 4
+FALLBACK_SUFFIX = "_FB"
 
 
 @dataclass(frozen=True)
@@ -287,8 +288,11 @@ def hinge_face_distances(box: Box) -> dict[str, float]:
 
 
 def host_class(box_name: str) -> str:
-    """``a40`` for R3 (over the A5000's arena cap), ``a5000`` (gh-04) for every other box."""
-    return "a40" if box_name == "R3" else "a5000"
+    """``a40`` for R3 (over the A5000's arena cap), ``a5000`` (gh-04) for every other box.
+
+    A fallback box (``<box>_FB``) runs where its box runs.
+    """
+    return "a40" if box_name.removesuffix(FALLBACK_SUFFIX) == "R3" else "a5000"
 
 
 def fallback_box(box: Box) -> Box:
@@ -307,7 +311,9 @@ def fallback_box(box: Box) -> Box:
             hi_bc[i] = SLIP_WALL
     if (tuple(lo_bc), tuple(hi_bc)) == (box.lo_bc, box.hi_bc):
         return box
-    return replace(box, name=f"{box.name}_FB", lo_bc=tuple(lo_bc), hi_bc=tuple(hi_bc))
+    return replace(
+        box, name=f"{box.name}{FALLBACK_SUFFIX}", lo_bc=tuple(lo_bc), hi_bc=tuple(hi_bc)
+    )
 
 
 def _coordinate(value: float) -> str:
@@ -665,12 +671,12 @@ def _deck_entry(
     data = text.encode("utf-8")
     entry = {
         "run": run,
-        "box": box.name.removesuffix("_FB"),
+        "box": box.name.removesuffix(FALLBACK_SUFFIX),
         "kinematics": kin.name,
         "kind": kind,
         "path": path,
         "sha256": _sha256_bytes(data),
-        "host_class": host_class(box.name.removesuffix("_FB")),
+        "host_class": host_class(box.name.removesuffix(FALLBACK_SUFFIX)),
         "n_cell": list(box.n_cell),
         "cells": box.cells,
         "stop_time": N_BEATS / kin.f_star,
@@ -913,7 +919,7 @@ def beats_from_frame(
     return RunCoefficients(name, True, None, list(beats[:N_BEATS]))
 
 
-def _beat_rows(beat: pd.DataFrame, b: int) -> pd.DataFrame:
+def beat_rows(beat: pd.DataFrame, b: int) -> pd.DataFrame:
     """Beat ``b``'s rows; beat 1 loses its start-up rows (phase < ``PHASE_START``)."""
     if b != 1:
         return beat
@@ -934,9 +940,9 @@ def distance(
     peak for R3 against R2). In beat 1, start-up rows are dropped from every run before the
     peak and the RMS. A zero or non-finite peak, or a non-finite result, gives ``+inf``.
     """
-    box = _beat_rows(box_beats[beat - 1], beat)
-    ref = _beat_rows(ref_beats[beat - 1], beat)
-    peak_rows = _beat_rows(
+    box = beat_rows(box_beats[beat - 1], beat)
+    ref = beat_rows(ref_beats[beat - 1], beat)
+    peak_rows = beat_rows(
         (ref_beats if peak_beats is None else peak_beats)[beat - 1], beat
     )
     if box.empty or ref.empty or peak_rows.empty:
@@ -1245,6 +1251,139 @@ def build_measurements(
         distances=per_run,
         shifts=shifts,
         confirmation=confirmation,
+    )
+
+
+# Record kinds whose runs enter the coefficient table and the decision (probes do not).
+TABLE_KINDS: tuple[str, ...] = ("full", "control", "confirm")
+
+
+def canonical_run(run: str) -> str:
+    """The run id a fallback run stands for: ``<box>_FB_<k>`` → ``<box>_<k>``."""
+    box, _, k = run.rpartition("_")
+    return f"{box.removesuffix(FALLBACK_SUFFIX)}_{k}"
+
+
+@dataclass(frozen=True)
+class PilotInputs:
+    """Everything the decision reads from the run records and the coefficient table.
+
+    ``coefficients`` are keyed by canonical run id (a fallback run under its box's id).
+    ``controls`` holds the recorded C1, C2 and C4 results (None when missing).
+    ``withheld`` says which statement about existing data has no supported measurement.
+    """
+
+    measurements: Measurements
+    coefficients: dict[str, RunCoefficients]
+    fallback_mode: bool
+    controls: dict[str, dict | None]
+    withheld: dict[str, bool]
+
+
+def _deck_by_sha(manifest: Mapping) -> dict[str, Mapping]:
+    entries = [*manifest.get("decks", []), *manifest.get("fallback_decks", [])]
+    return {e["sha256"]: e for e in entries}
+
+
+def _passed(result: Mapping | None) -> bool:
+    return bool(result is not None and result.get("passed") is True)
+
+
+def pilot_inputs(
+    records: Mapping[str, Mapping], table: pd.DataFrame, manifest: Mapping
+) -> PilotInputs:
+    """Assemble the decision's inputs from accepted run records and the coefficient table.
+
+    - Fallback mode holds when any table run used a fallback deck; then every box that has a
+      fallback deck must have used it, and each fallback run stands for its box.
+    - C1 is the full CUR_WALL × s55 record's; C2 the full CUR_OUT × val record's; C4 the one
+      ``c4_probe`` record's. A missing control counts as not passed.
+    - The confirmation is the ``confirms`` choices of the confirm records.
+    - A statement about existing data is withheld when its control did not pass or its box is
+      inadmissible (the corpus: C1 and CUR_WALL × s55; T2a/T4/T3c: C2 and CUR_OUT × val).
+
+    Raises:
+        ValueError: On a mixed fallback set, two records for one run, more than one
+            ``c4_probe`` record, or confirm records that disagree.
+    """
+    decks = _deck_by_sha(manifest)
+    table_records = [r for r in records.values() if r["kind"] in TABLE_KINDS]
+    fallback_mode = any(decks[r["deck_sha256"]].get("fallback") for r in table_records)
+    coefficients: dict[str, RunCoefficients] = {}
+    peaks: dict[str, Mapping[str, float]] = {}
+    for rec in table_records:
+        entry = decks[rec["deck_sha256"]]
+        run = canonical_run(rec["run"])
+        box = BOXES.get(entry["box"])
+        if (
+            fallback_mode
+            and box is not None
+            and fallback_box(box) != box
+            and not entry.get("fallback")
+        ):
+            raise ValueError(
+                f"{rec['run']} used a plain deck while other runs used fallback decks; "
+                "a fallback pilot reruns every box that has a fallback deck"
+            )
+        if run in coefficients:
+            raise ValueError(f"two records stand for run {run}")
+        rows = table[table["run"] == rec["run"]]
+        if rows.empty:
+            coefficients[run] = RunCoefficients(run, False, "no rows in the table")
+        else:
+            coefficients[run] = beats_from_frame(
+                rows.drop(columns="run").reset_index(drop=True),
+                name=run,
+                f_star=float(manifest["kinematics"][entry["kinematics"]]["f_star"]),
+                stop_time=float(entry["stop_time"]),
+            )
+        if rec.get("vv_peaks"):
+            peaks[run] = rec["vv_peaks"]
+
+    def control(run: str, name: str) -> dict | None:
+        for rec in table_records:
+            if rec["kind"] == "full" and canonical_run(rec["run"]) == run:
+                return dict((rec.get("controls") or {}).get(name) or {}) or None
+        return None
+
+    c4_records = [r for r in records.values() if r["kind"] == "c4_probe"]
+    if len(c4_records) > 1:
+        raise ValueError(f"{len(c4_records)} c4_probe records; C4 has exactly one")
+    c4 = (
+        (dict(c4_records[0]["controls"].get("C4") or {}) or None)
+        if c4_records
+        else None
+    )
+    confirms = {
+        tuple(r["confirms"] or ()) for r in table_records if r["kind"] == "confirm"
+    }
+    if len(confirms) > 1:
+        raise ValueError(f"the confirm records disagree: {sorted(confirms)}")
+    controls = {
+        "C1": control("CUR_WALL_s55", "C1"),
+        "C2": control("CUR_OUT_val", "C2"),
+        "C4": c4,
+    }
+    measurements = build_measurements(
+        coefficients,
+        peaks,
+        c1_passed=_passed(controls["C1"]),
+        c4_passed=_passed(controls["C4"]),
+        confirmation=next(iter(confirms)) if confirms else None,
+    )
+
+    def admissible(run: str) -> bool:
+        return run in coefficients and coefficients[run].admissible
+
+    return PilotInputs(
+        measurements=measurements,
+        coefficients=coefficients,
+        fallback_mode=fallback_mode,
+        controls=controls,
+        withheld={
+            "corpus": not (_passed(controls["C1"]) and admissible("CUR_WALL_s55")),
+            "validation": not (_passed(controls["C2"]) and admissible("CUR_OUT_val")),
+        },
     )
 
 

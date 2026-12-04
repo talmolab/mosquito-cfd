@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import shlex
 import shutil
 import subprocess
@@ -137,6 +138,22 @@ def _write_run_metadata(
         json.dump(metadata, handle, indent=2, ensure_ascii=False)
         handle.write("\n")
     return path
+
+
+# The Argo template passes solver-args through this variable rather than the argv: an image built
+# before --solver-args existed rejects an unknown flag, but ignores an unknown variable.
+SOLVER_ARGS_ENV = "MOSQUITO_CFD_SOLVER_ARGS"
+
+
+def _solver_args(value: str) -> str:
+    """Argparse type for ``--solver-args``: refuse a string ``shlex`` cannot split."""
+    try:
+        shlex.split(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"cannot split solver args {value!r}: {exc}"
+        ) from exc
+    return value
 
 
 def solver_arg_tokens(solver_args: str | None) -> list[str]:
@@ -351,7 +368,11 @@ def main(argv: list[str] | None = None, *, mpi_runner: MpiRunner | None = None) 
     parser.add_argument("--retry", default=None)
     # Solver overrides appended after the deck (e.g. a probe's "max_step=400"); empty by default,
     # so every corpus workflow runs exactly as before (decide-boundary-model, force-surrogate).
-    parser.add_argument("--solver-args", default="")
+    parser.add_argument(
+        "--solver-args",
+        type=_solver_args,
+        default=_solver_args(os.environ.get(SOLVER_ARGS_ENV, "")),
+    )
     args = parser.parse_args(argv)
 
     if mpi_runner is None:

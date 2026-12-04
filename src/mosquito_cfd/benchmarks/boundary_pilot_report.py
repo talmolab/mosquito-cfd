@@ -20,6 +20,7 @@ import inspect
 import json
 import math
 import re
+import shlex
 import subprocess
 import sys
 from collections.abc import Callable, Iterable, Mapping
@@ -346,7 +347,12 @@ def launch(
     if ancestor.returncode != 0:
         raise LaunchRefused(f"HEAD is not an ancestor of {UPSTREAM}")
     records.mkdir(parents=True, exist_ok=True)
-    write_json(records / "launch.json", state)
+    current = records / "launch.json"
+    if current.exists():
+        # A relaunch after a fast-forward pull: keep every earlier launch state.
+        n = len(list(records.glob("launch_*.json"))) + 1
+        current.rename(records / f"launch_{n}.json")
+    write_json(current, state)
     return state
 
 
@@ -354,9 +360,19 @@ def launch(
 
 RECORD_SCHEMA_VERSION = 1
 KINDS = ("probe", "full", "control", "c4_probe", "confirm")
-TABLE_KINDS = ("full", "control", "confirm")
+TABLE_KINDS = bp.TABLE_KINDS
 PROBE_OVERRIDES = [f"max_step={bp.PROBE_STEPS}"]
 _NUMBER = (int, float)
+# Measured from run.log; null when the run diverged (NaN) or aborted (no "Run time" line), so
+# that such a run still gets a record (and is then inadmissible).
+_NUMBER_OR_NULL = (int, float, type(None))
+_NULLABLE = (
+    "wall_time_s",
+    "seconds_per_step",
+    "dt_min",
+    "dt_min_interior",
+    "u_abs_max",
+)
 RECORD_FIELDS: dict[str, tuple[type, ...]] = {
     "schema_version": (int,),
     "run": (str,),
@@ -371,12 +387,12 @@ RECORD_FIELDS: dict[str, tuple[type, ...]] = {
     "command": (list, str),
     "gpu_model": (str,),
     "host": (str,),
-    "wall_time_s": _NUMBER,
+    "wall_time_s": _NUMBER_OR_NULL,
     "steps": (int,),
-    "seconds_per_step": _NUMBER,
-    "dt_min": _NUMBER,
-    "dt_min_interior": _NUMBER,
-    "u_abs_max": _NUMBER,
+    "seconds_per_step": _NUMBER_OR_NULL,
+    "dt_min": _NUMBER_OR_NULL,
+    "dt_min_interior": _NUMBER_OR_NULL,
+    "u_abs_max": _NUMBER_OR_NULL,
     "force_csv_sha256": (str,),
     "run_log_sha256": (str,),
     "start_commit": (str,),
@@ -397,25 +413,32 @@ def parse_run_log(path: Path | str) -> dict:
     """Wall time, ``dt_min`` (all steps and interior steps) and ``|u|max`` from ``run.log``.
 
     The interior excludes the final step, which the solver clamps to land on ``stop_time``.
-    ``|u|max`` is the largest component of every ``max(abs(u/v/w))`` line.
+    ``|u|max`` is the largest component of every ``max(abs(u/v/w))`` line; a NaN anywhere
+    makes it NaN (and a NaN ``DT`` makes ``dt_min`` NaN). ``wall_time_s`` is None when the
+    run aborted before its ``Run time`` line.
 
     Raises:
-        ValueError: If the log has not exactly one ``Run time`` line, or fewer than 2 steps.
+        ValueError: If the log has more than one ``Run time`` line (a restarted run), fewer
+            than 2 steps, or no ``max(abs(u/v/w))`` line.
     """
     text = Path(path).read_text(encoding="utf-8", errors="replace")
     wall = _RUN_TIME.findall(text)
-    if len(wall) != 1:
-        raise ValueError(f"{path}: expected one 'Run time' line, found {len(wall)}")
-    dts = read_dt_series_from_run_log(path)
+    if len(wall) > 1:
+        raise ValueError(f"{path}: {len(wall)} 'Run time' lines (a restarted run)")
+    dts = np.asarray(read_dt_series_from_run_log(path), dtype=float)
     if len(dts) < 2:
         raise ValueError(f"{path}: fewer than 2 STEP lines")
-    speeds = [float(v) for line in _U_MAX.findall(text) for v in line]
+    speeds = np.asarray(
+        [float(v) for line in _U_MAX.findall(text) for v in line], dtype=float
+    )
+    if not speeds.size:
+        raise ValueError(f"{path}: no max(abs(u/v/w)) line")
     return {
-        "wall_time_s": float(wall[0]),
-        "steps_logged": len(dts),
-        "dt_min": float(min(dts)),
-        "dt_min_interior": float(min(dts[:-1])),
-        "u_abs_max": float(max(speeds)) if speeds else math.nan,
+        "wall_time_s": float(wall[0]) if wall else None,
+        "steps_logged": int(len(dts)),
+        "dt_min": float(np.min(dts)),
+        "dt_min_interior": float(np.min(dts[:-1])),
+        "u_abs_max": float(np.max(speeds)),
     }
 
 
@@ -462,6 +485,8 @@ def _controls(
             "distances": {c: _finite_or_none(v) for c, v in result.distances.items()},
             "limits": dict(result.limits),
             "bit_level": _comparison(bp.c4_bit_level(csv, c4_reference_csv)),
+            # The gh-04 probe this was compared with: check_records ties it to that record.
+            "reference_csv_sha256": _sha256_file(Path(c4_reference_csv)),
         }
     return controls
 
@@ -523,12 +548,14 @@ def build_record(
     steps = len(rows)
     provenance = settling.git_provenance(root, launch=launch, runner=runner)
     kinematics = bp.read_kinematics(entry["kinematics"], repo_root=root)
-    vv = (
-        bp.vv_peaks(csv, kinematics)
-        if entry["kinematics"] == "val" and kind in TABLE_KINDS
-        else None
-    )
-    return {
+    vv, vv_error = None, None
+    if entry["kinematics"] == "val" and kind in TABLE_KINDS:
+        try:
+            vv = bp.vv_peaks(csv, kinematics)
+        except ValueError as exc:  # a non-finite force in beat 1: S is then +inf
+            vv_error = str(exc)
+    wall = log_info["wall_time_s"]
+    record = {
         "schema_version": RECORD_SCHEMA_VERSION,
         "run": run,
         "box": entry["box"],
@@ -542,12 +569,12 @@ def build_record(
         "command": command,
         "gpu_model": gpu_model,
         "host": host,
-        "wall_time_s": log_info["wall_time_s"],
+        "wall_time_s": wall,
         "steps": steps,
-        "seconds_per_step": log_info["wall_time_s"] / steps,
-        "dt_min": log_info["dt_min"],
-        "dt_min_interior": log_info["dt_min_interior"],
-        "u_abs_max": log_info["u_abs_max"],
+        "seconds_per_step": wall / steps if wall is not None and steps else None,
+        "dt_min": _finite_or_none(log_info["dt_min"]),
+        "dt_min_interior": _finite_or_none(log_info["dt_min_interior"]),
+        "u_abs_max": _finite_or_none(log_info["u_abs_max"]),
         "force_csv_sha256": _sha256_file(csv),
         "run_log_sha256": _sha256_file(log),
         "start_commit": str(launch["start_commit"]),
@@ -567,10 +594,13 @@ def build_record(
         ),
         "vv_peaks": vv,
     }
+    if vv_error is not None:
+        record["vv_peaks_error"] = vv_error
+    return record
 
 
 def record_field_problems(record: Mapping) -> list[str]:
-    """Missing or mistyped record fields (a bool is not a number)."""
+    """Missing or mistyped record fields (a bool is not a number; a number is finite)."""
     out = []
     for name, types in RECORD_FIELDS.items():
         if name not in record:
@@ -579,6 +609,8 @@ def record_field_problems(record: Mapping) -> list[str]:
         value = record[name]
         if isinstance(value, bool) or not isinstance(value, types):
             out.append(f"field {name} has type {type(value).__name__}")
+        elif isinstance(value, float) and not math.isfinite(value):
+            out.append(f"field {name} is not finite (write null)")
     if not out and record["kind"] not in KINDS:
         out.append(f"kind {record['kind']!r} is not one of {KINDS}")
     return out
@@ -636,29 +668,28 @@ def check_records(
     python_minor = python_minor or f"{sys.version_info.major}.{sys.version_info.minor}"
     label = build_args_iamrex(root)
     is_ancestor = is_ancestor or _git_is_ancestor(root, runner)
+    if not records:
+        return ["no records"]
     out: list[str] = []
     valid: dict[str, Mapping] = {}
+    entries: dict[str, Mapping] = {}
     for name, rec in records.items():
         field_problems = record_field_problems(rec)
         if field_problems:
             out += [f"{name}: {p}" for p in field_problems]
             continue
         valid[name] = rec
+        expected_name = (
+            rec["run"] if rec["kind"] in TABLE_KINDS else f"{rec['kind']}_{rec['run']}"
+        )
+        if name != expected_name:
+            out.append(f"{name}: the record's name should be {expected_name}")
         entry = deck_entry(manifest, rec["deck_sha256"])
         if entry is None:
             out.append(f"{name}: its deck matches no committed pilot or fallback deck")
         else:
-            if rec["kind"] != "confirm" and entry["run"] != rec["run"]:
-                out.append(f"{name}: run {rec['run']} but the deck is {entry['run']}")
-            expected = (
-                "A40"
-                if rec["kind"] == "c4_probe" or entry["host_class"] == "a40"
-                else "A5000"
-            )
-            if expected not in rec["gpu_model"]:
-                out.append(
-                    f"{name}: gpu_model {rec['gpu_model']!r}; expected an {expected}"
-                )
+            entries[name] = entry
+            out += [f"{name}: {p}" for p in _deck_problems(rec, entry)]
         expected_overrides = (
             PROBE_OVERRIDES if rec["kind"] in ("probe", "c4_probe") else []
         )
@@ -666,6 +697,14 @@ def check_records(
             out.append(
                 f"{name}: overrides {rec['overrides']} for a {rec['kind']} record"
             )
+        if entry is not None:
+            tail = command_overrides(rec["command"], entry["path"])
+            if tail is None:
+                out.append(f"{name}: the command does not run its deck {entry['path']}")
+            elif tail != rec["overrides"]:
+                out.append(
+                    f"{name}: overrides {rec['overrides']} but the command passes {tail}"
+                )
         prov = rec["provenance"]
         if (
             prov.get("dirty_at_launch") is not False
@@ -695,12 +734,25 @@ def check_records(
         values = {json.dumps(r[field], sort_keys=True) for r in valid.values()}
         if len(values) > 1:
             out.append(f"records disagree on {field}")
+    out += _set_problems(valid, entries)
     first = min(valid.values(), key=lambda r: (r["recorded_at"], r["run"]))
+    # The pilot base is the start commit every other one descends from (the first launch),
+    # whatever order the records were built in.
+    starts = sorted(
+        {r["start_commit"] for r in valid.values()},
+        key=lambda s: min(
+            r["recorded_at"] for r in valid.values() if r["start_commit"] == s
+        ),
+    )
+    base = next(
+        (s for s in starts if all(is_ancestor(s, t) for t in starts)),
+        first["start_commit"],
+    )
     for name, rec in valid.items():
-        if not is_ancestor(first["start_commit"], rec["start_commit"]):
+        if not is_ancestor(base, rec["start_commit"]):
             out.append(
                 f"{name}: start_commit {rec['start_commit'][:12]} does not descend from the "
-                f"first record's {first['start_commit'][:12]}"
+                f"first record's {base[:12]}"
             )
     if current is not None:
         for field in ("gated_sha256", "dependency_sha256"):
@@ -712,6 +764,96 @@ def check_records(
                         f"{item} changed since the runs ({str(old)[:12]} -> {str(new)[:12]}) "
                         "with no deviations.json entry"
                     )
+    return out
+
+
+def command_overrides(command: list | str, deck_path: str) -> list[str] | None:
+    """The solver tokens after the deck in a run's command, or None if it runs another deck.
+
+    The deck is the token whose file name is the deck's (``inputs.3d.<run>``).
+    """
+    tokens = list(command) if isinstance(command, list) else shlex.split(command)
+    deck_name = Path(deck_path).name
+    for i, token in enumerate(tokens):
+        if str(token).replace("\\", "/").rsplit("/", 1)[-1] == deck_name:
+            return [str(t) for t in tokens[i + 1 :]]
+    return None
+
+
+def _deck_problems(rec: Mapping, entry: Mapping) -> list[str]:
+    """A record against its manifest deck: run, kind and hardware."""
+    out = []
+    kind = rec["kind"]
+    if kind == "confirm":
+        confirms = rec["confirms"]
+        if not entry.get("confirms") or list(entry["confirms"]) != list(confirms or []):
+            out.append(
+                f"its deck is not a confirmation deck for {confirms} (generate one first)"
+            )
+        if rec["run"] != f"CONFIRM_{entry['kinematics']}":
+            out.append(f"a confirm record of {entry['kinematics']} is CONFIRM_<k>")
+    elif entry["run"] != rec["run"]:
+        out.append(f"run {rec['run']} but the deck is {entry['run']}")
+    allowed = {
+        "full": ("full", "probe", "c4_probe"),
+        "control": ("control", "probe"),
+        "confirm": ("confirm", "probe"),
+    }.get(entry["kind"], ())
+    if kind not in allowed:
+        out.append(f"kind {kind} on a {entry['kind']} deck")
+    if kind == "c4_probe" and entry["run"] != "CUR_WALL_s55":
+        out.append("a c4_probe runs the CUR_WALL_s55 deck")
+    expected = "A40" if kind == "c4_probe" or entry["host_class"] == "a40" else "A5000"
+    if expected not in rec["gpu_model"]:
+        out.append(f"gpu_model {rec['gpu_model']!r}; expected an {expected}")
+    return out
+
+
+def _set_problems(
+    valid: Mapping[str, Mapping], entries: Mapping[str, Mapping]
+) -> list[str]:
+    """Problems of the record set as a whole: duplicates, C4's reference, fallback, confirms."""
+    out = []
+    seen: dict[tuple[str, str], str] = {}
+    for name, rec in valid.items():
+        key = (bp.canonical_run(rec["run"]), rec["kind"])
+        if key in seen:
+            out.append(
+                f"duplicate records for {key[1]} run {key[0]}: {seen[key]}, {name}"
+            )
+        seen.setdefault(key, name)
+    probes = {
+        r["force_csv_sha256"]
+        for r in valid.values()
+        if r["kind"] == "probe"
+        and r["run"] == "CUR_WALL_s55"
+        and "A5000" in r["gpu_model"]
+    }
+    for name, rec in valid.items():
+        if rec["kind"] != "c4_probe":
+            continue
+        reference = (rec["controls"].get("C4") or {}).get("reference_csv_sha256")
+        if not probes:
+            out.append(f"{name}: C4 has no gh-04 probe record of CUR_WALL_s55")
+        elif reference not in probes:
+            out.append(f"{name}: C4's reference CSV is not the gh-04 probe's CSV")
+    table = {
+        n: r for n, r in valid.items() if r["kind"] in TABLE_KINDS and n in entries
+    }
+    if any(entries[n].get("fallback") for n in table):
+        for name in table:
+            box = bp.BOXES.get(entries[name]["box"])
+            if (
+                box is not None
+                and bp.fallback_box(box) != box
+                and not entries[name].get("fallback")
+            ):
+                out.append(f"{name}: a plain deck among fallback records")
+    confirms = {
+        tuple(r["confirms"] or ()) for r in table.values() if r["kind"] == "confirm"
+    }
+    if len(confirms) > 1:
+        out.append(f"the confirm records disagree: {sorted(confirms)}")
     return out
 
 
@@ -764,18 +906,42 @@ def check_raw(
 ) -> list[str]:
     """Check the table against the raw CSVs that are present.
 
-    Each ``<raw_dir>/<run>/IB_Particle_1.csv``'s sha256 against its record, and the table
-    against the CSV-derived coefficients (bit for bit).
+    Each ``<raw_dir>/<run>/IB_Particle_1.csv``'s sha256 against its record, the table against
+    the CSV-derived coefficients (bit for bit), and the values only the record holds (the
+    van Veen peaks, C1 and C2) against their recomputation from the CSV.
     """
     out: list[str] = []
+    root = Path(repo_root)
     by_run = _record_by_run(records)
+    manifest = bp.load_manifest(root)
     for run in sorted(set(table["run"])):
         csv = Path(raw_dir) / run / "IB_Particle_1.csv"
         if not csv.is_file():
             continue
-        if _sha256_file(csv) != by_run[run]["force_csv_sha256"]:
+        rec = by_run.get(run)
+        if rec is None:
+            out.append(f"{run}: no record for this table run")
+            continue
+        if _sha256_file(csv) != rec["force_csv_sha256"]:
             out.append(f"{run}: the raw CSV's sha256 is not the record's")
             continue
+        entry = deck_entry(manifest, rec["deck_sha256"])
+        deck = root / bp.PILOT_DIR / entry["path"]
+        recomputed = _controls(
+            root=root,
+            kind=rec["kind"],
+            run=run,
+            csv=csv,
+            deck=deck,
+            c4_reference_csv=None,
+        )
+        for name, result in recomputed.items():
+            if (rec["controls"].get(name) or {}).get("passed") != result["passed"]:
+                out.append(f"{run}: the recorded {name} result differs from the CSV's")
+        if rec["vv_peaks"] is not None:
+            kin = bp.read_kinematics(entry["kinematics"], repo_root=root)
+            if bp.vv_peaks(csv, kin) != rec["vv_peaks"]:
+                out.append(f"{run}: the recorded vv_peaks differ from the CSV's")
         derived = coefficient_table({run: csv}, records, repo_root=repo_root)
         rows = table[table["run"] == run].reset_index(drop=True)
         if len(rows) != len(derived):
@@ -806,6 +972,7 @@ REPORT_KEYS: tuple[str, ...] = (
     "box",
     "production_box",
     "confirmation_needed",
+    "fallback_mode",
     "defaulted",
     "thresholds",
     "runs",
@@ -840,19 +1007,10 @@ def _per_beat(values: Mapping[tuple[int, str], float]) -> dict:
 def _peaks(beats: list[pd.DataFrame]) -> dict[tuple[int, str], float]:
     out = {}
     for b in bp.BEATS:
-        rows = bp._beat_rows(beats[b - 1], b)
+        rows = bp.beat_rows(beats[b - 1], b)
         for c in bp.COEFFICIENTS:
             out[(b, c)] = float(np.max(np.abs(rows[c].to_numpy(dtype=float))))
     return out
-
-
-def _control(
-    records: Mapping[str, Mapping], run: str, kind: str, name: str
-) -> dict | None:
-    for rec in records.values():
-        if rec["run"] == run and rec["kind"] == kind and name in rec["controls"]:
-            return dict(rec["controls"][name])
-    return None
 
 
 def _box_section(m, a, box, k, peaks) -> dict:
@@ -927,43 +1085,17 @@ def build_report(
     )
     if problems:
         raise RecordsRefused(problems)
-    by_run = _record_by_run(records)
-    coefficients: dict[str, bp.RunCoefficients] = {}
-    fallback_mode = False
-    for run, rec in by_run.items():
-        entry = deck_entry(manifest, rec["deck_sha256"])
-        fallback_mode = fallback_mode or bool(entry.get("fallback"))
-        rows = table[table["run"] == run]
-        if rows.empty:
-            coefficients[run] = bp.RunCoefficients(run, False, "no rows in the table")
-            continue
-        coefficients[run] = bp.beats_from_frame(
-            rows.drop(columns="run").reset_index(drop=True),
-            name=run,
-            f_star=float(manifest["kinematics"][entry["kinematics"]]["f_star"]),
-            stop_time=float(entry["stop_time"]),
-        )
-    peaks = {run: rec["vv_peaks"] for run, rec in by_run.items() if rec["vv_peaks"]}
-    c1 = _control(records, "CUR_WALL_s55", "full", "C1")
-    c2 = _control(records, "CUR_OUT_val", "full", "C2")
-    c4 = next(
-        (
-            dict(r["controls"]["C4"])
-            for r in records.values()
-            if r["kind"] == "c4_probe"
-        ),
-        None,
+    by_run = {
+        bp.canonical_run(run): rec for run, rec in _record_by_run(records).items()
+    }
+    inputs = bp.pilot_inputs(records, table, manifest)
+    m, coefficients, fallback_mode = (
+        inputs.measurements,
+        inputs.coefficients,
+        inputs.fallback_mode,
     )
-    confirms = next(
-        (tuple(r["confirms"]) for r in by_run.values() if r["kind"] == "confirm"), None
-    )
-    m = bp.build_measurements(
-        coefficients,
-        peaks,
-        c1_passed=bool(c1 and c1["passed"] is True),
-        c4_passed=bool(c4 and c4["passed"] is True),
-        confirmation=confirms,
-    )
+    c1, c2, c4 = inputs.controls["C1"], inputs.controls["C2"], inputs.controls["C4"]
+    confirms = m.confirmation
     d = bp.decide(m, fallback_mode=fallback_mode)
     a = d.assessment or bp.assess(m)
     r_peaks = {
@@ -1020,9 +1152,11 @@ def build_report(
         for box in boxes
     }
     dt_flags = [
-        {"run": run, "dt_min_interior": rec["dt_min_interior"]}
-        for run, rec in sorted(by_run.items())
-        if rec["dt_min_interior"] < bp.DT
+        {"run": rec["run"], "dt_min_interior": rec["dt_min_interior"]}
+        for _, rec in sorted(by_run.items())
+        # A null dt (a non-finite step) is flagged too. Exact comparison: the solver's dt is
+        # 5e-4 on every interior step unless CFL shortens it.
+        if rec["dt_min_interior"] is None or rec["dt_min_interior"] < bp.DT
     ]
     adequacy = [
         {"kinematics": f[0], "beat": f[1], "coefficient": f[2]}
@@ -1067,6 +1201,10 @@ def build_report(
                 "S_noise": {q: _finite_or_none(v) for q, v in a.noise_vv.items()},
             },
             "C4": c4,
+            # A missing C4 also sets every K reason to c4_failed; say which it was.
+            "C4_status": "missing"
+            if c4 is None
+            else ("passed" if c4.get("passed") is True else "failed"),
         },
         "reference": reference,
         "eps": {k: _per_beat(a.eps[k]) for k in bp.KINEMATICS},
@@ -1094,7 +1232,7 @@ def build_report(
                 "data": "examples/prelim_sweep and examples/prelim_sweep_fine",
                 "verdict": a.verdicts["CUR_WALL"]["s55"],
                 "intervals": _intervals(m, a, "CUR_WALL_s55", "s55"),
-                "withheld": False,
+                "withheld": inputs.withheld["corpus"],
             },
             "validation": {
                 "box": "CUR_OUT",
@@ -1111,7 +1249,7 @@ def build_report(
                 }
                 if "CUR_OUT_val" in m.shifts
                 else None,
-                "withheld": not bool(c2 and c2["passed"] is True),
+                "withheld": inputs.withheld["validation"],
             },
         },
     }
@@ -1138,7 +1276,9 @@ def report_differences(
         return [
             p
             for key in got
-            for p in report_differences(got[key], want[key], f"{path}/{key}")
+            for p in report_differences(
+                got[key], want[key], f"{path}/{key}", rel=rel, floor=floor
+            )
         ]
     if isinstance(got, list) and isinstance(want, list):
         if len(got) != len(want):
@@ -1146,12 +1286,18 @@ def report_differences(
         return [
             p
             for i, (x, y) in enumerate(zip(got, want, strict=True))
-            for p in report_differences(x, y, f"{path}[{i}]")
+            for p in report_differences(x, y, f"{path}[{i}]", rel=rel, floor=floor)
         ]
     return [] if got == want else [f"{path}: {got!r} != {want!r}"]
 
 
 # --------------------------------------------------------------------------- figure
+
+
+FIGURE_SIZE = (11, 4.5)  # inches
+FIGURE_DPI = 120
+# D below this is drawn at it (the axis is logarithmic and D can be exactly 0).
+LOG_FLOOR = 1e-6
 
 
 def figure_lines(report: Mapping) -> list[dict]:
@@ -1177,12 +1323,12 @@ def render_figure(report: Mapping):
     """The pilot figure: per kinematics, each box's worst D per beat against τ."""
     from matplotlib.figure import Figure
 
-    figure = Figure(figsize=(11, 4.5), layout="constrained")
+    figure = Figure(figsize=FIGURE_SIZE, layout="constrained")
     axes = figure.subplots(1, len(bp.KINEMATICS), sharey=True)
     lines = figure_lines(report)
     for ax, k in zip(axes, bp.KINEMATICS, strict=True):
         for line in (x for x in lines if x["kinematics"] == k):
-            y = [np.nan if v is None else max(v, 1e-6) for v in line["worst_D"]]
+            y = [np.nan if v is None else max(v, LOG_FLOOR) for v in line["worst_D"]]
             ax.plot(line["beats"], y, marker="o", label=line["box"], gid="box")
         ax.axhline(bp.TAU_FORCE, color="k", ls="--", lw=1, gid="tau")
         ax.set_yscale("log")
@@ -1200,11 +1346,16 @@ def render_figure(report: Mapping):
 
 
 def write_figure(
-    report: Mapping, out: Path | str, *, git_commit: str, timestamp: str | None = None
+    report: Mapping,
+    out: Path | str,
+    *,
+    repo_root: Path | str,
+    git_commit: str,
+    timestamp: str | None = None,
 ) -> dict[str, Path]:
     """Write the figure with its ``<stem>_metrics.json`` and ``<stem>_run_metadata.json``."""
     out = Path(out)
-    render_figure(report).savefig(out, dpi=120)
+    render_figure(report).savefig(out, dpi=FIGURE_DPI)
     metrics_path = out.with_name(f"{out.stem}_metrics.json")
     meta_path = out.with_name(f"{out.stem}_run_metadata.json")
     write_json(
@@ -1224,7 +1375,7 @@ def write_figure(
             "report_sha256": _sha256_text(canonical_json(report)),
             "png_sha256": _sha256_file(out),
             "renderer_sha256": {
-                rel: _sha256_file(Path(__file__).resolve().parents[3] / rel)
+                rel: _sha256_file(Path(repo_root) / rel)
                 for rel in (
                     "src/mosquito_cfd/benchmarks/boundary_pilot_report.py",
                     "src/mosquito_cfd/benchmarks/boundary_pilot.py",

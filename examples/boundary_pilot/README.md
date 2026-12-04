@@ -41,7 +41,9 @@ uv run python scripts/boundary_pilot.py decks --check
 Every CFD launch, local, on gh-04 or on the cluster, needs the user's go-ahead.
 
 1. **Launch checkout.** Use a clean checkout of `main` that contains the pilot. Pull the image by
-   digest and check that its IAMReX label equals `docker/build-args.env`.
+   digest and check that its IAMReX label equals `docker/build-args.env`. Use an image built
+   after the pilot merged: older images have no `--solver-args`, so a cluster probe would run the
+   full deck. Use the same image for every pilot run.
 2. **Launch.** Pick a records directory **outside the checkout** (records written inside it
    would make the tree dirty), then run:
    ```
@@ -68,6 +70,9 @@ Every CFD launch, local, on gh-04 or on the cluster, needs the user's go-ahead.
    ```
    Kinds are `full`, `control` (C3), `probe`, `c4_probe` (add `--c4-reference` with the gh-04
    probe CSV) and `confirm` (add `--confirms y,z,x`). Probes add `--override max_step=400`.
+   On gh-04 the run directory's `command.txt` must hold the exact container command: the deck
+   path, then any solver overrides. `report` checks that the overrides after the deck equal the
+   record's. Cluster runs take the command from `run_metadata.json`.
 6. **Table, report, figure** (PR 2): copy the records into `examples/boundary_pilot/records/`,
    then run `table`, `report` (with `--raw-dir` while the raw CSVs are at hand) and `figure`.
    `report` refuses a record whose pins differ from the current code unless `deviations.json`

@@ -200,7 +200,8 @@ qualifies), (b) on every axis has the decided choice or one later in that axis's
   `run_stop_time = 4.0`, `reference_stop_time = 1.0`, same tolerance. A failure withholds the
   T2a/T4/T3c statement only.
 - **C3.** CUR_WALL with `amr.max_grid_size = 16` against the CUR_WALL run, per kinematics, gives
-  D_noise and S_noise.
+  D_noise and S_noise: the D formula and the shift with CUR_WALL as the reference, so they are
+  normalised by the CUR_WALL run's peaks.
 - **C4 (hardware).** A 400-step probe of CUR_WALL × s55 on a cluster A40 against the gh-04 probe.
   It passes when every coefficient's D (over the probe rows with phase ≥ `PHASE_START`, normalised
   by the gh-04 peak within the probe) is at most `0.01 · τ_c`. It is judged right after the probes,

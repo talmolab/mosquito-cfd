@@ -14,7 +14,7 @@
     "run",
     "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
     "amr3d",
-    "decks/inputs.3d.R2_val"
+    "/workspace/decks/inputs.3d.R2_val"
   ],
   "gpu_model": "NVIDIA RTX A5000",
   "host": "gh-04",

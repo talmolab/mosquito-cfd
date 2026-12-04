@@ -229,6 +229,31 @@ def test_solver_args_are_passed_and_recorded(tmp_path):
     assert meta["command"] == PRE_CHANGE_ARGV + tokens
 
 
+def test_solver_args_default_from_the_environment(tmp_path, monkeypatch):
+    """The Argo template passes solver-args through MOSQUITO_CFD_SOLVER_ARGS (an image built
+    before --solver-args ignores the variable); an explicit flag wins."""
+    monkeypatch.setenv(roc_mod.SOLVER_ARGS_ENV, "max_step=400")
+    fake = FakeRunner(rows=5)
+    assert main(_main_argv(tmp_path / "a"), mpi_runner=fake) == 0
+    assert fake.calls[0][0] == PRE_CHANGE_ARGV + ["max_step=400"]
+    fake = FakeRunner(rows=5)
+    assert (
+        main(_main_argv(tmp_path / "b", solver_args="max_step=7"), mpi_runner=fake) == 0
+    )
+    assert fake.calls[0][0] == PRE_CHANGE_ARGV + ["max_step=7"]
+    monkeypatch.setenv(roc_mod.SOLVER_ARGS_ENV, "")
+    fake = FakeRunner(rows=5)
+    assert main(_main_argv(tmp_path / "c"), mpi_runner=fake) == 0
+    assert fake.calls[0][0] == PRE_CHANGE_ARGV
+
+
+def test_unbalanced_solver_args_fail_before_any_run(tmp_path):
+    fake = FakeRunner(rows=5)
+    with pytest.raises(SystemExit) as exited:
+        main(_main_argv(tmp_path, solver_args="it's"), mpi_runner=fake)
+    assert exited.value.code == 2 and fake.calls == []
+
+
 def test_solver_args_are_split_like_a_shell():
     kw_tokens = roc_mod.solver_arg_tokens("a=1  'b=two words' c=3")
     assert kw_tokens == ["a=1", "b=two words", "c=3"]

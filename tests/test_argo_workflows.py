@@ -136,18 +136,26 @@ def test_single_config_template_passes_solver_args():
     """Scenario: The template passes the parameter (decide-boundary-model, force-surrogate).
 
     ``solver-args`` is a ``run-config`` input with an empty default, so a caller that omits it
-    (every corpus workflow) runs exactly as before, and it reaches ``run_one_config``.
+    (every corpus workflow) runs exactly as before. It reaches ``run_one_config`` through the
+    ``MOSQUITO_CFD_SOLVER_ARGS`` environment variable, not the argv: an image built before
+    ``--solver-args`` existed would reject an unknown flag, but ignores the variable.
     """
     text = _read(TEMPLATE)
     inputs_block = text.split("- name: run-config", 1)[1].split("metadata:", 1)[0]
     assert re.search(r'-\s*name:\s*solver-args\s*\n\s*value:\s*""', inputs_block), (
         "solver-args needs an empty inputs.parameters default"
     )
+    top = text.split("templates:", 1)[0]
+    assert re.search(r'-\s*name:\s*solver-args\b[^\n]*\n\s*value:\s*""', top), (
+        "solver-args belongs in spec.arguments like the other optional inputs"
+    )
     args_block = text.split("args:", 1)[1].split("volumeMounts:", 1)[0]
+    assert "--solver-args" not in args_block, "old images reject an unknown flag"
+    env_block = text.split("env:", 1)[1]
     assert re.search(
-        r'-\s*"--solver-args"\s*\n\s*-\s*"\{\{inputs\.parameters\.solver-args\}\}"',
-        args_block,
-    ), "solver-args must be passed to run_one_config as --solver-args"
+        r'-\s*name:\s*MOSQUITO_CFD_SOLVER_ARGS\s*\n\s*value:\s*"\{\{inputs\.parameters\.solver-args\}\}"',
+        env_block,
+    ), "solver-args must reach run_one_config through MOSQUITO_CFD_SOLVER_ARGS"
 
 
 # ---------------------------------------------------------------------------

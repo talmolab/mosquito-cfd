@@ -247,11 +247,69 @@ the same reason, C1, C2 and C4 are computed at record time and stored under `con
 
 #### Open item found in reconciliation
 
-- **Confirmation decks are not generated.** `check_records` refuses a record whose deck is not
-  in the manifest. A confirmation run would use a production-box deck that neither `decks` nor
-  the manifest provides yet. It is needed only if a confirmation is approved (task 7.4). Add a
-  `decks --confirm y,z,x` path, with a `deviations.json` entry, like the fallback decks, before
-  any confirmation run.
+- **Confirmation decks are not generated.** `check_records` refuses a confirm record unless its
+  deck is a manifest entry whose `confirms` equals the record's choices, and its run is
+  `CONFIRM_<k>`. No such entry exists yet. It is needed only if a confirmation is approved (task
+  7.4). Add a `decks --confirm y,z,x` path, with a `deviations.json` entry, like the fallback
+  decks, before any confirmation run.
+
+#### Why the template passes solver-args through an environment variable, not the argv
+
+The spec said the template passes `solver-args` to `run_one_config`. Passing it as a
+`--solver-args` flag would break every workflow that pins an image built before the flag
+existed: that image's argparse rejects an unknown argument, so the pod exits with code 2. Those
+workflows include corpus re-runs on the shared template. The template therefore sets
+`MOSQUITO_CFD_SOLVER_ARGS`, which `run_one_config` reads as the default of `--solver-args`. An
+older image ignores the variable. The force-surrogate delta now states this.
+
+Cluster probes still need an image that contains `--solver-args` (an older image would run the
+full deck). Task 7.1 builds and pins the post-merge image, and every pilot run uses it.
+
+#### Pre-PR review (2026-12-04): fixes
+
+The review found three blocking items and nine important ones; all are fixed in this PR.
+- `wing.vertex` was `text=auto`, so the manifest pinned a Windows CRLF sha256 that a Linux
+  checkout cannot reproduce. Now `*.vertex text eol=lf`, and a test checks that every hashed input
+  is LF.
+- **Fallback runs (`<box>_FB_<k>`) were never read by the decision.** The gated
+  `pilot_inputs` now maps each one to its box and refuses a mixed set. The R3 fallback deck now
+  keeps the A40 arena. An end-to-end test runs fallback records through the report.
+- **The decision's inputs are now assembled in the gated module.** C1, C4, fallback mode, the
+  confirmation and the withheld statements were worked out in the ungated module; they now come
+  from `pilot_inputs` in the gated one.
+- **New refusals in `check_records`:**
+  - an empty record set;
+  - a record name that is not `<run>` or `<kind>_<run>`;
+  - a kind the deck does not allow;
+  - overrides that differ from the command's tokens after the deck;
+  - duplicate runs;
+  - a C4 reference CSV that is not the gh-04 probe's;
+  - a mixed fallback set;
+  - disagreeing confirm records.
+- **Statements about existing data** are withheld when their control did not pass or their run
+  is inadmissible. Before, they were withheld only when C2 failed.
+- **Diverged and aborted runs can now be recorded.** Their non-finite values and missing wall
+  time are written as null, and a null `dt` is flagged.
+- **Smaller fixes:** the `table`/`report` CLI now reads the records folder; `report_differences`
+  keeps its tolerance in nested values; and the report has `C4_status` (missing or failed).
+
+#### Run-time notes from the review (tasks 7.1–7.3)
+
+- **R3 plotfiles.** R3 writes about 1.5 GB per plotfile, and 9 plotfiles per run, so about
+  27 GB for both kinematics. An Argo retry adds another set. Check NFS free space and quota
+  before launch, and clean `plt*` between attempts.
+- **R3 retries.** The single-config template retries up to 5 times within 20 h. A retry after
+  about 8 h (s55) or 6.5 h (val) cannot finish in time. Submit R3 with a lower retry limit, or
+  non-preemptible, and record that choice at the go-ahead.
+- **gh-04 runs one job at a time.** Two 12 GiB arenas fill the 24 GB card.
+- **The R3 probe is a go/no-go.** With `max_grid_size = 32`, R3 has 720 boxes, so its seconds
+  per step may be worse than the linear estimate. Check the probe's measured s/step against the
+  20 h limit before the full run.
+- **`vv_peaks` share the pose lag of #166.** It cancels in S, because every box has it, but
+  the absolute peaks are not comparable with T2a's.
+- **An un-run confirmation is provisional.** `decide` returns `fallback_to_confirmed` with
+  `confirmation_needed` before the user is asked. PR 2 writes `DECISION.md` only after the
+  user has answered.
 
 #### Added for PR 2 (user, 2026-12-04)
 

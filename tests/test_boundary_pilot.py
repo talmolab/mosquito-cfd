@@ -1697,3 +1697,71 @@ def test_c4_passes_a_pair_the_bit_level_check_fails(tmp_path):
     result = bp.c4(a40, gh04)
     assert result.passed
     assert max(result.distances.values()) < 0.0002 / 4  # well under the limit
+    # ... so K is measured when R3's trend is usable.
+    k, reason = bp.inflation_factor(0.004, 0.002, 0.0005, 0.02, c4_passed=result.passed)
+    assert (k, reason) == (2.0, "measured")
+
+
+# ------------------------------------------------------------------ Review follow-ups
+
+
+def _spec_box_table() -> dict[str, tuple]:
+    """The spec's box table, parsed (``| R | −4 −4 −6 | 12 8 10 | ...``)."""
+    block = sc.effective_block(CAPABILITY, "Boundary pilot box set")
+    rows = {}
+    for line in block.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) != 7 or cells[0] in ("box", "---") or cells[0].startswith("-"):
+            continue
+        numbers = [
+            tuple(int(v.replace("−", "-")) for v in cell.split()) for cell in cells[1:]
+        ]
+        rows[cells[0]] = tuple(numbers)
+    return rows
+
+
+def test_the_boxes_are_the_spec_table():
+    """Every box, R2 included, equals its row of the spec's box table."""
+    table = _spec_box_table()
+    assert list(table) == list(bp.BOXES)
+    for name, box in bp.BOXES.items():
+        assert (
+            box.prob_lo,
+            box.prob_hi,
+            box.is_periodic,
+            box.lo_bc,
+            box.hi_bc,
+            box.n_cell,
+        ) == table[name], name
+
+
+def test_fallback_runs_keep_their_host_and_arena():
+    assert bp.host_class("R3_FB") == "a40"
+    assert bp.host_class("R_FB") == "a5000"
+    files = bp.build_pilot_files(REPO, fallback=True)
+    deck = dict(bp._deck_items(files["decks/inputs.3d.R3_FB_s55"].decode()))
+    assert deck["amrex.the_arena_init_size"] == "34359738368"
+
+
+def test_canonical_runs():
+    assert bp.canonical_run("R_FB_s55") == "R_s55"
+    assert bp.canonical_run("Y_HALF_FB_val") == "Y_HALF_val"
+    assert bp.canonical_run("CUR_WALL_s55") == "CUR_WALL_s55"
+    assert bp.canonical_run("CONFIRM_val") == "CONFIRM_val"
+
+
+def test_a_non_finite_peak_gives_inf():
+    r2 = _beats(lambda b, c, p: 2 * np.sin(2 * np.pi * p))
+    r3 = _beats(lambda b, c, p: 2 * np.sin(2 * np.pi * p) + 0.01)
+    for bad in (np.inf, np.nan):
+        peak = _beats(lambda b, c, p, bad=bad: np.full_like(p, bad))
+        assert bp.distance(r3, r2, 2, "CF_z", peak_beats=peak) == math.inf
+
+
+def test_error_budget_van_veen_half():
+    """Scenario: Error budget -- S_R2(chord) 0.001, no usable trend, S_noise 0.0005."""
+    k, reason = bp.inflation_factor(0.001, 0.0, 0.0005, bp.TAU_VV_CHORD)
+    assert (k, reason) == (3.0, "non_finite")
+    assert bp.error_budget(0.001, 0.0, 0.0005, k, reason) == pytest.approx(
+        0.0035, abs=1e-12
+    )

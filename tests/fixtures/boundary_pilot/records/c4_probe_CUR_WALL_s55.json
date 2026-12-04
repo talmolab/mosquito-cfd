@@ -16,7 +16,8 @@
     "run",
     "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
     "amr3d",
-    "decks/inputs.3d.CUR_WALL_s55"
+    "/workspace/decks/inputs.3d.CUR_WALL_s55",
+    "max_step=400"
   ],
   "gpu_model": "NVIDIA A40",
   "host": "cluster",
@@ -26,7 +27,7 @@
   "dt_min": 0.0005,
   "dt_min_interior": 0.0005,
   "u_abs_max": 12.5,
-  "force_csv_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "force_csv_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
   "run_log_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
   "start_commit": "1111111111111111111111111111111111111111",
   "recorded_at": "2026-12-10T00:00:00+00:00",
@@ -127,7 +128,8 @@
         "passed": true,
         "n_compared": 400,
         "failures": []
-      }
+      },
+      "reference_csv_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
   },
   "vv_peaks": null

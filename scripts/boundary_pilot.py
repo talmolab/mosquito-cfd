@@ -60,16 +60,25 @@ def _pilot_dir(args: argparse.Namespace) -> Path:
 
 
 def _load_records(folder: Path) -> dict[str, dict]:
+    """The records under ``folder``, skipping ``launch*.json``.
+
+    That is its ``records/`` subfolder (a launch records directory, as ``record`` writes it),
+    or the folder itself (``examples/boundary_pilot/records``).
+    """
+    folder = Path(folder)
+    if (folder / "records").is_dir():
+        folder = folder / "records"
     return {
         p.stem: json.loads(p.read_text(encoding="utf-8"))
         for p in sorted(folder.glob("*.json"))
+        if not p.name.startswith("launch")
     }
 
 
 def cmd_decks(args: argparse.Namespace) -> int:
     """Generate the pilot files, or with ``--check`` compare them with the committed ones."""
     root = Path(args.repo_root)
-    pilot_dir = root / bp.PILOT_DIR
+    pilot_dir = Path(args.pilot_dir) if args.pilot_dir else root / bp.PILOT_DIR
     fallback = args.fallback or _committed_fallback(pilot_dir)
     files = bp.build_pilot_files(root, fallback=fallback)
     if args.check:
@@ -139,7 +148,7 @@ def cmd_record(args: argparse.Namespace) -> int:
 
 def cmd_table(args: argparse.Namespace) -> int:
     """Build the coefficient table from the raw CSVs."""
-    records = _load_records(Path(args.records_dir))
+    records = _load_records(Path(args.records_dir or _pilot_dir(args) / "records"))
     raw = Path(args.raw_dir)
     csvs = {run: raw / run / "IB_Particle_1.csv" for run in rep.table_runs(records)}
     missing = [str(p) for p in csvs.values() if not p.is_file()]
@@ -191,8 +200,17 @@ def cmd_figure(args: argparse.Namespace) -> int:
     head = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=args.repo_root, capture_output=True, text=True
     )
+    if head.returncode != 0 or not head.stdout.strip():
+        print(
+            "refused: git rev-parse HEAD failed; the sidecar needs the commit",
+            file=sys.stderr,
+        )
+        return 1
     paths = rep.write_figure(
-        report, pilot_dir / "boundary_pilot_figure.png", git_commit=head.stdout.strip()
+        report,
+        pilot_dir / "boundary_pilot_figure.png",
+        repo_root=args.repo_root,
+        git_commit=head.stdout.strip(),
     )
     print("wrote " + ", ".join(str(p) for p in paths.values()))
     return 0
@@ -213,6 +231,7 @@ def build_parser() -> argparse.ArgumentParser:
     decks.add_argument(
         "--fallback", action="store_true", help="also generate fallback decks"
     )
+    decks.add_argument("--pilot-dir", default=None, help=argparse.SUPPRESS)
     decks.set_defaults(func=cmd_decks)
 
     launch = sub.add_parser("launch", help="check the checkout and write launch.json")
@@ -243,7 +262,7 @@ def build_parser() -> argparse.ArgumentParser:
     record.set_defaults(func=cmd_record)
 
     table = sub.add_parser("table", help="build pilot_coefficients.parquet")
-    table.add_argument("--records-dir", required=True)
+    table.add_argument("--records-dir", default=None)
     table.add_argument("--raw-dir", required=True)
     table.add_argument("--out", default=None)
     table.set_defaults(func=cmd_table)

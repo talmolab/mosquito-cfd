@@ -146,7 +146,16 @@ def test_parse_run_log(tmp_path):
     assert parsed["u_abs_max"] == 12.75
 
 
-def _run_dir(tmp_path, *, f_star=1.15, n_rows=None, metadata=None, command=True):
+def _run_dir(
+    tmp_path,
+    *,
+    f_star=1.15,
+    n_rows=None,
+    metadata=None,
+    command=True,
+    deck="Y_PER_s55",
+    tail="",
+):
     run_dir = tmp_path / "run"
     run_dir.mkdir(parents=True)
     n = math.ceil(round(4 / f_star / bp.DT, 9)) if n_rows is None else n_rows
@@ -171,7 +180,8 @@ def _run_dir(tmp_path, *, f_star=1.15, n_rows=None, metadata=None, command=True)
     (run_dir / "run.log").write_text(RUN_LOG, encoding="utf-8")
     if command:
         (run_dir / "command.txt").write_text(
-            "docker run image amr3d deck\n", encoding="utf-8"
+            f"docker run image amr3d /workspace/decks/inputs.3d.{deck} {tail}\n",
+            encoding="utf-8",
         )
     if metadata is not None:
         (run_dir / "run_metadata.json").write_text(
@@ -224,7 +234,10 @@ def test_record_field_completeness(tmp_path):
         record["deck_sha256"]
         == hashlib.sha256((DECKS / "inputs.3d.Y_PER_s55").read_bytes()).hexdigest()
     )
-    assert record["command"] == "docker run image amr3d deck"
+    assert (
+        record["command"]
+        == "docker run image amr3d /workspace/decks/inputs.3d.Y_PER_s55"
+    )
     assert record["iamrex_label"] == rep.build_args_iamrex(REPO)
     for field in ("wall_time_s", "steps"):
         bad = dict(record)
@@ -266,14 +279,14 @@ def test_record_refuses_a_deck_that_is_not_committed(tmp_path):
         )
 
 
-def _cluster_metadata(tokens=()):
+def _cluster_metadata(tokens=(), deck="R3_s55"):
     command = [
         "mpirun",
         "--allow-run-as-root",
         "-np",
         "1",
         "amr3d",
-        "/workspace/decks/x",
+        f"/workspace/decks/inputs.3d.{deck}",
     ]
     return {
         "command": command + list(tokens),
@@ -348,8 +361,16 @@ def test_cluster_solver_overrides_are_in_the_command(tmp_path):
 
 def test_a_c4_probe_and_a_probe_on_the_a40(tmp_path):
     """Scenario: A cluster-run record -- the c4_probe kind."""
-    run_dir = _run_dir(tmp_path, n_rows=400)
-    gh04 = _run_dir(tmp_path / "gh04", n_rows=400)
+    probe_cmd = {"deck": "CUR_WALL_s55", "tail": "max_step=400"}
+    run_dir = _run_dir(tmp_path, n_rows=400, **probe_cmd)
+    gh04 = _run_dir(tmp_path / "gh04", n_rows=400, **probe_cmd)
+    gh04_record = _build(
+        tmp_path / "g",
+        run="CUR_WALL_s55",
+        kind="probe",
+        overrides=["max_step=400"],
+        run_dir=gh04,
+    )
     c4 = _build(
         tmp_path,
         run="CUR_WALL_s55",
@@ -362,14 +383,13 @@ def test_a_c4_probe_and_a_probe_on_the_a40(tmp_path):
     assert c4["controls"]["C4"]["passed"] is True
     assert c4["controls"]["C4"]["bit_level"]["passed"] is True
     ok = lambda a, b: True  # noqa: E731
-    assert rep.check_records({"c4": c4}, repo_root=REPO, is_ancestor=ok) == []
-    probe = dict(c4, kind="probe")
-    del probe["controls"]
-    probe["controls"] = {}
-    assert any(
-        "gpu" in p
-        for p in rep.check_records({"p": probe}, repo_root=REPO, is_ancestor=ok)
+    both = {"probe_CUR_WALL_s55": gh04_record, "c4_probe_CUR_WALL_s55": c4}
+    assert rep.check_records(both, repo_root=REPO, is_ancestor=ok) == []
+    probe = dict(c4, kind="probe", controls={})
+    problems = rep.check_records(
+        {"probe_CUR_WALL_s55": probe}, repo_root=REPO, is_ancestor=ok
     )
+    assert any("gpu" in p for p in problems)
 
 
 def test_a_probe_record(tmp_path):
@@ -741,7 +761,7 @@ def test_the_launch_cli_refuses_records_inside_the_repository(tmp_path, capsys):
 def test_figure_sidecars(tmp_path, report):
     """Scenario: Figure sidecars."""
     out = tmp_path / "boundary_pilot_figure.png"
-    paths = rep.write_figure(report, out, git_commit="abc")
+    paths = rep.write_figure(report, out, repo_root=REPO, git_commit="abc")
     assert out.exists()
     metrics = json.loads(paths["metrics"].read_text(encoding="utf-8"))
     meta = json.loads(paths["run_metadata"].read_text(encoding="utf-8"))
@@ -758,3 +778,321 @@ def test_figure_sidecars(tmp_path, report):
         line for ax in figure.axes for line in ax.get_lines() if line.get_gid() == "box"
     ]
     assert len(lines) == n_boxes * len(bp.KINEMATICS)
+
+
+# ------------------------------------------------------------------ Review follow-ups
+
+OK = {"is_ancestor": lambda a, b: True, "python_minor": "3.11"}
+
+
+def test_the_fallback_path_decides_end_to_end():
+    """Records on the fallback (R′) decks, under their _FB run ids, reach DECIDED."""
+    manifest, recs, tab = fx.fallback_case()
+    assert "R_FB_s55" in recs and "R_s55" not in recs and "C3_s55" in recs
+    assert rep.check_records(recs, repo_root=REPO, manifest=manifest, **OK) == []
+    report = rep.build_report(tab, recs, repo_root=REPO, manifest=manifest, **OK)
+    assert report["outcome"] == "DECIDED" and report["fallback_mode"] is True
+    assert report["choices"] == {"y": "half_model", "z": "wall_current", "x": "current"}
+    assert (report["tag"], report["box"]) == ("fallback_to_confirmed", "Z_WALL")
+    production = bp.fallback_box(bp.production_box(report["choices"]))
+    assert report["production_box"]["lo_bc"] == list(production.lo_bc)
+    assert report["reference"]["s55"]["CF_z"]["reason"] == "measured"
+
+
+def test_mixed_fallback_records_are_refused():
+    manifest, recs, tab = fx.fallback_case()
+    plain = fx.records()
+    del recs["Y_PER_FB_s55"]
+    recs["Y_PER_s55"] = plain["Y_PER_s55"]
+    problems = rep.check_records(recs, repo_root=REPO, manifest=manifest, **OK)
+    assert any("fallback" in p for p in problems)
+    with pytest.raises(ValueError, match="fallback"):
+        bp.pilot_inputs(recs, tab, manifest)
+
+
+def test_pilot_inputs_derive_the_decision_inputs(fixture_table, fixture_records):
+    inputs = bp.pilot_inputs(fixture_records, fixture_table, bp.load_manifest(REPO))
+    m = inputs.measurements
+    assert (m.c1_passed, m.c4_passed, m.confirmation) == (True, True, None)
+    assert inputs.fallback_mode is False
+    assert inputs.withheld == {"corpus": False, "validation": False}
+    assert inputs.controls["C4"]["passed"] is True
+
+
+@pytest.mark.parametrize("change", ["fail", "delete"])
+def test_c4_wiring_through_the_report(fixture_table, fixture_records, change):
+    """Scenario: C4 gates the use of R3 -- read from the c4_probe record."""
+    recs = copy.deepcopy(fixture_records)
+    if change == "fail":
+        recs["c4_probe_CUR_WALL_s55"]["controls"]["C4"]["passed"] = False
+    else:
+        del recs["c4_probe_CUR_WALL_s55"]
+    report = rep.build_report(fixture_table, recs, repo_root=REPO, **OK)
+    assert report["outcome"] == "DECIDED"
+    reasons = {
+        report["reference"][k][c]["reason"]
+        for k in bp.KINEMATICS
+        for c in bp.COEFFICIENTS
+    }
+    assert reasons == {"c4_failed"}
+    assert (
+        report["controls"]["C4_status"]
+        == {"fail": "failed", "delete": "missing"}[change]
+    )
+
+
+def test_statements_are_withheld_without_a_measurement(fixture_table, fixture_records):
+    recs = copy.deepcopy(fixture_records)
+    recs["CUR_WALL_s55"]["controls"]["C1"]["passed"] = False
+    report = rep.build_report(fixture_table, recs, repo_root=REPO, **OK)
+    assert report["statements"]["corpus"]["withheld"] is True
+    table = fixture_table[fixture_table["run"] != "CUR_OUT_val"]
+    report = rep.build_report(table, fixture_records, repo_root=REPO, **OK)
+    assert report["statements"]["validation"]["withheld"] is True
+    assert report["statements"]["corpus"]["withheld"] is False
+    table = fixture_table[
+        fixture_table["run"] != "CUR_WALL_s55"
+    ]  # C1 passed, run missing
+    report = rep.build_report(table, fixture_records, repo_root=REPO, **OK)
+    assert report["statements"]["corpus"]["withheld"] is True
+
+
+def test_pilot_inputs_refuse_two_records_for_one_run(fixture_table, fixture_records):
+    recs = dict(fixture_records)
+    recs["R_s55_copy"] = dict(recs["R_s55"])
+    with pytest.raises(ValueError, match="two records"):
+        bp.pilot_inputs(recs, fixture_table, bp.load_manifest(REPO))
+
+
+def test_a_non_finite_number_is_a_field_problem():
+    record = fx.records()["R_s55"]
+    for field in ("dt_min", "u_abs_max", "wall_time_s"):
+        bad = dict(record, **{field: float("nan")})
+        assert any(field in p and "finite" in p for p in rep.record_field_problems(bad))
+        assert rep.record_field_problems(dict(record, **{field: None})) == []
+
+
+def test_the_fixture_van_veen_numbers_by_hand(report):
+    """Independent of the committed report: values worked out from fixture_runs.json."""
+    assert report["boxes"]["Y_HALF"]["val"]["S"]["normal"] == pytest.approx(
+        0.02, abs=1e-12
+    )
+    s_noise_n = (2.0202 - 2.02) / 2.02
+    s_noise_c = (0.8101 - 0.81) / 0.81
+    assert report["eps_vv"]["normal"] == pytest.approx(3 * 0.005 + s_noise_n, abs=1e-12)
+    s_r2_c = (0.804 - 0.8) / 0.8
+    assert report["eps_vv"]["chord"] == pytest.approx(3 * s_r2_c + s_noise_c, abs=1e-12)
+    for q in bp.VV_TERMS:
+        assert report["reference"]["vv"][q]["reason"] == "below_noise"
+    lo, hi = report["statements"]["corpus"]["intervals"]["2"]["CF_z"]
+    eps = report["eps"]["s55"]["2"]["CF_z"]
+    assert (lo + hi) / 2 == pytest.approx(0.01, abs=1e-6)
+    assert (hi - lo) / 2 == pytest.approx(eps, abs=1e-12)
+    # K = 2 (measured), d1 = 0.003, D_noise = 0.0001 over CUR_WALL's peak (1.01 amplitudes).
+    assert eps == pytest.approx(2 * 0.003 + 0.0001 / 1.01, abs=1e-6)
+
+
+def _changed(name, **fields):
+    recs = fx.records()
+    recs[name] = {**recs[name], **fields}
+    return [p for p in rep.check_records(recs, repo_root=REPO, **OK) if name in p]
+
+
+def test_overrides_must_match_the_command():
+    cmd = fx.command("decks/inputs.3d.R_s55", "full")
+    assert any("command" in p for p in _changed("R_s55", command=[*cmd, "ns.cfl=0.9"]))
+    probe_cmd = fx.command("decks/inputs.3d.CUR_WALL_s55", "full")
+    assert any(
+        "command" in p for p in _changed("probe_CUR_WALL_s55", command=probe_cmd)
+    )
+    wrong_deck = fx.command("decks/inputs.3d.R_val", "full")
+    assert any("deck" in p for p in _changed("R_s55", command=wrong_deck))
+    text = "docker run image amr3d /workspace/decks/inputs.3d.R_s55"
+    assert _changed("R_s55", command=text) == []
+
+
+def test_kinds_names_and_duplicates_are_checked():
+    assert any("kind" in p for p in _changed("R_s55", kind="control"))
+    recs = fx.records()
+    recs["R_s55_again"] = dict(recs["R_s55"])
+    problems = rep.check_records(recs, repo_root=REPO, **OK)
+    assert any("R_s55_again" in p and "name" in p for p in problems)
+    assert any("duplicate" in p for p in problems)
+    assert rep.check_records({}, repo_root=REPO, **OK) == ["no records"]
+    c4_on_r = fx.record(
+        "R_s55", "c4_probe", controls=fx.records()["c4_probe_CUR_WALL_s55"]["controls"]
+    )
+    recs = fx.records()
+    recs["c4_probe_R_s55"] = c4_on_r
+    assert any("c4_probe" in p for p in rep.check_records(recs, repo_root=REPO, **OK))
+
+
+def test_the_c4_reference_is_the_gh04_probe():
+    recs = fx.records()
+    c4 = copy.deepcopy(recs["c4_probe_CUR_WALL_s55"])
+    c4["controls"]["C4"]["reference_csv_sha256"] = c4["force_csv_sha256"]  # itself
+    recs["c4_probe_CUR_WALL_s55"] = c4
+    assert any("C4" in p for p in rep.check_records(recs, repo_root=REPO, **OK))
+    del recs["probe_CUR_WALL_s55"]
+    problems = rep.check_records(recs, repo_root=REPO, **OK)
+    assert any("no gh-04 probe record" in p for p in problems)
+
+
+def test_confirm_records_need_a_confirmation_deck():
+    recs = fx.records()
+    confirm = fx.record(
+        "CONFIRM_s55", "confirm", confirms=["half_model", "wall_current", "current"]
+    )
+    recs["CONFIRM_s55"] = confirm
+    problems = rep.check_records(recs, repo_root=REPO, **OK)
+    assert any("CONFIRM_s55" in p and "confirmation deck" in p for p in problems)
+
+
+def test_pilot_inputs_refuse_ambiguous_records(fixture_table, fixture_records):
+    manifest = bp.load_manifest(REPO)
+    recs = copy.deepcopy(fixture_records)
+    recs["c4_probe_again"] = dict(recs["c4_probe_CUR_WALL_s55"])
+    with pytest.raises(ValueError, match="c4_probe"):
+        bp.pilot_inputs(recs, fixture_table, manifest)
+    recs = copy.deepcopy(fixture_records)
+    recs["CONFIRM_s55"] = dict(
+        recs["R_s55"],
+        run="CONFIRM_s55",
+        kind="confirm",
+        confirms=["periodic", "outflow_far", "far"],
+    )
+    recs["CONFIRM_val"] = dict(
+        recs["R_val"],
+        run="CONFIRM_val",
+        kind="confirm",
+        confirms=["isolated", "outflow_far", "far"],
+    )
+    with pytest.raises(ValueError, match="confirm"):
+        bp.pilot_inputs(recs, fixture_table, manifest)
+
+
+def test_a_diverged_run_can_be_recorded(tmp_path):
+    run_dir = _run_dir(tmp_path)
+    (run_dir / "run.log").write_text(
+        "STEP = 1 TIME = 0.0005 DT = 0.0005\n"
+        "max(abs(u/v/w))  = 5.0  1.0  1.0\n"
+        "STEP = 2 TIME = 0.001 DT = nan\n"
+        "max(abs(u/v/w))  = nan  1.0  1.0\n",
+        encoding="utf-8",
+    )
+    parsed = rep.parse_run_log(run_dir / "run.log")
+    assert parsed["wall_time_s"] is None
+    assert math.isnan(parsed["u_abs_max"])
+    record = _build(tmp_path, run_dir=run_dir)
+    assert record["wall_time_s"] is None and record["seconds_per_step"] is None
+    assert record["u_abs_max"] is None
+    assert rep.record_field_problems(record) == []
+    rep.write_json(tmp_path / "r.json", record)  # valid JSON: no NaN
+
+
+def test_parse_run_log_propagates_a_late_nan(tmp_path):
+    path = tmp_path / "run.log"
+    path.write_text(
+        "STEP = 1 TIME = 0.0005 DT = 0.0005\nmax(abs(u/v/w))  = 5.0  1.0  1.0\n"
+        "STEP = 2 TIME = 0.001 DT = 0.0005\nmax(abs(u/v/w))  = nan  1.0  1.0\n"
+        "Run time = 1.0\n",
+        encoding="utf-8",
+    )
+    assert math.isnan(rep.parse_run_log(path)["u_abs_max"])
+    path.write_text(
+        "STEP = 1 TIME = 0.0005 DT = 0.0005\nSTEP = 2 TIME = 0.001 DT = 0.0005\n"
+        "Run time = 1.0\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="u/v/w"):
+        rep.parse_run_log(path)
+
+
+def test_a_none_dt_is_flagged(fixture_table, fixture_records):
+    recs = copy.deepcopy(fixture_records)
+    recs["Z_WALL_s55"]["dt_min_interior"] = None
+    report = rep.build_report(fixture_table, recs, repo_root=REPO, **OK)
+    assert {"run": "Z_WALL_s55", "dt_min_interior": None} in report["flags"]["dt"]
+
+
+def test_report_differences_keeps_its_tolerance_when_nested():
+    a, b = {"x": {"y": [1.0]}}, {"x": {"y": [1.001]}}
+    assert rep.report_differences(a, b)
+    assert rep.report_differences(a, b, rel=1e-2) == []
+
+
+def test_the_report_keys(report):
+    assert set(report) == set(rep.REPORT_KEYS)
+
+
+def test_check_raw_names_a_run_with_no_record(tmp_path, fixture_records):
+    table = pd.DataFrame({c: [0.0] for c in rep.TABLE_COLUMNS}).assign(run="GHOST_s55")
+    (tmp_path / "GHOST_s55").mkdir()
+    (tmp_path / "GHOST_s55" / "IB_Particle_1.csv").write_text("x\n", encoding="utf-8")
+    problems = rep.check_raw(table, fixture_records, tmp_path, repo_root=REPO)
+    assert problems == ["GHOST_s55: no record for this table run"]
+
+
+def test_the_cli_loads_records_from_the_records_folder(tmp_path):
+    cli = _cli()
+    (tmp_path / "records").mkdir()
+    (tmp_path / "launch.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "records" / "R_s55.json").write_text(
+        '{"run": "R_s55"}', encoding="utf-8"
+    )
+    assert cli._load_records(tmp_path) == {"R_s55": {"run": "R_s55"}}
+    assert cli._load_records(tmp_path / "records") == {"R_s55": {"run": "R_s55"}}
+    (tmp_path / "records" / "launch.json").write_text("{}", encoding="utf-8")
+    assert cli._load_records(tmp_path / "records") == {"R_s55": {"run": "R_s55"}}
+
+
+def test_decks_check_exits_non_zero_on_drift(tmp_path, capsys):
+    """Scenario: Regeneration is byte-identical and LF -- the --check exit code."""
+    import shutil
+
+    copy_dir = tmp_path / "boundary_pilot"
+    shutil.copytree(REPO / "examples" / "boundary_pilot", copy_dir)
+    cli = _cli()
+    assert cli.main(["decks", "--check", "--pilot-dir", str(copy_dir)]) == 0
+    deck = copy_dir / "decks" / "inputs.3d.R_s55"
+    deck.write_bytes(deck.read_bytes().replace(b"max_step = 7653", b"max_step = 7654"))
+    assert cli.main(["decks", "--check", "--pilot-dir", str(copy_dir)]) == 1
+    assert "inputs.3d.R_s55" in capsys.readouterr().err
+
+
+def test_launch_keeps_the_previous_launch_state(tmp_path):
+    records = tmp_path / "records"
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    rep.launch(checkout, records, runner=FakeGit(head="4" * 40))
+    rep.launch(checkout, records, runner=FakeGit(head="5" * 40))
+    assert json.loads((records / "launch.json").read_text())["start_commit"] == "5" * 40
+    kept = [
+        json.loads(p.read_text())["start_commit"] for p in records.glob("launch_*.json")
+    ]
+    assert kept == ["4" * 40]
+
+
+def test_the_first_record_is_the_common_ancestor_not_the_first_built():
+    recs = fx.records()
+    early = "0" * 40
+    recs["R_s55"] = {
+        **recs["R_s55"],
+        "start_commit": early,
+        "recorded_at": "2026-12-11T00:00:00+00:00",  # built later than the others
+        "provenance": {
+            **recs["R_s55"]["provenance"],
+            "start_commit": early,
+            "head_commit": early,
+        },
+    }
+
+    def is_ancestor(a, b):
+        return a == b or a == early
+
+    assert (
+        rep.check_records(
+            recs, repo_root=REPO, is_ancestor=is_ancestor, python_minor="3.11"
+        )
+        == []
+    )

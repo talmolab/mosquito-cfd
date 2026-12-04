@@ -295,8 +295,10 @@
         "passed": true,
         "n_compared": 400,
         "failures": []
-      }
-    }
+      },
+      "reference_csv_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "C4_status": "passed"
   },
   "reference": {
     "s55": {

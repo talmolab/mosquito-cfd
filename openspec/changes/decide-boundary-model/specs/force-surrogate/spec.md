@@ -8,6 +8,12 @@ argv after the deck path and to the `run_metadata.json` `command` list. The Argo
 `force-surrogate-single-config` SHALL expose it as a `solver-args` input parameter of its
 `run-config` template, with an empty default, so that workflows that omit it are unaffected.
 
+The template SHALL pass the parameter through the environment variable
+`MOSQUITO_CFD_SOLVER_ARGS`, which `run_one_config` reads as the default of `--solver-args`; an
+explicit flag wins. A string that `shlex.split` cannot split SHALL be refused before any run. An
+image built before `--solver-args` existed ignores the variable, so a workflow that pins such an
+image still runs.
+
 With the default, the argv and the recorded metadata SHALL be identical to the runner's behaviour
 before this change, so every existing corpus workflow behaves exactly as before.
 
@@ -29,4 +35,4 @@ before this change, so every existing corpus workflow behaves exactly as before.
 - **Given** the committed `force-surrogate-single-config` WorkflowTemplate
 - **When** it is parsed
 - **Then** the `run-config` template's `inputs.parameters` declare `solver-args` with an empty
-  default, and pass it to `run_one_config`
+  default, and pass it to `run_one_config` through `MOSQUITO_CFD_SOLVER_ARGS`, not the argv

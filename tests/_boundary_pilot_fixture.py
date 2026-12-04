@@ -28,6 +28,7 @@ START = "1" * 40
 FAKE_SHA = {"gated": "a" * 64, "dependency": "b" * 64}
 IAMREX = "f93dc794ed9d8b8ae58b3f5719f485ca7d79c8da"
 IMAGE = "sha256:" + "c" * 64
+PROBE_TOKENS = ("max_step=400",)
 
 
 def load_spec() -> dict:
@@ -86,12 +87,12 @@ def record(run: str, kind: str, spec: dict | None = None, **changes) -> dict:
         "box": entry["box"],
         "kinematics": entry["kinematics"],
         "kind": kind,
-        "overrides": ["max_step=400"] if kind in ("probe", "c4_probe") else [],
+        "overrides": list(PROBE_TOKENS) if kind in ("probe", "c4_probe") else [],
         "confirms": None,
         "deck_sha256": entry["sha256"],
         "image_digest": IMAGE,
         "iamrex_label": IAMREX,
-        "command": ["docker", "run", IMAGE, "amr3d", entry["path"]],
+        "command": command(entry["path"], kind),
         "gpu_model": "NVIDIA A40" if a40 else "NVIDIA RTX A5000",
         "host": "cluster" if a40 else "gh-04",
         "wall_time_s": 1000.0,
@@ -100,7 +101,9 @@ def record(run: str, kind: str, spec: dict | None = None, **changes) -> dict:
         "dt_min": params.get("dt_min", 0.0005),
         "dt_min_interior": params.get("dt_min_interior", 0.0005),
         "u_abs_max": 12.5,
-        "force_csv_sha256": params.get("csv_sha256", "d" * 64),
+        "force_csv_sha256": {"probe": "a" * 64, "c4_probe": "b" * 64}.get(
+            kind, params.get("csv_sha256", "d" * 64)
+        ),
         "run_log_sha256": "e" * 64,
         "start_commit": START,
         "recorded_at": "2026-12-10T00:00:00+00:00",
@@ -134,10 +137,51 @@ def records(spec: dict | None = None) -> dict[str, dict]:
         kind = params.get("kind", "full")
         out[run] = record(run, kind, spec)
     out["probe_CUR_WALL_s55"] = record("CUR_WALL_s55", "probe", spec)
-    out["c4_probe_CUR_WALL_s55"] = record(
-        "CUR_WALL_s55", "c4_probe", spec, controls=spec["c4_controls"]
-    )
+    c4 = json.loads(json.dumps(spec["c4_controls"]))
+    c4["C4"]["reference_csv_sha256"] = out["probe_CUR_WALL_s55"]["force_csv_sha256"]
+    out["c4_probe_CUR_WALL_s55"] = record("CUR_WALL_s55", "c4_probe", spec, controls=c4)
     return out
+
+
+def command(deck_path: str, kind: str) -> list[str]:
+    """The run's container command: the deck, then any solver overrides."""
+    tokens = list(PROBE_TOKENS) if kind in ("probe", "c4_probe") else []
+    return ["docker", "run", IMAGE, "amr3d", f"/workspace/{deck_path}", *tokens]
+
+
+def fallback_case(spec: dict | None = None):
+    """The fixture moved onto the fallback (R′) decks: ``(manifest, records, table)``.
+
+    Every box that has a fallback deck is recorded under its ``<box>_FB_<k>`` run id with
+    that deck; the waveforms are unchanged.
+    """
+    spec = load_spec() if spec is None else spec
+    files = bp.build_pilot_files(REPO, fallback=True)
+    manifest = json.loads(files["pilot_manifest.json"])
+    recs = records(spec)
+    tab = table(spec)
+    for name, rec in list(recs.items()):
+        if rec["kind"] not in ("full", "control", "confirm"):
+            continue
+        fb = next(
+            (
+                e
+                for e in manifest["fallback_decks"]
+                if e["box"] == rec["box"] and e["kinematics"] == rec["kinematics"]
+            ),
+            None,
+        )
+        if fb is None:
+            continue
+        del recs[name]
+        recs[fb["run"]] = {
+            **rec,
+            "run": fb["run"],
+            "deck_sha256": fb["sha256"],
+            "command": command(fb["path"], rec["kind"]),
+        }
+        tab.loc[tab["run"] == rec["run"], "run"] = fb["run"]
+    return manifest, recs, tab
 
 
 def write_fixture() -> None:

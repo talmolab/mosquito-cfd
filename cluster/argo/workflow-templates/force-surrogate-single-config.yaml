@@ -45,6 +45,8 @@ spec:
       value: "64Gi"
     - name: pod-memory-request
       value: "32Gi"
+    - name: solver-args      # solver overrides appended after the deck (empty: none)
+      value: ""
 
   templates:
   - name: run-config
@@ -144,14 +146,17 @@ spec:
         - "$(NODE_NAME)"
         - "--retry"
         - "{{retries}}"
-        - "--solver-args"
-        - "{{inputs.parameters.solver-args}}"
 
       volumeMounts:
       - name: nfs-workspace
         mountPath: /workspace
 
       env:
+      # Solver overrides (decide-boundary-model probes: "max_step=400"), read by run_one_config as
+      # the default of --solver-args. An env var, not an argv flag, so that an image built before
+      # --solver-args existed ignores it instead of rejecting the pod's command line.
+      - name: MOSQUITO_CFD_SOLVER_ARGS
+        value: "{{inputs.parameters.solver-args}}"
       # Downward-API provenance for operator visibility (kubectl describe / pod env). NODE_NAME is
       # the physical A40 this pod landed on — not reachable from args, so surfaced here.
       - name: POD_NAME
