@@ -154,6 +154,14 @@ def test_section_ends_at_the_next_heading_of_either_level():
         "Their time unit is ℓ²ν\\*/ν",
         "The peak-to-peak stroke of every level is above it",
         "centred on the validated α₀ = 45°",
+        "own choice; no value in hertz",
+        "(*Nature* 544:92–95, doi:10.1038/nature21727)",
+        "Its Fig. 1d prints 44° on the mosquito's stroke sector",
+        "its Fig. 1c, the stroke cycle of one individual, spans a similar range",
+        "This is a cited measurement, not a basis of the grid",
+        "**Why f\\* has no value in hertz.** The decks are dimensionless",
+        "ℓ is the physical length given to the deck's unit length",
+        "So once ℓ and the fluid are chosen, ν\\* fixes the time unit",
     ],
 )
 def test_the_roadmap_home_states_the_facts(phrase):
@@ -163,15 +171,6 @@ def test_the_roadmap_home_states_the_facts(phrase):
 @pytest.mark.parametrize(
     ("path", "phrases"),
     [
-        (
-            "src/mosquito_cfd/force_surrogate/constants.py",
-            (
-                "the project's own choices",
-                "not anchored",
-                "half-amplitudes",
-                _FLIGHT_SCALE_PAGE,
-            ),
-        ),
         ("openspec/project.md", ("*Anopheles coluzzii*", "ellipse", "quasi-steady")),
         ("README.md", ("*Anopheles coluzzii*", "quasi-steady")),
         (
@@ -188,6 +187,34 @@ def test_the_corrected_documents_state_the_facts(path, phrases):
     text = _collapsed(path)
     for phrase in phrases:
         assert phrase in text
+
+
+def _comment_above(path: str, name: str) -> str:
+    """The run of ``#`` lines directly above the line that assigns ``name``."""
+    lines = (_REPO / path).read_text(encoding="utf-8").splitlines()
+    index = next(i for i, line in enumerate(lines) if line.startswith(f"{name} = "))
+    block = []
+    for line in reversed(lines[:index]):
+        if not line.startswith("#"):
+            break
+        block.append(line.lstrip("# "))
+    return " ".join(" ".join(reversed(block)).split())
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "the project's own choices",
+        "not anchored on measured mosquito kinematics",
+        "half-amplitudes",
+        _FLIGHT_SCALE_PAGE,
+    ],
+)
+def test_the_comment_above_the_grid_constants_says_what_they_are(phrase):
+    comment = _comment_above(
+        "src/mosquito_cfd/force_surrogate/constants.py", "PRELIM_GRID_STROKE_AMP_DEG"
+    )
+    assert phrase in comment
 
 
 # --------------------------------------------------------------------------------------------
