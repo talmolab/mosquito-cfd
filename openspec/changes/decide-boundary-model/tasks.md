@@ -318,6 +318,17 @@ important ones. All are fixed:
   the used ones. C1 and C2 come from the CUR boxes, which have no fallback deck, so neither is
   ever ignored.
 
+A narrow re-review of that fix found one important hole and two minor ones. All are fixed:
+- **`launch` refuses a relaunch whose HEAD does not descend from the previous launch's start
+  commit.** `record` also checks real git ancestry. Before, a relaunch from an older commit was
+  caught only by `report`, after the runs.
+- **A `key=value` token is never taken for the deck,** even when its value ends in the deck's
+  name, so it cannot hide an override.
+- **A `launch.json` without `launched_at` is a clean refusal** rather than a traceback.
+
+**Known and accepted:** an invalid record already in the folder blocks recording any new one.
+That fails safe; move the bad record aside, then record again.
+
 #### Run-time notes from the review (tasks 7.1–7.3)
 
 - **R3 plotfiles.** R3 writes about 1.5 GB per plotfile, and 9 plotfiles per run, so about

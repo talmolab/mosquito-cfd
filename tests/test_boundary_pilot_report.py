@@ -797,10 +797,16 @@ def test_the_record_cli_checks_a_c4_probe_with_the_records_written(
 
 
 def _python_311(check):
-    """The fixture records say Python 3.11; pin that, whatever runs the test."""
+    """The fixture records say Python 3.11; pin that, whatever runs the test.
+
+    The CLI must leave ancestry to the real git check (it passes no ``is_ancestor``); the
+    fixture's start commits are fake, so the test supplies one after checking that.
+    """
 
     def wrapped(*args, **kwargs):
+        assert kwargs.get("is_ancestor") is None, "record must check real ancestry"
         kwargs["python_minor"] = "3.11"
+        kwargs["is_ancestor"] = lambda a, b: True
         return check(*args, **kwargs)
 
     return wrapped
@@ -1192,6 +1198,49 @@ def test_the_command_deck_is_its_last_mention():
         "amr3d /w/inputs.3d.R_s55 max_step=400"
     )
     assert rep.command_overrides(cmd, "decks/inputs.3d.R_s55") == ["max_step=400"]
+    # A key=value token that ends in the deck's name is an override, not the deck.
+    cmd = [
+        "mpirun",
+        "amr3d",
+        "/work/decks/inputs.3d.R_s55",
+        "max_step=10",
+        "amr.restart=/ckpt/inputs.3d.R_s55",
+    ]
+    assert rep.command_overrides(cmd, "decks/inputs.3d.R_s55") == [
+        "max_step=10",
+        "amr.restart=/ckpt/inputs.3d.R_s55",
+    ]
+
+
+class _Relaunch(FakeGit):
+    """HEAD is on origin/main but does not descend from ``refused_base``."""
+
+    def __init__(self, head, refused_base):
+        super().__init__(head=head)
+        self.refused_base = refused_base
+
+    def __call__(self, argv, **kwargs):
+        args = list(argv[1:])
+        if args[:2] == ["merge-base", "--is-ancestor"] and args[2] == self.refused_base:
+            self.calls.append(args)
+            return subprocess.CompletedProcess(argv, 1, b"", b"")
+        return super().__call__(argv, **kwargs)
+
+
+def test_a_relaunch_must_descend_from_the_previous_launch(tmp_path):
+    records = tmp_path / "records"
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    rep.launch(checkout, records, runner=FakeGit(head="5" * 40))
+    with pytest.raises(rep.LaunchRefused, match="previous launch"):
+        rep.launch(checkout, records, runner=_Relaunch("0" * 40, "5" * 40))
+    assert json.loads((records / "launch.json").read_text())["start_commit"] == "5" * 40
+    rep.launch(checkout, records, runner=FakeGit(head="6" * 40))  # a fast-forward pull
+
+
+def test_a_launch_state_without_launched_at_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="launched_at"):
+        _build(tmp_path, launch={"start_commit": HEAD, "git_status_porcelain": ""})
 
 
 def _from_commit(rec, commit, launched_at, recorded_at):

@@ -347,8 +347,22 @@ def launch(
     )
     if ancestor.returncode != 0:
         raise LaunchRefused(f"HEAD is not an ancestor of {UPSTREAM}")
-    records.mkdir(parents=True, exist_ok=True)
     current = records / "launch.json"
+    if current.exists():
+        # A relaunch (after a fast-forward pull) must descend from the previous launch, or its
+        # records would be refused by `report` only after the runs.
+        previous = json.loads(current.read_text(encoding="utf-8"))["start_commit"]
+        descends = runner(
+            ["git", "merge-base", "--is-ancestor", previous, "HEAD"],
+            cwd=root,
+            capture_output=True,
+        )
+        if descends.returncode != 0:
+            raise LaunchRefused(
+                f"HEAD does not descend from the previous launch's start commit "
+                f"{previous[:12]}"
+            )
+    records.mkdir(parents=True, exist_ok=True)
     if current.exists():
         # A relaunch after a fast-forward pull: keep every earlier launch state.
         n = 1
@@ -525,6 +539,8 @@ def build_record(
     """
     if kind not in KINDS:
         raise ValueError(f"kind {kind!r} is not one of {KINDS}")
+    if not launch.get("launched_at"):
+        raise ValueError("launch.json has no launched_at; run `launch` again")
     root, run_dir, deck = Path(repo_root), Path(run_dir), Path(deck)
     manifest = bp.load_manifest(root)
     deck_sha = _sha256_file(deck)
@@ -784,12 +800,16 @@ def command_overrides(command: list | str, deck_path: str) -> list[str] | None:
     """The solver tokens after the deck in a run's command, or None if it runs another deck.
 
     The deck is the last token whose file name is the deck's (``inputs.3d.<run>``): a
-    container command can name it earlier too, in a single-file mount.
+    container command can name it earlier too, in a single-file mount. A ``key=value``
+    token is a solver override even when its value ends in the deck's name.
     """
     tokens = list(command) if isinstance(command, list) else shlex.split(command)
     deck_name = Path(deck_path).name
     for i in range(len(tokens) - 1, -1, -1):
-        if str(tokens[i]).replace("\\", "/").rsplit("/", 1)[-1] == deck_name:
+        token = str(tokens[i])
+        if "=" in token:
+            continue
+        if token.replace("\\", "/").rsplit("/", 1)[-1] == deck_name:
             return [str(t) for t in tokens[i + 1 :]]
     return None
 
