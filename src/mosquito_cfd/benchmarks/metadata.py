@@ -343,7 +343,13 @@ def get_git_info(repo_path: Path | None = None) -> dict[str, Any]:
     """
     try:
         repo_dir = repo_path if repo_path is not None else Path.cwd()
-    except OSError:
+    except OSError as exc:
+        # The gate below is never reached, so name the refusal here (run-metadata delta).
+        _LOG.warning(
+            "baked commit not used, a repository may be visible: "
+            "the calling directory cannot be resolved: %r",
+            exc,
+        )
         return {"error": "git not available or not a repository"}
     cwd = str(repo_dir)
 

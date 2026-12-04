@@ -271,6 +271,12 @@ spec requires, so a refusal is logged whether or not a baked commit was supplied
 - The spec delta and a scenario were added.
 - It was built test-first (red `bf76924`), and the writer mutants were re-run against the
   refactored gate.
+- A narrow re-review of that commit, by reproduction, found one refusal with no warning. With
+  `repo_path=None`, which both production callers pass, a failing `Path.cwd()` returned the error
+  dict before reaching the gate. That early return now logs the same "calling directory cannot be
+  resolved" reason (red `67a0f17`). The re-review found nothing else beyond nits outside this
+  change: a `str` `repo_path` raises `TypeError` (hinted `Path`), and the wording when no baked
+  commit is set.
 
 Reading the env variable first, as one reviewer suggested to skip the walk off-pod, was not done.
 The spec says `MOSQUITO_CFD_COMMIT` is read only when every condition holds, and the
