@@ -87,7 +87,7 @@ CFD solvers are typically **memory-bandwidth limited** due to the stencil operat
 |-----------|-------|
 | Geometry | Ellipsoid (IAMReX type 2) |
 | Semi-axes | a=0.5, b=0.02, c=1.5 |
-| Aspect ratio | 3:1 (span : maximum chord; shape numbers in [`docs/mosquito-flight-scale.md`](../docs/mosquito-flight-scale.md)) |
+| Aspect ratio | 3:1 (span : maximum chord; mosquito-wing R²/S in [`docs/mosquito-flight-scale.md`](../docs/mosquito-flight-scale.md)) |
 | Freestream velocity | 1.0 (x-direction) |
 | Heave velocity | 0.5 (y-direction) |
 | Domain | 20 × 10 × 10 |

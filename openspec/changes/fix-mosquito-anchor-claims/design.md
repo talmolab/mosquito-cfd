@@ -10,11 +10,11 @@ were made against the ±100° axis lines of panel c, on an 800-pixel copy (about
 
 1. **Fig. 1c** is, by its legend, "standardized stroke cycle kinematics from one individual
    (mean±s.d.; n=33 wingbeats)". Its stroke-angle trace (φ, red) runs from about +24° to about
-   −19°: a range of about 44°. A half-amplitude of 39° would need a range of about 78°.
+   −19°: a range of about 43°. A half-amplitude of 39° would need a range of about 78°.
 2. **Fig. 1d** draws each insect's stroke as one sector with its angle printed: mosquito 44°,
    fruit fly 140°, honeybee 91°, hawkmoth 116°. If these were half-amplitudes the fruit fly would
-   sweep 280°. The text's 39° sentence ends by citing this panel. The 44° matches the range of
-   the Fig. 1c individual, so it is probably the same individual: the text says "We present one mosquito by way of
+   sweep 280°. The text's 39° sentence ends by citing this panel. The 44° is within the reading's
+   precision of the Fig. 1c range, so it is probably the same individual: the text says "We present one mosquito by way of
    example (M08; Fig. 1)".
    39° ± 4° is the mean ± s.d. the text reports for the mosquitoes measured; whether over
    wingbeats or over sequences is not stated.
@@ -270,7 +270,9 @@ live specification with every active change's delta applied.)
 
 Every other file is read with `read_text(encoding="utf-8")`; today all 493 in-scope files decode,
 and the scan takes under three seconds. A decode error, a missing `git`, a tree that is not a
-checkout, or an in-scope tracked file missing from disk fails the test; none skips. Untracked files are not
+checkout, or an in-scope tracked file missing from disk or unreadable (a directory entry, such as
+a submodule) fails the test; none skips. A submodule added later must therefore be excluded by
+path. Untracked files are not
 scanned, so new files are `git add`-ed before the guard is run.
 
 **Structure**, so every part can be tested without a repository:

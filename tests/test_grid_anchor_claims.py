@@ -247,8 +247,8 @@ def scan(
 ) -> list[str]:
     """Violations in the in-scope files among ``paths`` (POSIX, relative to ``root``).
 
-    A path out of scope is not read. An in-scope file that is missing or is not UTF-8 is a
-    violation, never a skip.
+    A path out of scope is not read. An in-scope file that is missing, unreadable (a directory
+    entry) or not UTF-8 is a violation, never a skip.
     """
     found = []
     for path in paths:
