@@ -9,6 +9,7 @@ the numbers the correction rests on. It holds no forbidden literal and is itself
 from __future__ import annotations
 
 import re
+import shutil
 from pathlib import Path
 
 import _spec_claims
@@ -64,18 +65,48 @@ def test_no_specification_claims_a_mosquito_anchor():
 _PLANTED = f"the {GENUS.capitalize()} grid"
 
 
-def test_scan_reads_the_text_of_every_in_scope_file(tmp_path):
-    """A stale phrase planted at every in-scope path is reported at every one.
+def test_scan_reads_the_whole_text_of_every_in_scope_file(tmp_path):
+    """A stale phrase appended to a copy of every in-scope file is reported, and only it.
 
-    This checks that each file's text reaches the rules, which ``scanned`` alone does not.
+    The phrase follows each file's own text, so a scan that read only the start of a file, or
+    skipped some files by their content (size, line endings), would miss it. ``scanned`` alone
+    checks neither.
     """
     paths = [p for p in tracked_files(_REPO) if in_scope(p)]
     for path in paths:
         target = tmp_path / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(_PLANTED + "\n", encoding="utf-8")
-    reported = {v.split(": [", 1)[0] for v in scan(tmp_path, paths)}
-    assert reported == set(paths)
+        target.write_bytes(
+            (_REPO / path).read_bytes() + b"\n\n" + _PLANTED.encode() + b"\n"
+        )
+    assert scan(tmp_path, paths) == [f"{p}: [species] {_PLANTED!r}" for p in paths]
+
+
+def test_scan_specs_reads_the_whole_effective_text_of_every_capability(tmp_path):
+    """A stale scenario appended to every real live spec is reported, and only it.
+
+    The phrase is in the scenario of a requirement after all the others, so a scan that read
+    only the first requirements, a prefix of the text or no scenarios would miss it.
+    """
+    specs, changes = tmp_path / "specs", tmp_path / "changes"
+    shutil.copytree(_spec_claims.SPECS_DIR, specs)
+    shutil.copytree(
+        _spec_claims.CHANGES_DIR, changes, ignore=shutil.ignore_patterns("archive")
+    )
+    (changes / "archive").mkdir()
+    scenario = f"- **Then** {_PLANTED} exists"
+    capabilities = sorted(p.parent.name for p in specs.glob("*/spec.md"))
+    for capability in capabilities:
+        spec = specs / capability / "spec.md"
+        text = spec.read_text(encoding="utf-8").rstrip("\n")
+        spec.write_text(
+            f"{text}\n\n### Requirement: Planted last\n\nThe planted text SHALL be read.\n\n"
+            f"#### Scenario: planted\n\n{scenario}\n",
+            encoding="utf-8",
+        )
+    assert scan_specs(specs, changes) == [
+        f"spec {cap}: [species] {scenario!r}" for cap in capabilities
+    ]
 
 
 def test_scan_specs_reads_the_requirements_of_every_capability(tmp_path):
@@ -93,10 +124,9 @@ def test_scan_specs_reads_the_requirements_of_every_capability(tmp_path):
             f"{_PLANTED} SHALL exist.\n\n#### Scenario: s\n\n- **Then** ok\n",
             encoding="utf-8",
         )
-    found = scan_specs(specs, changes)
-    assert {v.split(":", 1)[0].removeprefix("spec ") for v in found} == set(
-        capabilities
-    )
+    assert scan_specs(specs, changes) == [
+        f"spec {cap}: [species] {_PLANTED + ' SHALL exist.'!r}" for cap in capabilities
+    ]
 
 
 _SENTINELS = (
