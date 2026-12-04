@@ -422,6 +422,8 @@ _MUST_FIRE = {
         "the sweep reanchors on it",
         "the sweep re-\nanchors on it",
         "- the sweep re-\n  anchors on it",
+        "the sweep re-\n\tanchors on it",
+        "the sweep re-\n        anchors on it",
         "Re-anchoring the sweep",
         "a Biologically-Anchored grid",
         "## Mosquito-Anchored Sweep",
