@@ -373,12 +373,14 @@ _MUST_FIRE = {
         "The AEDES grid",
         "an *Aedes aegypti* wing",
         "the aegypti levels",
+        "the AEGYPTI levels",
     ),
     "identifier": (
         "the `AEDES_*` constants",
         "see AEDES_`STROKE`",
         "constants.AEDES_STROKE_AMP_DEG",
         "aegypti_levels",
+        "AEGYPTI_LEVELS",
     ),
     "stroke label": (
         "a stroke of 39° compared with ours",
@@ -388,6 +390,7 @@ _MUST_FIRE = {
         "| Stroke amplitude | 39±4° | 2017 |",
         "a 39.0° stroke",
         "the 39-degree stroke",
+        "a stroke of 39 DEG compared with ours",
     ),
     "half-amplitude": (
         "±39",
@@ -397,11 +400,14 @@ _MUST_FIRE = {
         "the half-amplitude is 39.0 in that file",
         "phi_amp: 39,",
         "φ_0 = 39",
+        "PHI_0 = 39",
+        "Half-amplitude of 39",
     ),
     "enclosure": (
         "the levels bracket Bomphrey's stroke",
         "the levels bracket the 39° peak-to-peak stroke",
         "levels bracketing bomphrey",
+        "the levels BRACKET BOMPHREY's stroke",
     ),
     "anchor": (
         "a biologically-anchored grid",
@@ -417,6 +423,8 @@ _MUST_FIRE = {
         "the sweep re-\nanchors on it",
         "- the sweep re-\n  anchors on it",
         "Re-anchoring the sweep",
+        "a Biologically-Anchored grid",
+        "## Mosquito-Anchored Sweep",
     ),
     "frequency": (
         "f* = 1.0 corresponds to\n717 Hz",
@@ -440,6 +448,9 @@ _MUST_FIRE = {
         "609" + "-" * 20 + "Hz",
         "Hz" + "-" * 20 + "609",
         "Bomphrey's 717 Hz corresponds to f* = 1.0.",
+        "f* = 1 is 700 HZ",
+        "717 Hz corresponds to F_STAR = 1",
+        "FSTAR = 1 is 700 Hz",
     ),
 }
 
@@ -512,6 +523,9 @@ _MUST_PASS = (
     "paraedes_x",
     "buff_star 1.0 is 700 Hz",
     "t_f_start = 0  # sampled at 50 Hz",
+    "T_F_START = 0  # sampled at 50 Hz",
+    "a 39° PEAK-TO-PEAK stroke",
+    "the 39° TOTAL STROKE",
     "the pre-anchored hinge and a preanchored mesh",
     "THE PRE-ANCHORED HINGE",
     "kQ825+Hz/a",
