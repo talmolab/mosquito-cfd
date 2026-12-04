@@ -154,7 +154,8 @@ an inference, not a measurement.
    a function of `u` via the pressure Poisson equation and is fixed only up to a constant, so
    velocity + ∇p is the complete prognostic state plus the gauge-invariant term worth precomputing.
    Every **new** deck — starting with the commanded-change configs — sets
-   `amr.derive_plot_vars = avg_pressure` (`NS_setup.cpp:494`; no deck in the repo sets it today),
+   `amr.derive_plot_vars = avg_pressure` (`NS_setup.cpp:494`; the domain study's decks in `examples/settling_check_domain/`, #204,
+   are the first to set it),
    so pressure comes free whenever new CFD runs for another reason. A full-corpus regeneration just
    for it would add ≈ +76 GB (+13%) — derived from #112's measured 67.1 MB/field, not measured.
 5. **Harpreet Sethi deck waits for arm A's result**, then asks whether `Mesh_Reduced` is the right
@@ -220,8 +221,12 @@ physics (fixed motion now, commanded changes later) will favour different models
    against wing-frame POD at equal latent size. The wing-frame box stops at the wing tip; reaching
    past it needs a wider cached field patch.
 6. **The corpus is rerun, so the bench must be rerunnable.** Corpus runs are 2 beats and the flow
-   needs 4–5 to settle to within 1% of peak (E0b, coarse grid, two configs). The corpus is to be
-   regenerated with longer runs after 2026-11-24, and every bench number is then recomputed.
+   needs 4–5 to settle to within 1% of peak (E0b, coarse grid, two configs). #192's settling
+   check ended in `stop`, so the corpus is not being regenerated
+   ([`examples/settling_check/DECISION.md`](../../examples/settling_check/DECISION.md)); the
+   domain study ([#204](https://github.com/talmolab/mosquito-cfd/issues/204),
+   [`examples/settling_check_domain/`](../../examples/settling_check_domain/README.md)) decides
+   whether one follows. If it does, every bench number is recomputed.
    Numbers from the 2-beat corpus are labelled as such.
 
 **What no result here may claim:** anything beyond interpolation inside, and extrapolation to a
@@ -419,8 +424,10 @@ this roadmap row and the CC-F items it touches. Tick the status checkbox here on
    corpus already writes checkpoints); the switch must also be smooth enough not to inject a
    wing-velocity discontinuity. F3's proposal settles this before any cluster submission.
 7. **How long must corpus runs be?** — 2 beats today; E0b (coarse, two configs) needs 4 beats at
-   45° pitch and 5 at 30° to settle within 1% of peak. Regeneration planned after 2026-11-24; the
-   fine-grid settling rate is not measured.
+   45° pitch and 5 at 30° to settle within 1% of peak. #192's 8-beat runs, on both grids,
+   ended in `stop` (no regeneration); the domain study (#204,
+   [`examples/settling_check_domain/`](../../examples/settling_check_domain/README.md)) decides
+   whether one follows.
 
 ## Out of scope (still deferred)
 

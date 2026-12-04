@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Settling domain study, pre-registration and tooling (`add-settling-domain-check`, #204, PR 1 of 2). `examples/settling_check_domain/` holds:
+  - `PREREGISTRATION.md`: seven 12-beat coarse runs (`s35`, `s45`, `s55` in the 8×4×8 corpus box and in a 16×8×24 box; `s55` in an 8×4×24 box), the controls (C1, C3 and a new C5 that extends #192's 8-beat runs; C4), and a six-row outcome rule. A configuration that settles only in the confined box keeps the 2-beat corpora; a current-box regeneration also needs the beat-12 domain difference within 1%;
+  - the decks, generated from the corpus decks with declared key sets and seven static checks, and the manifests;
+  - the wake front of #192's coarse runs measured from every plotfile (`wake_front_192.json` and figure), the evidence for the 24-unit depth.
+
+  `src/mosquito_cfd/force_surrogate/settling_domain.py` (gated, pinned with the pre-registration and generator by every study record) holds the constants, the rule, C5, record validation and study precedence; `settling.py` and #192's files are reused unchanged and pinned by a test. `scripts/record_domain_run.py` writes records outside the checkout; `scripts/check_domain_settling.py`, `make_domain_figure.py` and `make_wake_front_figure.py` build the report and figures. The runs and results follow in PR 2.
 - Real *Anopheles coluzzii* flight numbers and how our dimensionless values map onto them (`add-anopheles-flight-numbers`, #217). `docs/mosquito-flight-scale.md` gives:
   - every sourced value with its page and a flight-state tag. Sources are Muijres et al. 2017, its supplement Table S3 and its Dryad data, and van Veen et al. 2022; values no source prints stay unknown;
   - two Reynolds-number definitions and a reduced frequency k, each applied by the same function to the mosquito and to our runs, with the mosquito-to-simulation ratio of each;

@@ -92,7 +92,7 @@ Rules:
   `runs/` path is ignored, and that the decks, `records/` and `probes/` are not.
 
 ### 4. Controls: C5 and C4 (before the record writer, which needs them)
-- [ ] 4.1 Tests first:
+- [x] 4.1 Tests first:
   - the C5 scenarios: the step-10,000 divergence names step and time; coverage of 18,823, 16,000
     and 13,913;
   - a missing step fails;
@@ -102,11 +102,11 @@ Rules:
 
   Mutations: compare against the corpus instead of #192's dataset; drop the step from the
   message.
-- [ ] 4.2 Implement `c5_control`. The reference is `examples/settling_check/coarse/dataset.parquet`
+- [x] 4.2 Implement `c5_control`. The reference is `examples/settling_check/coarse/dataset.parquet`
   and that grid's `sweep_manifest.json` `stop_time`. C4 is `build_run_record`'s, unchanged.
 
 ### 5. Records and attestation (`settling_domain.py`, `scripts/record_domain_run.py`)
-- [ ] 5.1 Tests first:
+- [x] 5.1 Tests first:
   - one test per scenario of the attestation requirement;
   - `study_provenance` with an injected runner that reports a clean status but `git show`
     content that differs; a file absent at the launch commit;
@@ -152,12 +152,12 @@ Rules:
   - drop the `reason`/`pr` requirement;
   - drop the `avg_pressure` check;
   - drop the count check.
-- [ ] 5.2 Implement them. Reuse `settling.git_provenance`, `build_run_record`,
+- [x] 5.2 Implement them. Reuse `settling.git_provenance`, `build_run_record`,
   `validate_run_record` and `compare_force_csv` unchanged, and `record_settling_run.py launch`
   unchanged.
 
 ### 6. Outcome rule (gated: `decide_domain_outcome`, `domain_difference`)
-- [ ] 6.1 Tests first:
+- [x] 6.1 Tests first:
   - one test per scenario of the outcome requirement, with every run named;
   - `domain_difference`:
     - the 1.01× case;
@@ -181,10 +181,10 @@ Rules:
   - ignore a missing run;
   - ignore a failed precedence in row 1;
   - drop the z-only condition.
-- [ ] 6.2 Implement `domain_difference` and `decide_domain_outcome` as pure functions.
+- [x] 6.2 Implement `domain_difference` and `decide_domain_outcome` as pure functions.
 
 ### 7. Reported diagnostics (`settling_domain_report.py`, ungated)
-- [ ] 7.1 Tests first:
+- [x] 7.1 Tests first:
   - the report scenarios, except the #192 fixture (7.4);
   - the translated-box test uses the real `snapshot._region_bounds`, not a fake reader;
   - `wake_flux_series`:
@@ -216,9 +216,9 @@ Rules:
   - drop the hash carry;
   - a fixed (non-hinge-relative) footprint;
   - a single large-domain projection.
-- [ ] 7.2 Implement `wake_flux_series`, `wake_arrival`, `field_domain_difference`, the beat-2 and
+- [x] 7.2 Implement `wake_flux_series`, `wake_arrival`, `field_domain_difference`, the beat-2 and
   beat-8 force differences (through `settling_domain.domain_difference`) and `cost_projection`.
-- [ ] 7.3 Tests first for `scripts/make_wake_front_figure.py` (module
+- [x] 7.3 Tests first for `scripts/make_wake_front_figure.py` (module
   `settling_domain_figure.py`), on a synthetic three-run JSON in `tmp_path`:
   - the arrival table: time and beat, null when not reached;
   - a metrics file one frame off fails, naming run and depth;
@@ -227,7 +227,7 @@ Rules:
   - the JSON writer is LF and NaN-free, and refuses a run with a missing `Header` hash.
 
   Mutations: compare only `s55`; drop the hash of the JSON; `≥` to `>` (shared with 7.1).
-- [ ] 7.4 Implement it. Then build the data with `--plot-root` over every frame of #192's coarse
+- [x] 7.4 Implement it. Then build the data with `--plot-root` over every frame of #192's coarse
   `s55_f115_p30`, `s45_f100_p30` and `s35_f085_p30` plotfiles on `Z:` (read-only, this
   workstation's CPU). Commit `examples/settling_check_domain/wake_front_192.json`, the PNG and
   its sidecars.
@@ -236,13 +236,13 @@ Rules:
   - **Contingency:** if `s55`'s footprint arrival at 3.4375 is not t = 2.61 within one frame,
     or the table differs from design Context, stop and report to the user before changing the
     known answer. Any change is recorded in design Context with a "Why" note.
-- [ ] 7.5 Pin test (`tests/test_settling_domain_wake.py`): the committed JSON recomputes to the
+- [x] 7.5 Pin test (`tests/test_settling_domain_wake.py`): the committed JSON recomputes to the
   committed metrics; `s55` arrives at 3.4375 within one frame of t = 2.61; `s35` has no arrival
   there.
   - Mutation: shift `s55`'s flux by one frame; edit one metrics arrival.
 
 ### 8. Report driver, figure, decision block
-- [ ] 8.1 Tests first for `scripts/check_domain_settling.py`, on an end-to-end synthetic study in
+- [x] 8.1 Tests first for `scripts/check_domain_settling.py`, on an end-to-end synthetic study in
   `tmp_path` (records, probe record, datasets, manifest):
   - it runs `check_study_precedence(require_complete=True)` and probe re-validation first;
   - a missing record or an invalid probe exits non-zero and writes nothing;
@@ -254,12 +254,12 @@ Rules:
 
   Mutations: write before the precedence check; skip probe re-validation; drop the 64-hex
   check; exit 0 on an incomplete study.
-- [ ] 8.2 Implement it.
-- [ ] 8.3 Tests first for `scripts/make_domain_figure.py`: the figure scenario, and the sidecars
+- [x] 8.2 Implement it.
+- [x] 8.3 Tests first for `scripts/make_domain_figure.py`: the figure scenario, and the sidecars
   hash the figure and every input.
   - Mutation: skip the cross-check.
-- [ ] 8.4 Implement it (module `settling_domain_figure.py`; `settling_figure.py` unchanged).
-- [ ] 8.5 Tests first, then the checker for the `domain-decision` block:
+- [x] 8.4 Implement it (module `settling_domain_figure.py`; `settling_figure.py` unchanged).
+- [x] 8.5 Tests first, then the checker for the `domain-decision` block:
   - a synthetic `DECISION.md` that disagrees in each field fails, naming it;
   - one that agrees passes;
   - no `DECISION.md` skips.
@@ -267,7 +267,7 @@ Rules:
   Mutation: compare only the action.
 
 ### 9. Docs
-- [ ] 9.1 Write `examples/settling_check_domain/README.md`:
+- [x] 9.1 Write `examples/settling_check_domain/README.md`:
   - the files table;
   - the raw-data location (one copy on `Z:`; link `openspec/project.md` for the drive mapping);
   - the procedure: list only its differences from #192's README, and link that README for the
@@ -284,15 +284,15 @@ Rules:
   - "what this attests";
   - the freeze rule, for parallel sessions;
   - the pinned-commit placeholder.
-- [ ] 9.2 Update `docs/field_surrogate/roadmap.md`:
+- [x] 9.2 Update `docs/field_surrogate/roadmap.md`:
   - line ~157: this study's decks are the first to set `avg_pressure`;
   - lines ~222–224 and ~421–423: the corpus is not being regenerated; point to #192's
     `DECISION.md` and this study.
 
   Check `docs/force_surrogate/roadmap.md` and `examples/prelim_sweep_fine/README.md`
   (~331/517) for "after regeneration" statements, and point them the same way.
-- [ ] 9.3 `docs/CHANGELOG.md`: one entry for PR 1 (pre-registration, decks, tooling).
-- [ ] 9.4 `examples/settling_check/DECISION.md`:
+- [x] 9.3 `docs/CHANGELOG.md`: one entry for PR 1 (pre-registration, decks, tooling).
+- [x] 9.4 `examples/settling_check/DECISION.md`:
   - turn the "Outcome confirmation" sentence about a larger-domain study into a pointer to this
     change;
   - add a one-line pointer at the top of "Mean lift drift and the domain caveat";
