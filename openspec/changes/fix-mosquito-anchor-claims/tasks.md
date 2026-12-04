@@ -332,8 +332,22 @@ further survivors, each fixed in its own commit:
 | four more required statements of the home deletable | `fdaca3d` | an anchor each |
 | blanking a file's text or one capability's effective text inside the scans passed | `5bcf279` | a stale phrase planted at every in-scope path and in every capability must be reported |
 
-The twelve survivors that re-review listed were reproduced and are now killed. The equivalent
-plus-minus mutant remains the one known survivor. Accepted, and stated in D4: a constant name such as `FREQUENCY_FSTAR` within
+The twelve survivors that re-review listed were reproduced and are now killed.
+
+A third re-review, of those three commits, found `fdaca3d` correct and the other two partial.
+Each finding was fixed in its own commit:
+
+| Finding | Commit | Change |
+|---|---|---|
+| dropping the letter case from five patterns, or from single alternatives, passed | `2b08894` | an upper- or mixed-case must-fire string for each; must-pass strings for an upper-case label and f\*-name look-alike |
+| a bounded whitespace run after "re-" passed | `86b35c8` | a tab and an eight-space continuation |
+| a scan that read only the start of a file, or only the first requirements, a prefix or no scenarios of a spec, passed; the spec plant test counted a coverage complaint as a report | `e1a73f7` | the phrase is appended to a copy of every real file and to a last scenario in every real live spec; exactly one report each |
+| the delta's rule prose did not match the patterns' boundaries or letter case | `3d81a75` | the prose states each; `do_reanchor()` and `825x Hz` fire, `x_f*` and `2fstar` do not |
+| the table labels "Stroke half-amplitude φ₀" and "Pitch half-amplitude α₀" deletable | `fde73bd` | an anchor each |
+
+27 of this round's 28 mutants fail. The 28th, blanking text that holds a carriage return, is
+equivalent: `Path.read_text` translates every line ending, so the text never holds one. The
+plus-minus mutant remains the other known equivalent. Accepted, and stated in D4: a constant name such as `FREQUENCY_FSTAR` within
 60 characters of an unrelated value in hertz fires; the anchor phrases fire on "not
 biologically anchored"; a phrase wrapped inside a comment block (`# ` on the next line) is not
 caught.
@@ -347,6 +361,9 @@ caught.
 - `kinematics_stroke_amp = 39.0` firing: a new rule, a design amendment; in the follow-up draft
   (9.1) with the other items outside this PR (a stale `RESULTS.md` line citation in the roadmap,
   "~2.4 min each", the APEX sentence in `README.md`, a local path in the heaving README).
+- Pinning the Sweep design section's level values, the ν\*/Re provenance sentence and the
+  φ₀ ≈ 19.5° conversion against the constants: not statements the delta requires; in the
+  follow-up draft (9.1).
 
 ## 8. Archive (its own pull request, after PR 2 merges)
 
