@@ -320,11 +320,20 @@ in its own commit:
 | G7: `FREQ_825_HZ` stopped firing | `45dc092` | the number's lookbehind excludes letters, digits and the dot, not the underscore |
 | design.md's 43° reading; METHODS link text; `scan()` docstring | `d895fd8` | wording |
 | G3: windows pinned only to ranges; "was"; the dot after the number | `fe5281c` | strings at each window's limit and one beyond |
-| G2: six required statements still deletable; the constants check read the whole file | `541fe97` | an anchor each; the comment block directly above the constants |
-| G8: a skip inside `scan()` or `scan_specs()` passed | `27f5b3e` | both record what they scanned; the tree tests compare it |
+| G2: six required statements still deletable; the constants check read the whole file | `541fe97` | anchors for six; the comment block directly above the constants |
+| G8: a skip inside `scan()` or `scan_specs()` passed | `27f5b3e` | both record what they scanned; the tree tests compare it (catches skipped paths, not blanked text) |
 
-Every survivor the re-review listed is now killed, with the equivalent plus-minus mutant still
-the one exception. Accepted, and stated in D4: a constant name such as `FREQUENCY_FSTAR` within
+A second re-review of these seven commits found the three pattern commits correct and listed
+further survivors, each fixed in its own commit:
+
+| Finding | Commit | Change |
+|---|---|---|
+| an indented continuation after "re-", the rules' letter case, an f\* name before an underscore untested; the delta's f\* wording | `12c0383` | three must-fire and one must-pass string; the delta states both boundaries |
+| four more required statements of the home deletable | `fdaca3d` | an anchor each |
+| blanking a file's text or one capability's effective text inside the scans passed | `5bcf279` | a stale phrase planted at every in-scope path and in every capability must be reported |
+
+The twelve survivors that re-review listed were reproduced and are now killed. The equivalent
+plus-minus mutant remains the one known survivor. Accepted, and stated in D4: a constant name such as `FREQUENCY_FSTAR` within
 60 characters of an unrelated value in hertz fires; the anchor phrases fire on "not
 biologically anchored"; a phrase wrapped inside a comment block (`# ` on the next line) is not
 caught.

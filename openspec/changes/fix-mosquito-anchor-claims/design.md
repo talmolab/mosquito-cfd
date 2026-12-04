@@ -268,7 +268,7 @@ live specification with every active change's delta applied.)
   mat (the `binary` entries of `.gitattributes`), and npy and npz, which an unmerged branch
   carries.
 
-Every other file is read with `read_text(encoding="utf-8")`; today all 493 in-scope files decode,
+Every other file is read with `read_text(encoding="utf-8")`; today all 494 in-scope files decode,
 and the scan takes under three seconds. A decode error, a missing `git`, a tree that is not a
 checkout, or an in-scope tracked file missing from disk or unreadable (a directory entry, such as
 a submodule) fails the test; none skips. A submodule added later must therefore be excluded by
@@ -285,7 +285,9 @@ scanned, so new files are `git add`-ed before the guard is run.
   item (a line matching `^\s*(?:[-*+]|\d+[.)])\s+`, with its continuation lines) a unit of its
   own;
 - one function per rule, `rule(unit) -> bool`;
-- `scan(root, paths, allowlist=ALLOWLIST)` and `scan_specs(specs_dir, changes_dir)`.
+- `scan(root, paths, allowlist=ALLOWLIST, scanned=None)` and
+  `scan_specs(specs_dir, changes_dir, scanned=None)`; `scanned`, when given, records each file
+  or capability whose text was scanned, so a test can compare it with what should be read.
 
 **Rules.** The patterns below are regular expressions, applied case-insensitively to a
 normalised unit. `G` stands for the genus, `E` for the epithet and `P` for the old constant
