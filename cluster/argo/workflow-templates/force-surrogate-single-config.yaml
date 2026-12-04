@@ -89,6 +89,10 @@ spec:
         value: "64Gi"
       - name: pod-memory-request
         value: "32Gi"
+      # Solver overrides appended after the deck path (decide-boundary-model: a probe's
+      # "max_step=400"). Empty by default, so a caller that omits it runs exactly as before.
+      - name: solver-args
+        value: ""
 
     metadata:
       labels:
@@ -140,6 +144,8 @@ spec:
         - "$(NODE_NAME)"
         - "--retry"
         - "{{retries}}"
+        - "--solver-args"
+        - "{{inputs.parameters.solver-args}}"
 
       volumeMounts:
       - name: nfs-workspace

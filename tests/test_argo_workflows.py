@@ -132,6 +132,24 @@ def test_single_config_template_inputs_default_optional_params():
     )
 
 
+def test_single_config_template_passes_solver_args():
+    """Scenario: The template passes the parameter (decide-boundary-model, force-surrogate).
+
+    ``solver-args`` is a ``run-config`` input with an empty default, so a caller that omits it
+    (every corpus workflow) runs exactly as before, and it reaches ``run_one_config``.
+    """
+    text = _read(TEMPLATE)
+    inputs_block = text.split("- name: run-config", 1)[1].split("metadata:", 1)[0]
+    assert re.search(r'-\s*name:\s*solver-args\s*\n\s*value:\s*""', inputs_block), (
+        "solver-args needs an empty inputs.parameters default"
+    )
+    args_block = text.split("args:", 1)[1].split("volumeMounts:", 1)[0]
+    assert re.search(
+        r'-\s*"--solver-args"\s*\n\s*-\s*"\{\{inputs\.parameters\.solver-args\}\}"',
+        args_block,
+    ), "solver-args must be passed to run_one_config as --solver-args"
+
+
 # ---------------------------------------------------------------------------
 # Fan-out Workflow
 # ---------------------------------------------------------------------------
