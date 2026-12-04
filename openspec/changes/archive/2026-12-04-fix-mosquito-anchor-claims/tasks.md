@@ -367,10 +367,11 @@ caught.
 
 ## 8. Archive (its own pull request, after PR 2 merges)
 
-- [ ] 8.1 Remove the implementation worktree first (`git worktree remove`; the PR 1 worktree
+- [x] 8.1 Remove the implementation worktree first (`git worktree remove`; the PR 1 worktree
   went in P.7), then `/cleanup-merged`: archive the change, confirm both guard files and the
   spec tests are green on the result, and compare trees before deleting the merged branch with
-  `git branch -D`.
+  `git branch -D`. (2026-12-04: the branch head `941a21d` and the squash commit `9005f62` have
+  the same tree.)
 
 ## 9. Follow-ups (drafted for the maintainer's approval, not filed)
 
@@ -393,7 +394,7 @@ caught.
   - the dimensional values in two `arbitrary-geometry` scenarios (a hinge in metres, a time step
     in seconds);
   - "for the APEX proposal" lines, and `.claude/commands/review-pr.md:239`.
-- [ ] 9.2 With PR 2's push: draft comments for #201, #237 and #79 saying what this change covers
-  and what stays open (#79's real wing outline).
+- [x] 9.2 With PR 2's push: draft comments for #201, #237 and #79 saying what this change covers
+  and what stays open (#79's real wing outline). (Approved and posted 2026-12-04.)
 - [ ] 9.3 Draft the scope of the second change for the maintainer to confirm before its own
   `/new-feature`.

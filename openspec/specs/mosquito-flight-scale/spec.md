@@ -8,7 +8,6 @@ dimensionless values onto it, applying the same Reynolds-number and reduced-freq
 definitions to both sides. `src/mosquito_cfd/flight_scale.py` computes every value, and
 `tests/_flight_scale_blocks.py` generates the numbers on `docs/mosquito-flight-scale.md` and the
 headline in `docs/future-work.md` §1 (#217).
-
 ## Requirements
 ### Requirement: Sourced A. coluzzii values carry source, locator and tag, and are never borrowed
 
@@ -204,15 +203,15 @@ The comparison SHALL report the following.
 validation point.
 
 **Angles** in the `comparison` block:
-- total stroke, peak-to-peak: the mosquito's A_stroke, every level of 2·AEDES_STROKE_AMP_DEG and
+- total stroke, peak-to-peak: the mosquito's A_stroke, every level of 2·PRELIM_GRID_STROKE_AMP_DEG and
   the validation value 2·VALIDATED_PHI_AMP_DEG;
 - pitch, peak-to-peak: the mosquito's A_pitch (121 ± 10°, Table S3, a registry row), every level
-  of 2·AEDES_PITCH_AMP_DEG and the validation value 2·VALIDATED_PITCH_AMP_DEG, marked as not
+  of 2·PRELIM_GRID_PITCH_AMP_DEG and the validation value 2·VALIDATED_PITCH_AMP_DEG, marked as not
   comparable across columns;
 - the angle between the chord and the stroke plane at mid-stroke, the like-for-like pitch
   measure: for S2, 90° − |η − 90°| where the stroke crosses its midpoint, for the downstroke
   (falling stroke angle, p. 3755) and the upstroke; for ours, |α| there (α₀, every level of
-  AEDES_PITCH_AMP_DEG and VALIDATED_PITCH_AMP_DEG). The `reversal` block SHALL show the same row
+  PRELIM_GRID_PITCH_AMP_DEG and VALIDATED_PITCH_AMP_DEG). The `reversal` block SHALL show the same row
   for S2 and our validation waveform.
 
 **Headline block**: four rows (f, total stroke, Re_L and Re_P, k), with mosquito, corpus and
@@ -310,13 +309,13 @@ The following SHALL sit inside generated blocks rendered by `tests/_flight_scale
 
 `render`, `comparison` and `matched_point` SHALL take `registry=None`, resolved to
 `flight_scale.SOURCED` at call time. The corpus configurations SHALL be built by passing
-`constants.AEDES_*`, read at call time, explicitly to `sweep.build_kinematic_grid`.
+`constants.PRELIM_GRID_*`, read at call time, explicitly to `sweep.build_kinematic_grid`.
 
 `MODULE_INPUTS` SHALL list `(module, attribute)` for every numeric UPPER_CASE constant (a number or
 a tuple of numbers) that `flight_scale` or `tests/_flight_scale_blocks.py` reads:
 - CHORD, SPAN, R_TIP and R_GYRATION;
 - VALIDATED_NU_STAR, VALIDATED_F_STAR, VALIDATED_PHI_AMP_DEG and VALIDATED_PITCH_AMP_DEG;
-- the three AEDES_* tuples;
+- the three PRELIM_GRID_* tuples;
 - the USSA constants, and the Celsius-to-kelvin offset `_ABSOLUTE_ZERO_C`.
 
 A name with leading underscores counts as UPPER_CASE when the rest of it is. Non-numeric module
@@ -369,7 +368,7 @@ are not derived values.
 
 #### Scenario: The pitch levels reach the comparison
 
-- **GIVEN** each element of `constants.AEDES_PITCH_AMP_DEG` multiplied by 1.1
+- **GIVEN** each element of `constants.PRELIM_GRID_PITCH_AMP_DEG` multiplied by 1.1
 - **WHEN** `check` runs
 - **THEN** it raises one `AssertionError` whose named blocks are exactly {`comparison`}
 
