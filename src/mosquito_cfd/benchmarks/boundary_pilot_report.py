@@ -1,0 +1,1236 @@
+"""Boundary pilot launch, run records, pins, coefficient table, report and figure.
+
+OpenSpec change ``decide-boundary-model`` (advances #247, #248). This module is **not gated**: it
+holds the plumbing around the gated decision logic in :mod:`mosquito_cfd.benchmarks.boundary_pilot`
+(see the spec requirements "Pilot launch, records, pins and provenance" and "Pilot report and data
+products are reproducible from the repository").
+
+**Pins.** A run record stores ``dependency_sha256``: one SHA-256 per entry of the gated module's
+``PINNED_FUNCTIONS``, ``PINNED_CLASSES`` (``ast.dump`` of the definition, so comments and
+formatting do not count) and ``PINNED_CONSTANTS`` (canonical JSON of the value). Source text is
+read through an injectable provider, so tests never edit repository files.
+"""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import importlib
+import inspect
+import json
+import math
+import re
+import subprocess
+import sys
+from collections.abc import Callable, Iterable, Mapping
+from datetime import UTC, datetime
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from mosquito_cfd.benchmarks import boundary_pilot as bp
+from mosquito_cfd.force_surrogate import settling
+from mosquito_cfd.force_surrogate.dataset import deduplicate_init_iter_rows
+from mosquito_cfd.force_surrogate.metadata_capture import read_dt_series_from_run_log
+
+GATED_MODULE = "mosquito_cfd.benchmarks.boundary_pilot"
+SourceProvider = Callable[[str], str]
+
+
+# --------------------------------------------------------------------------- pins
+
+
+def module_source(module_name: str) -> str:
+    """The source text of an importable module (the default source provider)."""
+    path = inspect.getsourcefile(importlib.import_module(module_name))
+    if path is None:
+        raise ValueError(f"no source file for {module_name}")
+    return Path(path).read_text(encoding="utf-8")
+
+
+def _split_key(key: str) -> tuple[str, str]:
+    module, _, name = key.partition(":")
+    if not module or not name:
+        raise ValueError(f"pin {key!r} is not 'module:name'")
+    return module, name
+
+
+def _find_definition(tree: ast.Module, qualname: str) -> ast.AST:
+    """The ``def`` or ``class`` of ``qualname`` (``Class.method`` allowed) in ``tree``."""
+    body: list[ast.stmt] = tree.body
+    node: ast.AST | None = None
+    for part in qualname.split("."):
+        node = next(
+            (
+                n
+                for n in body
+                if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+                and n.name == part
+            ),
+            None,
+        )
+        if node is None:
+            raise KeyError(f"{qualname} is not defined")
+        body = getattr(node, "body", [])
+    assert node is not None
+    return node
+
+
+def canonical_json(value: object) -> str:
+    """Canonical JSON of a pinned constant (an ndarray via ``tolist()``, a pattern by its text).
+
+    Raises:
+        TypeError: For a value with no canonical form.
+    """
+
+    def convert(v: object) -> object:
+        if isinstance(v, np.ndarray):
+            return {"ndarray": v.tolist(), "dtype": str(v.dtype)}
+        if isinstance(v, np.generic):
+            return v.item()
+        if isinstance(v, re.Pattern):
+            return {"pattern": v.pattern, "flags": int(v.flags)}
+        if isinstance(v, tuple | list):
+            return [convert(x) for x in v]
+        if isinstance(v, frozenset | set):
+            return sorted((convert(x) for x in v), key=repr)
+        if isinstance(v, Mapping):
+            return {str(k): convert(x) for k, x in v.items()}
+        if v is None or isinstance(v, bool | int | float | str):
+            return v
+        raise TypeError(f"no canonical JSON for a pinned constant of type {type(v)}")
+
+    return json.dumps(convert(value), sort_keys=True, separators=(",", ":"))
+
+
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def dependency_hashes(
+    *,
+    functions: Iterable[str] | None = None,
+    classes: Iterable[str] | None = None,
+    constants: Iterable[str] | None = None,
+    source: SourceProvider = module_source,
+) -> dict[str, str]:
+    """``dependency_sha256``: one SHA-256 per pinned function, class and constant.
+
+    Functions and classes hash ``ast.dump`` of their definition (default
+    ``include_attributes=False``); constants hash :func:`canonical_json` of the imported value.
+    Defaults to the gated module's ``PINNED_*`` tuples.
+    """
+    functions = bp.PINNED_FUNCTIONS if functions is None else functions
+    classes = bp.PINNED_CLASSES if classes is None else classes
+    constants = bp.PINNED_CONSTANTS if constants is None else constants
+    trees: dict[str, ast.Module] = {}
+
+    def tree(module: str) -> ast.Module:
+        if module not in trees:
+            trees[module] = ast.parse(source(module))
+        return trees[module]
+
+    out: dict[str, str] = {}
+    for key in [*functions, *classes]:
+        module, name = _split_key(key)
+        out[key] = _sha256_text(ast.dump(_find_definition(tree(module), name)))
+    for key in constants:
+        module, name = _split_key(key)
+        value = getattr(importlib.import_module(module), name)
+        out[key] = _sha256_text(canonical_json(value))
+    return dict(sorted(out.items()))
+
+
+def _defining_module(
+    module: str, name: str, seen: frozenset = frozenset()
+) -> str | None:
+    """Where ``name`` (as seen from ``module``) is assigned, as ``module:name``.
+
+    Follows ``from x import name`` within ``mosquito_cfd``; None outside the package.
+    """
+    if not module.startswith("mosquito_cfd") or (module, name) in seen:
+        return None
+    seen = seen | {(module, name)}
+    tree = ast.parse(module_source(module))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == name for t in node.targets
+        ):
+            return f"{module}:{name}"
+        if (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == name
+        ):
+            return f"{module}:{name}"
+        if isinstance(node, ast.ImportFrom) and node.module:
+            source_module = node.module
+            if node.level:
+                base = module.rsplit(".", node.level)[0]
+                source_module = f"{base}.{node.module}"
+            for alias in node.names:
+                if (alias.asname or alias.name) == name:
+                    return _defining_module(source_module, alias.name, seen)
+    return None
+
+
+def _locals(node: ast.AST) -> set[str]:
+    names: set[str] = set()
+    for n in ast.walk(node):
+        if isinstance(n, ast.arg):
+            names.add(n.arg)
+        elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store | ast.Del):
+            names.add(n.id)
+    return names
+
+
+def _classify(obj: object, module: str, name: str) -> tuple[str, str] | None:
+    if inspect.ismodule(obj):
+        return None
+    if inspect.isfunction(obj) or inspect.isclass(obj):
+        owner = getattr(obj, "__module__", "") or ""
+        if not owner.startswith("mosquito_cfd"):
+            return None
+        kind = "class" if inspect.isclass(obj) else "function"
+        return kind, f"{owner}:{obj.__qualname__}"
+    if callable(obj) and not isinstance(obj, re.Pattern):
+        return None
+    key = _defining_module(module, name)
+    return ("constant", key) if key else None
+
+
+def references(module: str, node: ast.AST) -> set[tuple[str, str]]:
+    """Every ``mosquito_cfd`` function, class and module constant ``node`` uses.
+
+    Names resolve through the module's globals (locals and parameters excepted); an attribute
+    of an imported ``mosquito_cfd`` module resolves through that module.
+    """
+    namespace = vars(importlib.import_module(module))
+    local = _locals(node)
+    found: set[tuple[str, str]] = set()
+    for n in ast.walk(node):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+            if n.id in local or n.id not in namespace:
+                continue
+            hit = _classify(namespace[n.id], module, n.id)
+        elif (
+            isinstance(n, ast.Attribute)
+            and isinstance(n.value, ast.Name)
+            and n.value.id in namespace
+            and inspect.ismodule(namespace[n.value.id])
+            and namespace[n.value.id].__name__.startswith("mosquito_cfd")
+        ):
+            target = namespace[n.value.id]
+            if not hasattr(target, n.attr):
+                continue
+            hit = _classify(getattr(target, n.attr), target.__name__, n.attr)
+        else:
+            continue
+        if hit is not None:
+            found.add(hit)
+    return found
+
+
+def closure_problems(
+    *,
+    functions: Iterable[str] | None = None,
+    classes: Iterable[str] | None = None,
+    constants: Iterable[str] | None = None,
+) -> list[str]:
+    """What the pins miss.
+
+    Every ``mosquito_cfd`` function, class or constant that the gated module or a pinned
+    definition uses, and that is neither pinned nor in the gated module.
+    """
+    functions = set(bp.PINNED_FUNCTIONS if functions is None else functions)
+    classes = set(bp.PINNED_CLASSES if classes is None else classes)
+    constants = set(bp.PINNED_CONSTANTS if constants is None else constants)
+    pinned = {"function": functions, "class": classes, "constant": constants}
+    roots: list[tuple[str, ast.AST]] = [
+        (GATED_MODULE, ast.parse(module_source(GATED_MODULE)))
+    ]
+    for key in sorted(functions | classes):
+        module, name = _split_key(key)
+        roots.append((module, _find_definition(ast.parse(module_source(module)), name)))
+    problems: set[str] = set()
+    for module, node in roots:
+        for kind, key in references(module, node):
+            if key.startswith(f"{GATED_MODULE}:"):
+                continue
+            if key not in pinned[kind]:
+                problems.add(f"{kind} {key} is used by {module} but not pinned")
+    return sorted(problems)
+
+
+def gated_hashes(repo_root: Path | str) -> dict[str, str]:
+    """``gated_sha256``: SHA-256 of ``PREREGISTRATION.md`` and ``boundary_pilot.py``."""
+    root = Path(repo_root)
+    return {
+        rel: hashlib.sha256((root / rel).read_bytes()).hexdigest()
+        for rel in bp.GATED_FILES
+    }
+
+
+def _finite_or_none(value: float) -> float | None:
+    return float(value) if value is not None and math.isfinite(value) else None
+
+
+def write_json(path: Path | str, obj: object) -> None:
+    """Write JSON with LF line endings (no NaN or infinity allowed)."""
+    text = json.dumps(obj, indent=2, allow_nan=False) + "\n"
+    Path(path).write_bytes(text.encode("utf-8"))
+
+
+def build_args_iamrex(repo_root: Path | str) -> str:
+    """``IAMREX_COMMIT`` from ``docker/build-args.env`` (the image's IAMReX label)."""
+    text = (Path(repo_root) / "docker" / "build-args.env").read_text(encoding="utf-8")
+    found = re.findall(r"^IAMREX_COMMIT=([0-9a-f]{40})\s*$", text, re.MULTILINE)
+    if len(found) != 1:
+        raise ValueError("docker/build-args.env must set IAMREX_COMMIT exactly once")
+    return found[0]
+
+
+def _sha256_file(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+# --------------------------------------------------------------------------- launch
+
+UPSTREAM = "origin/main"
+Runner = Callable[..., "subprocess.CompletedProcess"]
+
+
+class LaunchRefused(ValueError):
+    """``launch`` refuses.
+
+    A failed fetch, a dirty tree, HEAD off ``origin/main``, or a records directory inside the
+    repository.
+    """
+
+
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+    except ValueError:
+        return False
+    return True
+
+
+def launch(
+    repo_root: Path | str, records_dir: Path | str, *, runner: Runner = subprocess.run
+) -> dict:
+    """Check the launch checkout and write ``<records_dir>/launch.json``.
+
+    Raises:
+        LaunchRefused: naming the reason; nothing is written.
+    """
+    root, records = Path(repo_root), Path(records_dir)
+    if _inside(records, root):
+        raise LaunchRefused(
+            f"records directory {records} is inside the repository; records are written "
+            "outside the checkout and copied into the results branch"
+        )
+    fetched = runner(["git", "fetch", "origin", "main"], cwd=root, capture_output=True)
+    if fetched.returncode != 0:
+        raise LaunchRefused("git fetch origin main failed")
+    state = settling.git_launch_state(root, runner=runner)
+    dirty = settling._dirty_lines(state["git_status_porcelain"])
+    if dirty:
+        raise LaunchRefused(f"the tree is dirty: {dirty[0]!r}")
+    ancestor = runner(
+        ["git", "merge-base", "--is-ancestor", "HEAD", UPSTREAM],
+        cwd=root,
+        capture_output=True,
+    )
+    if ancestor.returncode != 0:
+        raise LaunchRefused(f"HEAD is not an ancestor of {UPSTREAM}")
+    records.mkdir(parents=True, exist_ok=True)
+    write_json(records / "launch.json", state)
+    return state
+
+
+# --------------------------------------------------------------------------- records
+
+RECORD_SCHEMA_VERSION = 1
+KINDS = ("probe", "full", "control", "c4_probe", "confirm")
+TABLE_KINDS = ("full", "control", "confirm")
+PROBE_OVERRIDES = [f"max_step={bp.PROBE_STEPS}"]
+_NUMBER = (int, float)
+RECORD_FIELDS: dict[str, tuple[type, ...]] = {
+    "schema_version": (int,),
+    "run": (str,),
+    "box": (str,),
+    "kinematics": (str,),
+    "kind": (str,),
+    "overrides": (list,),
+    "confirms": (list, type(None)),
+    "deck_sha256": (str,),
+    "image_digest": (str,),
+    "iamrex_label": (str,),
+    "command": (list, str),
+    "gpu_model": (str,),
+    "host": (str,),
+    "wall_time_s": _NUMBER,
+    "steps": (int,),
+    "seconds_per_step": _NUMBER,
+    "dt_min": _NUMBER,
+    "dt_min_interior": _NUMBER,
+    "u_abs_max": _NUMBER,
+    "force_csv_sha256": (str,),
+    "run_log_sha256": (str,),
+    "start_commit": (str,),
+    "recorded_at": (str,),
+    "provenance": (dict,),
+    "gated_sha256": (dict,),
+    "dependency_sha256": (dict,),
+    "python_minor": (str,),
+    "orchestration": (dict,),
+    "controls": (dict,),
+    "vv_peaks": (dict, type(None)),
+}
+_RUN_TIME = re.compile(r"^Run time\s*=\s*([0-9.eE+-]+)", re.MULTILINE)
+_U_MAX = re.compile(r"^max\(abs\(u/v/w\)\)\s*=\s*(\S+)\s+(\S+)\s+(\S+)", re.MULTILINE)
+
+
+def parse_run_log(path: Path | str) -> dict:
+    """Wall time, ``dt_min`` (all steps and interior steps) and ``|u|max`` from ``run.log``.
+
+    The interior excludes the final step, which the solver clamps to land on ``stop_time``.
+    ``|u|max`` is the largest component of every ``max(abs(u/v/w))`` line.
+
+    Raises:
+        ValueError: If the log has not exactly one ``Run time`` line, or fewer than 2 steps.
+    """
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    wall = _RUN_TIME.findall(text)
+    if len(wall) != 1:
+        raise ValueError(f"{path}: expected one 'Run time' line, found {len(wall)}")
+    dts = read_dt_series_from_run_log(path)
+    if len(dts) < 2:
+        raise ValueError(f"{path}: fewer than 2 STEP lines")
+    speeds = [float(v) for line in _U_MAX.findall(text) for v in line]
+    return {
+        "wall_time_s": float(wall[0]),
+        "steps_logged": len(dts),
+        "dt_min": float(min(dts)),
+        "dt_min_interior": float(min(dts[:-1])),
+        "u_abs_max": float(max(speeds)) if speeds else math.nan,
+    }
+
+
+def _deck_entries(manifest: Mapping) -> list[dict]:
+    return [*manifest.get("decks", []), *manifest.get("fallback_decks", [])]
+
+
+def deck_entry(manifest: Mapping, deck_sha256: str) -> dict | None:
+    """The manifest entry (a pilot deck or a listed fallback deck) with this sha256."""
+    return next(
+        (e for e in _deck_entries(manifest) if e["sha256"] == deck_sha256), None
+    )
+
+
+def _comparison(result) -> dict:
+    return {
+        "passed": bool(result.passed),
+        "n_compared": int(result.n_compared),
+        "failures": list(result.failures),
+    }
+
+
+def _controls(
+    *, root: Path, kind: str, run: str, csv: Path, deck: Path, c4_reference_csv
+) -> dict:
+    controls: dict = {}
+    if run == "CUR_WALL_s55" and kind in ("full", "probe"):
+        controls["C1"] = _comparison(
+            bp.c1(csv, bp.c1_reference(root), probe=kind == "probe")
+        )
+    if run == "CUR_OUT_val" and kind == "full":
+        controls["C2"] = _comparison(bp.c2(csv, root))
+    if kind == "c4_probe":
+        if c4_reference_csv is None:
+            raise ValueError(
+                "a c4_probe record needs the gh-04 probe CSV (c4_reference_csv)"
+            )
+        result = bp.c4(
+            bp.coefficient_frame(csv, deck, name="a40"),
+            bp.coefficient_frame(c4_reference_csv, deck, name="gh04"),
+        )
+        controls["C4"] = {
+            "passed": bool(result.passed),
+            "distances": {c: _finite_or_none(v) for c, v in result.distances.items()},
+            "limits": dict(result.limits),
+            "bit_level": _comparison(bp.c4_bit_level(csv, c4_reference_csv)),
+        }
+    return controls
+
+
+def build_record(
+    *,
+    run_dir: Path | str,
+    deck: Path | str,
+    run: str,
+    kind: str,
+    launch: Mapping,
+    repo_root: Path | str,
+    gpu_model: str,
+    host: str,
+    image_digest: str,
+    overrides: Iterable[str] = (),
+    iamrex_label: str | None = None,
+    confirms: Iterable[str] | None = None,
+    c4_reference_csv: Path | str | None = None,
+    runner: Runner = subprocess.run,
+    recorded_at: str | None = None,
+) -> dict:
+    """One run record, observed from the run directory and the launch checkout.
+
+    ``run_dir`` holds ``IB_Particle_1.csv`` and ``run.log``, and either ``run_metadata.json``
+    (a cluster run: its ``command`` and ``orchestration`` are taken) or ``command.txt``. The
+    IAMReX label defaults to ``docker/build-args.env``'s.
+
+    Raises:
+        ValueError: On an unknown kind, a deck that is not a committed pilot deck, a missing
+            file, or a ``run_metadata.json`` deck hash that differs from ``deck``.
+    """
+    if kind not in KINDS:
+        raise ValueError(f"kind {kind!r} is not one of {KINDS}")
+    root, run_dir, deck = Path(repo_root), Path(run_dir), Path(deck)
+    manifest = bp.load_manifest(root)
+    deck_sha = _sha256_file(deck)
+    entry = deck_entry(manifest, deck_sha)
+    if entry is None:
+        raise ValueError(
+            f"{deck} is not a committed pilot deck (sha256 {deck_sha[:12]})"
+        )
+    csv, log = run_dir / "IB_Particle_1.csv", run_dir / "run.log"
+    for path in (csv, log):
+        if not path.is_file():
+            raise ValueError(f"{path.name} is missing from {run_dir}")
+    meta_path = run_dir / "run_metadata.json"
+    meta = (
+        json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}
+    )
+    if meta.get("deck_sha256") not in (None, deck_sha):
+        raise ValueError(f"run_metadata.json records another deck than {deck}")
+    if "command" in meta:
+        command: list | str = list(meta["command"])
+    else:
+        command = (run_dir / "command.txt").read_text(encoding="utf-8").strip()
+    log_info = parse_run_log(log)
+    rows = deduplicate_init_iter_rows(pd.read_csv(csv), name=run, csv_path=csv)
+    steps = len(rows)
+    provenance = settling.git_provenance(root, launch=launch, runner=runner)
+    kinematics = bp.read_kinematics(entry["kinematics"], repo_root=root)
+    vv = (
+        bp.vv_peaks(csv, kinematics)
+        if entry["kinematics"] == "val" and kind in TABLE_KINDS
+        else None
+    )
+    return {
+        "schema_version": RECORD_SCHEMA_VERSION,
+        "run": run,
+        "box": entry["box"],
+        "kinematics": entry["kinematics"],
+        "kind": kind,
+        "overrides": list(overrides),
+        "confirms": None if confirms is None else list(confirms),
+        "deck_sha256": deck_sha,
+        "image_digest": image_digest,
+        "iamrex_label": iamrex_label or build_args_iamrex(root),
+        "command": command,
+        "gpu_model": gpu_model,
+        "host": host,
+        "wall_time_s": log_info["wall_time_s"],
+        "steps": steps,
+        "seconds_per_step": log_info["wall_time_s"] / steps,
+        "dt_min": log_info["dt_min"],
+        "dt_min_interior": log_info["dt_min_interior"],
+        "u_abs_max": log_info["u_abs_max"],
+        "force_csv_sha256": _sha256_file(csv),
+        "run_log_sha256": _sha256_file(log),
+        "start_commit": str(launch["start_commit"]),
+        "recorded_at": recorded_at or datetime.now(UTC).isoformat(timespec="seconds"),
+        "provenance": provenance,
+        "gated_sha256": gated_hashes(root),
+        "dependency_sha256": dependency_hashes(),
+        "python_minor": f"{sys.version_info.major}.{sys.version_info.minor}",
+        "orchestration": dict(meta.get("orchestration") or {}),
+        "controls": _controls(
+            root=root,
+            kind=kind,
+            run=run,
+            csv=csv,
+            deck=deck,
+            c4_reference_csv=c4_reference_csv,
+        ),
+        "vv_peaks": vv,
+    }
+
+
+def record_field_problems(record: Mapping) -> list[str]:
+    """Missing or mistyped record fields (a bool is not a number)."""
+    out = []
+    for name, types in RECORD_FIELDS.items():
+        if name not in record:
+            out.append(f"field {name} is missing")
+            continue
+        value = record[name]
+        if isinstance(value, bool) or not isinstance(value, types):
+            out.append(f"field {name} has type {type(value).__name__}")
+    if not out and record["kind"] not in KINDS:
+        out.append(f"kind {record['kind']!r} is not one of {KINDS}")
+    return out
+
+
+def table_runs(records: Mapping[str, Mapping]) -> dict[str, str]:
+    """Run id → kind of every record that goes into the coefficient table (not probes)."""
+    return {r["run"]: r["kind"] for r in records.values() if r["kind"] in TABLE_KINDS}
+
+
+def _deviation_ok(deviations: Iterable, item: str, old: str, new: str) -> bool:
+    for entry in deviations:
+        if (
+            isinstance(entry, Mapping)
+            and entry.get("item") == item
+            and entry.get("old_sha256") == old
+            and entry.get("new_sha256") == new
+            and str(entry.get("reason", "")).strip()
+            and str(entry.get("pr", "")).strip()
+        ):
+            return True
+    return False
+
+
+def _git_is_ancestor(root: Path, runner: Runner) -> Callable[[str, str], bool]:
+    def is_ancestor(a: str, b: str) -> bool:
+        done = runner(
+            ["git", "merge-base", "--is-ancestor", a, b], cwd=root, capture_output=True
+        )
+        return done.returncode == 0
+
+    return is_ancestor
+
+
+def check_records(
+    records: Mapping[str, Mapping],
+    *,
+    repo_root: Path | str,
+    manifest: Mapping | None = None,
+    deviations: Iterable = (),
+    current: Mapping | None = None,
+    python_minor: str | None = None,
+    is_ancestor: Callable[[str, str], bool] | None = None,
+    runner: Runner = subprocess.run,
+) -> list[str]:
+    """Every reason to refuse a record (empty when all are accepted).
+
+    ``current`` (the ``report`` CLI only) holds the current ``gated_sha256`` and
+    ``dependency_sha256``; a difference from the records is accepted only with a matching
+    ``deviations.json`` entry (item, old and new sha256, reason, PR). Tests compare records with
+    each other, never with code recomputed on a newer main.
+    """
+    root = Path(repo_root)
+    manifest = bp.load_manifest(root) if manifest is None else manifest
+    python_minor = python_minor or f"{sys.version_info.major}.{sys.version_info.minor}"
+    label = build_args_iamrex(root)
+    is_ancestor = is_ancestor or _git_is_ancestor(root, runner)
+    out: list[str] = []
+    valid: dict[str, Mapping] = {}
+    for name, rec in records.items():
+        field_problems = record_field_problems(rec)
+        if field_problems:
+            out += [f"{name}: {p}" for p in field_problems]
+            continue
+        valid[name] = rec
+        entry = deck_entry(manifest, rec["deck_sha256"])
+        if entry is None:
+            out.append(f"{name}: its deck matches no committed pilot or fallback deck")
+        else:
+            if rec["kind"] != "confirm" and entry["run"] != rec["run"]:
+                out.append(f"{name}: run {rec['run']} but the deck is {entry['run']}")
+            expected = (
+                "A40"
+                if rec["kind"] == "c4_probe" or entry["host_class"] == "a40"
+                else "A5000"
+            )
+            if expected not in rec["gpu_model"]:
+                out.append(
+                    f"{name}: gpu_model {rec['gpu_model']!r}; expected an {expected}"
+                )
+        expected_overrides = (
+            PROBE_OVERRIDES if rec["kind"] in ("probe", "c4_probe") else []
+        )
+        if rec["overrides"] != expected_overrides:
+            out.append(
+                f"{name}: overrides {rec['overrides']} for a {rec['kind']} record"
+            )
+        prov = rec["provenance"]
+        if (
+            prov.get("dirty_at_launch") is not False
+            or prov.get("dirty_at_record") is not False
+        ):
+            out.append(f"{name}: dirty provenance")
+        if (
+            prov.get("head_commit") != rec["start_commit"]
+            or prov.get("start_commit") != rec["start_commit"]
+        ):
+            out.append(f"{name}: provenance HEAD is not the start commit")
+        if prov.get("ancestor_of_upstream") is not True:
+            out.append(f"{name}: the start commit is not on {UPSTREAM}")
+        if rec["iamrex_label"] != label:
+            out.append(
+                f"{name}: IAMReX label {rec['iamrex_label'][:12]} differs from "
+                f"docker/build-args.env {label[:12]}"
+            )
+        if rec["python_minor"] != python_minor:
+            out.append(
+                f"{name}: python_minor {rec['python_minor']} differs from the running "
+                f"python {python_minor} (ast.dump differs between minors)"
+            )
+    if not valid:
+        return out
+    for field in ("gated_sha256", "dependency_sha256", "python_minor"):
+        values = {json.dumps(r[field], sort_keys=True) for r in valid.values()}
+        if len(values) > 1:
+            out.append(f"records disagree on {field}")
+    first = min(valid.values(), key=lambda r: (r["recorded_at"], r["run"]))
+    for name, rec in valid.items():
+        if not is_ancestor(first["start_commit"], rec["start_commit"]):
+            out.append(
+                f"{name}: start_commit {rec['start_commit'][:12]} does not descend from the "
+                f"first record's {first['start_commit'][:12]}"
+            )
+    if current is not None:
+        for field in ("gated_sha256", "dependency_sha256"):
+            recorded, now = first[field], current[field]
+            for item in sorted(set(recorded) | set(now)):
+                old, new = recorded.get(item), now.get(item)
+                if old != new and not _deviation_ok(deviations, item, old, new):
+                    out.append(
+                        f"{item} changed since the runs ({str(old)[:12]} -> {str(new)[:12]}) "
+                        "with no deviations.json entry"
+                    )
+    return out
+
+
+def current_pins(
+    repo_root: Path | str, *, source: SourceProvider = module_source
+) -> dict:
+    """The current code's ``gated_sha256`` and ``dependency_sha256`` (the ``report`` CLI)."""
+    return {
+        "gated_sha256": gated_hashes(repo_root),
+        "dependency_sha256": dependency_hashes(source=source),
+    }
+
+
+# --------------------------------------------------------------------------- table
+
+TABLE_COLUMNS: tuple[str, ...] = ("run", "time", "phase", "wingbeat", *bp.COEFFICIENTS)
+
+
+def _record_by_run(records: Mapping[str, Mapping]) -> dict[str, Mapping]:
+    return {r["run"]: r for r in records.values() if r["kind"] in TABLE_KINDS}
+
+
+def coefficient_table(
+    csvs: Mapping[str, Path | str],
+    records: Mapping[str, Mapping],
+    *,
+    repo_root: Path | str,
+) -> pd.DataFrame:
+    """``pilot_coefficients.parquet``: every row of each full, control and confirmation run."""
+    root = Path(repo_root)
+    manifest = bp.load_manifest(root)
+    by_run = _record_by_run(records)
+    frames = []
+    for run, csv in csvs.items():
+        rec = by_run[run]
+        entry = deck_entry(manifest, rec["deck_sha256"])
+        deck = root / bp.PILOT_DIR / entry["path"]
+        frame = bp.coefficient_frame(csv, deck, name=run)
+        frame = frame.assign(run=run)
+        frames.append(frame[list(TABLE_COLUMNS)])
+    return pd.concat(frames, ignore_index=True)
+
+
+def check_raw(
+    table: pd.DataFrame,
+    records: Mapping[str, Mapping],
+    raw_dir: Path | str,
+    *,
+    repo_root: Path | str,
+) -> list[str]:
+    """Check the table against the raw CSVs that are present.
+
+    Each ``<raw_dir>/<run>/IB_Particle_1.csv``'s sha256 against its record, and the table
+    against the CSV-derived coefficients (bit for bit).
+    """
+    out: list[str] = []
+    by_run = _record_by_run(records)
+    for run in sorted(set(table["run"])):
+        csv = Path(raw_dir) / run / "IB_Particle_1.csv"
+        if not csv.is_file():
+            continue
+        if _sha256_file(csv) != by_run[run]["force_csv_sha256"]:
+            out.append(f"{run}: the raw CSV's sha256 is not the record's")
+            continue
+        derived = coefficient_table({run: csv}, records, repo_root=repo_root)
+        rows = table[table["run"] == run].reset_index(drop=True)
+        if len(rows) != len(derived):
+            out.append(
+                f"{run}: the table has {len(rows)} rows, the CSV gives {len(derived)}"
+            )
+            continue
+        for column in TABLE_COLUMNS[1:]:
+            a = rows[column].to_numpy(dtype=float)
+            b = derived[column].to_numpy(dtype=float)
+            bad = np.flatnonzero(~((a == b) | (np.isnan(a) & np.isnan(b))))
+            if len(bad):
+                out.append(
+                    f"{run}: table row {int(bad[0])} ({column}) differs from the CSV"
+                )
+                break
+    return out
+
+
+# --------------------------------------------------------------------------- report
+
+REPORT_SCHEMA_VERSION = 1
+REPORT_KEYS: tuple[str, ...] = (
+    "schema_version",
+    "outcome",
+    "choices",
+    "tag",
+    "box",
+    "production_box",
+    "confirmation_needed",
+    "defaulted",
+    "thresholds",
+    "runs",
+    "controls",
+    "reference",
+    "eps",
+    "eps_vv",
+    "boxes",
+    "adequacy",
+    "flags",
+    "y_half_minus_r",
+    "statements",
+)
+
+
+class RecordsRefused(ValueError):
+    """The report refuses one or more records (see :func:`check_records`)."""
+
+    def __init__(self, problems: list[str]):
+        """Keep every problem, one per line in the message."""
+        self.problems = problems
+        super().__init__("refused records:\n" + "\n".join(problems))
+
+
+def _per_beat(values: Mapping[tuple[int, str], float]) -> dict:
+    return {
+        str(b): {c: _finite_or_none(values[(b, c)]) for c in bp.COEFFICIENTS}
+        for b in bp.BEATS
+    }
+
+
+def _peaks(beats: list[pd.DataFrame]) -> dict[tuple[int, str], float]:
+    out = {}
+    for b in bp.BEATS:
+        rows = bp._beat_rows(beats[b - 1], b)
+        for c in bp.COEFFICIENTS:
+            out[(b, c)] = float(np.max(np.abs(rows[c].to_numpy(dtype=float))))
+    return out
+
+
+def _control(
+    records: Mapping[str, Mapping], run: str, kind: str, name: str
+) -> dict | None:
+    for rec in records.values():
+        if rec["run"] == run and rec["kind"] == kind and name in rec["controls"]:
+            return dict(rec["controls"][name])
+    return None
+
+
+def _box_section(m, a, box, k, peaks) -> dict:
+    run = f"{box}_{k}"
+    section: dict = {"verdict": a.verdicts[box][k], "admissible": run in m.distances}
+    if run not in m.distances:
+        return section
+    d = m.distances[run]
+    worst = max(
+        d, key=lambda key: (d[key] if math.isfinite(d[key]) else math.inf, -key[0])
+    )
+    section.update(
+        {
+            "D": _per_beat(d),
+            "abs_rms": _per_beat(
+                {key: d[key] * peaks[key] if peaks else math.nan for key in d}
+            ),
+            "beat2": {c: _finite_or_none(d[(2, c)]) for c in bp.COEFFICIENTS},
+            "worst": {
+                "beat": worst[0],
+                "coefficient": worst[1],
+                "D": _finite_or_none(d[worst]),
+            },
+            "S": (
+                {q: _finite_or_none(v) for q, v in m.shifts[run].items()}
+                if run in m.shifts
+                else None
+            ),
+        }
+    )
+    return section
+
+
+def _intervals(m, a, run, k) -> dict:
+    if run not in m.distances:
+        return {}
+    d = m.distances[run]
+    return {
+        str(b): {
+            c: [
+                _finite_or_none(d[(b, c)] - a.eps[k][(b, c)]),
+                _finite_or_none(d[(b, c)] + a.eps[k][(b, c)]),
+            ]
+            for c in bp.COEFFICIENTS
+        }
+        for b in bp.BEATS
+    }
+
+
+def build_report(
+    table: pd.DataFrame,
+    records: Mapping[str, Mapping],
+    *,
+    repo_root: Path | str,
+    manifest: Mapping | None = None,
+    is_ancestor: Callable[[str, str], bool] | None = None,
+    python_minor: str | None = None,
+) -> dict:
+    """``pilot_report.json`` from the coefficient table and the records.
+
+    Raises:
+        RecordsRefused: If any record is refused (current-code pins are checked by the CLI).
+    """
+    root = Path(repo_root)
+    manifest = bp.load_manifest(root) if manifest is None else manifest
+    problems = check_records(
+        records,
+        repo_root=root,
+        manifest=manifest,
+        is_ancestor=is_ancestor,
+        python_minor=python_minor,
+    )
+    if problems:
+        raise RecordsRefused(problems)
+    by_run = _record_by_run(records)
+    coefficients: dict[str, bp.RunCoefficients] = {}
+    fallback_mode = False
+    for run, rec in by_run.items():
+        entry = deck_entry(manifest, rec["deck_sha256"])
+        fallback_mode = fallback_mode or bool(entry.get("fallback"))
+        rows = table[table["run"] == run]
+        if rows.empty:
+            coefficients[run] = bp.RunCoefficients(run, False, "no rows in the table")
+            continue
+        coefficients[run] = bp.beats_from_frame(
+            rows.drop(columns="run").reset_index(drop=True),
+            name=run,
+            f_star=float(manifest["kinematics"][entry["kinematics"]]["f_star"]),
+            stop_time=float(entry["stop_time"]),
+        )
+    peaks = {run: rec["vv_peaks"] for run, rec in by_run.items() if rec["vv_peaks"]}
+    c1 = _control(records, "CUR_WALL_s55", "full", "C1")
+    c2 = _control(records, "CUR_OUT_val", "full", "C2")
+    c4 = next(
+        (
+            dict(r["controls"]["C4"])
+            for r in records.values()
+            if r["kind"] == "c4_probe"
+        ),
+        None,
+    )
+    confirms = next(
+        (tuple(r["confirms"]) for r in by_run.values() if r["kind"] == "confirm"), None
+    )
+    m = bp.build_measurements(
+        coefficients,
+        peaks,
+        c1_passed=bool(c1 and c1["passed"] is True),
+        c4_passed=bool(c4 and c4["passed"] is True),
+        confirmation=confirms,
+    )
+    d = bp.decide(m, fallback_mode=fallback_mode)
+    a = d.assessment or bp.assess(m)
+    r_peaks = {
+        k: _peaks(coefficients[f"R_{k}"].beats)
+        for k in bp.KINEMATICS
+        if f"R_{k}" in coefficients and coefficients[f"R_{k}"].admissible
+    }
+    boxes = [*bp.FACTOR_BOXES, *bp.CURRENT_BOXES] + ([bp.CONFIRM] if confirms else [])
+    reference: dict = {}
+    for k in bp.KINEMATICS:
+        d1 = m.distances.get(f"R2_{k}")
+        d2 = m.distances.get(f"R3_{k}")
+        noise = a.noise[k]
+        reference[k] = {}
+        for c in bp.COEFFICIENTS:
+            p1 = bp.pooled_value({b: d1[(b, c)] for b in bp.BEATS}) if d1 else math.nan
+            p2 = bp.pooled_value({b: d2[(b, c)] for b in bp.BEATS}) if d2 else math.nan
+            kk, reason = a.K[k][c]
+            reference[k][c] = {
+                "d1_pooled": _finite_or_none(p1),
+                "d2_pooled": _finite_or_none(p2),
+                "noise_pooled": _finite_or_none(
+                    bp.pooled_value({b: noise[(b, c)] for b in bp.BEATS})
+                ),
+                "rho": _finite_or_none(p1 / p2) if p2 else None,
+                "K": kk,
+                "reason": reason,
+            }
+        reference[k]["d1"] = _per_beat(d1) if d1 else None
+        reference[k]["d2"] = _per_beat(d2) if d2 else None
+    s1, s2 = m.shifts.get("R2_val", {}), m.shifts.get("R3_val", {})
+    reference["vv"] = {
+        q: {
+            "d1": _finite_or_none(s1.get(q, math.nan)),
+            "d2": _finite_or_none(s2.get(q, math.nan)),
+            "noise": _finite_or_none(a.noise_vv[q]),
+            "rho": (
+                _finite_or_none(s1[q] / s2[q])
+                if q in s1 and q in s2 and s2[q]
+                else None
+            ),
+            "K": a.K_vv[q][0],
+            "reason": a.K_vv[q][1],
+        }
+        for q in bp.VV_TERMS
+    }
+    box_report = {
+        box: {
+            **{k: _box_section(m, a, box, k, r_peaks.get(k)) for k in bp.KINEMATICS},
+            "pooled": a.pooled[box],
+            "noise_only_pooled": a.noise_only_pooled[box],
+            "default_groups": a.default_groups[box],
+        }
+        for box in boxes
+    }
+    dt_flags = [
+        {"run": run, "dt_min_interior": rec["dt_min_interior"]}
+        for run, rec in sorted(by_run.items())
+        if rec["dt_min_interior"] < bp.DT
+    ]
+    adequacy = [
+        {"kinematics": f[0], "beat": f[1], "coefficient": f[2]}
+        if len(f) == 3
+        else {"kinematics": f[0], "term": f[1]}
+        for f in a.adequacy_failures
+    ]
+    production = d.production_box
+    return {
+        "schema_version": REPORT_SCHEMA_VERSION,
+        "outcome": d.outcome,
+        "choices": d.choices,
+        "tag": d.tag,
+        "box": d.box_name,
+        "production_box": None
+        if production is None
+        else {
+            "prob_lo": list(production.prob_lo),
+            "prob_hi": list(production.prob_hi),
+            "is_periodic": list(production.is_periodic),
+            "lo_bc": list(production.lo_bc),
+            "hi_bc": list(production.hi_bc),
+            "n_cell": list(production.n_cell),
+        },
+        "confirmation_needed": d.confirmation_needed,
+        "fallback_mode": fallback_mode,
+        "defaulted": d.defaulted,
+        "thresholds": bp.preregistered_values(),
+        "runs": {
+            run: {
+                "kind": by_run[run]["kind"],
+                "admissible": rc.admissible,
+                "reason": rc.reason,
+            }
+            for run, rc in sorted(coefficients.items())
+        },
+        "controls": {
+            "C1": c1,
+            "C2": c2,
+            "C3": {
+                "D_noise": {k: _per_beat(a.noise[k]) for k in bp.KINEMATICS},
+                "S_noise": {q: _finite_or_none(v) for q, v in a.noise_vv.items()},
+            },
+            "C4": c4,
+        },
+        "reference": reference,
+        "eps": {k: _per_beat(a.eps[k]) for k in bp.KINEMATICS},
+        "eps_vv": {q: _finite_or_none(v) for q, v in a.eps_vv.items()},
+        "boxes": box_report,
+        "adequacy": {"holds": not adequacy, "failures": adequacy},
+        "flags": {
+            "noise": [
+                {"kinematics": f[0], "beat": f[1], "coefficient": f[2]}
+                for f in a.noise_flags
+            ],
+            "dt": dt_flags,
+        },
+        "y_half_minus_r": {
+            k: {
+                key: box_report["Y_HALF"][k].get(key)
+                for key in ("D", "abs_rms", "S", "verdict")
+            }
+            for k in bp.KINEMATICS
+        },
+        "statements": {
+            "corpus": {
+                "box": "CUR_WALL",
+                "kinematics": "s55",
+                "data": "examples/prelim_sweep and examples/prelim_sweep_fine",
+                "verdict": a.verdicts["CUR_WALL"]["s55"],
+                "intervals": _intervals(m, a, "CUR_WALL_s55", "s55"),
+                "withheld": False,
+            },
+            "validation": {
+                "box": "CUR_OUT",
+                "kinematics": "val",
+                "data": "T2a, T4 and T3c",
+                "verdict": a.verdicts["CUR_OUT"]["val"],
+                "intervals": _intervals(m, a, "CUR_OUT_val", "val"),
+                "shift_intervals": {
+                    q: [
+                        _finite_or_none(m.shifts["CUR_OUT_val"][q] - a.eps_vv[q]),
+                        _finite_or_none(m.shifts["CUR_OUT_val"][q] + a.eps_vv[q]),
+                    ]
+                    for q in bp.VV_TERMS
+                }
+                if "CUR_OUT_val" in m.shifts
+                else None,
+                "withheld": not bool(c2 and c2["passed"] is True),
+            },
+        },
+    }
+
+
+def report_differences(
+    got: object,
+    want: object,
+    path: str = "",
+    *,
+    rel: float = 1e-12,
+    floor: float = 1e-15,
+) -> list[str]:
+    """Differences between two parsed reports; numbers within ``rel`` relative or ``floor``."""
+    if isinstance(got, bool) or isinstance(want, bool):
+        return [] if got is want else [f"{path}: {got!r} != {want!r}"]
+    if isinstance(got, int | float) and isinstance(want, int | float):
+        if abs(got - want) <= max(floor, rel * max(abs(got), abs(want))):
+            return []
+        return [f"{path}: {got!r} != {want!r}"]
+    if isinstance(got, Mapping) and isinstance(want, Mapping):
+        if set(got) != set(want):
+            return [f"{path}: keys {sorted(set(got) ^ set(want))} differ"]
+        return [
+            p
+            for key in got
+            for p in report_differences(got[key], want[key], f"{path}/{key}")
+        ]
+    if isinstance(got, list) and isinstance(want, list):
+        if len(got) != len(want):
+            return [f"{path}: lengths {len(got)} != {len(want)}"]
+        return [
+            p
+            for i, (x, y) in enumerate(zip(got, want, strict=True))
+            for p in report_differences(x, y, f"{path}[{i}]")
+        ]
+    return [] if got == want else [f"{path}: {got!r} != {want!r}"]
+
+
+# --------------------------------------------------------------------------- figure
+
+
+def figure_lines(report: Mapping) -> list[dict]:
+    """One line per box per kinematics: the worst D over the coefficients, per beat."""
+    lines = []
+    for box, section in report["boxes"].items():
+        for k in bp.KINEMATICS:
+            values = (section.get(k) or {}).get("D")
+            worst = []
+            for b in bp.BEATS:
+                row = [] if values is None else [v for v in values[str(b)].values()]
+                finite = [v for v in row if v is not None]
+                worst.append(
+                    max(finite) if finite and len(finite) == len(row) else None
+                )
+            lines.append(
+                {"box": box, "kinematics": k, "beats": list(bp.BEATS), "worst_D": worst}
+            )
+    return lines
+
+
+def render_figure(report: Mapping):
+    """The pilot figure: per kinematics, each box's worst D per beat against τ."""
+    from matplotlib.figure import Figure
+
+    figure = Figure(figsize=(11, 4.5), layout="constrained")
+    axes = figure.subplots(1, len(bp.KINEMATICS), sharey=True)
+    lines = figure_lines(report)
+    for ax, k in zip(axes, bp.KINEMATICS, strict=True):
+        for line in (x for x in lines if x["kinematics"] == k):
+            y = [np.nan if v is None else max(v, 1e-6) for v in line["worst_D"]]
+            ax.plot(line["beats"], y, marker="o", label=line["box"], gid="box")
+        ax.axhline(bp.TAU_FORCE, color="k", ls="--", lw=1, gid="tau")
+        ax.set_yscale("log")
+        ax.set_xticks(list(bp.BEATS))
+        ax.set_xlabel("beat")
+        ax.set_title(f"{k}: worst D over CF_x..CF_mz (dashed: τ)")
+    axes[0].set_ylabel("D against R (fraction of R's peak)")
+    axes[-1].legend(fontsize=8, loc="upper right")
+    figure.suptitle(
+        f"Boundary pilot: {report['outcome']}"
+        + (f", {report['choices']}" if report.get("choices") else ""),
+        fontsize=10,
+    )
+    return figure
+
+
+def write_figure(
+    report: Mapping, out: Path | str, *, git_commit: str, timestamp: str | None = None
+) -> dict[str, Path]:
+    """Write the figure with its ``<stem>_metrics.json`` and ``<stem>_run_metadata.json``."""
+    out = Path(out)
+    render_figure(report).savefig(out, dpi=120)
+    metrics_path = out.with_name(f"{out.stem}_metrics.json")
+    meta_path = out.with_name(f"{out.stem}_run_metadata.json")
+    write_json(
+        metrics_path,
+        {
+            "lines": figure_lines(report),
+            "tau_force": bp.TAU_FORCE,
+            "tau_moment": bp.TAU_MOMENT,
+            "outcome": report["outcome"],
+            "choices": report.get("choices"),
+        },
+    )
+    write_json(
+        meta_path,
+        {
+            "git_commit": git_commit,
+            "report_sha256": _sha256_text(canonical_json(report)),
+            "png_sha256": _sha256_file(out),
+            "renderer_sha256": {
+                rel: _sha256_file(Path(__file__).resolve().parents[3] / rel)
+                for rel in (
+                    "src/mosquito_cfd/benchmarks/boundary_pilot_report.py",
+                    "src/mosquito_cfd/benchmarks/boundary_pilot.py",
+                )
+            },
+            "timestamp": timestamp or datetime.now(UTC).isoformat(timespec="seconds"),
+        },
+    )
+    return {"png": out, "metrics": metrics_path, "run_metadata": meta_path}

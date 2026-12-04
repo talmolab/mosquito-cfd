@@ -882,8 +882,25 @@ def run_coefficients(
         return RunCoefficients(name, False, "a force value is not finite")
     frame = coefficient_frame(csv_path, deck_path, name=name)
     text = Path(deck_path).read_text(encoding="utf-8")
-    stop_time = read_deck_value(text, "stop_time")
-    f_star = read_deck_value(text, "particle_inputs.kinematics_frequency")
+    return beats_from_frame(
+        frame,
+        name=name,
+        f_star=read_deck_value(text, "particle_inputs.kinematics_frequency"),
+        stop_time=read_deck_value(text, "stop_time"),
+    )
+
+
+def beats_from_frame(
+    frame: pd.DataFrame, *, name: str, f_star: float, stop_time: float
+) -> RunCoefficients:
+    """A coefficient frame's beats (``time``, ``phase``, ``wingbeat``, ``CF_*``).
+
+    Used on a run's extracted rows, and by the report on the committed coefficient table. A
+    non-finite coefficient (from a non-finite force) is inadmissible, as in
+    :func:`run_coefficients`.
+    """
+    if not np.all(np.isfinite(frame[list(COEFFICIENTS)].to_numpy(dtype=float))):
+        return RunCoefficients(name, False, "a force value is not finite")
     kept = drop_clamped_rows(frame, stop_time=stop_time, dt=DT)
     try:
         beats, _ = _split_beats(kept, name, f_star, DT)
@@ -1667,3 +1684,78 @@ def c4_bit_level(a40_csv: Path | str, gh04_csv: Path | str) -> ForceComparison:
         reference_stop_time=stop,
         declared_steps=PROBE_STEPS,
     )
+
+
+# --------------------------------------------------------------------------- pins
+# Spec requirement "Pilot launch, records, pins and provenance". Every run record stores the
+# SHA-256 of these two files, and a hash per pinned definition (boundary_pilot_report). The
+# tuples are closed: tests/test_boundary_pilot_report.py checks that every mosquito_cfd
+# function, class or module constant used by this module or by a pinned definition is pinned.
+
+GATED_FILES: tuple[str, ...] = (
+    "examples/boundary_pilot/PREREGISTRATION.md",
+    "src/mosquito_cfd/benchmarks/boundary_pilot.py",
+)
+PINNED_FUNCTIONS: tuple[str, ...] = (
+    "mosquito_cfd._json_loader:load_json_clear_error",
+    "mosquito_cfd.benchmarks.flapping_wing:_validate_rotation",
+    "mosquito_cfd.benchmarks.flapping_wing:body_frame_coefficients",
+    "mosquito_cfd.benchmarks.flapping_wing:body_frame_overall_match",
+    "mosquito_cfd.benchmarks.flapping_wing:reconstruct_wing_body_forces",
+    "mosquito_cfd.benchmarks.wing_kinematics:_rx",
+    "mosquito_cfd.benchmarks.wing_kinematics:_ry",
+    "mosquito_cfd.benchmarks.wing_kinematics:_rz",
+    "mosquito_cfd.benchmarks.wing_kinematics:euler_angles",
+    "mosquito_cfd.benchmarks.wing_kinematics:rotation_matrix",
+    "mosquito_cfd.benchmarks.wing_kinematics:rotation_matrix_legacy",
+    "mosquito_cfd.force_surrogate.dataset:_check_numeric_columns",
+    "mosquito_cfd.force_surrogate.dataset:_extract_config",
+    "mosquito_cfd.force_surrogate.dataset:_moment_origin",
+    "mosquito_cfd.force_surrogate.dataset:_read_hinge",
+    "mosquito_cfd.force_surrogate.dataset:_resolve_deck",
+    "mosquito_cfd.force_surrogate.dataset:_verify_deck_sha256",
+    "mosquito_cfd.force_surrogate.dataset:deduplicate_init_iter_rows",
+    "mosquito_cfd.force_surrogate.geometry_guard:read_deck_value",
+    "mosquito_cfd.force_surrogate.normalization:compute_force_coefficients",
+    "mosquito_cfd.force_surrogate.normalization:compute_force_reference",
+    "mosquito_cfd.force_surrogate.normalization:compute_moment_coefficient",
+    "mosquito_cfd.force_surrogate.normalization:compute_moment_reference",
+    "mosquito_cfd.force_surrogate.normalization:force_on_wing",
+    "mosquito_cfd.force_surrogate.normalization:shift_moment_reference",
+    "mosquito_cfd.force_surrogate.settling:_dist",
+    "mosquito_cfd.force_surrogate.settling:_split_beats",
+    "mosquito_cfd.force_surrogate.settling:compare_force_csv",
+    "mosquito_cfd.force_surrogate.settling:drop_clamped_rows",
+    "mosquito_cfd.force_surrogate.settling:print_unit",
+    "mosquito_cfd.geometry.vertex_io:read_vertex_file",
+)
+PINNED_CLASSES: tuple[str, ...] = (
+    "mosquito_cfd.benchmarks.flapping_wing:WingBodyFrameDecomposition",
+    "mosquito_cfd.force_surrogate.dataset:ConfigExtractionError",
+    "mosquito_cfd.force_surrogate.normalization:ForceCoefficients",
+    "mosquito_cfd.force_surrogate.normalization:ForceReference",
+    "mosquito_cfd.force_surrogate.normalization:MomentCoefficients",
+    "mosquito_cfd.force_surrogate.normalization:MomentReference",
+    "mosquito_cfd.force_surrogate.settling:ForceComparison",
+    "mosquito_cfd.force_surrogate.settling:SettlingDataError",
+)
+PINNED_CONSTANTS: tuple[str, ...] = (
+    "mosquito_cfd.benchmarks.flapping_wing:STEADY_WINDOW_T0",
+    "mosquito_cfd.benchmarks.flapping_wing:VAN_VEEN_BAND",
+    "mosquito_cfd.benchmarks.flapping_wing:VAN_VEEN_MATCH_TOL",
+    "mosquito_cfd.benchmarks.flapping_wing:_CHORD_AXIS",
+    "mosquito_cfd.benchmarks.flapping_wing:_NORMAL_AXIS",
+    "mosquito_cfd.benchmarks.flapping_wing:_REQUIRED_BODY_CSV_COLUMNS",
+    "mosquito_cfd.benchmarks.flapping_wing:_SPAN_AXIS",
+    "mosquito_cfd.force_surrogate.constants:CHORD",
+    "mosquito_cfd.force_surrogate.constants:DT",
+    "mosquito_cfd.force_surrogate.constants:RHO",
+    "mosquito_cfd.force_surrogate.constants:R_GYRATION",
+    "mosquito_cfd.force_surrogate.constants:SPAN",
+    "mosquito_cfd.force_surrogate.dataset:_REQUIRED_CSV_COLUMNS",
+    "mosquito_cfd.force_surrogate.settling:CLAMP_SLACK",
+    "mosquito_cfd.force_surrogate.settling:COMPARE_PRINT_UNITS",
+    "mosquito_cfd.force_surrogate.settling:COMPARE_RELATIVE_TO_COLUMN",
+    "mosquito_cfd.force_surrogate.settling:COMPLETE_FRACTION",
+    "mosquito_cfd.force_surrogate.settling:FORCE_COLUMNS",
+)

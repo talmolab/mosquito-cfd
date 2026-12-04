@@ -7,7 +7,26 @@ r"""The boundary pilot's command line (OpenSpec change decide-boundary-model; #2
     generates the fallback (R′) decks; it needs the user's go-ahead and a ``deviations.json``
     entry. Once the committed manifest lists fallback decks, they stay generated.
 
-Usage, from the repository root::
+``launch --records-dir DIR``
+    From a clean checkout of main, before any run: refuses (exit 1, nothing written) when
+    ``git fetch origin main`` fails, the tree is dirty, HEAD is not on ``origin/main``, or DIR
+    is inside the repository. Otherwise writes ``DIR/launch.json``.
+
+``record --records-dir DIR --run RUN --kind KIND --run-dir RUNDIR --deck DECK ...``
+    After a run: writes ``DIR/records/<name>.json`` (``<RUN>`` for full, control and confirm
+    runs, ``<KIND>_<RUN>`` for probes). Refuses to overwrite a record.
+
+``table --records-dir DIR --raw-dir RAW``
+    Builds ``pilot_coefficients.parquet`` from ``RAW/<run>/IB_Particle_1.csv``.
+
+``report [--records-dir DIR] [--raw-dir RAW]``
+    Refuses records whose pins differ from the current code (unless ``deviations.json`` lists
+    the change), checks raw CSVs when given, and writes ``pilot_report.json``.
+
+``figure``
+    Writes ``boundary_pilot_figure.png`` with its two sidecars.
+
+Every CFD launch needs the user's go-ahead. Usage, from the repository root::
 
     uv run python scripts/boundary_pilot.py decks --check
 """
@@ -16,11 +35,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+import pandas as pd
+
 from mosquito_cfd.benchmarks import boundary_pilot as bp
+from mosquito_cfd.benchmarks import boundary_pilot_report as rep
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -30,6 +53,17 @@ def _committed_fallback(pilot_dir: Path) -> bool:
     if not path.is_file():
         return False
     return bool(json.loads(path.read_text(encoding="utf-8")).get("fallback"))
+
+
+def _pilot_dir(args: argparse.Namespace) -> Path:
+    return Path(args.repo_root) / bp.PILOT_DIR
+
+
+def _load_records(folder: Path) -> dict[str, dict]:
+    return {
+        p.stem: json.loads(p.read_text(encoding="utf-8"))
+        for p in sorted(folder.glob("*.json"))
+    }
 
 
 def cmd_decks(args: argparse.Namespace) -> int:
@@ -56,11 +90,120 @@ def cmd_decks(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_launch(args: argparse.Namespace) -> int:
+    """Check the launch checkout and write ``launch.json``."""
+    try:
+        state = rep.launch(args.repo_root, args.records_dir)
+    except rep.LaunchRefused as exc:
+        print(f"launch refused: {exc}", file=sys.stderr)
+        return 1
+    print(f"launch.json written; start_commit {state['start_commit']}")
+    return 0
+
+
+def cmd_record(args: argparse.Namespace) -> int:
+    """Build, validate and write one run record."""
+    records_dir = Path(args.records_dir)
+    launch = json.loads((records_dir / "launch.json").read_text(encoding="utf-8"))
+    record = rep.build_record(
+        run_dir=args.run_dir,
+        deck=args.deck,
+        run=args.run,
+        kind=args.kind,
+        launch=launch,
+        repo_root=args.repo_root,
+        gpu_model=args.gpu_model,
+        host=args.host,
+        image_digest=args.image_digest,
+        overrides=args.override,
+        iamrex_label=args.iamrex_label,
+        confirms=args.confirms.split(",") if args.confirms else None,
+        c4_reference_csv=args.c4_reference,
+    )
+    name = args.run if args.kind in rep.TABLE_KINDS else f"{args.kind}_{args.run}"
+    out = records_dir / "records" / f"{name}.json"
+    if out.exists():
+        print(f"refused: {out} exists (records are evidence)", file=sys.stderr)
+        return 1
+    problems = rep.check_records(
+        {name: record}, repo_root=args.repo_root, is_ancestor=lambda a, b: True
+    )
+    if problems:
+        print("refused:\n" + "\n".join(problems), file=sys.stderr)
+        return 1
+    out.parent.mkdir(parents=True, exist_ok=True)
+    rep.write_json(out, record)
+    print(f"wrote {out}")
+    return 0
+
+
+def cmd_table(args: argparse.Namespace) -> int:
+    """Build the coefficient table from the raw CSVs."""
+    records = _load_records(Path(args.records_dir))
+    raw = Path(args.raw_dir)
+    csvs = {run: raw / run / "IB_Particle_1.csv" for run in rep.table_runs(records)}
+    missing = [str(p) for p in csvs.values() if not p.is_file()]
+    if missing:
+        print("missing raw CSVs:\n" + "\n".join(missing), file=sys.stderr)
+        return 1
+    table = rep.coefficient_table(csvs, records, repo_root=args.repo_root)
+    out = Path(args.out or _pilot_dir(args) / "pilot_coefficients.parquet")
+    table.to_parquet(out, index=False)
+    print(f"wrote {out} ({len(table)} rows)")
+    return 0
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    """Check the records against the current code and write ``pilot_report.json``."""
+    pilot_dir = _pilot_dir(args)
+    records = _load_records(Path(args.records_dir or pilot_dir / "records"))
+    deviations_path = pilot_dir / "deviations.json"
+    deviations = (
+        json.loads(deviations_path.read_text(encoding="utf-8"))
+        if deviations_path.is_file()
+        else []
+    )
+    problems = rep.check_records(
+        records,
+        repo_root=args.repo_root,
+        deviations=deviations,
+        current=rep.current_pins(args.repo_root),
+    )
+    table = pd.read_parquet(args.table or pilot_dir / "pilot_coefficients.parquet")
+    if args.raw_dir:
+        problems += rep.check_raw(
+            table, records, args.raw_dir, repo_root=args.repo_root
+        )
+    if problems:
+        print("refused:\n" + "\n".join(problems), file=sys.stderr)
+        return 1
+    report = rep.build_report(table, records, repo_root=args.repo_root)
+    out = Path(args.out or pilot_dir / "pilot_report.json")
+    rep.write_json(out, report)
+    print(f"wrote {out}: {report['outcome']} {report['choices']}")
+    return 0
+
+
+def cmd_figure(args: argparse.Namespace) -> int:
+    """Draw the pilot figure from ``pilot_report.json``."""
+    pilot_dir = _pilot_dir(args)
+    report = json.loads((pilot_dir / "pilot_report.json").read_text(encoding="utf-8"))
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=args.repo_root, capture_output=True, text=True
+    )
+    paths = rep.write_figure(
+        report, pilot_dir / "boundary_pilot_figure.png", git_commit=head.stdout.strip()
+    )
+    print("wrote " + ", ".join(str(p) for p in paths.values()))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The argument parser with every subcommand."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--repo-root", default=str(REPO), help=argparse.SUPPRESS)
     sub = parser.add_subparsers(dest="command", required=True)
+
     decks = sub.add_parser(
         "decks", help="generate or check the pilot decks and manifest"
     )
@@ -71,6 +214,49 @@ def build_parser() -> argparse.ArgumentParser:
         "--fallback", action="store_true", help="also generate fallback decks"
     )
     decks.set_defaults(func=cmd_decks)
+
+    launch = sub.add_parser("launch", help="check the checkout and write launch.json")
+    launch.add_argument("--records-dir", required=True, help="outside the repository")
+    launch.set_defaults(func=cmd_launch)
+
+    record = sub.add_parser("record", help="write one run record")
+    record.add_argument("--records-dir", required=True)
+    record.add_argument("--run", required=True, help="e.g. R_s55, C3_val, CONFIRM_s55")
+    record.add_argument("--kind", required=True, choices=rep.KINDS)
+    record.add_argument("--run-dir", required=True)
+    record.add_argument(
+        "--deck", required=True, help="the committed pilot deck that ran"
+    )
+    record.add_argument("--gpu-model", required=True, help='e.g. "NVIDIA A40"')
+    record.add_argument("--host", required=True, help="e.g. gh-04 or cluster")
+    record.add_argument("--image-digest", required=True, help="sha256:<64 hex>")
+    record.add_argument("--override", action="append", default=[], help="max_step=400")
+    record.add_argument(
+        "--iamrex-label", default=None, help="docker image inspect label"
+    )
+    record.add_argument(
+        "--confirms", default=None, help="y,z,x choices of a confirm run"
+    )
+    record.add_argument(
+        "--c4-reference", default=None, help="gh-04 probe CSV (c4_probe)"
+    )
+    record.set_defaults(func=cmd_record)
+
+    table = sub.add_parser("table", help="build pilot_coefficients.parquet")
+    table.add_argument("--records-dir", required=True)
+    table.add_argument("--raw-dir", required=True)
+    table.add_argument("--out", default=None)
+    table.set_defaults(func=cmd_table)
+
+    report = sub.add_parser("report", help="write pilot_report.json")
+    report.add_argument("--records-dir", default=None)
+    report.add_argument("--raw-dir", default=None)
+    report.add_argument("--table", default=None)
+    report.add_argument("--out", default=None)
+    report.set_defaults(func=cmd_report)
+
+    figure = sub.add_parser("figure", help="draw the figure and its sidecars")
+    figure.set_defaults(func=cmd_figure)
     return parser
 
 
