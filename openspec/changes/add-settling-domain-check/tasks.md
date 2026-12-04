@@ -299,7 +299,7 @@ Rules:
   - leave the paragraph that says "total stroke" as it is (`fix-mosquito-anchor-claims` guards it).
 
 ### 10. PR 1 review and merge
-- [ ] 10.1 Re-read the proposal, design and spec against the code: functions, flags, keys and
+- [x] 10.1 Re-read the proposal, design and spec against the code: functions, flags, keys and
   constants. Record any deviation, with a "Why N instead of M?" note.
 - [ ] 10.2 `/review-pr`; reconcile findings; re-review each fix commit by reproduction.
 - [ ] 10.3 `/pre-merge-check`. Merge `origin/main` in first; if `tests/test_grid_anchor_tree.py`

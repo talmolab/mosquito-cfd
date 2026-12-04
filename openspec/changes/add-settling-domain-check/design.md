@@ -556,3 +556,25 @@ It recomputes every force number from the datasets, and refuses to write if any 
 | gh-04's disk fills | one run at a time; delete only after the `Z:` copy verifies |
 | a gated file changes during the study | the freeze rule (D1), detected by both precedence checks |
 | a tooling bug at C1 | C1 is the shakedown; fix, re-pin and re-run C1 (D2) |
+
+## Implementation notes (PR 1)
+
+Where the code differs from the text above, or says more:
+
+- **"Whether the working tree matches" is a list.** Records carry
+  `study_files_differing_from_commit` (the study gated files that differ from, or are absent at,
+  the launch commit) instead of a boolean, so a refusal names the file.
+- **The output-count rule accumulates time.** AMReX adds `dt` step by step, so after 2,000 steps
+  of 5e-4 the time is just below 1.0 and a write due at 1.0 lands on step 2,001. Computing
+  `n·dt` instead misplaces 2–3 plotfiles per run; the accumulated rule reproduces every plotfile
+  and checkpoint step of #192's three coarse runs and its C1, and gives 241 and 13 for every
+  12-beat deck.
+- **Where the probe deck lives:** `large/probe/`, apart from the probe record folder `probes/`.
+- **The last-beat reference** is the mean over frames later than `t_last − 1/f*` (one beat of
+  frames). The committed `wake_front_192.json` gives exactly the Context table with it.
+- **Field-section hash keys** in the near-wing section are `other_header_sha256` and
+  `current_header_sha256`, so the carried-hash check reads every leaf.
+- **Process.** The record functions (task 5), the report module and the figures (tasks 7–8) were
+  drafted before their tests were run; every guard in them was then mutation-checked (37
+  mutations, all killed, logged in the PR description). The full suite ran before the task 2 and
+  3 commits, and once after the three task 4–9 commits (each of which had its own tests run).
