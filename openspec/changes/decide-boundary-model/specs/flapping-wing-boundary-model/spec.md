@@ -344,7 +344,8 @@ R3. So `ε*(k, b, c) = max(K_MAX · d1, d1 + d2)(k, b, c) + D_noise(k, b, c)`.
 - `d2` = R3's shift against R2, divided by `|P_R(q)|`;
 - the gate `max(2 · S_noise(q), NOISE_GATE_FRACTION · τ_q)`;
 - no pooling, since there is one beat;
-- `ε*_vv(q) = K_vv(q) · S_R2(q) + S_noise(q)`.
+- `ε*_vv(q) = K_vv(q) · S_R2(q) + S_noise(q)`, or `max(K_MAX · S_R2(q), S_R2(q) + d2(q)) + S_noise(q)`
+  when the reason is `not_monotone`.
 
 **Why `K = ρ / (ρ − 1)`.** It follows when R's error from the far field shrinks by the factor ρ
 at each reference step (R → R2 → R3, each about 1.5×). It is an estimate, not a bound.
@@ -419,7 +420,7 @@ cheaper option's box is inconclusive, but would be "doesn't matter" with ε\* re
   - with `D_noise = 0.001`, `d2 = 0.0015` gives `below_noise`, from the noise arm 2·D_noise =
     0.002
 - **And** pooling: with `d2` = 0.001, 0.002, 0.003 in beats 2–4 and `d2 = 1` in beat 1,
-  ρ = 0.004 / sqrt(14e-6 / 3), and K = ρ/(ρ − 1) ≈ 2.1743 (to 1e-4)
+  ρ = 0.004 / sqrt(14e-6 / 3), and K = ρ/(ρ − 1) ≈ 2.1742 (to 1e-4)
 - **And** for a trend that is not shrinking, `d1 = 0.0002` and `d2 = 0.003` give K = 6 and
   ε\* = max(0.0012, 0.0032) + 0.0005 = 0.0037
 
@@ -439,6 +440,8 @@ cheaper option's box is inconclusive, but would be "doesn't matter" with ε\* re
 - **Then** `K_vv = 2` (reason `measured`) and `ε*_vv(chord)` = 0.0405 to within 1e-12
 - **And** a shift of 0.004, below the gate `max(2·0.0005, 0.05·0.10)` = 0.005, gives
   `K_vv = 3`, reason `below_noise`
+- **And** `S_R2(chord) = 0.001` with a shift of 0.006 (above the gate, ρ ≈ 0.167) gives `K_vv = 6`,
+  reason `not_monotone`, and `ε*_vv(chord)` = max(0.006, 0.007) + 0.0005 = 0.0075
 
 #### Scenario: Error budget
 
@@ -717,8 +720,8 @@ The report SHALL refuse a record in any of these cases:
   compare records with each other and with `deviations.json`, never with code recomputed on a
   newer main;
 - its `python_minor` differs from the running interpreter's;
-- its `gpu_model` does not match the expected hardware: A40 for `R3` decks and for records of
-  kind `c4_probe`, and A5000 for every other record (from the manifest's `host_class`);
+- its `gpu_model` does not match the expected hardware: A40 for records of kind `c4_probe`;
+  otherwise the deck's manifest `host_class` (A40 for the `R3` decks, A5000 for every other deck);
 - its provenance is dirty;
 - its deck sha256 matches no committed pilot deck, and no fallback deck listed in the manifest;
 - its IAMReX label differs from `docker/build-args.env`.

@@ -734,3 +734,15 @@ in `solver-args`.
 - an inadmissible R3 does not enter fallback mode;
 - an inadmissible C3 gives +inf;
 - DECISION.md reports defaults by force and moment.
+
+## Verification of 8c7ab37 (2026-12-04)
+
+**Verdict: NEEDS REVISION**, one substantive issue and two minor ones. Fixes:
+
+- **The van Veen variant missed the not-monotone rule.** It now uses
+  `max(K_MAX·S_R2, S_R2 + d2) + S_noise`, with a scenario row (S_R2 0.001 and a shift of 0.006
+  give 0.0075).
+- **The pooling scenario's K is 2.1742**, not 2.1743 (the exact value is 2.174205).
+- **D7's `--solver-args` sentence** no longer mentions the arena, which is set in the R3 deck.
+- **The hardware-refusal wording** is now: A40 for `c4_probe` records, otherwise the deck's
+  `host_class` (optional clarification, taken).

@@ -248,7 +248,8 @@ probe, and 0 or 2 confirmation runs (at most one confirmation box, run with both
   cells, scaled by cell count). That is about 11.7 h for s55 and 13.4 h for val, so about
   **25 A40-hours**.
 - R3 runs through the existing single-config Argo runner, which gains an optional
-  `--solver-args` (user decision, 2026-12-04) for the probe override and the arena.
+  `--solver-args` (user decision, 2026-12-04) for the probe override `max_step=400`; the R3 arena
+  is set in its deck.
 - On the preemptible class, a run that is evicted restarts from step 0, because there is no
   checkpoint. A restart fits the 20 h limit only if the eviction comes before about 8 h (s55)
   or 6.5 h (val). A later eviction, or two evictions, do not fit. Before launch, the user sees the
