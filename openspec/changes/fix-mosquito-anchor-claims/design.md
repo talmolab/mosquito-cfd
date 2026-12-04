@@ -309,7 +309,7 @@ LABEL    peak[- –]to[- –]peak|total stroke
 HALF     ±\s*39(?:\.0)?(?!\d|\.\d)|(?:φ0|φ_0|phi_?0|phi_amp|half-amplitude)\s*(?:(?:=|:|≈|~|of|is|was)\s*)?(?:±\s*)?39(?:\.0)?(?!\d|\.\d)
 ENCL     bracket\w*
 ANCHOR   biologically[-\s]+anchored|mosquito[-\s]+anchored|(?<![a-z])re(?:-\s*)?anchor\w*
-FSTAR    (?:(?<!\w)f\\?\*|(?<![A-Za-z0-9])(?:f_star|fstar))
+FSTAR    (?:(?<!\w)f\\?\*|(?<![A-Za-z0-9])(?:f_star|fstar)(?![a-z]))
 FHZ      FSTAR.{0,60}?\d+(?:\.\d+)?\s*Hz
 TOK(n)   N.{0,20}HZ|HZ.{0,20}N   with N = (?<![\w.])(?:n)(?![\d.]) and HZ = (?<![A-Za-z])Hz(?![A-Za-z0-9])
 ```

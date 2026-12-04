@@ -144,7 +144,7 @@ that it passes its own guard:
   "re" at the start of a word, with or without a hyphen (a line break may follow it), in any
   inflection;
 - **frequency**: within one unit, with line breaks treated as spaces, f\* (or `f_star`, `fstar`,
-  also at the end of a longer name such as `frequency_fstar`) followed within 60 characters by a number and "Hz"; either product of an outer f\* level with
+  also after an underscore, as in `frequency_fstar`) followed within 60 characters by a number and "Hz"; either product of an outer f\* level with
   Bomphrey's frequency, as a whole token not preceded by a letter, within 20 characters of "Hz"
   standing alone; and Bomphrey's frequency
   itself, as such a token, in a unit that also names f\*.

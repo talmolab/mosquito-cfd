@@ -135,7 +135,7 @@ _ANCHOR = re.compile(
 )
 # f* itself after a non-word character; f_star and fstar also after an underscore, as in
 # the repo's own names (frequency_fstar, VALIDATED_F_STAR).
-_FSTAR_SRC = r"(?:(?<!\w)f\\?\*|(?<![A-Za-z0-9])(?:f_star|fstar))"
+_FSTAR_SRC = r"(?:(?<!\w)f\\?\*|(?<![A-Za-z0-9])(?:f_star|fstar)(?![a-z]))"
 _FSTAR = re.compile(_FSTAR_SRC, _I)
 _FHZ = re.compile(_FSTAR_SRC + r".{0,60}?\d+(?:\.\d+)?\s*Hz", _I)
 
@@ -493,6 +493,8 @@ _MUST_PASS = (
     "609 samples were taken over a long while at 50 Hz",
     "a footnote mark: shelf* (sampled at 600 Hz)",
     "paraedes_x",
+    "buff_star 1.0 is 700 Hz",
+    "t_f_start = 0  # sampled at 50 Hz",
     "the pre-anchored hinge and a preanchored mesh",
     "kQ825+Hz/a",
     "the T39° probe",
