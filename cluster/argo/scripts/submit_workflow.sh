@@ -74,7 +74,7 @@ TIMESTAMP="${TIMESTAMP:-$(date -u +%Y-%m-%dT%H:%M:%S%z)}"
 # The force-CSV name (escape hatch; verify on the smoke run). Threaded to pods + verify-complete.
 CSV_NAME="${CSV_NAME:-IB_Particle_1.csv}"
 # For `smoke`: which single config to run as the pre-flight. Defaults to s55_f115_p30 -- the
-# CFL-WORST config of the 27-config Aedes grid (cfl_req=0.490, the highest of any config; see
+# CFL-WORST config of the 27-config preliminary grid (cfl_req=0.490, the highest of any config; see
 # add-fine-corpus-run-verification design.md D2), not the first/mildest one. The smoke step
 # exists to catch problems before the 27-way fan-out; aimed at the mildest config it could not
 # reveal a CFL-limiting problem at all (issue #92). Override for a corpus with a different

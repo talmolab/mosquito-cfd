@@ -1,8 +1,9 @@
 """Kinematic sweep generator for the force surrogate (Track B, PR2).
 
-Produces a reproducible corpus of IAMReX input decks over the Aedes-anchored 3-parameter
-kinematic grid (stroke amplitude x dimensionless frequency x pitch amplitude), reusing a
-snapshot of the validated deck (``examples/prelim_sweep/base_inputs.3d.validation``) as the base.
+Produces a reproducible corpus of IAMReX input decks over the preliminary 3-parameter
+kinematic grid (stroke half-amplitude x dimensionless frequency x pitch half-amplitude),
+reusing a snapshot of the validated deck (``examples/prelim_sweep/base_inputs.3d.validation``)
+as the base.
 NB Tier T2a re-oriented the live ``examples/flapping_wing/inputs.3d.validation`` to the van Veen
 convention; the corpus templates off a decoupled snapshot rather than the live deck so routine
 convention edits don't force a corpus regeneration (CC-V6). That decoupling itself let a
@@ -48,13 +49,13 @@ import numpy as np
 
 from mosquito_cfd.benchmarks.metadata import get_git_info, hash_file
 from mosquito_cfd.force_surrogate.constants import (
-    AEDES_FREQUENCY_FSTAR,
-    AEDES_PITCH_AMP_DEG,
-    AEDES_STROKE_AMP_DEG,
     DT,
     HOLDOUT_SEED,
     N_HOLDOUT,
     N_WINGBEATS,
+    PRELIM_GRID_FREQUENCY_FSTAR,
+    PRELIM_GRID_PITCH_AMP_DEG,
+    PRELIM_GRID_STROKE_AMP_DEG,
     R_MID,
     VALIDATED_NU_STAR,
 )
@@ -75,9 +76,9 @@ _MANIFEST_UNITS = {
 
 
 def build_kinematic_grid(
-    stroke_amp_deg: Sequence[float] = AEDES_STROKE_AMP_DEG,
-    frequency_fstar: Sequence[float] = AEDES_FREQUENCY_FSTAR,
-    pitch_amp_deg: Sequence[float] = AEDES_PITCH_AMP_DEG,
+    stroke_amp_deg: Sequence[float] = PRELIM_GRID_STROKE_AMP_DEG,
+    frequency_fstar: Sequence[float] = PRELIM_GRID_FREQUENCY_FSTAR,
+    pitch_amp_deg: Sequence[float] = PRELIM_GRID_PITCH_AMP_DEG,
 ) -> list[dict[str, float]]:
     """Build the kinematic sweep grid as a pure function of its level inputs.
 
@@ -85,9 +86,9 @@ def build_kinematic_grid(
     outermost, pitch innermost) so the order is canonical and reproducible.
 
     Args:
-        stroke_amp_deg: Stroke amplitude levels [deg]. Defaults to the Aedes levels.
-        frequency_fstar: Dimensionless frequency levels (f*). Defaults to the Aedes levels.
-        pitch_amp_deg: Pitch amplitude levels [deg]. Defaults to the Aedes levels.
+        stroke_amp_deg: Stroke half-amplitude levels [deg]. Defaults to the preliminary-grid levels.
+        frequency_fstar: Dimensionless frequency levels (f*). Defaults to the preliminary-grid levels.
+        pitch_amp_deg: Pitch half-amplitude levels [deg]. Defaults to the preliminary-grid levels.
 
     Returns:
         One dict per grid point with keys ``stroke_amp_deg``, ``frequency_fstar``,
@@ -116,10 +117,10 @@ def compute_reynolds(
     ``Re = 2*pi * f* * radians(stroke_amp_deg) * r_mid / nu_star``. The midspan arm
     ``r_mid = R_MID = 1.5`` is the viscous-scaling arm — NOT the force-normalization arm
     ``R_GYRATION`` (constants.py warns against conflating them). Reproduces Re ~ 100 at the
-    validated phi=70 deg, f*=1.0, nu*=0.115 point.
+    validated phi_0=70 deg, f*=1.0, nu*=0.115 point.
 
     Args:
-        stroke_amp_deg: Stroke amplitude [deg].
+        stroke_amp_deg: Stroke half-amplitude [deg].
         frequency_fstar: Dimensionless flap frequency (f*).
         nu_star: Dimensionless viscosity (``ns.vel_visc_coef``). Must be positive.
         r_mid: Midspan arm [dimensionless]. Defaults to :data:`R_MID`.
@@ -239,9 +240,9 @@ def render_inputs(
 
     Args:
         base_text: The base inputs deck text.
-        stroke_amp_deg: Stroke amplitude [deg].
+        stroke_amp_deg: Stroke half-amplitude [deg].
         frequency_fstar: Dimensionless flap frequency (f*).
-        pitch_amp_deg: Pitch amplitude [deg].
+        pitch_amp_deg: Pitch half-amplitude [deg].
         max_step: Maximum step count.
         stop_time: Stop time [dimensionless].
         plot_int: Plotfile interval; defaults to -1 (force-only). Pass a positive interval to

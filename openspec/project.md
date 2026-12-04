@@ -2,7 +2,7 @@
 
 ## Overview
 
-GPU-accelerated CFD simulations of mosquito flight aerodynamics using IAMReX (Immersed-boundary Adaptive Mesh Refinement), validating against van Veen et al. (2022) mosquito wing aerodynamics.
+GPU-accelerated CFD simulations of mosquito flight aerodynamics using IAMReX (Immersed-boundary Adaptive Mesh Refinement). The target species is the malaria mosquito *Anopheles coluzzii*; how the simulations compare with its flight is in `docs/mosquito-flight-scale.md`. The flapping-wing forces are checked against the quasi-steady force model of van Veen et al. (2022).
 
 **Grant history**: this project originally targeted the [ALCF APEX supercomputing proposal](https://www.alcf.anl.gov/science/apex-proposal-requirements-and-submissions-instructions) (submitted Feb 27, 2026; **denied**). The target moved to the **NVIDIA Academic Grant Program** (H100, submitted by the June 30, 2026 deadline; decision expected ~Sep 2026) — see `openspec/changes/add-apex-benchmarking/h100_resource_estimate.md`. The rescope is *targets*, not *abandonment*: the underlying validation work (sphere, ellipsoid, flapping wing) is the evidence base for either proposal and continued independent of the grant outcome — see `docs/aerodynamics_validation/roadmap.md` for the current tier-by-tier status.
 
@@ -10,7 +10,7 @@ GPU-accelerated CFD simulations of mosquito flight aerodynamics using IAMReX (Im
 
 ## Goals
 
-1. **Simulation Accuracy**: Validate CFD results against published experimental data from van Veen et al. (2022) for Aedes aegypti mosquito wing aerodynamics
+1. **Simulation Accuracy**: Check the CFD against (a) the literature drag of a sphere, after a confinement correction; (b) the self-consistency of a heaving ellipsoid; (c) grid convergence, which is reported and not graded; and (d) the quasi-steady force model of van Veen et al. (2022), a numerical study, evaluated on our own kinematics and graded on the normal-force peak magnitude and the closure of the force decomposition. The last is a consistency check against a model, not against measurements. Status by tier is in `docs/aerodynamics_validation/roadmap.md`
 2. **GPU Performance**: Leverage NVIDIA A100 GPUs with FP64 for high-throughput simulations
 3. **Reproducibility**: Capture comprehensive metadata for all simulation runs to ensure scientific reproducibility
 4. **Scalability**: Design for eventual deployment on large-scale GPU allocations (H100 grant target) for large-scale mosquito swarm simulations
@@ -53,7 +53,7 @@ mosquito-cfd/
 ### Core Components
 
 - **IAMReX Integration**: External CFD solver using immersed-boundary methods with adaptive mesh refinement
-- **Wing Geometry**: Parametric planform generation for Aedes aegypti wings via `geometry/` package (`generate-wing-planform` CLI)
+- **Wing Geometry**: Parametric planform generation (rectangular or elliptic) via `geometry/` package (`generate-wing-planform` CLI); the committed wing is an ellipse, not a digitized mosquito wing
 - **Benchmarks & Metadata**: Benchmark runner and reproducibility metadata capture via `benchmarks/` package (git, docker image, hardware, timing, outputs)
 - **Docker Infrastructure**: Reproducible build environments with pinned dependency versions
 

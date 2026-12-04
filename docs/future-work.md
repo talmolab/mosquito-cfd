@@ -44,9 +44,10 @@ amplitude, wing size, body mass) are now sourced with page numbers from Muijres 
 Dryad data and van Veen et al. 2022, in [`mosquito-flight-scale.md`](mosquito-flight-scale.md).
 That page states two Reynolds-number definitions and a reduced frequency k, and evaluates each
 with the same function on the mosquito and on our runs. Our length unit `CHORD` is the ellipse's
-maximum chord, at mid-span; the mean chord is smaller. Comparing f\* with Hz needs a chosen time
-scale, so the page compares Re and k instead. The *Culex* numbers the repo used before (Bomphrey
-et al. 2017) are not *Anopheles* values
+maximum chord, at mid-span; the mean chord is smaller. The corpus levels are the project's own
+choices. f\* has no value in hertz until a wing size and a fluid are chosen, which with ν\*, the
+deck's dimensionless viscosity, fix the time unit; so the page compares Re and k instead.
+Bomphrey et al. 2017 measured male *Culex*, not *Anopheles*
 ([#201](https://github.com/talmolab/mosquito-cfd/issues/201)).
 
 **Answer.** The mosquito's Re, under either definition, and its reduced frequency k are both

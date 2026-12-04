@@ -210,7 +210,7 @@ def test_comparison_has_the_conditional_midstroke_angle_row():
     for v in s2["midstroke_angle_to_plane"]:
         assert fb._d1(v) in row
     assert "conditional" in row
-    for p in c.AEDES_PITCH_AMP_DEG:
+    for p in c.PRELIM_GRID_PITCH_AMP_DEG:
         assert fb._deg(p) in row
     assert "not comparable" in _row(block, "Pitch, peak-to-peak")
 
@@ -374,9 +374,9 @@ MODULE_DRIFTS: dict[tuple[str, str], set[str] | tuple[set[str], ...]] = {
     ("constants", "VALIDATED_F_STAR"): _P,
     ("constants", "VALIDATED_PHI_AMP_DEG"): {*_P, "reversal"},
     ("constants", "VALIDATED_PITCH_AMP_DEG"): {"comparison", "reversal"},
-    ("constants", "AEDES_STROKE_AMP_DEG"): (_P, _LEVEL, _P),
-    ("constants", "AEDES_FREQUENCY_FSTAR"): (_P, _LEVEL, _P),
-    ("constants", "AEDES_PITCH_AMP_DEG"): (_LEVEL, _LEVEL, _LEVEL),
+    ("constants", "PRELIM_GRID_STROKE_AMP_DEG"): (_P, _LEVEL, _P),
+    ("constants", "PRELIM_GRID_FREQUENCY_FSTAR"): (_P, _LEVEL, _P),
+    ("constants", "PRELIM_GRID_PITCH_AMP_DEG"): (_LEVEL, _LEVEL, _LEVEL),
     ("flight_scale", "USSA_BETA"): _USSA,
     ("flight_scale", "USSA_SUTHERLAND_S_K"): _USSA,
     ("flight_scale", "USSA_R_STAR"): _USSA,
@@ -452,12 +452,12 @@ def test_chord_drift_names_exactly_three_blocks(monkeypatch):
         assert name in str(err.value)
 
 
-@pytest.mark.parametrize("index", range(len(c.AEDES_PITCH_AMP_DEG)))
+@pytest.mark.parametrize("index", range(len(c.PRELIM_GRID_PITCH_AMP_DEG)))
 def test_pitch_levels_reach_the_comparison(monkeypatch, index):
     """Spec "The pitch levels reach the comparison", one element at a time."""
-    bumped = list(c.AEDES_PITCH_AMP_DEG)
+    bumped = list(c.PRELIM_GRID_PITCH_AMP_DEG)
     bumped[index] *= 1.1
-    monkeypatch.setattr(c, "AEDES_PITCH_AMP_DEG", tuple(bumped))
+    monkeypatch.setattr(c, "PRELIM_GRID_PITCH_AMP_DEG", tuple(bumped))
     with pytest.raises(AssertionError) as err:
         fb.check()
     assert set(fb.mismatched()) == {"comparison"}
@@ -467,18 +467,18 @@ def test_pitch_levels_reach_the_comparison(monkeypatch, index):
 def test_comparison_lists_every_grid_level_and_the_configuration_count():
     block = fb.render("comparison")
     cor = fs.comparison()["corpus"]
-    n = len(c.AEDES_STROKE_AMP_DEG) * len(c.AEDES_FREQUENCY_FSTAR)
-    n *= len(c.AEDES_PITCH_AMP_DEG)
+    n = len(c.PRELIM_GRID_STROKE_AMP_DEG) * len(c.PRELIM_GRID_FREQUENCY_FSTAR)
+    n *= len(c.PRELIM_GRID_PITCH_AMP_DEG)
     assert cor["n_configs"] == n
     assert f"Corpus ({n} configurations)" in block
     stroke = _row(block, "Total stroke Φ, peak-to-peak")
-    for s in c.AEDES_STROKE_AMP_DEG:
+    for s in c.PRELIM_GRID_STROKE_AMP_DEG:
         assert fb._deg(2 * s) in stroke
     freq = _row(block, "Frequency")
-    for f in c.AEDES_FREQUENCY_FSTAR:
+    for f in c.PRELIM_GRID_FREQUENCY_FSTAR:
         assert fb._fstar(f) in freq
     pitch = _row(block, "Pitch, peak-to-peak")
-    for p in c.AEDES_PITCH_AMP_DEG:
+    for p in c.PRELIM_GRID_PITCH_AMP_DEG:
         assert fb._deg(2 * p) in pitch
 
 
@@ -1019,7 +1019,7 @@ def test_future_work_says_the_matched_point_matches_k_and_re_l():
 
 
 def test_configuration_count_follows_the_grid(monkeypatch):
-    monkeypatch.setattr(c, "AEDES_PITCH_AMP_DEG", (30.0, 60.0))
+    monkeypatch.setattr(c, "PRELIM_GRID_PITCH_AMP_DEG", (30.0, 60.0))
     assert "Corpus (18 configurations)" in fb.render("comparison")
 
 

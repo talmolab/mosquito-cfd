@@ -3,7 +3,7 @@
 OpenSpec change ``add-fine-grid-corpus-full``. All checks here are cluster-free (no RunAI, GPU,
 or plotfiles) -- they gate the scaffolding needed before the (separate, later, operator-confirmed)
 live cluster run. Unlike ``tests/test_fine_pilot_deck.py`` (3 configs, forced ``n_holdout=0``),
-this corpus uses ``generate_sweep()``'s defaults: the full 27-point Aedes grid and ``n_holdout=6``.
+this corpus uses ``generate_sweep()``'s defaults: the full 27-point preliminary grid and ``n_holdout=6``.
 """
 
 from __future__ import annotations
