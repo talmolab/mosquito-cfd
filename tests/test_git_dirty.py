@@ -1170,6 +1170,32 @@ def test_a_refused_baked_commit_leaves_a_warning_naming_why(
         assert text in warnings[0], warnings[0]
 
 
+@pytest.mark.parametrize("git_dir", [None, "elsewhere.git"])
+def test_an_unresolvable_working_directory_leaves_a_warning(
+    no_repo_above, monkeypatch, caplog, git_dir
+):
+    # repo_path=None (both production callers) with Path.cwd() failing, as for a deleted
+    # working directory: the refusal still names why, with or without GIT_DIR.
+    def cwd():
+        raise FileNotFoundError(2, "No such file or directory")
+
+    monkeypatch.setenv("MOSQUITO_CFD_COMMIT", _BAKED_SHA)
+    monkeypatch.setattr(mc.subprocess, "run", _all_fail_run)
+    monkeypatch.setattr(mc.Path, "cwd", staticmethod(cwd))
+    if git_dir is None:
+        monkeypatch.delenv("GIT_DIR", raising=False)
+    else:
+        monkeypatch.setenv("GIT_DIR", str(no_repo_above / git_dir))
+
+    with caplog.at_level(logging.WARNING, logger=mc.__name__):
+        assert mc.get_git_info() == ERROR
+
+    warnings = _gate_warnings(caplog)
+    assert len(warnings) == 1, caplog.text
+    assert "calling directory" in warnings[0], warnings[0]
+    assert "cannot be resolved" in warnings[0], warnings[0]
+
+
 def test_no_repository_visible_logs_no_gate_warning(no_repo_above, monkeypatch, caplog):
     monkeypatch.delenv("MOSQUITO_CFD_COMMIT", raising=False)
     monkeypatch.setattr(mc.subprocess, "run", _all_fail_run)
