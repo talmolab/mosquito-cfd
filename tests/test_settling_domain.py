@@ -11,7 +11,11 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import pytest
+
+from mosquito_cfd.force_surrogate.dataset import IB_PARTICLE_COLUMNS
 
 REPO = Path(__file__).resolve().parents[1]
 RECORDS = REPO / "examples" / "settling_check" / "records"
@@ -178,3 +182,94 @@ def test_wake_depths_land_on_cell_centres(hinge_z):
     for depth in (*sd.WAKE_DEPTHS, sd.WAKE_REF_DEPTH, sd.WAKE_FLAG_DEPTH):
         assert sd.is_cell_centre(hinge_z - depth), depth
     assert not sd.is_cell_centre(hinge_z - 0.5)
+
+
+# --------------------------------------------------------------------- C5 (task 4.1)
+
+C5_REFERENCE = REPO / "examples" / "settling_check" / "coarse"
+C5_STOP = {
+    "s35_f085_p30": 14.117647058823529,
+    "s45_f100_p30": 12.0,
+    "s55_f115_p30": 10.434782608695652,
+}
+
+
+def _reference_rows(config: str) -> pd.DataFrame:
+    return pd.read_parquet(
+        C5_REFERENCE / "dataset.parquet", filters=[("config_name", "==", config)]
+    ).sort_values("time")
+
+
+def _csv_from(rows: pd.DataFrame, path: Path, *, extra_steps: int = 50) -> Path:
+    """A run CSV holding ``rows``' raw forces, then ``extra_steps`` further rows (beat 9 on)."""
+    dt = 5e-4
+    steps = [int(s) for s in np.rint(rows["time"].to_numpy() / dt)]
+    forces = {c: list(rows[c].to_numpy()) for c in ("Fx", "Fy", "Fz", "Mx", "My", "Mz")}
+    last = steps[-1]
+    for k in range(1, extra_steps + 1):
+        steps.append(last + k)
+        for c in forces:
+            forces[c].append(1.0)
+    lines = [",".join(IB_PARTICLE_COLUMNS)]
+    for i, step in enumerate(steps):
+        cells = []
+        for column in IB_PARTICLE_COLUMNS:
+            if column == "iStep":
+                cells.append(str(step + 1))
+            elif column == "time":
+                cells.append(repr(round(float(step) * dt, 10)))
+            elif column in forces:
+                cells.append(repr(float(forces[column][i])))
+            else:
+                cells.append("0")
+        lines.append(",".join(cells))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    return path
+
+
+def _entry(config: str) -> dict:
+    return {"config": config, "stop_time": C5_STOP[config]}
+
+
+@pytest.mark.parametrize(
+    ("config", "covered"),
+    [("s35_f085_p30", 18823), ("s45_f100_p30", 16000), ("s55_f115_p30", 13913)],
+)
+def test_c5_covers_192s_steps_and_skips_the_clamped_row(tmp_path, config, covered):
+    from mosquito_cfd.force_surrogate import settling_domain as sd
+
+    rows = _reference_rows(config)
+    if config == "s35_f085_p30":
+        # #192's clamped final row (step 18,823) is not compared: break it, and C5 still passes.
+        rows = rows.copy()
+        rows.loc[rows.index[-1], "Fz"] = rows["Fz"].iloc[-1] * 2.0 + 1.0
+    csv = _csv_from(rows, tmp_path / "IB_Particle_1.csv")
+    result = sd.c5_control(csv, _entry(config), repo_root=REPO)
+    assert result["passed"] is True, result["failures"]
+    assert result["n_compared"] == covered
+    assert result["reference"] == "examples/settling_check/coarse/dataset.parquet"
+
+
+def test_c5_divergence_names_the_step_and_the_time(tmp_path):
+    from mosquito_cfd.force_surrogate import settling_domain as sd
+
+    rows = _reference_rows("s35_f085_p30").copy()
+    i = int(np.flatnonzero(np.rint(rows["time"].to_numpy() / 5e-4) == 10000)[0])
+    rows.loc[rows.index[i], "Fz"] = rows["Fz"].iloc[i] * (1 + 1e-3)
+    csv = _csv_from(rows, tmp_path / "IB_Particle_1.csv")
+    result = sd.c5_control(csv, _entry("s35_f085_p30"), repo_root=REPO)
+    assert result["passed"] is False
+    assert any(
+        "step 10000" in f and "time 5" in f and "Fz" in f for f in result["failures"]
+    )
+
+
+def test_c5_missing_step_fails(tmp_path):
+    from mosquito_cfd.force_surrogate import settling_domain as sd
+
+    rows = _reference_rows("s45_f100_p30")
+    rows = rows[np.rint(rows["time"].to_numpy() / 5e-4) != 777]
+    csv = _csv_from(rows, tmp_path / "IB_Particle_1.csv")
+    result = sd.c5_control(csv, _entry("s45_f100_p30"), repo_root=REPO)
+    assert result["passed"] is False
+    assert any("missing step 777" in f for f in result["failures"])
