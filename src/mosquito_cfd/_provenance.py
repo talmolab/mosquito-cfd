@@ -4,7 +4,8 @@ Standard library only, by contract: importing ``mosquito_cfd.force_surrogate`` l
 pyarrow and switches the process's matplotlib backend, which no provenance read should do
 (harden-field-reader-pre-f3 D4). The module lives at the top of ``mosquito_cfd`` so that
 ``field_surrogate``, ``force_surrogate`` and ``benchmarks`` share one definition of each rule
-(share-light-corpus-helpers D2, #159): :func:`is_full_commit_sha` and :func:`is_pinned_image_ref`.
+(share-light-corpus-helpers D2, #159): :func:`is_full_commit_sha`, :func:`is_pinned_image_ref`, and
+the baked-commit source string :data:`BAKED_COMMIT_SOURCE` (fix-provenance-missing-dirty, #234).
 Both full-match (so a trailing newline, surrounding text or whitespace never pass) and are total:
 any non-``str`` is simply ``False``. A ``<repo>:<tag>@sha256:<hex>`` reference is accepted, as OCI
 resolves it by the digest.
@@ -31,6 +32,11 @@ _COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 #: repository of lowercase reference characters; it does not parse the full OCI grammar. Use only
 #: through :func:`is_pinned_image_ref`.
 _IMAGE_RE = re.compile(r"[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}")
+
+#: The ``git.source`` that ``benchmarks.metadata.get_git_info`` writes when it records the commit
+#: baked into the image (``MOSQUITO_CFD_COMMIT``) because no repository was visible. Defined only
+#: here, so the writer and :func:`run_provenance` cannot drift apart.
+BAKED_COMMIT_SOURCE = "docker-image-build-arg"
 
 #: The file every corpus pod writes into its run directory.
 RUN_METADATA_FILENAME = "run_metadata.json"
@@ -121,8 +127,10 @@ def run_provenance(
         ValueError: If ``config`` is absent, not a string, or names another config; if
             ``status`` is not ``"completed"``; if ``run_id`` is not a non-blank string; if
             ``git`` is not an object; if ``git.commit`` is not a 40-character lowercase hex
-            string; if ``git.dirty`` is present and not ``False``; or if ``docker_image`` is
-            not a ``<repo>@sha256:<64 hex>`` string.
+            string; if ``git.dirty`` is present and not ``False``; if ``git.dirty`` is absent and
+            ``git`` is not exactly ``{"commit", "source"}`` with ``source ==``
+            :data:`BAKED_COMMIT_SOURCE`; or if ``docker_image`` is not a
+            ``<repo>@sha256:<64 hex>`` string.
     """
     path = Path(path)
     config = meta.get("config")
@@ -154,13 +162,27 @@ def run_provenance(
             "git.commit",
             f"must be a full 40-character lowercase hex SHA, got {commit!r}",
         )
-    if "dirty" in git and git["dirty"] is not False:
-        # A dirty tree means the named commit did not produce the code that ran (D8.2).
+    if "dirty" in git:
+        if git["dirty"] is not False:
+            # A dirty tree means the named commit did not produce the code that ran (D8.2).
+            raise _error(
+                config_id,
+                path,
+                "git.dirty",
+                f"must be false when present, got {git['dirty']!r}",
+            )
+    elif set(git) != {"commit", "source"} or git["source"] != BAKED_COMMIT_SOURCE:
+        # Without ``dirty``, only the exact shape get_git_info writes for a commit baked into the
+        # image is clean: the digest-pinned image then pins the code that ran. Any other block
+        # attests nothing about the tree (openspec/specs/field-surrogate, provenance requirement).
+        source = repr(git["source"]) if "source" in git else "absent"
         raise _error(
             config_id,
             path,
             "git.dirty",
-            f"must be false when present, got {git['dirty']!r}",
+            # The set is literal text: repr() of a set would depend on the hash seed.
+            "is absent, so git must be exactly {'commit', 'source'} with source "
+            f"{BAKED_COMMIT_SOURCE!r}; got keys {sorted(git, key=str)!r} and source {source}",
         )
 
     image = meta.get("docker_image")

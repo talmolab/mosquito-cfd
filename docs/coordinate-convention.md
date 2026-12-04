@@ -5,10 +5,11 @@
 kinematics mirror) **cross-reference this page** rather than restating the axis assignments, so the
 copies cannot drift (Tier T2a; the `coordinate-convention` DRY requirement).
 
-Adopted in Tier **T2a** (`refactor-wing-axis-convention`, issue #1) to match the insect-biomechanics
-literature the project validates against — **van Veen et al. (2022)**, *J. Fluid Mech.* **936**, A3
-([doi:10.1017/jfm.2022.31](https://doi.org/10.1017/jfm.2022.31), open access), and **Bomphrey et al.
-(2017)** fig 1a, *Nature* **544**, 92.
+Adopted in Tier **T2a** (`refactor-wing-axis-convention`, issue #1). The wing reference frame
+(x chord, y span, z normal) is that of **van Veen et al. (2022)**, *J. Fluid Mech.* **936**, A3,
+§2.4 and fig 1f ([doi:10.1017/jfm.2022.31](https://doi.org/10.1017/jfm.2022.31), open access). The
+angle names (stroke φ, pitch α, deviation θ) follow **Bomphrey et al. (2017)** fig 1a, *Nature*
+**544**, 92; van Veen writes the stroke γ and the pitch φ (see the notation note below).
 
 ## Axes (wing reference frame)
 

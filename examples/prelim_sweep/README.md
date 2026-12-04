@@ -1,6 +1,6 @@
 # Force-surrogate kinematic sweep (`prelim_sweep`)
 
-A reproducible corpus of **27 IAMReX input decks** over the *Aedes aegypti*-anchored kinematic
+A reproducible corpus of **27 IAMReX input decks** over the preliminary kinematic
 grid, generated for the Track B force-only surrogate (see
 [`docs/force_surrogate/roadmap.md`](../../docs/force_surrogate/roadmap.md), row #2). These decks are
 the input side of the eventual predicted-vs-CFD evidence figure; the
@@ -14,7 +14,7 @@ the IB-particle CSV), which sidesteps the velocity-field-in-plotfiles issue enti
 
 | File | Contents |
 |---|---|
-| `inputs/inputs.3d.s{φ}_f{f*×100}_p{α}` | 27 decks, one per grid point (e.g. `inputs.3d.s35_f085_p30`). |
+| `inputs/inputs.3d.s{φ₀}_f{f*×100}_p{α₀}` | 27 decks, one per grid point (e.g. `inputs.3d.s35_f085_p30`). |
 | `sweep_manifest.json` | Deterministic config description: per-config kinematics, `nu_star`, `reynolds`, `max_step`/`stop_time`, `plot_int`, train/holdout `split`; plus grid levels and the holdout seed. |
 | `sweep_manifest.units.json` | Units of the measured columns (dimensionless / deg). |
 | `sweep_provenance.json` | git commit, base-inputs SHA256, and the caller-supplied timestamp (kept **separate** from the manifest so the non-reproducible git SHA cannot defeat byte-identity). |
@@ -22,24 +22,23 @@ the IB-particle CSV), which sidesteps the velocity-field-in-plotfiles issue enti
 
 ## The grid
 
-Levels and their *Aedes* grounding (Bomphrey et al. 2017, *Nature* 544:92–95) are the
-source-attributed `AEDES_*` constants in
+The levels are the `PRELIM_GRID_*` constants in
 [`force_surrogate/constants.py`](../../src/mosquito_cfd/force_surrogate/constants.py); per-config
 Reynolds numbers are in `sweep_manifest.json` — they are not re-tabulated here to avoid drift.
-Summary: stroke amplitude φ ∈ {35, 45, 55}°, dimensionless frequency f\* ∈ {0.85, 1.0, 1.15}
-(≈ 609/717/825 Hz), pitch amplitude α ∈ {30, 45, 60}° → 27 configs.
+Summary: stroke half-amplitude φ₀ ∈ {35, 45, 55}°, dimensionless frequency f\* ∈ {0.85, 1.0, 1.15},
+pitch half-amplitude α₀ ∈ {30, 45, 60}° → 27 configs.
 
-> **Note on the kinematics.** The validated demo (`examples/flapping_wing/`) uses a **70°** stroke —
-> a generic large-amplitude case, *not* the mosquito value. This sweep deliberately re-anchors on the
-> *Aedes* stroke (≈39°, Bomphrey 2017), which the {35, 45, 55}° levels bracket.
+> **Note on the kinematics.** These levels are the project's own choices; they are not measured
+> mosquito kinematics. What they are, and what has been measured, is in the roadmap's
+> [Sweep design](../../docs/force_surrogate/roadmap.md#sweep-design) section.
 > Real *Anopheles coluzzii* values, and how this grid's Re and reduced frequency compare with
 > them, are in [`docs/mosquito-flight-scale.md`](../../docs/mosquito-flight-scale.md).
 
 ## Reynolds policy (CC-7: ν\* held fixed)
 
 Viscosity `ns.vel_visc_coef = ν* = 0.115` is **held fixed** across all 27 configs, so the Reynolds
-number (≈ 43–90) varies as a deterministic function of the swept φ and f\*. This keeps the
-(φ, f\*, α) → force map well-posed (Re is a function of the inputs, not a hidden variable) and keeps
+number (≈ 43–90) varies as a deterministic function of the swept φ₀ and f\*. This keeps the
+(φ₀, f\*, α₀) → force map well-posed (Re is a function of the inputs, not a hidden variable) and keeps
 every deck differing from the validated base in only the swept/derived keys. Per-config Re is
 recorded in the manifest. (See `design.md` D1 of the `add-force-surrogate-sweep-config` change.)
 
@@ -72,8 +71,8 @@ regeneration is **byte-identical**; the test `test_committed_sweep_matches_regen
 this against the seed/timestamp recorded in the committed `sweep_provenance.json`. Re-running into
 an existing directory prunes any stale decks first, so a shrunk config set never leaves orphans.
 
-> **Naming resolution.** Deck file names (`inputs.3d.s{φ}_f{f*×100}_p{α}`) encode **whole-degree**
-> stroke/pitch and **0.01-resolution** f\*. Configs finer than that (e.g. φ=42.5° or f\*=1.005) would
+> **Naming resolution.** Deck file names (`inputs.3d.s{φ₀}_f{f*×100}_p{α₀}`) encode **whole-degree**
+> stroke/pitch and **0.01-resolution** f\*. Configs finer than that (e.g. φ₀=42.5° or f\*=1.005) would
 > collide on the same name; the generator detects this and raises before writing, rather than
 > silently overwriting a deck. Widening the grid to sub-degree resolution requires changing the
 > naming scheme.

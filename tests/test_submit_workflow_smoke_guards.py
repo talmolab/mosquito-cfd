@@ -84,7 +84,7 @@ def test_smoke_rejects_active_deadline_seconds_flag(tmp_path):
 
 def test_smoke_defaults_to_the_cfl_worst_config(tmp_path):
     """SMOKE_CONFIG_NAME/SMOKE_INPUT_FILE/SMOKE_MAX_STEP now default to s55_f115_p30 (cfl_req
-    0.490, the worst of the 27-config Aedes grid per design.md D2), not s35_f085_p30 (the
+    0.490, the worst of the 27-config preliminary grid per design.md D2), not s35_f085_p30 (the
     mildest) -- so the pre-flight can actually catch a CFL-limiting problem before the fan-out.
     """
     result, invoked_marker, argv_file = _run_smoke(tmp_path, [])
