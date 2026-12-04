@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 import pytest
+from _git_fakes import all_fail_run as _all_fail_run
 from _git_fakes import git_subcommand, text_mode
 
 from mosquito_cfd.benchmarks import metadata as mc
@@ -791,3 +792,415 @@ def test_git_argv_exact(dirty, tmp_path, monkeypatch):
     ]
     assert [text for _, _, text in calls][2:5] == [False, False, False]
     assert info["dirty"] is dirty
+
+
+# --- fix-provenance-missing-dirty (#234): the baked commit only when no repository is visible ---
+
+_BAKED_SHA = "b" * 40
+_BAKED_DICT = {"commit": _BAKED_SHA, "source": "docker-image-build-arg"}
+_POSIX = pytest.mark.skipif(os.name == "nt", reason="POSIX-only filesystem behaviour")
+
+
+@pytest.fixture
+def baked_recorder(monkeypatch):
+    """A valid baked commit, with ``_baked_commit_env`` replaced by a recorder.
+
+    The recorder returns a valid SHA, so a gate that wrongly consults it returns the baked dict and
+    the failure shows it. It never raises ``ValueError``, which the backstop would swallow.
+    """
+    monkeypatch.setenv("MOSQUITO_CFD_COMMIT", _BAKED_SHA)
+    calls: list[bool] = []
+
+    def recorder():
+        calls.append(True)
+        return _BAKED_SHA
+
+    monkeypatch.setattr(mc, "_baked_commit_env", recorder)
+    return calls
+
+
+def _make_dir_link(link: Path, target: Path) -> None:
+    """A directory symlink, or on Windows without the privilege, a directory junction."""
+    try:
+        os.symlink(target, link, target_is_directory=True)
+    except OSError:
+        if os.name != "nt":
+            pytest.skip("cannot create a directory symlink here")
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+
+
+# (a)-(d): an unexpected ValueError never yields the baked commit.
+
+
+# Case (a) does not isolate the ValueError flag: a NUL also makes the .git check fail closed.
+# Cases (b)-(d) carry the flag.
+def test_value_error_nul_path_never_yields_baked_commit(
+    no_repo_above, baked_recorder, caplog
+):
+    with caplog.at_level(logging.WARNING, logger=mc.__name__):
+        result = mc.get_git_info(no_repo_above / "a\0b")
+
+    assert result == ERROR
+    assert baked_recorder == []
+    assert _warnings_naming_value_error(caplog), caplog.text
+
+
+def test_value_error_malformed_ls_files_never_yields_baked_commit(
+    no_repo_above, baked_recorder, monkeypatch, caplog
+):
+    clean = _scripted_run()
+
+    def run(argv, **kwargs):
+        if _subcommand(argv)[:1] == ["ls-files"]:
+            return subprocess.CompletedProcess(argv, 0, b"H 100644 abc 0 nopath\0", b"")
+        return clean(argv, **kwargs)
+
+    monkeypatch.setattr(mc.subprocess, "run", run)
+
+    with caplog.at_level(logging.WARNING, logger=mc.__name__):
+        result = mc.get_git_info(no_repo_above)
+
+    assert result == ERROR
+    assert baked_recorder == []
+    assert _warnings_naming_value_error(caplog), caplog.text
+
+
+@pytest.mark.parametrize(
+    ("direct", "retry"),
+    [
+        pytest.param(
+            ValueError("direct"), subprocess.CalledProcessError(128, "git"), id="c"
+        ),
+        pytest.param(
+            subprocess.CalledProcessError(128, "git"), ValueError("retry"), id="d"
+        ),
+    ],
+)
+def test_value_error_on_either_attempt_never_yields_baked_commit(
+    no_repo_above, baked_recorder, monkeypatch, caplog, direct, retry
+):
+    def collect(cwd, env):
+        raise retry if env is not None else direct
+
+    monkeypatch.setattr(mc, "_collect_git_info", collect)
+    monkeypatch.setattr(mc, "_worktree_retry_env", lambda _: {"GIT_DIR": "x"})
+
+    with caplog.at_level(logging.WARNING, logger=mc.__name__):
+        result = mc.get_git_info(no_repo_above)
+
+    assert result == ERROR
+    assert baked_recorder == []
+    assert _warnings_naming_value_error(caplog), caplog.text
+
+
+def test_value_error_then_successful_retry_returns_the_retry(
+    no_repo_above, baked_recorder, monkeypatch
+):
+    retried = {"commit": "r" * 40, "branch": "main", "dirty": False}
+
+    def collect(cwd, env):
+        if env is None:
+            raise ValueError("direct")
+        return dict(retried)
+
+    monkeypatch.setattr(mc, "_collect_git_info", collect)
+    monkeypatch.setattr(mc, "_worktree_retry_env", lambda _: {"GIT_DIR": "x"})
+
+    assert mc.get_git_info(no_repo_above) == retried
+
+
+# (e)-(i2): a visible repository never yields the baked commit.
+
+
+def test_visible_git_dir_after_partway_failure_never_yields_baked_commit(
+    no_repo_above, baked_recorder, monkeypatch
+):
+    # (e) rev-parse HEAD succeeds, then status fails: git ran on a real tree.
+    (no_repo_above / ".git").mkdir()
+    monkeypatch.setattr(mc.subprocess, "run", _scripted_run(fail=["status"]))
+
+    assert mc.get_git_info(no_repo_above) == ERROR
+    assert baked_recorder == []
+
+
+def _git_file_parent(root: Path) -> Path:
+    """``root/outer/.git`` is a non-Windows pointer file; returns ``root/outer/sub``."""
+    outer = root / "outer"
+    outer.mkdir()
+    (outer / ".git").write_text("gitdir: /nonexistent\n", encoding="utf-8")
+    sub = outer / "sub"
+    sub.mkdir()
+    return sub
+
+
+def test_git_file_in_a_parent_never_yields_baked_commit(
+    no_repo_above, baked_recorder, monkeypatch
+):
+    # (f)
+    sub = _git_file_parent(no_repo_above)
+    monkeypatch.setattr(mc.subprocess, "run", _all_fail_run)
+
+    assert mc.get_git_info(sub) == ERROR
+    assert baked_recorder == []
+
+
+def test_relative_repo_path_under_a_git_file_never_yields_baked_commit(
+    no_repo_above, baked_recorder, monkeypatch
+):
+    # (f2) Path(".") has no parents until made absolute.
+    sub = _git_file_parent(no_repo_above)
+    monkeypatch.setattr(mc.subprocess, "run", _all_fail_run)
+    monkeypatch.chdir(sub)
+
+    assert mc.get_git_info(Path(".")) == ERROR
+    assert baked_recorder == []
+
+
+def test_git_dir_env_never_yields_baked_commit(
+    no_repo_above, baked_recorder, monkeypatch
+):
+    # (g)
+    monkeypatch.setenv("GIT_DIR", str(no_repo_above / "elsewhere.git"))
+    monkeypatch.setattr(mc.subprocess, "run", _all_fail_run)
+
+    assert mc.get_git_info(no_repo_above) == ERROR
+    assert baked_recorder == []
+
+
+@pytest.mark.parametrize(
+    "error", [PermissionError, ValueError], ids=lambda e: e.__name__
+)
+def test_an_unreadable_git_candidate_never_yields_baked_commit(
+    no_repo_above, baked_recorder, monkeypatch, error
+):
+    # (h) A check that cannot be completed fails closed.
+    real = os.lstat
+    raised: list[str] = []
+
+    def lstat(path, *args, **kwargs):
+        if os.path.basename(os.fspath(path)) == ".git":
+            raised.append(os.fspath(path))
+            raise error("cannot check")
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(mc.subprocess, "run", _all_fail_run)
+    monkeypatch.setattr(mc.os, "lstat", lstat)
+
+    assert mc.get_git_info(no_repo_above) == ERROR
+    assert baked_recorder == []
+    assert os.path.join(os.path.abspath(no_repo_above), ".git") in raised
+
+
+@_POSIX
+@pytest.mark.skipif(
+    os.name != "nt" and os.geteuid() == 0, reason="root ignores directory permissions"
+)
+def test_a_locked_parent_never_yields_baked_commit(
+    no_repo_above, baked_recorder, monkeypatch
+):
+    # (h2) A real EACCES from lstat.
+    locked = no_repo_above / "locked"
+    child = locked / "child"
+    child.mkdir(parents=True)
+    monkeypatch.setattr(mc.subprocess, "run", _all_fail_run)
+    locked.chmod(0)
+    try:
+        result = mc.get_git_info(child)
+    finally:
+        locked.chmod(0o755)
+
+    assert result == ERROR
+    assert baked_recorder == []
+
+
+@_POSIX
+def test_a_dangling_git_symlink_never_yields_baked_commit(
+    no_repo_above, baked_recorder, monkeypatch
+):
+    # (h3) exists() is False for a dangling link; lstat() still sees the entry.
+    os.symlink(no_repo_above / "nowhere", no_repo_above / ".git")
+    monkeypatch.setattr(mc.subprocess, "run", _all_fail_run)
+
+    assert mc.get_git_info(no_repo_above) == ERROR
+    assert baked_recorder == []
+
+
+@_POSIX
+def test_a_deleted_working_directory_never_yields_baked_commit(
+    no_repo_above, baked_recorder, monkeypatch
+):
+    # (h4) abspath/realpath of "." raise FileNotFoundError: that counts as visible, not absent.
+    gone = no_repo_above / "gone"
+    gone.mkdir()
+    monkeypatch.chdir(gone)
+    gone.rmdir()
+    monkeypatch.setattr(mc.subprocess, "run", _all_fail_run)
+
+    assert mc.get_git_info(Path(".")) == ERROR
+    assert baked_recorder == []
+
+
+def test_a_link_into_a_repository_never_yields_baked_commit(
+    no_repo_above, baked_recorder, monkeypatch
+):
+    # (i) Git discovers from the physical path: realpath finds the repository.
+    (no_repo_above / "repo" / ".git").mkdir(parents=True)
+    (no_repo_above / "repo" / "sub").mkdir()
+    (no_repo_above / "elsewhere").mkdir()
+    link = no_repo_above / "elsewhere" / "link"
+    _make_dir_link(link, no_repo_above / "repo" / "sub")
+    monkeypatch.setattr(mc.subprocess, "run", _all_fail_run)
+
+    assert mc.get_git_info(link) == ERROR
+    assert baked_recorder == []
+
+
+def test_a_link_inside_a_repository_never_yields_baked_commit(
+    no_repo_above, baked_recorder, monkeypatch
+):
+    # (i2) abspath walks the logical parents too, so this over-detects and fails closed.
+    (no_repo_above / "repo" / ".git").mkdir(parents=True)
+    (no_repo_above / "plain").mkdir()
+    link = no_repo_above / "repo" / "link"
+    _make_dir_link(link, no_repo_above / "plain")
+    monkeypatch.setattr(mc.subprocess, "run", _all_fail_run)
+
+    assert mc.get_git_info(link) == ERROR
+    assert baked_recorder == []
+
+
+# The baked commit is still used when no repository is visible (pins, except the identity test).
+
+
+def _git_not_installed(argv, **kwargs):
+    raise FileNotFoundError(2, "No such file or directory", "git")
+
+
+def _sibling_layout(root: Path) -> Path:
+    """``<root>/cfd/mosquito-cfd`` beside ``IAMReX/.git`` and above ``vendor/x/.git``."""
+    (root / "cfd" / "IAMReX" / ".git").mkdir(parents=True)
+    target = root / "cfd" / "mosquito-cfd"
+    (target / "vendor" / "x" / ".git").mkdir(parents=True)
+    return target
+
+
+@pytest.mark.parametrize(
+    ("case", "run"),
+    [
+        ("plain", _all_fail_run),
+        ("git_not_installed", _git_not_installed),
+        ("empty_git_dir", _all_fail_run),
+        ("file_repo_path", _all_fail_run),
+        ("siblings_and_children", _all_fail_run),
+    ],
+)
+def test_the_baked_commit_is_still_used_when_no_repository_is_visible(
+    no_repo_above, monkeypatch, case, run
+):
+    monkeypatch.setenv("MOSQUITO_CFD_COMMIT", _BAKED_SHA)
+    monkeypatch.setattr(mc.subprocess, "run", run)
+    repo_path = no_repo_above
+    if case == "empty_git_dir":
+        monkeypatch.setenv("GIT_DIR", "")
+    elif case == "file_repo_path":
+        repo_path = no_repo_above / "file.txt"
+        repo_path.write_text("x", encoding="utf-8")
+    elif case == "siblings_and_children":
+        repo_path = _sibling_layout(no_repo_above)
+
+    assert mc.get_git_info(repo_path) == _BAKED_DICT
+
+
+def test_the_baked_source_is_the_provenance_constant(no_repo_above, monkeypatch):
+    # The writer must return the reader's constant itself, not an equal literal. Looked up
+    # inside the test, so a missing name fails this test alone.
+    from mosquito_cfd import _provenance
+
+    monkeypatch.setenv("MOSQUITO_CFD_COMMIT", _BAKED_SHA)
+    monkeypatch.setattr(mc.subprocess, "run", _all_fail_run)
+
+    result = mc.get_git_info(no_repo_above)
+
+    assert result == _BAKED_DICT
+    assert result["source"] is _provenance.BAKED_COMMIT_SOURCE
+
+
+def _gate_warnings(caplog) -> list[str]:
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == mc.__name__
+        and r.levelno == logging.WARNING
+        and "baked" in r.getMessage()
+    ]
+
+
+@pytest.mark.parametrize("case", ["git_dir_entry", "git_dir_env", "uncheckable"])
+def test_a_refused_baked_commit_leaves_a_warning_naming_why(
+    no_repo_above, monkeypatch, caplog, case
+):
+    monkeypatch.delenv("MOSQUITO_CFD_COMMIT", raising=False)
+    monkeypatch.setattr(mc.subprocess, "run", _all_fail_run)
+    git = no_repo_above / ".git"
+    if case == "git_dir_entry":
+        git.mkdir()
+        expected = [str(git)]
+    elif case == "git_dir_env":
+        monkeypatch.setenv("GIT_DIR", str(no_repo_above / "elsewhere.git"))
+        expected = ["GIT_DIR"]
+    else:
+        real = os.lstat
+
+        def lstat(path, *args, **kwargs):
+            if os.path.basename(os.fspath(path)) == ".git":
+                raise PermissionError(13, "denied", os.fspath(path))
+            return real(path, *args, **kwargs)
+
+        monkeypatch.setattr(mc.os, "lstat", lstat)
+        expected = [str(git), "cannot be checked"]
+
+    with caplog.at_level(logging.WARNING, logger=mc.__name__):
+        assert mc.get_git_info(no_repo_above) == ERROR
+
+    warnings = _gate_warnings(caplog)
+    assert len(warnings) == 1, caplog.text
+    for text in expected:
+        assert text in warnings[0], warnings[0]
+
+
+@pytest.mark.parametrize("git_dir", [None, "elsewhere.git"])
+def test_an_unresolvable_working_directory_leaves_a_warning(
+    no_repo_above, monkeypatch, caplog, git_dir
+):
+    # repo_path=None (both production callers) with Path.cwd() failing, as for a deleted
+    # working directory: the refusal still names why, with or without GIT_DIR.
+    def cwd():
+        raise FileNotFoundError(2, "No such file or directory")
+
+    monkeypatch.setenv("MOSQUITO_CFD_COMMIT", _BAKED_SHA)
+    monkeypatch.setattr(mc.subprocess, "run", _all_fail_run)
+    monkeypatch.setattr(mc.Path, "cwd", staticmethod(cwd))
+    if git_dir is None:
+        monkeypatch.delenv("GIT_DIR", raising=False)
+    else:
+        monkeypatch.setenv("GIT_DIR", str(no_repo_above / git_dir))
+
+    with caplog.at_level(logging.WARNING, logger=mc.__name__):
+        assert mc.get_git_info() == ERROR
+
+    warnings = _gate_warnings(caplog)
+    assert len(warnings) == 1, caplog.text
+    assert "calling directory" in warnings[0], warnings[0]
+    assert "cannot be resolved" in warnings[0], warnings[0]
+
+
+def test_no_repository_visible_logs_no_gate_warning(no_repo_above, monkeypatch, caplog):
+    monkeypatch.delenv("MOSQUITO_CFD_COMMIT", raising=False)
+    monkeypatch.setattr(mc.subprocess, "run", _all_fail_run)
+
+    with caplog.at_level(logging.WARNING, logger=mc.__name__):
+        assert mc.get_git_info(no_repo_above) == ERROR
+
+    assert not caplog.records, caplog.text

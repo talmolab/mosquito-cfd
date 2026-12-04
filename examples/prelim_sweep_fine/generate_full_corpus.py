@@ -11,7 +11,7 @@ the tested library) -- mirrors ``examples/prelim_sweep_fine_pilot/generate_pilot
 fix-force-surrogate-sweep-hinge).
 
 Unlike the pilot (3 configs, forced ``n_holdout=0``), the full corpus uses ``generate_sweep()``'s
-defaults: the full 27-point Aedes grid (``build_kinematic_grid()``) and ``n_holdout=6``
+defaults: the full 27-point preliminary grid (``build_kinematic_grid()``) and ``n_holdout=6``
 (``N_HOLDOUT``) -- valid here since 27 configs support a non-degenerate 6-config holdout. This
 (re)writes ``inputs/inputs.3d.*`` (27 decks), ``sweep_manifest.json``,
 ``sweep_manifest.units.json``, and ``sweep_provenance.json`` under ``OUTPUT_DIR`` -- never under

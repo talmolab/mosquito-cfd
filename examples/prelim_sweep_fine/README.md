@@ -2,10 +2,12 @@
 
 The **256×128×256** counterpart of [`examples/prelim_sweep`](../prelim_sweep/README.md) (which
 this file assumes as background — differences are called out, not re-derived). Same 27-config
-*Aedes aegypti*-anchored kinematic grid (φ ∈ {35,45,55}°, f\* ∈ {0.85,1.0,1.15}, α ∈ {30,45,60}°),
+preliminary kinematic grid (φ₀ ∈ {35,45,55}°, f\* ∈ {0.85,1.0,1.15}, α₀ ∈ {30,45,60}°),
 same holdout split and Reynolds policy, but at fine grid resolution and with **field capture
 enabled** — this corpus produces AMReX plotfiles, not just force CSVs.
 
+The levels are the project's own choices, and φ₀ and α₀ are half-amplitudes
+([Sweep design](../../docs/force_surrogate/roadmap.md#sweep-design)).
 How this grid compares with real *Anopheles coluzzii* flight is in
 [`docs/mosquito-flight-scale.md`](../../docs/mosquito-flight-scale.md).
 
@@ -13,7 +15,7 @@ How this grid compares with real *Anopheles coluzzii* flight is in
 
 | File | Contents |
 |---|---|
-| `inputs/inputs.3d.s{φ}_f{f*×100}_p{α}` | 27 decks (same naming as the coarse corpus). |
+| `inputs/inputs.3d.s{φ₀}_f{f*×100}_p{α₀}` | 27 decks (same naming as the coarse corpus). |
 | `sweep_manifest.json` / `sweep_manifest.units.json` | Per-config kinematics, `reynolds`, `max_step`/`stop_time`, `plot_int`, `init_iter`, **`cfl`**, train/holdout `split`. |
 | `sweep_provenance.json` | git commit, base-inputs SHA256, `field_capture` policy, `timestep_policy` (this corpus's `ns.cfl`), `supersession_history` (superseded prior cluster runs — see below), and `cluster_run` (recorded post-run checks, e.g. CC-F1). |
 | `run_metadata_<config>.json` | Per-config run-observed metadata (27 files) — see "Run-observed metadata" below. |
@@ -221,8 +223,8 @@ The caption says the figure shows agreement with CFD, not with experiment. The s
 against this corpus's CFD; nothing here compares the CFD with measured forces. What has been checked
 about the fine-grid CFD, all in [`examples/flapping_wing/RESULTS.md`](../flapping_wing/RESULTS.md):
 
-- **Grid convergence was checked at one wing motion, outside this sweep:** the 70° validation
-  stroke (this sweep's stroke amplitudes are 35–55°), on the A5000 at `dt` 2.5e-4 rather than this
+- **Grid convergence was checked at one wing motion, outside this sweep:** the φ₀ = 70°
+  validation stroke (this sweep's stroke half-amplitudes are 35–55°), on the A5000 at `dt` 2.5e-4 rather than this
   corpus's 5e-4, and on peak body-frame forces only. The three-grid study (T3c, PR #52) gives
   GCI_fine 3.7 % for `CF_normal` and 27.6 % for `CF_chord`. No moment and no lab-frame time series
   was grid-checked.

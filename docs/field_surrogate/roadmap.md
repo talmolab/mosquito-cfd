@@ -243,7 +243,7 @@ history dependence and arms A/B proper still need the commanded-change runs (ope
 ## Inputs and outputs
 
 - **Input:** the same validated flapping-wing setup and sweep grid as Track B
-  (`examples/prelim_sweep_fine/`, 27-config Aedes grid) — but with field output turned on for at
+  (`examples/prelim_sweep_fine/`, 27-config preliminary grid) — but with field output turned on for at
   least a pilot subset. **Force labels are already solved by Track B — do not recompute them.**
   Reuse the IB-particle CSV → coefficient pipeline (Track B PR1/PR4 helpers) for `F_t`; this
   roadmap only adds the field half.

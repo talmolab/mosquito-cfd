@@ -7,7 +7,7 @@ GPU-accelerated CFD simulations of mosquito flight aerodynamics using [IAMReX](h
 
 ## Purpose
 
-Prototype simulations for the APEX supercomputing proposal, validating against [van Veen et al. (2022)](https://doi.org/10.1017/jfm.2022.31) mosquito wing aerodynamics.
+Prototype simulations for the APEX supercomputing proposal. The target species is the malaria mosquito *Anopheles coluzzii*. The flapping-wing forces are checked against the quasi-steady force model of [van Veen et al. (2022)](https://doi.org/10.1017/jfm.2022.31).
 
 ## Quick Start
 

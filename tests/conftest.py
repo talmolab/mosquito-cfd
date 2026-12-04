@@ -84,3 +84,28 @@ def pytest_collection_modifyitems(
             item.add_marker(skip_gpu)
         if skip_plotfile is not None and "requires_plotfile" in item.keywords:
             item.add_marker(skip_plotfile)
+
+
+@pytest.fixture
+def no_repo_above(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Remove every ``GIT_*`` variable and require no ``.git`` at or above ``tmp_path``.
+
+    The baked-commit tests of ``get_git_info`` depend on both (fix-provenance-missing-dirty, #234):
+    with a ``.git`` visible, the tests expecting the baked dict would fail, and the ones expecting
+    the error dict would pass for the wrong reason. A hit is an environment problem, so it is a
+    ``pytest.fail`` naming the path, reported as an ERROR at setup -- a skip would silently drop
+    the only coverage of the pod path. Cases that need a ``.git`` plant it inside ``tmp_path``
+    after this fixture has run.
+    """
+    from _repo_guard import repo_entry_above
+
+    for key in list(os.environ):
+        if key.upper().startswith("GIT_"):
+            monkeypatch.delenv(key, raising=False)
+    hit = repo_entry_above(tmp_path)
+    if hit is not None:
+        pytest.fail(
+            f"environment precondition: {hit} exists above tmp_path; "
+            "run with --basetemp outside any repository"
+        )
+    return tmp_path
