@@ -62,7 +62,7 @@ Rules:
 - [x] 2.3 Implement the constants, `RULE_ROWS` and the block parsers in `settling_domain.py`.
 
 ### 3. Decks, manifests, CI paths
-- [ ] 3.1 Tests first (`tests/test_settling_domain_decks.py`, through `build(repo)`, which writes
+- [x] 3.1 Tests first (`tests/test_settling_domain_decks.py`, through `build(repo)`, which writes
   nothing):
   - one test per scenario of the decks requirement, each calling its own check function. The
     block-size case uses centre and hinge at z = 4, `prob_hi = 8 4 7.5` and `n_cell = 64 32 60`;
@@ -83,11 +83,11 @@ Rules:
     `ns.cfl`; check 4 with a hinge at the wing centre);
   - the C1 byte comparison;
   - the `--check` orphan scan.
-- [ ] 3.2 Implement `generate_decks.py`, run it, and check `git ls-files` covers every generated
+- [x] 3.2 Implement `generate_decks.py`, run it, and check `git ls-files` covers every generated
   file. In the same commit, add `examples/settling_check_domain/` to both ruff lines of
   `.github/workflows/ci.yml` (and their comment), and to `openspec/project.md`'s lint list and
   structure tree. The directory then holds a `.py`, so ruff has no E902.
-- [ ] 3.3 Add `examples/settling_check_domain/**/runs/` to `.gitignore`. Test with
+- [x] 3.3 Add `examples/settling_check_domain/**/runs/` to `.gitignore`. Test with
   `git check-ignore -q --no-index` (copy `_ignored` from `tests/test_settling_decks.py`) that a
   `runs/` path is ignored, and that the decks, `records/` and `probes/` are not.
 
