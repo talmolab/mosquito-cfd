@@ -359,7 +359,12 @@ Conventions that are load-bearing rather than stylistic:
   - `git_commit` is the mosquito-cfd repository commit the pod recorded. The solver build is pinned
     by the image digest.
   - A run without a valid `run_metadata.json` cannot produce a corpus snapshot. That includes a run
-    whose `status` is not `completed` and one built from a dirty tree.
+    whose `status` is not `completed` and one built from a dirty tree. A record with no `git.dirty`
+    is accepted only in the exact baked-commit shape `{commit, source: "docker-image-build-arg"}`
+    (#234).
+  - Every tracked `*run_metadata*.json` has a pinned verdict in `EXPECTED_VERDICTS`
+    (`tests/test_provenance_missing_dirty.py`). Committing a new run record means adding its row
+    there; the test fails until it has one.
   - `source` is `Path(...).absolute().as_posix()`, a per-host locator only: the same bytes are
     spelled differently from Windows, WSL and the cluster.
   - `FieldCorpus.snapshot` and `to_domino_volume` refuse zero-cell snapshots;
