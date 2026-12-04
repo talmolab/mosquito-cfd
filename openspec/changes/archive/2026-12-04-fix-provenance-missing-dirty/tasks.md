@@ -263,4 +263,4 @@ Mutation runs:
 - [x] 5.4 Reconcile the implementation against `proposal.md`, `design.md` and the spec deltas.
   Record any deviation in `design.md` as a `### Why N instead of M?` section, and file an issue for
   any bug found along the way.
-- [ ] 5.5 `git fetch && git merge origin/main` before opening PR 2; then `/pre-merge-check`.
+- [x] 5.5 `git fetch && git merge origin/main` before opening PR 2; then `/pre-merge-check`.

@@ -987,7 +987,9 @@ shape. The reader SHALL then perform the same teardown as a non-empty read.
 
 The repository SHALL provide a private, dependency-free module `mosquito_cfd._provenance` (at the
 top level of `mosquito_cfd`, so `force_surrogate` and `benchmarks` can share its checks without
-importing `field_surrogate`), importing nothing beyond the standard library, with two functions.
+importing `field_surrogate`), importing nothing beyond the standard library, with two functions and
+the constant `BAKED_COMMIT_SOURCE = "docker-image-build-arg"` (the `git.source` that `get_git_info`
+writes for a commit baked into the image; see the `run-metadata` capability).
 `mosquito_cfd.field_surrogate._provenance` SHALL no longer exist; it was private, and its only
 importers were `field_surrogate.corpus` and the tests.
 
@@ -1011,7 +1013,22 @@ any of the following holds:
 - `meta["git"]` is not an object, or `meta["git"]["commit"]` is absent, is not a `str`, or does not
   fully match `[0-9a-f]{40}`. The full match refuses a trailing newline and uppercase hex.
 - `meta["git"]["dirty"]` is present and is not `False`. A run built from a dirty tree names a commit
-  that did not produce the code.
+  that did not produce the code. A present `dirty` is judged by this rule alone, whatever other
+  keys `git` has.
+- `meta["git"]` has no `dirty` key and is not exactly the baked-commit shape: its key set is not
+  exactly `{"commit", "source"}`, or `meta["git"]["source"]` is not equal to `BAKED_COMMIT_SOURCE`
+  (compared with `==`: no stripping, no case folding). That shape is the only one `get_git_info`
+  writes without `dirty`. Since #234 it writes it only when no attempt raised `ValueError`,
+  `GIT_DIR` is unset or empty, and no `.git` entry is at or above the calling directory, and the digest-pinned `docker_image` then pins the code
+  that ran. Any other block without `dirty` attests
+  nothing about the tree. The field tag is `git.dirty`, and `<detail>` SHALL be exactly
+  `is absent, so git must be exactly {'commit', 'source'} with source 'docker-image-build-arg'; got keys <K> and source <S>`,
+  where `{'commit', 'source'}` is literal text (not the `repr` of a set, whose order depends on the
+  hash seed), `<K>` is `repr(sorted(meta["git"], key=str))`, and `<S>` is `repr(meta["git"]["source"])`
+  when `source` is present and the word `absent` otherwise. The commit check above runs first, so a
+  block with a bad commit and no `dirty` reports `git.commit`. The surrogate bench applies a
+  stricter rule on purpose (see the `surrogate-comparison-bench` capability): it judges its own
+  checkout, where git is expected to work.
 - `meta["docker_image"]` is absent, is not a `str`, or does not fully match
   `[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}`. The check covers the digest suffix and a non-empty
   repository of lowercase reference characters; it does not parse the full OCI reference grammar.
@@ -1095,7 +1112,13 @@ drift apart again.
   - a `status` that is absent or `"failed"`;
   - a `run_id` that is absent, `5`, `""`, or `" "`;
   - a `git` that is absent or `null`;
-  - a `git.dirty` that is `true`, `"no"`, `null`, or `0`;
+  - a `git.dirty` that is `true`, `"no"`, `null`, or `0`, with no `source`, and again with
+    `source: "docker-image-build-arg"`; and a `git.dirty` of `"false"` with that source;
+  - a `git` with a valid `commit`, no `dirty`, and a `source` that is absent, `null`,
+    `"cli-override"`, `"Docker-Image-Build-Arg"`, `"docker-image-build-arg "`, `""`, `5`, or
+    `["docker-image-build-arg"]`;
+  - a `git` of `{commit, source: "docker-image-build-arg"}` plus one more key, in turn `diff_hash`,
+    `branch`, `error` or `repository`;
   - a `git.commit` that is absent, `123`, 7 characters, 40 uppercase hex characters, or 40 hex
     characters plus a trailing newline;
   - a `docker_image` that is absent, `5`, tagged `:latest`, a bare `sha256:<64 hex>`,
@@ -1176,6 +1199,59 @@ drift apart again.
 - **When** `is_full_commit_sha` and `is_pinned_image_ref` are called on them
 - **Then** only `"a" * 40` and the two `ghcr.io/x…@sha256:<64 hex>` references return `True`; every
   other value returns `False` and none raises
+
+#### Scenario: A missing dirty is accepted only in the exact baked-commit shape
+
+- **Given** a valid `run_metadata.json` whose `git` is, in turn:
+  - exactly `{commit, source: "docker-image-build-arg"}`;
+  - `{commit, dirty: false}`;
+  - `{commit, dirty: false, source: "docker-image-build-arg"}`;
+  - `{commit, dirty: false, source: "cli-override"}`
+- **When** `FieldCorpus.snapshot(config_id, 100)` is called
+- **Then** each returns a snapshot whose `git_commit` is that commit
+
+#### Scenario: The refusal of a missing dirty says why
+
+- **Given** `C = "a" * 40` and these `git` blocks, each built with its keys in the order shown:
+  - `{"commit": C}`;
+  - `{"commit": C, "source": None}`;
+  - `{"commit": C, "source": "cli-override"}`;
+  - `{"commit": C, "source": 5}`;
+  - `{"commit": C, "diff_hash": "x"}`;
+  - `{"diff_hash": "x", "commit": C, "source": "docker-image-build-arg", "branch": "main"}`
+- **When** `run_provenance` is called on an otherwise valid record carrying each
+- **Then** each raises `ValueError` whose message is exactly the prefix, then `git.dirty: is absent,
+  so git must be exactly {'commit', 'source'} with source 'docker-image-build-arg'; got keys `,
+  followed in turn by:
+  - `['commit'] and source absent`;
+  - `['commit', 'source'] and source None`;
+  - `['commit', 'source'] and source 'cli-override'`;
+  - `['commit', 'source'] and source 5`;
+  - `['commit', 'diff_hash'] and source absent`;
+  - `['branch', 'commit', 'diff_hash', 'source'] and source 'docker-image-build-arg'`
+- **And** `{"commit": C, "source": "docker-image-build-arg", "dirty": None}` raises the present-`dirty`
+  message, ending `git.dirty: must be false when present, got None`
+- **And** `{"commit": "abc1234"}` (no `source`, no `dirty`) raises with field `git.commit`
+
+#### Scenario: Every tracked run record keeps a pinned verdict
+
+- **Given** every path `git ls-files -z -- '*run_metadata*.json'` prints at the repository root,
+  and a table in the test that names every such path (as git prints it, with `/`) with a verdict:
+  `accept`, `refuse <field tag>`, or `no git object`
+- **When** the test builds, for each file whose `git` is an object, a record valid in every field
+  except `git`, which is the file's own block, and calls `run_provenance` on it
+- **Then** every outcome matches the table
+- **And** a tracked path missing from the table, or a table path no longer tracked, fails the test,
+  so every new tracked record needs a verdict; if `git` cannot run, the test fails rather than skips
+
+#### Scenario: The real fine pod records still pass
+
+- **Given** the fine corpus's pod run directory, holding one directory per config
+- **When** `read_run_metadata` and `run_provenance` are called on `<config>/run_metadata.json` for
+  every directory in it
+- **Then** the directory names are exactly the config names of the committed
+  `examples/prelim_sweep_fine/sweep_manifest.json`, every record is accepted, and every record's
+  `git` is exactly the baked-commit shape
 
 ### Requirement: Training-facing entry points refuse zero-cell snapshots
 
