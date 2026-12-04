@@ -50,6 +50,10 @@ README text eol=lf
 *.pth binary
 *.ckpt binary
 *.csv text eol=lf
+# Boundary pilot (decide-boundary-model): decks and manifest regenerate byte for byte, so every
+# text file there is LF. Placed after the binary rules: parquet and png keep `text` unset, and
+# eol has no effect on a path whose text attribute is unset.
+examples/boundary_pilot/** eol=lf
 
 # T3b synthetic boxlib plotfile fixture (extension-less AMReX files). The Cell_D FAB is raw binary
 # float64 — autocrlf / `* text=auto` would corrupt it and desync the Cell_H byte-offsets, so treat the
