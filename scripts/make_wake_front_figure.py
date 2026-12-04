@@ -1,0 +1,63 @@
+r"""The wake-front figure of #192's coarse runs (add-settling-domain-check, #204).
+
+Renders ``examples/settling_check_domain/wake_front_192.png`` with ``_metrics.json`` and
+``_run_metadata.json`` from the committed ``wake_front_192.json`` alone. With ``--plot-root``
+(the directory holding #192's coarse run folders, read-only), it first rebuilds the JSON from
+every plotfile.
+
+Usage, from the repository root::
+
+    uv run --group viz python scripts/make_wake_front_figure.py
+    uv run --group viz python scripts/make_wake_front_figure.py \
+        --plot-root Z:/users/eberrigan/mosquito-cfd/examples/settling_check_2026-11/coarse
+"""
+
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from mosquito_cfd.force_surrogate.settling_domain_figure import (
+    build_wake_front_data,
+    write_wake_front_data,
+    write_wake_front_figure,
+)
+
+STUDY = Path("examples/settling_check_domain")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Rebuild the data (with ``--plot-root``) and render the figure."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--plot-root", type=Path, default=None)
+    parser.add_argument("--data", type=Path, default=STUDY / "wake_front_192.json")
+    parser.add_argument("--out-dir", type=Path, default=STUDY)
+    args = parser.parse_args(argv)
+    if args.plot_root is not None:
+        write_wake_front_data(build_wake_front_data(args.plot_root), args.data)
+        print(f"wrote {args.data}")
+    commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False
+    ).stdout.strip()
+    metrics = write_wake_front_figure(
+        args.data, args.out_dir, git_commit=commit or "unknown"
+    )
+    for config, arrivals in metrics["arrivals"].items():
+        cells = [
+            f"{depth}: "
+            + (
+                "not reached"
+                if a is None
+                else f"t {a['time']:.2f} (beat {a['beat']:.1f})"
+            )
+            for depth, a in arrivals.items()
+        ]
+        print(f"{config}: " + "; ".join(cells))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
