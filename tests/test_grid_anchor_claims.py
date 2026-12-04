@@ -427,6 +427,7 @@ _MUST_FIRE = {
         "Re-anchoring the sweep",
         "a Biologically-Anchored grid",
         "## Mosquito-Anchored Sweep",
+        "call do_reanchor() here",
     ),
     "frequency": (
         "f* = 1.0 corresponds to\n717 Hz",
@@ -453,6 +454,7 @@ _MUST_FIRE = {
         "f* = 1 is 700 HZ",
         "717 Hz corresponds to F_STAR = 1",
         "FSTAR = 1 is 700 Hz",
+        "the 825x Hz level",
     ),
 }
 
@@ -528,6 +530,8 @@ _MUST_PASS = (
     "T_F_START = 0  # sampled at 50 Hz",
     "a 39° PEAK-TO-PEAK stroke",
     "the 39° TOTAL STROKE",
+    "x_f* is 700 Hz",
+    "2fstar is 700 Hz",
     "the pre-anchored hinge and a preanchored mesh",
     "THE PRE-ANCHORED HINGE",
     "kQ825+Hz/a",

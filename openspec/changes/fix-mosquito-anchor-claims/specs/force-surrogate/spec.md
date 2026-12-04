@@ -122,7 +122,8 @@ table's header row does not label its body rows.
 
 The guard SHALL apply the rules below. Their exact patterns are in
 `tests/test_grid_anchor_claims.py`; this specification describes them without the literals, so
-that it passes its own guard:
+that it passes its own guard. Every rule matches in any letter case, except that the Celsius
+"C" is a capital only. "A letter" below means an ASCII letter:
 
 - **species**: the genus name or the species epithet of the yellow fever mosquito, as a whole
   word in any letter case. A (file, phrase) allowlist may excuse a later legitimate mention;
@@ -141,14 +142,17 @@ that it passes its own guard:
   thirty-nine-degree token as above or the surname of the first author of the *Culex* paper;
 - **anchor**: the phrases that called the grid anchored on biology or on a mosquito, written with
   a hyphen or whitespace (a line break included), and the verb "to anchor" with the prefix
-  "re" at the start of a word, with or without a hyphen (a line break may follow it), in any
-  inflection;
-- **frequency**: within one unit, with line breaks treated as spaces, f\* (or `f_star`, `fstar`,
-  also after an underscore, as in `frequency_fstar`, and not followed by a letter) followed
+  "re" not preceded by a letter (so also after a digit or an underscore, as in a function
+  name), with or without a hyphen (any whitespace, a line break included, may follow it), in
+  any inflection;
+- **frequency**: within one unit, with line breaks treated as spaces, f\* (not preceded by a
+  word character: a letter of any script, a digit or an underscore) or `f_star`, `fstar` (not preceded by a letter or a digit,
+  so also after an underscore, as in `frequency_fstar`; not followed by a letter) followed
   within 60 characters by a number and "Hz"; either product of an outer f\* level with
-  Bomphrey's frequency, as a whole token not preceded by a letter, a digit or a dot, within 20
-  characters of "Hz" standing alone; and Bomphrey's frequency
-  itself, as such a token, in a unit that also names f\*.
+  Bomphrey's frequency, as a number not preceded by a letter, a digit or a dot and not
+  followed by a digit or a dot (a letter may follow it), within 20 characters of "Hz" not
+  preceded by a letter and not followed by a letter or a digit; and Bomphrey's frequency
+  itself, as such a number, in a unit that also names f\*.
 
 The rules apply to all scanned text, whichever grid a sentence describes.
 
