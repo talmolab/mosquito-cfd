@@ -130,7 +130,8 @@ _HALF = re.compile(
 _ENCL = re.compile(r"bracket\w*", _I)
 _BOMPHREY = re.compile("Bomphrey", _I)
 _ANCHOR = re.compile(
-    r"biologically[-\s]+anchored|mosquito[-\s]+anchored|re-?anchor\w*", _I
+    r"biologically[-\s]+anchored|mosquito[-\s]+anchored|(?<![a-z])re(?:-\s*)?anchor\w*",
+    _I,
 )
 # f* itself after a non-word character; f_star and fstar also after an underscore, as in
 # the repo's own names (frequency_fstar, VALIDATED_F_STAR).
@@ -404,6 +405,7 @@ _MUST_FIRE = {
         "the grid is biologically\nanchored on the insect",
         "the mosquito-\nanchored grid",
         "the sweep reanchors on it",
+        "the sweep re-\nanchors on it",
     ),
     "frequency": (
         "f* = 1.0 corresponds to\n717 Hz",
@@ -491,6 +493,7 @@ _MUST_PASS = (
     "609 samples were taken over a long while at 50 Hz",
     "a footnote mark: shelf* (sampled at 600 Hz)",
     "paraedes_x",
+    "the pre-anchored hinge and a preanchored mesh",
     "kQ825+Hz/a",
     "the T39° probe",
     # Sentences this change writes.

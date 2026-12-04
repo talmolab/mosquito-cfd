@@ -141,7 +141,8 @@ that it passes its own guard:
   thirty-nine-degree token as above or the surname of the first author of the *Culex* paper;
 - **anchor**: the phrases that called the grid anchored on biology or on a mosquito, written with
   a hyphen or whitespace (a line break included), and the verb "to anchor" with the prefix
-  "re", with or without a hyphen, in any inflection;
+  "re" at the start of a word, with or without a hyphen (a line break may follow it), in any
+  inflection;
 - **frequency**: within one unit, with line breaks treated as spaces, f\* (or `f_star`, `fstar`,
   also at the end of a longer name such as `frequency_fstar`) followed within 60 characters by a number and "Hz"; either product of an outer f\* level with
   Bomphrey's frequency, as a whole token not preceded by a letter, within 20 characters of "Hz"
