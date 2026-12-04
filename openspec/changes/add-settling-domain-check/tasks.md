@@ -33,7 +33,7 @@ Rules:
   - Mutation: feed the test a modified copy's bytes.
 
 ### 2. Constants and outcome table (`settling_domain.py`, study `PREREGISTRATION.md`)
-- [ ] 2.1 Tests first:
+- [x] 2.1 Tests first:
   - the constants block parses: anchors exactly once; a repeated name fails; comma lists allowed
     for `WAKE_DEPTHS`;
   - module ↔ block, both ways (missing in either);
@@ -45,7 +45,7 @@ Rules:
     `WAKE_DEPTHS`.
 
   Mutations: change a module constant; swap two `RULE_ROWS`; move a depth off a cell centre.
-- [ ] 2.2 Write `examples/settling_check_domain/PREREGISTRATION.md` from design D3–D6:
+- [x] 2.2 Write `examples/settling_check_domain/PREREGISTRATION.md` from design D3–D6:
   - the question, the runs, the deck key sets and values;
   - the controls, the rule table and the reasons;
   - the reported values;
@@ -59,7 +59,7 @@ Rules:
     - the wake flag;
   - precedence and the freeze rule;
   - both blocks.
-- [ ] 2.3 Implement the constants, `RULE_ROWS` and the block parsers in `settling_domain.py`.
+- [x] 2.3 Implement the constants, `RULE_ROWS` and the block parsers in `settling_domain.py`.
 
 ### 3. Decks, manifests, CI paths
 - [ ] 3.1 Tests first (`tests/test_settling_domain_decks.py`, through `build(repo)`, which writes

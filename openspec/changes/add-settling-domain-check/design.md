@@ -444,7 +444,7 @@ constants and pre-registration. It adds the study's own `study_preregistration_s
     - by the end of beat 2, no wake front has reached a wall (measured arrival at the current
       wall is at beat 3 or later);
     - but the lower wall acts on the flow immediately through pressure, and `s55`'s front is
-      already about 1.4 units above it;
+      already about 1.3 units above it;
     - so a beat-2 difference well above the noise floor points to any of: the lower wall, the
       upper wall, the span period, the x outflow.
 - **Near-wing velocity difference.**
