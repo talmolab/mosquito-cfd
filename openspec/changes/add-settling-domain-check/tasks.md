@@ -23,11 +23,11 @@ Rules:
 ## PR 1 — pre-registration, decks, tooling (branch `add-settling-domain-check`)
 
 ### 0. Proposal
-- [ ] 0.1 Commit the approved change directory first:
+- [x] 0.1 Commit the approved change directory first:
   `docs(openspec): propose add-settling-domain-check (advances #204)`.
 
 ### 1. Pinned files stay pinned
-- [ ] 1.1 Test (`tests/test_settling_domain.py`): `settling.py` and #192's `PREREGISTRATION.md`
+- [x] 1.1 Test (`tests/test_settling_domain.py`): `settling.py` and #192's `PREREGISTRATION.md`
   and `generate_decks.py` hash to every committed `examples/settling_check/records/*.json`'s
   `file_sha256`.
   - Mutation: feed the test a modified copy's bytes.
