@@ -27,7 +27,7 @@ Co-Authored-By line.
 
 ## PR 0: proposal
 
-- [ ] 0.1 Rebase on origin/main, then commit the change directory:
+- [x] 0.1 Rebase on origin/main, then commit the change directory:
   `docs(openspec): propose decide-boundary-model (advances #247, #248)`. Run
   `openspec validate --strict`, then open PR 0.
 
@@ -35,37 +35,37 @@ Co-Authored-By line.
 
 ### 1. Pre-registration and constants
 
-- [ ] 1.0 **Test first: "Effective spec of an added capability".** Then extend
+- [x] 1.0 **Test first: "Effective spec of an added capability".** Then extend
   `tests/_spec_claims.effective_spec` so that a capability with no live `spec.md`, which an
   active change ADDs to, is treated as an empty live spec.
-- [ ] 1.1 **Test first: "Constants agree".**
+- [x] 1.1 **Test first: "Constants agree".**
   - The test reads the effective spec.
   - It uses a table-row parser and a `boundary-constants` block parser, both in the pilot module.
   - Every source must yield all 14 names.
   - Mutations: edit each source alone, delete a constant from each, and empty a parse.
-- [ ] 1.2 Write `examples/boundary_pilot/PREREGISTRATION.md`. It is the frozen copy of:
+- [x] 1.2 Write `examples/boundary_pilot/PREREGISTRATION.md`. It is the frozen copy of:
   - the constants block;
   - the box table;
   - the metric, verdict and decision rules;
   - the controls and the fallback;
   - the pin lists and the deviation rule;
   - the launch rules.
-- [ ] 1.3 Add the constants to `boundary_pilot.py`.
+- [x] 1.3 Add the constants to `boundary_pilot.py`.
 
 ### 2. Boxes, gate, decks, manifest (one commit, because 2.1's deck tests need the decks from 2.6)
 
-- [ ] 2.1 **Tests first:**
+- [x] 2.1 **Tests first:**
   - "Box geometry is consistent"
   - "Factor boxes change one axis"
   - "Reference margins"
   - "The current boxes match the committed decks"
-- [ ] 2.2 **Tests first:**
+- [x] 2.2 **Tests first:**
   - "Posing matches hand-computed poses"
   - "All boxes pass with recorded margins"
   - "Gate boundary and refusal"
   - "Periodic faces are not gated"
   - plus: the reversal phases are among the sampled phases, and there are at least 2,000 per beat.
-- [ ] 2.3 **Tests first:**
+- [x] 2.3 **Tests first:**
   - "Only declared keys differ"
   - "C3 differs from CUR_WALL only in max_grid_size"
   - "An undeclared difference is refused"
@@ -73,20 +73,20 @@ Co-Authored-By line.
   - "Pinned files are untouched"
   - plus a manifest test: each deck's sha256 equals its file bytes, cells equal the product of
     `n_cell`, and margins are rounded to 1e-6.
-- [ ] 2.4 Implement in `boundary_pilot.py`:
+- [x] 2.4 Implement in `boundary_pilot.py`:
   - the boxes;
   - the gate, using signed margins and `benchmarks/wing_kinematics.py` (no new rotation code);
   - the renderer;
   - `fallback_box`.
-- [ ] 2.5 **Test first: "Fallback box"** (all ten boxes).
-- [ ] 2.6 Implement `scripts/boundary_pilot.py decks [--check] [--fallback]`. Then:
+- [x] 2.5 **Test first: "Fallback box"** (all ten boxes).
+- [x] 2.6 Implement `scripts/boundary_pilot.py decks [--check] [--fallback]`. Then:
   - generate and commit `examples/boundary_pilot/decks/` (20 decks plus 2 C3 decks);
   - generate and commit `pilot_manifest.json`, including the C2 pin and `protected_files`;
   - add the `.gitattributes` line `examples/boundary_pilot/** eol=lf` after the binary rules.
     Then run `git add --renormalize examples/boundary_pilot`, and confirm with
     `git ls-files --eol examples/boundary_pilot` that every text file is `i/lf`.
-- [ ] 2.7 **Test first: "C2 reference is pinned and de-duplicated".**
-- [ ] 2.8 Mutation checks:
+- [x] 2.7 **Test first: "C2 reference is pinned and de-duplicated".**
+- [x] 2.8 Mutation checks:
   - the gate comparison (exactly 2·dx);
   - the periodic-axis exemption;
   - the key whitelist and the C3-only key;
@@ -95,7 +95,7 @@ Co-Authored-By line.
 
 ### 3. Coefficients, metric, verdicts, decision
 
-- [ ] 3.1 **Tests first:**
+- [x] 3.1 **Tests first:**
   - "Coefficient parity with the corpus"
   - "Identical runs have zero distance"
   - "A known offset"
@@ -103,7 +103,7 @@ Co-Authored-By line.
   - "Inadmissible runs"
   - "The van Veen shift uses beat 1 only"
   - "A zero peak"
-- [ ] 3.2 **Tests first:**
+- [x] 3.2 **Tests first:**
   - "Measured inflation factor"
   - "The R3 distance uses R's peak"
   - "Measured K for the van Veen terms"
@@ -113,7 +113,7 @@ Co-Authored-By line.
   - "Thresholds map to coefficients"
   - "van Veen shift alone decides"
   - "Non-finite values and reported adequacy"
-- [ ] 3.3 **Tests first:**
+- [x] 3.3 **Tests first:**
   - "Every stop and branch"
   - "All 18 production boxes"
   - "Confirmation fails or is declined"
@@ -121,7 +121,7 @@ Co-Authored-By line.
   - "C1 over the corpus prefix"
   - "C1 failure stops the pilot"
   - "C4 gates the use of R3"
-- [ ] 3.4 Implement:
+- [x] 3.4 Implement:
   - the config builder;
   - coefficients through `_extract_config`, `drop_clamped_rows` and `_split_beats`, with
     inadmissibility;
@@ -129,7 +129,7 @@ Co-Authored-By line.
   - `d1`, `d2`, the pooled ρ, K with its reason order and bounds, and the C4 pass rule;
   - ε\*, adequacy and verdicts;
   - `decide`, including the fallback matching.
-- [ ] 3.5 Mutation checks:
+- [x] 3.5 Mutation checks:
   - each comparison;
   - `PHASE_START` dropped on one side only, or dropped after the peak;
   - the beat-1 van Veen cut;
@@ -154,7 +154,7 @@ Co-Authored-By line.
 
 ### 4. Launch, records, report, figure (`boundary_pilot_report.py`, not gated)
 
-- [ ] 4.1 **Tests first:**
+- [x] 4.1 **Tests first:**
   - "Launch refusals"
   - "Record field completeness"
   - "Refusals"
@@ -166,14 +166,14 @@ Co-Authored-By line.
   - "C2 failure withholds the validation statement only"
   - "Flags"
   - "Figure sidecars"
-- [ ] 4.2 Implement these subcommands: `launch` (records directory outside the repository),
+- [x] 4.2 Implement these subcommands: `launch` (records directory outside the repository),
   `record`, `table`, `report` and `figure`. The function pins hash `ast.dump` of each entry in `PINNED_FUNCTIONS`.
-- [ ] 4.2a **Tests first:** the force-surrogate scenarios "Default is unchanged", "Overrides are
+- [x] 4.2a **Tests first:** the force-surrogate scenarios "Default is unchanged", "Overrides are
   passed and recorded" and "The template passes the parameter". Then add `--solver-args` to
   `run_one_config.py` and a `solver-args` parameter to
   `cluster/argo/workflow-templates/force-surrogate-single-config.yaml`. The existing
   run_one_config tests must pass unchanged.
-- [ ] 4.3 Mutation checks on:
+- [x] 4.3 Mutation checks on:
   - every refusal branch;
   - every launch check, including the first-`start_commit` rule;
   - removing a pinned function or constant;
@@ -181,18 +181,83 @@ Co-Authored-By line.
 
 ### 5. PR 1a wrap-up
 
-- [ ] 5.1 Write `examples/boundary_pilot/README.md`. It covers:
+- [x] 5.0 (user, 2026-12-04) Commit the #247 context figure from the #204 session:
+  `examples/boundary_pilot/context/yz_slice_247.png`, its script and its two sidecars. It is a
+  y–z slice at the hinge of #192's coarse s55 run, tiled over two span periods, and is not part
+  of any verdict.
+- [x] 5.1 Write `examples/boundary_pilot/README.md`. It covers:
   - the steps;
   - generated versus authored files;
   - a link to the spec for the schemas;
   - the probe override;
   - the records directory outside the checkout;
   - the raw-data path pattern.
-- [ ] 5.2 Run the checks.
-- [ ] 5.3 Reconcile the implementation with the proposal and design. Record any deviation as
+- [x] 5.2 Run the checks.
+- [x] 5.3 Reconcile the implementation with the proposal and design. Record any deviation as
   `### Why N instead of M?` here.
 - [ ] 5.4 Run `/pre-merge-check`, then open PR 1a. State in the body that the gated files are frozen
   at merge.
+
+### Reconciliation of PR 1a with the proposal (task 5.3)
+
+#### Why is the report fixture's table built from a spec instead of committed parquet?
+
+The spec's "Report regenerates" scenario reads "the fixture table and records in
+`tests/fixtures/boundary_pilot/`". A table of 22 runs at the real time step has about 165,000
+rows, which is about 7.5 MB of parquet even with zstd. So the fixture commits
+`fixture_runs.json` (one waveform per run), the 24 records and the expected `pilot_report.json`.
+The test builds the table from `fixture_runs.json` (`tests/_boundary_pilot_fixture.py`) and
+regenerates the report. The regeneration, tolerance and key checks are unchanged.
+
+The same size applies to PR 2's real `pilot_coefficients.parquet` (about 7–8 MB). This is
+flagged for PR 2.
+
+#### Why do the val records store the van Veen peaks?
+
+The report must regenerate from the coefficient table and the records alone. The table holds
+lab-frame coefficients, while the van Veen peaks come from the unchanged
+`reconstruct_wing_body_forces` and `body_frame_overall_match` applied to a beat-1 cut of the raw
+CSV. So `record` computes them (`boundary_pilot.vv_peaks`) and stores them as `vv_peaks`. For
+the same reason, C1, C2 and C4 are computed at record time and stored under `controls`.
+`report --raw-dir` re-checks each CSV's sha256 against its record.
+
+#### Interpretations (no rule changed)
+
+- **Decks drop the base deck's comments.** The spec compares decks as parsed key → value maps,
+  with comments stripped. The base comments describe the base box (for example "Domain: 8 x 4 x
+  8") and would be wrong in a pilot deck, so the renderer writes a generated header instead.
+- **`amr.plot_int = -1`.** The key is declared, but its value is not specified. With -1,
+  `amr.plot_per = 0.5/f*` alone controls output: plotfiles at phases 0 and 0.5, where φ = 0.
+- **Gate phases.** 4,000 per beat plus the reversal phases 0, 0.25, 0.5 and 0.75. The spec asks
+  for at least 2,000 plus the reversals.
+- **A confirmation that has not run counts as declined.** `decide` returns `DECIDED`,
+  `fallback_to_confirmed`, and sets `confirmation_needed` when the production box matches no
+  box already run. After the user's go-ahead, a confirmation run re-enters through
+  `Measurements.confirmation`.
+- **`build_measurements`** pairs each run with its reference: R3 against R2 over R's peak, C3
+  against CUR_WALL, every other run against R. Task 3.4's "D and S" implies this wiring.
+- **Constants outside the table.** `C4_TAU_FRACTION = 0.01` and `NOISE_FLAG_FRACTION = 0.1` are
+  in the spec's text, not its constants table. They are module constants in the gated file.
+- **Records carry three extra fields:** `dt_min_interior` (for the dt flag), `recorded_at` (to
+  find the first record) and `confirms`.
+- **Mutants that cannot be killed** (both equivalent):
+  - a NaN peak let through by `distance`: the final non-finite check returns +inf anyway;
+  - `ρ/(ρ − 1) > K_MAX` against `>=`: no float ρ gives exactly 6.0, so the two differ only in
+    the reason label at an unreachable point.
+
+#### Open item found in reconciliation
+
+- **Confirmation decks are not generated.** `check_records` refuses a record whose deck is not
+  in the manifest. A confirmation run would use a production-box deck that neither `decks` nor
+  the manifest provides yet. It is needed only if a confirmation is approved (task 7.4). Add a
+  `decks --confirm y,z,x` path, with a `deviations.json` entry, like the fallback decks, before
+  any confirmation run.
+
+#### Added for PR 2 (user, 2026-12-04)
+
+- The report gains the same y–z slice at the hinge for every box (both kinematics), from the
+  runs' plotfiles at φ = 0. It is report-only and never enters a verdict. The spec delta gains
+  a report scenario in PR 2; the slice code goes in the ungated `boundary_pilot_report.py`.
 
 ## PR 1b: doc truth fixes (independent of 1a)
 
@@ -254,6 +319,8 @@ rebases onto the other. Neither change edits the other's protected files.
 
 ## PR 2: results and decision
 
+- [ ] 8.0 **Test first** (user, 2026-12-04): the per-box y–z slice figure at the hinge, report
+  only. Add its scenario to the spec delta first.
 - [ ] 8.1 Copy the records into the branch. Commit the records, the parquet, the report, the figure
   and its sidecars, and `deviations.json`, as a data-only commit. The regeneration test passes on
   the real data.

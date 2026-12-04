@@ -1,0 +1,9 @@
+{
+  "git_commit": "534ae7ffd8c8cae807912325c9bb79bfc9cf66fa",
+  "source_run_dir": "Z:/users/eberrigan/mosquito-cfd/examples/settling_check_2026-11/coarse/s55_f115_p30",
+  "png_sha256": "ec9da23dd0909178e70a1dd5696c83df6cc873f10d531d1786df4ebea482e6bc",
+  "renderer_sha256": {
+    "examples/boundary_pilot/context/yz_slice_247.py": "aaf4525106569889f222c77f2ab5b2a9ab05143fb49efc5dbc2cbab410446a16"
+  },
+  "timestamp": "2026-12-04T22:25:46+00:00"
+}
