@@ -359,11 +359,18 @@ def test_a_carried_section_with_other_steps_fails(driver, s, capsys):
 def test_the_domain_figure_records_a_dirty_tree(driver, s):
     _write_committed(s, _fields(s))
     _main(driver, s)
-    fig.write_domain_figure(s["study"], s["study"], git_commit="e" * 40, git_dirty=True)
+    fig.write_domain_figure(
+        s["study"],
+        s["study"],
+        git_commit="e" * 40,
+        git_dirty=True,
+        git_diff_hash="f" * 64,
+    )
     meta = json.loads(
         (s["study"] / "domain_figure_run_metadata.json").read_text(encoding="utf-8")
     )
     assert meta["git_commit"] == "e" * 40 and meta["git_dirty"] is True
+    assert meta["git_diff_hash"] == "f" * 64
 
 
 def test_a_regenerate_decision_must_state_the_fine_grid_confirmation():

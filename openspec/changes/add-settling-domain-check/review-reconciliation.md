@@ -604,3 +604,7 @@ No blocking finding. Fixed, with 5 more mutations, all killed:
 **Deferred:**
 - The near-wing step sets are not required to equal `pair_frames` of the record's steps. Each hash must still be one its run's record holds, and the `--field-root` path recomputes them. The section is reported only.
 - Wake `arrivals`/`flagged` are not recomputed from carried frames: the carried frames hold no flux values once the hashes are checked against the records, and recomputing needs `--field-root`.
+
+### Re-review of `0f33380` (by reproduction, 2026-12-04)
+
+All five claims were verified, with no blocking finding. Fixed, with 3 mutations, all killed: a manifest whose entries are not objects with a string `name`, or whose `runs` is empty, is now a named precedence failure. Before this, `{"runs": [5]}` passed precedence and then crashed `check_inputs` with a TypeError, which the driver caught and turned into a cryptic message. The domain figure's `git_diff_hash` is now tested.

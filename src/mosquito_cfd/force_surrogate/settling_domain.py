@@ -665,10 +665,16 @@ def check_study_precedence(
         if not (study_dir / "settling_manifest.json").exists() or (
             not isinstance(manifest, dict)
             or not all(isinstance(manifest.get(g, []), list) for g in groups)
+            or not manifest.get("runs")
+            or not all(
+                isinstance(e, dict) and isinstance(e.get("name"), str)
+                for g in groups
+                for e in manifest.get(g, [])
+            )
         ):
             failures.append(
-                "settling_manifest.json: not an object whose runs, controls and probes are "
-                "lists"
+                "settling_manifest.json: not an object whose runs (non-empty), controls and "
+                "probes are lists of entries with a name"
             )
             manifest = None
         if isinstance(manifest, dict):
