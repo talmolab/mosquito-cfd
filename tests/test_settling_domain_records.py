@@ -6,9 +6,11 @@ no CFD output. The settling module is used unchanged.
 
 from __future__ import annotations
 
+import copy as copy_module
 import hashlib
 import importlib.util
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -129,8 +131,8 @@ def test_probe_deck_output_counts():
         REPO / "examples/settling_check_domain/large/probe/inputs.3d.probe_s55_f115_p30"
     )
     steps = sd.expected_outputs(deck)
-    assert steps["plotfile_steps"][0] == 0 and steps["plotfile_steps"][-1] == 400
-    assert len(steps["plotfile_steps"]) == 1 + 400 * 5e-4 * 1.15 * 20 // 1 + 1
+    # plot_per = 1/23: writes at t = k/23 for k = 1..4 (steps 87, 174, 261, 348), then the end.
+    assert steps["plotfile_steps"] == [0, 87, 174, 261, 348, 400]
     assert steps["checkpoint_steps"] == [0, 400]
 
 
@@ -199,9 +201,7 @@ def test_missing_avg_pressure_blocks_a_long_record(script, t, capsys):
 def test_one_output_short_blocks_the_record(script, t, capsys, folder):
     path = t["runs"] / "current_cfg" / folder
     assert path.is_dir()
-    for child in path.iterdir():
-        child.unlink()
-    path.rmdir()
+    shutil.rmtree(path)
     assert _run(script, t, "current_cfg") == 1
     out = capsys.readouterr().out
     assert "field_output" in out and "the deck implies" in out
@@ -345,12 +345,23 @@ def test_probe_manifest_view_is_outside_the_checkout(script, t, monkeypatch):
 # ----------------------------------------------------------------- validate_study_record
 
 
+@pytest.fixture(scope="module")
+def valid_template(script, template, tmp_path_factory):
+    t = copy(template, tmp_path_factory.mktemp("valid") / "tree")
+    with (
+        pytest.MonkeyPatch.context() as mp
+    ):  # the autouse docker stub is function-scoped
+        mp.setattr(script, "_iamrex_label", lambda image: "f93dc794")
+        return {
+            name: _build(script, t, name, probe=name.startswith("probe"))
+            for name in ("current_cfg", "large_cfg", "probe_large_cfg")
+        }
+
+
 @pytest.fixture
-def valid(script, t):
-    return {
-        name: _build(script, t, name, probe=name.startswith("probe"))
-        for name in ("current_cfg", "large_cfg", "probe_large_cfg")
-    }
+def valid(valid_template):
+    """Fresh copies of three valid records (built once per module): tests edit them freely."""
+    return copy_module.deepcopy(valid_template)
 
 
 def _problems(t, record, entry):
@@ -562,3 +573,135 @@ def test_precedence_reads_no_git_history(script, t, tmp_path):
         )
         == []
     )
+
+
+# ----------------------------------------------------------------- review follow-ups
+
+
+def test_committed_wake_data_holds_exactly_the_rules_plotfile_steps():
+    """Every step of #192's three coarse runs, as listed on Z: when the data was built."""
+    data = json.loads(
+        (REPO / "examples/settling_check_domain/wake_front_192.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    for config, run in data["runs"].items():
+        deck = parse_deck(
+            REPO / f"examples/settling_check/coarse/inputs/inputs.3d.{config}"
+        )
+        assert [f["step"] for f in run["frames"]] == sd.expected_outputs(deck)[
+            "plotfile_steps"
+        ]
+
+
+def test_probe_without_avg_pressure_is_refused(script, t, capsys):
+    header = t["runs"] / "probe_large_cfg" / "plt00000" / "Header"
+    header.write_text(
+        header.read_text(encoding="utf-8").replace("avg_pressure", "y_velocity"),
+        encoding="utf-8",
+    )
+    assert _run(script, t, "probe_large_cfg", "--probe") == 1
+    assert "avg_pressure" in capsys.readouterr().out
+
+
+def test_an_unexpected_plotfile_step_is_refused(script, t, capsys):
+    extra = t["runs"] / "large_cfg" / "plt00007"
+    shutil.copytree(t["runs"] / "large_cfg" / "plt00000", extra)
+    (t["runs"] / "large_cfg" / "plt00100").rename(t["runs"] / "large_cfg" / "plt00101")
+    assert _run(script, t, "large_cfg") == 1
+    out = capsys.readouterr().out
+    assert "plotfile_steps differ" in out and "7" in out
+
+
+def test_a_plotfile_without_cell_h_is_refused(script, t, capsys):
+    (t["runs"] / "large_cfg" / "plt00100" / "Level_0" / "Cell_H").unlink()
+    assert _run(script, t, "large_cfg") == 1
+    assert "plotfile_cell_h_sha256" in capsys.readouterr().out
+
+
+def test_old_and_temp_output_dirs_are_not_counted(script, t):
+    (t["runs"] / "large_cfg" / "plt00100.old.1234").mkdir()
+    (t["runs"] / "large_cfg" / "chk01000.temp").mkdir()
+    record, entry = _build(script, t, "large_cfg")
+    assert sd.validate_study_record(record, entry, study_dir=t["study"]) == []
+
+
+def test_adjust_record_moves_c3_for_zonly():
+    record = {
+        "controls": {"C3": {"passed": False, "failures": ["x"]}, "C4": {"passed": True}}
+    }
+    out = sd.adjust_record(record, {"kind": "long", "grid": "zonly"})
+    assert "C3" not in out["controls"] and out["corpus_difference"] == {
+        "failures": ["x"]
+    }
+
+
+def test_a_run_dir_under_an_ignored_runs_folder_is_accepted(script, t):
+    inside = t["study"] / "runs" / "large_cfg"
+    shutil.copytree(t["runs"] / "large_cfg", inside)
+    (t["repo"] / ".gitignore").write_bytes(
+        b"__pycache__/\nexamples/settling_check_domain/runs/\n"
+    )
+    git(t["repo"], "-c", "commit.gpgsign=false", "commit", "-q", "-am", "ignore runs")
+    commit = git(t["repo"], "rev-parse", "HEAD")
+    git(t["repo"], "update-ref", "refs/remotes/origin/main", "HEAD")
+    (inside / "launch.json").write_text(
+        json.dumps({"start_commit": commit, "git_status_porcelain": ""}),
+        encoding="utf-8",
+    )
+    code = script.main(
+        [
+            "record",
+            "--name",
+            "large_cfg",
+            "--run-dir",
+            str(inside),
+            "--repo-root",
+            str(t["repo"]),
+        ]
+    )
+    assert code == 0 and (inside / "record.json").exists()
+
+
+def test_a_run_dir_inside_the_checkout_and_not_ignored_is_refused(script, t, capsys):
+    inside = t["study"] / "loose" / "large_cfg"
+    shutil.copytree(t["runs"] / "large_cfg", inside)
+    code = script.main(
+        [
+            "record",
+            "--name",
+            "large_cfg",
+            "--run-dir",
+            str(inside),
+            "--repo-root",
+            str(t["repo"]),
+        ]
+    )
+    assert code == 1 and "not ignored by git" in capsys.readouterr().out
+    assert not (inside / "record.json").exists()
+
+
+def test_report_time_revalidation_catches_a_hand_edited_record(script, t):
+    _commit_records(t, script)
+    path = t["study"] / "records" / "large_cfg.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["controls"]["C3"] = {"passed": True, "n_compared": 1, "failures": []}
+    path.write_text(json.dumps(record), encoding="utf-8")
+    from mosquito_cfd.force_surrogate.settling_domain_report import check_inputs
+
+    problems = check_inputs(t["study"], repo_root=t["repo"])
+    assert any("records/large_cfg.json" in p and "C3" in p for p in problems)
+
+
+def test_precedence_names_a_bad_recorded_hash_and_a_missing_gated_file(script, t):
+    _commit_records(t, script)
+    path = t["study"] / "records" / "large_cfg.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["study_file_sha256"][sd.SETTLING_DOMAIN_PY] = 5
+    path.write_text(json.dumps(record), encoding="utf-8")
+    (t["repo"] / sd.STUDY_PREREGISTRATION).unlink()
+    problems = _precedence(t)
+    assert any(
+        "no recorded study SHA-256" in p and "settling_domain.py" in p for p in problems
+    )
+    assert any("is missing" in p and "PREREGISTRATION.md" in p for p in problems)

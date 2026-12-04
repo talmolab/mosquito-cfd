@@ -92,7 +92,7 @@ def s(study_template, tmp_path):
     return copy(study_template, tmp_path / "study")
 
 
-def _fields() -> dict:
+def _wake(flagged: bool = False) -> dict:
     frame = {
         "step": 0,
         "time": 0.0,
@@ -101,20 +101,17 @@ def _fields() -> dict:
         "q_plane": {},
     }
     return {
-        "wake_front": {
-            "large_cfg": {
-                "frames": [frame],
-                "arrivals": {"q_foot": {}, "q_plane": {}},
-                "flagged": False,
-            }
-        },
-        "near_wing": {
-            "large_cfg/current_cfg": {
-                "beats": {},
-                "other_header_sha256": {"0": "b" * 64},
-                "current_header_sha256": {"0": "c" * 64},
-            }
-        },
+        "frames": [frame],
+        "arrivals": {"q_foot": {}, "q_plane": {}},
+        "flagged": flagged,
+    }
+
+
+def _fields() -> dict:
+    """Carried field sections for the synthetic study (its runs are not in the real pairs)."""
+    return {
+        "wake_front": {"current_cfg": _wake(), "large_cfg": _wake()},
+        "near_wing": {},
     }
 
 
@@ -161,17 +158,24 @@ def test_report_labels_settling_as_192s_and_carries_fields_byte_for_byte(driver,
     assert report["precedence"] == []
 
 
-@pytest.mark.parametrize("where", ["wake", "near"])
+@pytest.mark.parametrize("where", ["hash", "no_frames", "no_section"])
 def test_a_missing_or_malformed_carried_hash_fails(driver, s, where, capsys):
     fields = _fields()
-    if where == "wake":
+    if where == "hash":
         fields["wake_front"]["large_cfg"]["frames"][0]["header_sha256"] = "xyz"
+    elif where == "no_frames":
+        fields["wake_front"]["large_cfg"]["frames"] = []
     else:
-        fields["near_wing"]["large_cfg/current_cfg"]["other_header_sha256"]["0"] = None
+        del fields["wake_front"]["current_cfg"]
     _write_committed(s, fields)
     before = (s["study"] / "domain_report.json").read_bytes()
     assert _main(driver, s) == 1
-    assert "not a SHA-256" in capsys.readouterr().out
+    want = {
+        "hash": "not a SHA-256",
+        "no_frames": "no frames",
+        "no_section": "no frames",
+    }[where]
+    assert want in capsys.readouterr().out
     assert (s["study"] / "domain_report.json").read_bytes() == before
 
 
@@ -301,3 +305,46 @@ def test_the_committed_decision_agrees_with_the_report():
         pytest.skip("no DECISION.md yet (written in the results PR)")
     report = json.loads((STUDY / "domain_report.json").read_text(encoding="utf-8"))
     assert fig.decision_problems(decision.read_text(encoding="utf-8"), report) == []
+
+
+def test_a_regenerate_decision_must_state_the_fine_grid_confirmation():
+    report = _outcome_report(action="regenerate_large_domain_needs_cost_approval", n=10)
+    text = _decision(action="regenerate_large_domain_needs_cost_approval", n="10")
+    assert any("fine-grid" in p for p in fig.decision_problems(text, report))
+    text += "\nN is confirmed on the fine grid before any regeneration.\n"
+    assert fig.decision_problems(text, report) == []
+
+
+def test_a_flagged_wake_must_be_stated_beside_its_run():
+    report = {
+        **_outcome_report(),
+        "wake_flags": {"large_s55_f115_p30": True, "large_s35_f085_p30": False},
+    }
+    problems = fig.decision_problems(_decision(), report)
+    assert problems == [
+        "DECISION.md does not state the wake flag of large_s55_f115_p30"
+    ]
+    text = (
+        _decision()
+        + "\nWake flag: large_s55_f115_p30's front reached 13.94 before beat 12.\n"
+    )
+    assert fig.decision_problems(text, report) == []
+
+
+def test_a_fence_with_a_language_tag_is_read():
+    text = _decision().replace("```\naction", "```text\naction")
+    assert fig.decision_problems(text, _outcome_report()) == []
+
+
+def test_precedence_is_checked_before_any_plotfile_is_read(
+    driver, s, capsys, monkeypatch
+):
+    (s["study"] / "records" / "large_cfg.json").unlink()
+    monkeypatch.setattr(
+        driver,
+        "compute_field_sections",
+        lambda *a, **k: pytest.fail("read plotfiles before checking precedence"),
+    )
+    assert _main(driver, s, "--field-root", str(s["root"] / "nowhere")) == 1
+    assert "records/large_cfg.json is missing" in capsys.readouterr().out
+    assert not (s["study"] / "domain_report.json").exists()

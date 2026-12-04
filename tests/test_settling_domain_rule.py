@@ -134,7 +134,7 @@ def _report(
         runs[name] = {
             "n_star": n_star.get(name),
             "max_noise": (noise or {}).get(name, 1e-4),
-            "noise_target": "CF_mz",
+            "noise_target": f"CF_target_of_{name}",
         }
     for name in missing:
         del runs[name]
@@ -224,7 +224,9 @@ def test_neither_domain_settles():
 def test_noise_in_a_deciding_run_stops_but_not_in_zonly():
     out = _decide(_report(EVERY_SETTLES, noise={"large_s45_f100_p30": 7e-4}))
     assert out["action"] == sd.STOP and out["row"] == 2
-    assert "large_s45_f100_p30" in out["reason"] and "CF_mz" in out["reason"]
+    assert "large_s45_f100_p30" in out["reason"]
+    assert "CF_target_of_large_s45_f100_p30" in out["reason"]
+    assert "CF_target_of_current" not in out["reason"]
     out = _decide(_report(EVERY_SETTLES, noise={"zonly_s55_f115_p30": 7e-4}))
     assert out["action"] == sd.REGENERATE_CURRENT
     out = _decide(
@@ -323,3 +325,119 @@ def test_inputs_round_trip_through_json():
     )
     assert out["action"] == sd.STOP
     json.dumps(out, allow_nan=False)
+
+
+# ----------------------------------------------------------------- compute_outcome, end to end
+
+
+def _beats(
+    n_beats: int, *, scale: float = 1.0, spike_at: float | None = None
+) -> pd.DataFrame:
+    dt = 5e-4
+    time = np.arange(round(n_beats / dt)) * dt
+    phase = np.mod(time, 1.0)
+    data = {
+        "time": time,
+        "phase": phase,
+        "wingbeat": np.floor(time + 1e-9).astype(int),
+        "frequency_fstar": 1.0,
+    }
+    base = np.sin(2 * np.pi * phase) + 0.3 * np.cos(4 * np.pi * phase) + 0.1
+    for target in TARGETS:
+        data[target] = scale * base
+    frame = pd.DataFrame(data)
+    if spike_at is not None:
+        # A clamped final row (its step would end past stop_time): dropped only with the run's
+        # own stop_time.
+        spike = frame.iloc[[-1]].copy()
+        spike["time"] = spike_at
+        spike["phase"] = np.mod(spike_at, 1.0)
+        for target in TARGETS:
+            spike[target] = 50.0
+        frame = pd.concat([frame, spike], ignore_index=True)
+    return frame
+
+
+def _study(tmp_path, *, large_scale=1.0, current_scale=1.0, large_beats=12):
+    study = tmp_path / "study"
+    runs = []
+    frames: dict[str, list[pd.DataFrame]] = {"current": [], "large": [], "zonly": []}
+    for domain, configs in (("current", C), ("large", C), ("zonly", ("s55_f115_p30",))):
+        for c in configs:
+            stop = 11.9999 if domain == "current" else 12.5
+            beats = large_beats if domain == "large" else 12
+            scale = {"current": current_scale, "large": large_scale, "zonly": 1.0}[
+                domain
+            ]
+            # Dropped with the current run's own stop time (11.9997 + dt > 11.9999), kept with
+            # the large run's (12.5): passing the wrong stop time puts a spike into d12.
+            spike = 11.9997 if domain == "current" else None
+            frame = _beats(beats, scale=scale, spike_at=spike)
+            frames[domain].append(frame.assign(config_name=c))
+            runs.append(
+                {
+                    "name": f"{domain}_{c}",
+                    "grid": domain,
+                    "config": c,
+                    "stop_time": stop,
+                }
+            )
+    for domain, parts in frames.items():
+        (study / domain).mkdir(parents=True)
+        pd.concat(parts).to_parquet(study / domain / "dataset.parquet", index=False)
+    (study / "settling_manifest.json").write_text(
+        json.dumps({"runs": runs}), encoding="utf-8"
+    )
+    return study
+
+
+def _report_all(n: dict[str, int | None] | None = None) -> dict:
+    return _report(n or EVERY_SETTLES)
+
+
+def test_compute_outcome_reaches_row_4_when_the_domains_agree(tmp_path):
+    out = sd.compute_outcome(
+        _study(tmp_path), settling_report=_report_all(), precedence=[]
+    )
+    assert out["action"] == sd.REGENERATE_CURRENT and out["row"] == 4
+    assert out["d12_errors"] == {}
+    assert max(max(v.values()) for v in out["d12"].values()) < 1e-4
+
+
+def test_compute_outcome_reaches_row_5_when_the_states_differ(tmp_path):
+    out = sd.compute_outcome(
+        _study(tmp_path, large_scale=1.05), settling_report=_report_all(), precedence=[]
+    )
+    assert out["action"] == sd.REGENERATE_LARGE and out["row"] == 5
+    assert out["confinement_biased"] == list(C)
+    assert out["d12"]["s55_f115_p30"]["CF_z"] == pytest.approx(
+        0.05 / 1.0 * _rms_over_peak(), rel=1e-6
+    )
+
+
+def _rms_over_peak() -> float:
+    beat = _beats(12)
+    b = beat[beat["wingbeat"] == 11]["CF_z"].to_numpy()
+    return float(np.sqrt(np.mean(b**2)) / np.max(np.abs(b)))
+
+
+def test_compute_outcome_uses_the_current_run_as_the_reference(tmp_path):
+    # large = base, current = 2 base: with current as the reference d = RMS(b)/peak(2b)·... = 0.5·r;
+    # with the order swapped it would be 1.0·r.
+    out = sd.compute_outcome(
+        _study(tmp_path, current_scale=2.0),
+        settling_report=_report_all(),
+        precedence=[],
+    )
+    assert out["d12"]["s35_f085_p30"]["CF_x"] == pytest.approx(
+        0.5 * _rms_over_peak(), rel=1e-6
+    )
+
+
+def test_compute_outcome_names_why_d12_is_missing(tmp_path):
+    out = sd.compute_outcome(
+        _study(tmp_path, large_beats=11), settling_report=_report_all(), precedence=[]
+    )
+    assert out["action"] == sd.STOP and out["row"] == 1
+    assert "beat 12" in out["reason"] and "large_s35_f085_p30" in out["reason"]
+    assert set(out["d12_errors"]) == set(C)

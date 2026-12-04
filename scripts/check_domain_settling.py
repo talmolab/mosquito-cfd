@@ -28,6 +28,7 @@ from pathlib import Path
 from mosquito_cfd.force_surrogate.settling_domain_report import (
     DomainReportError,
     build_domain_report,
+    check_inputs,
     compute_field_sections,
 )
 
@@ -43,8 +44,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--field-root", type=Path, default=None)
     args = parser.parse_args(argv)
     out = args.study_dir / "domain_report.json"
-    committed = json.loads(out.read_text(encoding="utf-8")) if out.exists() else None
     try:
+        # Precedence and every record first: no plotfile is read for a study that cannot report.
+        problems = check_inputs(args.study_dir, repo_root=args.repo_root)
+        if problems:
+            raise DomainReportError("; ".join(problems))
+        committed = (
+            json.loads(out.read_text(encoding="utf-8")) if out.exists() else None
+        )
         fields = (
             compute_field_sections(args.study_dir, args.field_root)
             if args.field_root is not None
@@ -58,7 +65,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             committed=committed,
         )
         text = json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
-    except (DomainReportError, OSError, ValueError, KeyError) as exc:
+    except (
+        DomainReportError,
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+    ) as exc:
         print(f"report not written: {' '.join(str(exc).split())}")
         return 1
     out.write_text(text, encoding="utf-8", newline="\n")

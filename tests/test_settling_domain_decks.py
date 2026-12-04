@@ -211,7 +211,13 @@ def test_committed_decks_pass_every_static_check(gd, built, manifest):
 
 
 def test_undeclared_geometry_change_fails_and_writes_nothing(gd, tmp_path, monkeypatch):
-    monkeypatch.setitem(gd.DOMAINS["large"]["values"], "particle_inputs.y", "2.5")
+    real = gd.domain_values
+
+    def with_y(domain):
+        values = real(domain)
+        return {**values, "particle_inputs.y": "2.5"} if domain == "large" else values
+
+    monkeypatch.setattr(gd, "domain_values", with_y)
     with pytest.raises(ValueError, match="particle_inputs.y"):
         gd.generate(REPO, tmp_path)
     assert list(tmp_path.iterdir()) == []
@@ -414,3 +420,12 @@ def test_run_directories_are_ignored(path):
 )
 def test_committed_artifacts_are_not_ignored(path):
     assert not _ignored(path)
+
+
+def test_swept_extent_refuses_a_deck_with_deviation(gd, built, manifest):
+    entry = _entries(manifest)["current_s55_f115_p30"]
+    deck = gd.rewrite_deck(
+        _deck(built, entry), {"particle_inputs.kinematics_deviation_amp": "5.0"}
+    )
+    problems = gd.check_swept_extent(_parse(gd, deck))
+    assert problems and "deviation" in problems[0]

@@ -453,7 +453,8 @@ def render_domain_figure(metrics: Mapping):
     )
     axes[2].invert_yaxis()
     for ax in axes:
-        ax.legend(fontsize=6)
+        if ax.get_legend_handles_labels()[0]:
+            ax.legend(fontsize=6)
     return fig
 
 
@@ -510,10 +511,13 @@ def decision_block(text: str) -> dict[str, str]:
         raise ValueError("DECISION.md needs exactly one domain-decision block")
     body = text.split(_DECISION_START, 1)[1].split(_DECISION_END, 1)[0]
     out = {}
-    for line in body.splitlines():
-        line = line.strip().strip("`")
-        if not line or line.startswith("```"):
+    for raw in body.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(
+            "```"
+        ):  # a fence, with or without a language tag
             continue
+        line = line.strip("`")
         key, sep, value = line.partition(":")
         if not sep:
             raise ValueError(f"not a 'field: value' line: {line!r}")
@@ -532,8 +536,18 @@ def decision_problems(text: str, report: Mapping) -> list[str]:
         "confinement_biased": ", ".join(outcome["confinement_biased"]) or "none",
     }
     have = decision_block(text)
-    return [
+    problems = [
         f"{field}: DECISION.md says {have.get(field)!r}, the report {want[field]!r}"
         for field in DECISION_FIELDS
         if have.get(field) != want[field]
     ]
+    if outcome["action"].startswith("regenerate") and "fine grid" not in text:
+        problems.append(
+            "DECISION.md does not state the fine-grid confirmation a regeneration needs"
+        )
+    for run, flagged in sorted((report.get("wake_flags") or {}).items()):
+        if flagged and not any(
+            "wake flag" in line.lower() and run in line for line in text.splitlines()
+        ):
+            problems.append(f"DECISION.md does not state the wake flag of {run}")
+    return problems

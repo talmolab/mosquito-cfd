@@ -533,3 +533,47 @@ add `scripts/make_wake_front_figure.py`, `examples/settling_check_domain/wake_fr
 PNG and its sidecars. The JSON replaces the planned `tests/fixtures/settling_domain/` fixture as
 the wake known answer, so the measured series live in one place. The user approved the proposal
 with this addition.
+
+## PR 1 code review (/review-pr, branch mode, 2026-12-04)
+
+Five reviewers (code quality, testing, science, performance/build, behaviour) on `73fda80..c4720a9`.
+No blocking code defect. One blocking test gap and the important items below were fixed in the
+review-fix commit. Each guard added was mutation-checked (log in the PR description).
+
+**Escalated to the user, not fixed here.** Every deck is periodic in y, the span, with period 4:
+each wingtip is about one chord from the next periodic copy's root, and the large box doubles
+that period, so a large-vs-current difference mixes the neighbour effect with confinement. The user
+was told of this. **#247** (boundary model) and **#248** (corpus z slip walls vs the validated
+demo's z outflow) were opened, with cross-references on #204, #192, #219, #40, #165, #220, #218,
+#194, #211 and #222. The large-domain design waits for #247. The rest of PR 1 does not depend on it.
+
+| finding (reviewer) | fix |
+|---|---|
+| Driver never computes d12 end to end (testing, BLOCKING) | `settling_domain.compute_outcome` (gated) loads the datasets, computes d12 and applies the rule; `tests/test_settling_domain_rule.py` drives it with the three real configs to rows 4, 5 and 1, checks the current run is the reference and each run's own stop time is used |
+| Outcome inputs computed in ungated code (science) | moved into gated `compute_outcome`/`domain_d12`/`load_datasets`; the report module only calls it |
+| d12 failure reason lost (quality, behaviour) | `domain_d12` returns `d12_errors`; `decide_domain_outcome` puts the reason into row 1 |
+| Plotfile discovery re-implemented; `.old`/`.temp` dirs break counts (quality, behaviour) | `field_output` uses `field_surrogate.corpus.scan_plotfiles`; `scan_checkpoints` fullmatches `chk<digits>` |
+| Field output checks counts, not steps; Header hash cannot identify a run (science, behaviour) | records hold `plotfile_steps`, `checkpoint_steps` and each plotfile's `Level_0/Cell_H` SHA-256; validation compares the step lists with the deck's and requires both hash maps on exactly those steps; `--field-root` refuses plotfiles whose steps or hashes differ from the record |
+| Carried-hash guard fails open (behaviour) | `field_section_problems`: every long run needs a wake section with frames and a boolean flag, every domain pair a near-wing section with hashes on both sides |
+| Driver reads fields before precedence; tracebacks (behaviour, quality) | `check_inputs` (precedence + every record re-validated) runs first; empty plotfile dirs, malformed committed report and bad JSON are one-line refusals |
+| Records not re-validated against study rules at report time (science, behaviour) | `record_problems` runs both validators on every record and probe record |
+| `measured_k` counts C1 (science) | long runs only, by manifest kind |
+| Wake flag only for `large` (science) | `zonly` runs flagged too |
+| Run dir under an ignored `runs/` refused at record time (behaviour) | accepted when git ignores it, as `launch` does; README and docstring say so |
+| Precedence can raise on a non-string hash or a missing gated file (quality, behaviour) | both are named failures |
+| Deck geometry declared three times (quality) | `DOMAINS` holds the geometry only; deck values and declared keys derive from it (decks byte-identical) |
+| Swept-extent check ignores deviation (science) | refuses a non-zero `kinematics_deviation_amp` |
+| `_within_tolerance` accepts bool (quality, science) | excluded |
+| Private helpers imported across modules (quality) | `study_constants()` is public; report imports hoisted |
+| Figure provenance `"unknown"` commit, no dirty state (quality) | figures use `get_git_info()` and refuse an unknown commit or a dirty tree |
+| DECISION.md fine-grid and wake-flag statements untested (testing) | `decision_problems` requires both; tests added |
+| Weak tests: z-independent wake field, probe counts, partial step list, infinities, noise target (testing) | z-dependent field; explicit probe steps `[0, 87, 174, 261, 348, 400]`; every #192 step against `wake_front_192.json`; `_json_safe` test; distinct noise targets |
+| Probe `avg_pressure`, zonly C3 relabel untested (testing) | tests added |
+| Records tests slow (performance) | the read-only `valid` fixture is built once per module |
+| Fence with a language tag misread; legend warning (quality) | fixed |
+
+**Deferred, with reasons.**
+- `swept_margins` vectorisation and compact JSON (performance): correct as is, and small.
+- Stale deck comments ("Domain: 8 x 4 x 8") in the large and zonly decks (science): the large-domain decks are redesigned after #247.
+- Plotfile reads are full-grid. `read_field_snapshot` always builds the full covering grid. The extraction time (about 30–90 min over Z:, a reviewer's estimate) is noted in design D7.
+- Recording the image digest from the container runtime (science): the command names the digest and the label comes from that digest; #245 tracks image-digest checking repo-wide.

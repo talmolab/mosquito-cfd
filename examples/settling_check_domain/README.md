@@ -56,8 +56,9 @@ digest, each launch with the user's go-ahead), with these differences:
    probe, which measures the large domain's seconds per step and memory; the user sees those and
    the projected wall times before any long run. Then `current_s55`, `current_s45`,
    `current_s35`, `large_s55`, `large_s45`, `large_s35`, `zonly_s55`.
-2. **Records are written outside the checkout**, into the run directory: a new file in this
-   folder would make the checkout dirty and refuse the next launch.
+2. **Records are written into the run directory**, which must be outside the checkout or under
+   an ignored `runs/` folder, as `launch` requires: a record anywhere else in this folder would
+   make the checkout dirty and refuse the next launch.
    ```bash
    uv run python scripts/record_domain_run.py record --name large_s55_f115_p30 --run-dir <run dir>
    uv run python scripts/record_domain_run.py record --probe --name probe_large_s55_f115_p30 --run-dir <run dir>

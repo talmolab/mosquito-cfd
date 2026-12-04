@@ -12,8 +12,9 @@ r"""Record a domain-study run (OpenSpec change add-settling-domain-check, #204).
 The probe (``--probe``, name ``probe_large_s55_f115_p30``) is recorded through a temporary
 manifest view, outside the checkout, that lists only the probe as a run.
 
-Records are written into the run directory, not the checkout: a new file in the study folder
-would make the checkout dirty and refuse the next launch. Each record travels with its run
+Records are written into the run directory, which must be outside the checkout or under a
+git-ignored ``runs/`` folder (the same rule ``launch`` applies): a new untracked file in the
+study folder would make the checkout dirty and refuse the next launch. Each record travels with its run
 directory to ``Z:``; the results PR copies it to ``records/`` (or ``probes/``).
 
 Any problem exits 1 with a one-line message, no traceback and no file written. An existing
@@ -188,6 +189,22 @@ def build_record(
     return record, entry
 
 
+def _ignored(repo_root: Path, path: Path) -> bool:
+    """Whether git ignores ``path`` (inside ``repo_root``), as ``launch`` checks run dirs."""
+    proc = subprocess.run(
+        [
+            "git",
+            "check-ignore",
+            "-q",
+            "--no-index",
+            path.relative_to(repo_root).as_posix(),
+        ],
+        cwd=repo_root,
+        capture_output=True,
+    )
+    return proc.returncode == 0
+
+
 def _record(args: argparse.Namespace) -> int:
     repo_root = args.repo_root.resolve()
     run_dir = args.run_dir.resolve()
@@ -195,15 +212,24 @@ def _record(args: argparse.Namespace) -> int:
     try:
         if out.exists():
             raise RecordError(f"refusing to overwrite {out}")
-        if run_dir.is_relative_to(repo_root):
+        if run_dir.is_relative_to(repo_root) and not _ignored(repo_root, out):
             raise RecordError(
-                f"{run_dir} is inside the checkout; records go outside it"
+                f"{run_dir} is inside the checkout and not ignored by git; a record there "
+                "would make the checkout dirty. Use a directory outside the checkout or "
+                "under an ignored runs/ folder (as `launch` requires)"
             )
         record, _ = build_record(
             name=args.name, run_dir=run_dir, repo_root=repo_root, probe=args.probe
         )
         text = json.dumps(record, indent=2, sort_keys=True, allow_nan=False) + "\n"
-    except (RecordError, OSError, ValueError, KeyError) as exc:
+    except (
+        RecordError,
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+    ) as exc:
         message = " ".join(str(exc).split())
         print(f"record not written: {message}")
         return 1

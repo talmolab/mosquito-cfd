@@ -83,57 +83,74 @@ COMMENT = "# settling domain check (add-settling-domain-check): keys absent from
 
 # Each domain: the geometry, and the deck values it sets beyond the long-run keys. The current
 # domain is the corpus's own (centre (4, 2, 4), hinge (4, 0.5, 4)).
+# The geometry of each domain: the one table the deck values and declared keys derive from. The
+# current domain is the corpus's own (centre (4, 2, 4), hinge (4, 0.5, 4)); the centre is always
+# the hinge plus CENTRE_FROM_HINGE.
 DOMAINS: dict[str, dict] = {
     "current": {
         "prob_hi": (8.0, 4.0, 8.0),
         "n_cell": (64, 32, 64),
         "hinge": (4.0, 0.5, 4.0),
-        "values": {},
     },
     "large": {
         "prob_hi": (16.0, 8.0, 24.0),
         "n_cell": (128, 64, 192),
         "hinge": (8.0, 0.5, 18.0),
-        "values": {
-            "geometry.prob_hi": "16. 8. 24.",
-            "amr.n_cell": "128 64 192",
-            "particle_inputs.x": "8.0",
-            "particle_inputs.z": "18.0",
-            "particle_inputs.hinge_x": "8.0",
-            "particle_inputs.hinge_z": "18.0",
-        },
     },
     "zonly": {
         "prob_hi": (8.0, 4.0, 24.0),
         "n_cell": (64, 32, 192),
         "hinge": (4.0, 0.5, 18.0),
-        "values": {
-            "geometry.prob_hi": "8. 4. 24.",
-            "amr.n_cell": "64 32 192",
-            "particle_inputs.z": "18.0",
-            "particle_inputs.hinge_z": "18.0",
-        },
     },
 }
-DOMAIN_KEYS = {
-    "current": LONG_KEYS,
-    "large": (
-        *LONG_KEYS,
-        "geometry.prob_hi",
-        "amr.n_cell",
-        "particle_inputs.x",
-        "particle_inputs.z",
-        "particle_inputs.hinge_x",
-        "particle_inputs.hinge_z",
-    ),
-    "zonly": (
-        *LONG_KEYS,
-        "geometry.prob_hi",
-        "amr.n_cell",
-        "particle_inputs.z",
-        "particle_inputs.hinge_z",
-    ),
-}
+CENTRE_FROM_HINGE = (0.0, 1.5, 0.0)
+
+
+def _length(value: float) -> str:
+    """A domain length as the corpus decks write it (``8.`` for 8)."""
+    return f"{value:.0f}." if float(value).is_integer() else repr(float(value))
+
+
+def declared_domain_keys(domain: str) -> tuple[str, ...]:
+    """The geometry keys a domain's decks change: every key whose value differs from current."""
+    d, base = DOMAINS[domain], DOMAINS["current"]
+    keys = []
+    if d["prob_hi"] != base["prob_hi"]:
+        keys.append("geometry.prob_hi")
+    if d["n_cell"] != base["n_cell"]:
+        keys.append("amr.n_cell")
+    for axis, (have, want) in zip(
+        "xyz", zip(d["hinge"], base["hinge"], strict=True), strict=True
+    ):
+        if have != want:
+            keys += [f"particle_inputs.{axis}", f"particle_inputs.hinge_{axis}"]
+    return tuple(keys)
+
+
+def domain_values(domain: str) -> dict[str, str]:
+    """The deck values of a domain's geometry keys (:func:`declared_domain_keys`)."""
+    d = DOMAINS[domain]
+    centre = [h + o for h, o in zip(d["hinge"], CENTRE_FROM_HINGE, strict=True)]
+    every = {
+        "geometry.prob_hi": " ".join(_length(v) for v in d["prob_hi"]),
+        "amr.n_cell": " ".join(str(n) for n in d["n_cell"]),
+        **{
+            f"particle_inputs.{a}": str(float(v))
+            for a, v in zip("xyz", centre, strict=True)
+        },
+        **{
+            f"particle_inputs.hinge_{a}": str(float(v))
+            for a, v in zip("xyz", d["hinge"], strict=True)
+        },
+    }
+    return {key: every[key] for key in declared_domain_keys(domain)}
+
+
+def domain_keys(domain: str) -> tuple[str, ...]:
+    """Every key a domain's long decks declare as changed."""
+    return (*LONG_KEYS, *declared_domain_keys(domain))
+
+
 RUNS = (
     *(("current", c) for c in CONFIGS),
     *(("large", c) for c in CONFIGS),
@@ -334,7 +351,17 @@ def swept_margins(
 
 
 def check_swept_extent(deck: Mapping[str, str], *, repo: Path = REPO) -> list[str]:
-    """Check 6: on x and z only, the swept wing plus the radius stays inside the domain."""
+    """Check 6: on x and z only, the swept wing plus the radius stays inside the domain.
+
+    The sweep uses ``R = Rz(φ)Ry(α)`` with no deviation, so a deck with a non-zero
+    ``kinematics_deviation_amp`` fails rather than being checked against the wrong sweep.
+    """
+    deviation = float(deck.get("particle_inputs.kinematics_deviation_amp", "0"))
+    if deviation != 0.0:
+        return [
+            f"the swept-extent check assumes no deviation; kinematics_deviation_amp is "
+            f"{deviation:g}"
+        ]
     return [
         f"the swept wing plus particle_inputs.radius leaves the domain at {face} "
         f"(margin {margin:.4f})"
@@ -450,11 +477,11 @@ def build(repo: Path = REPO) -> dict[str, bytes]:
             "amr.check_int": "-1",
             "amr.check_per": _num(1.0 / (CHECKPOINTS_PER_BEAT * f_star)),
             "amr.derive_plot_vars": "avg_pressure",
-            **DOMAINS[domain]["values"],
+            **domain_values(domain),
         }
         long_values[f"{domain}_{config}"] = values
         deck_rel = f"{domain}/inputs/inputs.3d.{config}"
-        files[deck_rel] = _render(source_deck, values, DOMAIN_KEYS[domain])
+        files[deck_rel] = _render(source_deck, values, domain_keys(domain))
         source_rel = source_deck.relative_to(repo).as_posix()
         runs.append(
             {
@@ -466,7 +493,7 @@ def build(repo: Path = REPO) -> dict[str, bytes]:
                 "deck_sha256": _sha(files[deck_rel]),
                 "source_deck": source_rel,
                 "source_deck_sha256": _sha(source_deck.read_bytes()),
-                "declared_keys": sorted(DOMAIN_KEYS[domain]),
+                "declared_keys": sorted(domain_keys(domain)),
                 "image": IMAGE,
                 "n_wingbeats": N_WINGBEATS,
                 "max_step": max_step,
@@ -521,7 +548,7 @@ def build(repo: Path = REPO) -> dict[str, bytes]:
         **long_values[f"large_{PROBE_CONFIG}"],
         "max_step": str(PROBE_STEPS),
     }
-    files[probe_rel] = _render(probe_source, probe_values, DOMAIN_KEYS["large"])
+    files[probe_rel] = _render(probe_source, probe_values, domain_keys("large"))
     large_run = next(r for r in runs if r["name"] == f"large_{PROBE_CONFIG}")
     probes = [
         {

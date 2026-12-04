@@ -521,7 +521,9 @@ It recomputes every force number from the datasets, and refuses to write if any 
   - in all, ≈110 GB;
   - gh-04 needs ≥ 35 GB free for one large run.
 - **Extraction:** per domain, in a checkout other than the launching one. Then
-  `check_domain_settling.py --field-root <Z: path>`, then `make_domain_figure.py`.
+  `check_domain_settling.py --field-root <Z: path>`, then `make_domain_figure.py`. The field pass
+  reads about 2,200 full-grid plotfiles over SMB (the reader always builds the full covering
+  grid): expect roughly 30–90 minutes (a review estimate, not measured).
 - **`DECISION.md`:** written by hand.
   - Its `<!-- domain-decision:start/end -->` block is checked against the report by a test: the
     action, `n`, the `s55` verdict, the deciding run and `confinement_biased`.

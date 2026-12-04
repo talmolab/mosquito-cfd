@@ -17,23 +17,44 @@ rule and its beat-12 domain difference are in the gated :mod:`.settling_domain`.
 from __future__ import annotations
 
 import hashlib
+import json
 import math
+import re
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from mosquito_cfd.force_surrogate.constants import DT
-from mosquito_cfd.force_surrogate.settling import frame_index
+from mosquito_cfd.field_surrogate.corpus import scan_plotfiles
+from mosquito_cfd.force_surrogate.constants import CHORD, DT, R_GYRATION, SPAN
+from mosquito_cfd.force_surrogate.normalization import compute_force_reference
+from mosquito_cfd.force_surrogate.settling import (
+    NEAR_WING_BOX,
+    build_settling_report,
+    frame_index,
+    validate_run_record,
+)
 from mosquito_cfd.force_surrogate.settling_domain import (
+    CELL_H,
     CONFIGS,
+    DX,
     FRAMES_PER_BEAT,
+    HEADLINE_CONFIG,
+    N_WINGBEATS,
+    STUDY_PREREGISTRATION,
     WAKE_ARRIVAL_FRACTION,
+    WAKE_DEPTHS,
     WAKE_FLAG_DEPTH,
     WAKE_REF_DEPTH,
+    ZONLY_RUN,
+    check_study_precedence,
+    compute_outcome,
     domain_difference,
     is_cell_centre,
+    load_datasets,
+    study_constants,
+    validate_study_record,
 )
 from mosquito_cfd.force_surrogate.sweep import derive_run_duration
 
@@ -205,9 +226,7 @@ def force_differences(
         ``{"<other>/<current>": {"<beat>": {target: d}}}``.
     """
     out: dict[str, dict[str, dict[str, float]]] = {}
-    pairs = [(f"large_{c}", f"current_{c}") for c in CONFIGS]
-    pairs.append(("zonly_s55_f115_p30", "current_s55_f115_p30"))
-    for other, current in pairs:
+    for other, current in domain_pairs():
         if other not in datasets or current not in datasets:
             continue
         per_beat: dict[str, dict[str, float]] = {}
@@ -357,13 +376,28 @@ def cost_projection(n: int | None, *, k: float | None) -> dict:
     }
 
 
-def measured_k(seconds_per_step: Mapping[str, float]) -> float | None:
-    """``k = s_large / s_current`` from the records' mean seconds per step, if both exist."""
-    current = [v for name, v in seconds_per_step.items() if name.startswith("current_")]
-    large = [v for name, v in seconds_per_step.items() if name.startswith("large_")]
-    if not current or not large:
+def measured_k(
+    seconds_per_step: Mapping[str, float], entries: Mapping[str, Mapping]
+) -> float | None:
+    """``k = s_large / s_current``: the mean seconds per step of the long runs in each domain.
+
+    Only long runs count (``kind == "long"``): C1 and the probe are 400 steps, where start-up
+    cost inflates the rate.
+    """
+
+    def mean(domain: str) -> float | None:
+        values = [
+            v
+            for name, v in seconds_per_step.items()
+            if entries.get(name, {}).get("kind") == "long"
+            and entries[name].get("grid") == domain
+        ]
+        return float(np.mean(values)) if values else None
+
+    current, large = mean("current"), mean("large")
+    if current is None or large is None:
         return None
-    k = float(np.mean(large) / np.mean(current))
+    k = large / current
     return k if math.isfinite(k) else None
 
 
@@ -371,10 +405,18 @@ def measured_k(seconds_per_step: Mapping[str, float]) -> float | None:
 
 REPORT_SCHEMA_VERSION = 1
 NEAR_WING_BEATS = (2, 8, 12)
+_SHA = re.compile(r"[0-9a-f]{64}")
 
 
 class DomainReportError(ValueError):
-    """The study cannot be reported: precedence or the probe record fails (nothing is written)."""
+    """The study cannot be reported (nothing is written)."""
+
+
+def domain_pairs() -> list[tuple[str, str]]:
+    """``(other, current)`` run pairs: ``large_c``/``current_c`` per config, and ``zonly_s55``."""
+    pairs = [(f"large_{c}", f"current_{c}") for c in CONFIGS]
+    pairs.append((ZONLY_RUN, f"current_{HEADLINE_CONFIG}"))
+    return pairs
 
 
 def _json_safe(value: object) -> object:
@@ -389,60 +431,113 @@ def _json_safe(value: object) -> object:
 
 
 def _manifest(study_dir: Path) -> dict:
-    import json
-
     return json.loads(
         (study_dir / "settling_manifest.json").read_text(encoding="utf-8")
     )
 
 
-def probe_problems(study_dir: Path | str) -> list[str]:
-    """Re-validate every probe record in ``probes/`` (through a manifest view, as recorded)."""
-    import json
+def _load_record(path: Path) -> dict:
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise DomainReportError(
+            f"{path.parent.name}/{path.name}: cannot be read ({exc})"
+        ) from exc
+    if not isinstance(record, dict):
+        raise DomainReportError(f"{path.parent.name}/{path.name}: not a JSON object")
+    return record
 
-    from mosquito_cfd.force_surrogate.settling import validate_run_record
-    from mosquito_cfd.force_surrogate.settling_domain import validate_study_record
 
+def record_problems(study_dir: Path | str) -> list[str]:
+    """Re-validate every committed record and probe record against the study's rules.
+
+    Records are copied into ``records/`` and ``probes/`` by hand, so both validators run again
+    at report time (#192's ``validate_run_record`` and ``validate_study_record``); the probe
+    through the same manifest entry it was recorded against.
+    """
     study_dir = Path(study_dir)
+    manifest = _manifest(study_dir)
     problems = []
-    for entry in _manifest(study_dir).get("probes", []):
-        path = study_dir / "probes" / f"{entry['name']}.json"
-        try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            problems.append(f"probes/{entry['name']}.json: cannot be read ({exc})")
-            continue
-        problems += [
-            f"probes/{entry['name']}.json: {p}"
-            for p in validate_run_record(record, entry)
-            + validate_study_record(record, entry, study_dir=study_dir)
-        ]
+    groups = (
+        ("records", [*manifest.get("runs", []), *manifest.get("controls", [])]),
+        ("probes", manifest.get("probes", [])),
+    )
+    for folder, entries in groups:
+        for entry in entries:
+            path = study_dir / folder / f"{entry['name']}.json"
+            if not path.exists():
+                continue  # check_study_precedence names a missing record
+            try:
+                record = _load_record(path)
+            except DomainReportError as exc:
+                problems.append(str(exc))
+                continue
+            problems += [
+                f"{folder}/{entry['name']}.json: {p}"
+                for p in validate_run_record(record, entry)
+                + validate_study_record(record, entry, study_dir=study_dir)
+            ]
     return problems
 
 
-def _hashes_complete(section: object) -> list[str]:
-    """Every compared frame of a carried field section must have a 64-hex ``Header`` hash."""
+def check_inputs(study_dir: Path | str, *, repo_root: Path | str) -> list[str]:
+    """Study precedence (``require_complete=True``) and every record re-validated.
+
+    The driver runs this before it reads any plotfile or writes anything.
+    """
+    return check_study_precedence(
+        study_dir, repo_root=repo_root, require_complete=True
+    ) + record_problems(study_dir)
+
+
+def _sha_problems(values: object, where: str) -> list[str]:
+    if not isinstance(values, Mapping) or not values:
+        return [f"{where}: no plotfile hashes"]
+    return [
+        f"{where}[{k}]: not a SHA-256 ({v!r})"
+        for k, v in values.items()
+        if not (isinstance(v, str) and _SHA.fullmatch(v))
+    ]
+
+
+def field_section_problems(
+    fields: Mapping, entries: Mapping[str, Mapping]
+) -> list[str]:
+    """Field-section problems; fails closed on anything missing.
+
+    Every long run needs a wake section with frames, each with a 64-hex ``Header`` hash, and a
+    boolean flag; every domain pair needs a near-wing section with hashes on both sides.
+    """
     problems = []
-
-    def walk(node: object, where: str) -> None:
-        if isinstance(node, Mapping):
-            for key, value in node.items():
-                if key.endswith("header_sha256"):
-                    values = value.values() if isinstance(value, Mapping) else [value]
-                    for v in values:
-                        if not (
-                            isinstance(v, str)
-                            and len(v) == 64
-                            and all(c in "0123456789abcdef" for c in v)
-                        ):
-                            problems.append(f"{where}.{key}: not a SHA-256 ({v!r})")
-                else:
-                    walk(value, f"{where}.{key}")
-        elif isinstance(node, list):
-            for i, value in enumerate(node):
-                walk(value, f"{where}[{i}]")
-
-    walk(section, "reported")
+    wake = fields.get("wake_front")
+    near = fields.get("near_wing")
+    if not isinstance(wake, Mapping) or not isinstance(near, Mapping):
+        return ["reported.wake_front and reported.near_wing must both be present"]
+    for name in entries:
+        section = wake.get(name)
+        frames = section.get("frames") if isinstance(section, Mapping) else None
+        if not frames:
+            problems.append(f"reported.wake_front.{name}: no frames")
+            continue
+        for i, frame in enumerate(frames):
+            sha = frame.get("header_sha256") if isinstance(frame, Mapping) else None
+            if not (isinstance(sha, str) and _SHA.fullmatch(sha)):
+                problems.append(
+                    f"reported.wake_front.{name}.frames[{i}]: not a SHA-256 ({sha!r})"
+                )
+        if not isinstance(section.get("flagged"), bool):
+            problems.append(f"reported.wake_front.{name}: flagged is not a boolean")
+    for other, current in domain_pairs():
+        if other not in entries or current not in entries:
+            continue
+        pair = near.get(f"{other}/{current}")
+        if not isinstance(pair, Mapping):
+            problems.append(f"reported.near_wing.{other}/{current}: missing")
+            continue
+        for side in ("other_header_sha256", "current_header_sha256"):
+            problems += _sha_problems(
+                pair.get(side), f"reported.near_wing.{other}/{current}.{side}"
+            )
     return problems
 
 
@@ -456,9 +551,6 @@ def build_domain_report(
 ) -> dict:
     """Assemble ``domain_report.json``: #192's report on these runs, the outcome, the reported.
 
-    Study precedence (``require_complete=True``) and the probe records are checked first; either
-    failing raises :class:`DomainReportError` before anything else is computed.
-
     Args:
         study_dir: ``examples/settling_check_domain``.
         repo_root: The repository root.
@@ -468,74 +560,39 @@ def build_domain_report(
         committed: The committed report, whose field sections are carried byte for byte.
 
     Raises:
-        DomainReportError: On failed precedence, an invalid probe, or a carried field section
-            with a missing or malformed hash.
+        DomainReportError: On failed precedence or an invalid record (:func:`check_inputs`), or
+            a field section that is missing or lacks a hash.
     """
-    from mosquito_cfd.force_surrogate.settling import build_settling_report
-    from mosquito_cfd.force_surrogate.settling_domain import (
-        DOMAIN_DIFFERENCE_BEAT,
-        N_WINGBEATS,
-        _module_constants,
-        _sha256,
-        check_study_precedence,
-        decide_domain_outcome,
-    )
-
     study_dir, repo_root = Path(study_dir), Path(repo_root)
-    precedence = check_study_precedence(
-        study_dir, repo_root=repo_root, require_complete=True
-    )
-    probes = probe_problems(study_dir)
-    if precedence or probes:
-        raise DomainReportError("; ".join(precedence + probes))
+    problems = check_inputs(study_dir, repo_root=repo_root)
+    if problems:
+        raise DomainReportError("; ".join(problems))
+    manifest = _manifest(study_dir)
+    entries = {e["name"]: e for e in manifest["runs"]}
+    if fields is None:
+        carried = (committed or {}).get("reported") or {}
+        fields = {k: carried.get(k) for k in ("wake_front", "near_wing")}
+    problems = field_section_problems(fields, entries)
+    if problems:
+        raise DomainReportError("; ".join(problems))
     settling = build_settling_report(
         study_dir, repo_root=repo_root, git_commit=git_commit
     )
-    manifest = _manifest(study_dir)
-    entries = {e["name"]: e for e in manifest["runs"]}
-    datasets: dict[str, pd.DataFrame] = {}
-    for name, entry in entries.items():
-        path = study_dir / entry["grid"] / "dataset.parquet"
-        if path.exists():
-            frame = pd.read_parquet(
-                path, filters=[("config_name", "==", entry["config"])]
-            )
-            if not frame.empty:
-                datasets[name] = frame
-    d12: dict[str, dict[str, float]] = {}
-    for c in CONFIGS:
-        large, current = f"large_{c}", f"current_{c}"
-        if large in datasets and current in datasets:
-            try:
-                d12[c] = domain_difference(
-                    datasets[large],
-                    datasets[current],
-                    beat=DOMAIN_DIFFERENCE_BEAT,
-                    large_stop_time=float(entries[large]["stop_time"]),
-                    current_stop_time=float(entries[current]["stop_time"]),
-                    names=(large, current),
-                )
-            except ValueError:
-                continue
-    outcome = decide_domain_outcome(settling, precedence=precedence, d12=d12)
-    if fields is None:
-        carried = dict((committed or {}).get("reported", {}))
-        fields = {k: carried.get(k) for k in ("wake_front", "near_wing")}
-        missing = [k for k, v in fields.items() if v is None]
-        problems = _hashes_complete(fields) + [
-            f"reported.{k} is missing" for k in missing
-        ]
-        if problems:
-            raise DomainReportError("; ".join(problems))
+    outcome = compute_outcome(study_dir, settling_report=settling, precedence=[])
+    datasets = load_datasets(study_dir, entries)
     flags = {
-        name: bool(section.get("flagged"))
-        for name, section in (fields.get("wake_front") or {}).items()
-        if name.startswith("large_")
+        name: bool(section["flagged"])
+        for name, section in fields["wake_front"].items()
+        if entries.get(name, {}).get("grid") in ("large", "zonly")
+    }
+    records = {
+        path.stem: _load_record(path)
+        for path in sorted((study_dir / "records").glob("*.json"))
     }
     seconds = {
-        name: float(run["seconds_per_step"])
-        for name, run in _records(study_dir).items()
-        if isinstance(run.get("seconds_per_step"), (int, float))
+        name: float(r["seconds_per_step"])
+        for name, r in records.items()
+        if isinstance(r.get("seconds_per_step"), (int, float))
     }
     runs = settling.get("runs", {})
     return _json_safe(
@@ -548,13 +605,13 @@ def build_domain_report(
                 "label": "#192's constants, pre-registration and rule",
                 "decision_label": "#192's rule applied to these runs",
             },
-            "study_preregistration_sha256": _sha256(
-                repo_root / "examples/settling_check_domain/PREREGISTRATION.md"
-            ),
-            "study_constants": _module_constants(),
-            "precedence": precedence,
+            "study_preregistration_sha256": hashlib.sha256(
+                (repo_root / STUDY_PREREGISTRATION).read_bytes()
+            ).hexdigest(),
+            "study_constants": study_constants(),
+            "precedence": [],
             "outcome": outcome,
-            "d12": d12,
+            "d12": outcome["d12"],
             "wake_flags": flags,
             "reported": {
                 "part_of_outcome": False,
@@ -564,29 +621,50 @@ def build_domain_report(
                 },
                 "force_differences": force_differences(datasets, entries),
                 "seconds_per_step": seconds,
-                "projection": cost_projection(outcome.get("n"), k=measured_k(seconds)),
+                "projection": cost_projection(
+                    outcome.get("n"), k=measured_k(seconds, entries)
+                ),
                 "n_wingbeats": N_WINGBEATS,
-                "wake_front": fields.get("wake_front"),
-                "near_wing": fields.get("near_wing"),
+                "wake_front": fields["wake_front"],
+                "near_wing": fields["near_wing"],
             },
         }
     )
 
 
-def _records(study_dir: Path) -> dict[str, dict]:
-    import json
-
-    out = {}
-    for folder in ("records", "probes"):
-        for path in sorted((study_dir / folder).glob("*.json")):
-            out[path.stem] = json.loads(path.read_text(encoding="utf-8"))
-    return out
-
-
 def _plotfiles(run_dir: Path) -> dict[int, Path]:
-    return {
-        int(p.name[3:]): p for p in sorted(Path(run_dir).glob("plt*")) if p.is_dir()
-    }
+    plots = dict(sorted(scan_plotfiles(run_dir).items()))
+    if not plots:
+        raise DomainReportError(f"no plotfiles in {run_dir}")
+    return plots
+
+
+def _tie_to_record(
+    name: str, plots: Mapping[int, Path], record: Mapping | None
+) -> None:
+    """Refuse plotfiles that are not the ones the run's record hashed (step set and hashes)."""
+    if record is None:
+        raise DomainReportError(
+            f"{name}: no committed record to check its plotfiles against"
+        )
+    output = record.get("field_output") or {}
+    for key, rel in (
+        ("plotfile_header_sha256", "Header"),
+        ("plotfile_cell_h_sha256", CELL_H),
+    ):
+        recorded = output.get(key) or {}
+        if set(recorded) != {str(s) for s in plots}:
+            raise DomainReportError(
+                f"{name}: the plotfiles under --field-root are not the steps its record lists"
+            )
+        for step, path in plots.items():
+            if (
+                hashlib.sha256((path / rel).read_bytes()).hexdigest()
+                != recorded[str(step)]
+            ):
+                raise DomainReportError(
+                    f"{name}: plotfile step {step} {rel} differs from its record"
+                )
 
 
 def compute_field_sections(
@@ -594,34 +672,30 @@ def compute_field_sections(
 ) -> dict:
     """The wake front of every long run and the near-wing difference of every domain pair.
 
-    Reads ``<field_root>/<domain>/<config>/plt*`` (the raw runs on ``Z:``, read-only).
+    Reads ``<field_root>/<domain>/<config>/plt*`` (the raw runs on ``Z:``, read-only), after
+    checking that each run's plotfiles are the ones its committed record hashed.
     """
-    from mosquito_cfd.force_surrogate.constants import CHORD, R_GYRATION, SPAN
-    from mosquito_cfd.force_surrogate.normalization import compute_force_reference
-    from mosquito_cfd.force_surrogate.settling import NEAR_WING_BOX
-    from mosquito_cfd.force_surrogate.settling_domain import (
-        DX,
-        N_WINGBEATS,
-        WAKE_DEPTHS,
-    )
-
     if reader is None:
         from mosquito_cfd.field_surrogate.snapshot import read_field_snapshot as reader
     study_dir, field_root = Path(study_dir), Path(field_root)
     manifest = _manifest(study_dir)
     entries = {e["name"]: e for e in manifest["runs"]}
     sweeps = {}
-    for domain in {e["grid"] for e in entries.values()}:
-        import json
-
+    for domain in sorted({e["grid"] for e in entries.values()}):
         sweep = json.loads(
             (study_dir / domain / "sweep_manifest.json").read_text(encoding="utf-8")
         )
         sweeps.update({(domain, c["name"]): c for c in sweep["configs"]})
-    wake = {}
+    records = {
+        path.stem: _load_record(path)
+        for path in sorted((study_dir / "records").glob("*.json"))
+    }
     plots = {}
     for name, entry in entries.items():
         plots[name] = _plotfiles(field_root / entry["grid"] / entry["config"])
+        _tie_to_record(name, plots[name], records.get(name))
+    wake = {}
+    for name, entry in entries.items():
         f_star = float(sweeps[(entry["grid"], entry["config"])]["frequency_fstar"])
         frames = wake_flux_series(
             plots[name],
@@ -644,9 +718,8 @@ def compute_field_sections(
             "flagged": wake_flagged(arrivals, n_wingbeats=N_WINGBEATS),
         }
     near = {}
-    pairs = [(f"large_{c}", f"current_{c}") for c in CONFIGS]
-    pairs.append(("zonly_s55_f115_p30", "current_s55_f115_p30"))
-    for other, current in pairs:
+    lo, hi = (np.asarray(v, dtype=float) for v in NEAR_WING_BOX)
+    for other, current in domain_pairs():
         if other not in entries or current not in entries:
             continue
         config = sweeps[(entries[current]["grid"], entries[current]["config"])]
@@ -655,23 +728,17 @@ def compute_field_sections(
             f_star, float(config["stroke_amp_deg"]), R_GYRATION, SPAN, CHORD
         ).u_ref
         shift = np.asarray(entries[other]["domain"]["offset_cells"], dtype=float) * DX
-        lo, hi = (np.asarray(v, dtype=float) for v in NEAR_WING_BOX)
         paired = pair_frames(
             list(plots[other]),
             list(plots[current]),
             frequency_fstar=f_star,
             beats=NEAR_WING_BEATS,
         )
-
-        def velocity(path: Path, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
-            snap = reader(path, lo=tuple(lo), hi=tuple(hi), fields=("u", "v", "w"))
-            return np.stack([snap.arrays[k] for k in ("u", "v", "w")], axis=-1)
-
         beats: dict[str, dict[str, list[float]]] = {}
         for (beat, _k), (step_o, step_c) in sorted(paired.items()):
             stats = field_domain_difference(
-                velocity(plots[other][step_o], lo + shift, hi + shift),
-                velocity(plots[current][step_c], lo, hi),
+                _velocity(reader, plots[other][step_o], lo + shift, hi + shift),
+                _velocity(reader, plots[current][step_c], lo, hi),
                 u_ref=u_ref,
             )
             row = beats.setdefault(str(beat), {"median": [], "p90": []})
@@ -688,3 +755,10 @@ def compute_field_sections(
             },
         }
     return {"wake_front": wake, "near_wing": near}
+
+
+def _velocity(
+    reader: Callable, path: Path, lo: np.ndarray, hi: np.ndarray
+) -> np.ndarray:
+    snap = reader(path, lo=tuple(lo), hi=tuple(hi), fields=("u", "v", "w"))
+    return np.stack([snap.arrays[k] for k in ("u", "v", "w")], axis=-1)

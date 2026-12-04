@@ -46,12 +46,16 @@ The study's gated files SHALL be its `PREREGISTRATION.md`, its `generate_decks.p
 - `study_file_sha256`: each study gated file's SHA-256 at the launch commit, read with
   `git show`. A file absent at that commit SHALL be `null`, and the record SHALL be refused;
 - whether the working tree matches those files;
-- a `field_output` block: plotfile and checkpoint counts, whether every plotfile `Header` lists
-  `avg_pressure`, and each `Header`'s SHA-256.
+- a `field_output` block: the plotfile and checkpoint steps and counts, whether every plotfile
+  `Header` lists `avg_pressure`, and each plotfile's `Header` and `Level_0/Cell_H` SHA-256.
+  Plotfiles are found with `field_surrogate.corpus.scan_plotfiles`, and checkpoints by
+  `chk<digits>` only.
 
 **Field-output expectations.**
-- The expected counts SHALL be derived from the deck's `max_step`, `amr.plot_per` and
-  `amr.check_per`, using AMReX's crossing rule.
+- The expected steps SHALL be derived from the deck's `max_step`, `stop_time`, `ns.fixed_dt`,
+  `amr.plot_per` and `amr.check_per`, using AMReX's crossing rule on the time accumulated step by
+  step. The recorded steps SHALL equal them, and both hash maps SHALL cover exactly the expected
+  plotfile steps.
 - `avg_pressure` SHALL be required for long runs and the probe, and SHALL NOT be required for C1.
 
 **The record writer.** `scripts/record_domain_run.py record` SHALL:
@@ -355,7 +359,10 @@ The result SHALL carry:
 ### Requirement: The domain study reports domain differences, wake arrival and cost, marked as not part of the outcome
 
 `scripts/check_domain_settling.py` SHALL first run `check_study_precedence` with
-`require_complete=True` and re-validate the probe record. It SHALL then write
+`require_complete=True` and re-validate every record and probe record with
+`settling.validate_run_record` and `validate_study_record`, before it reads any plotfile.
+The outcome SHALL be computed by the gated `settling_domain.compute_outcome`. With `--field-root`,
+each run's plotfile steps and hashes SHALL equal its record's. It SHALL then write
 `examples/settling_check_domain/domain_report.json`, LF, with infinities as `null`, containing:
 - `build_settling_report`'s output under `settling`, labelled as #192's constants,
   pre-registration and rule;
@@ -381,7 +388,8 @@ The result SHALL carry:
 
 Field values SHALL carry each plotfile `Header`'s SHA-256. Without `--field-root`, field sections
 SHALL be carried byte-for-byte from the committed report, and every compared frame SHALL have a
-64-hex hash. The script SHALL exit non-zero unless the status is `complete` and study precedence
+64-hex hash. Every long run SHALL have a wake section with frames and a boolean flag, and every
+domain pair a near-wing section with hashes on both sides; anything missing fails. The script SHALL exit non-zero unless the status is `complete` and study precedence
 passes.
 
 #### Scenario: Translated boxes select the same cells

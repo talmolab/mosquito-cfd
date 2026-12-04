@@ -161,7 +161,8 @@ def read_study_constants(path: Path | str) -> dict[str, float | tuple[float, ...
     return values
 
 
-def _module_constants() -> dict[str, float | tuple[float, ...]]:
+def study_constants() -> dict[str, float | tuple[float, ...]]:
+    """This module's study constants, as the pre-registration's constants block holds them."""
     out: dict[str, float | tuple[float, ...]] = {}
     for name in STUDY_CONSTANT_NAMES:
         value = globals()[name]
@@ -173,7 +174,7 @@ def _module_constants() -> dict[str, float | tuple[float, ...]]:
 
 def study_constants_mismatches(declared: Mapping[str, object]) -> list[str]:
     """Differences between the pre-registered study constants and this module's."""
-    current = _module_constants()
+    current = study_constants()
     out = []
     for name, value in current.items():
         if name not in declared:
@@ -369,29 +370,63 @@ def _header_lists(header: Path, variable: str) -> bool:
     return variable in [line.strip() for line in lines[2 : 2 + n_vars]]
 
 
-def field_output(run_dir: Path | str) -> dict:
-    """Count a run's plotfiles and checkpoints, and hash each plotfile ``Header``.
+_CHECKPOINT = re.compile(r"chk([0-9]+)")
+CELL_H = "Level_0/Cell_H"  # per-FAB min/max of every field: identifies the data, not just the grid
 
-    Returns ``plotfiles``, ``checkpoints``, ``avg_pressure_in_every_plotfile`` and
-    ``plotfile_header_sha256`` (``{step: sha}``, string keys).
+
+def scan_checkpoints(run_dir: Path | str) -> dict[int, Path]:
+    """Step -> checkpoint directory for every ``chk<digits>`` directory (no ``.old``/``.temp``).
+
+    Raises:
+        ValueError: If two directories parse to the same step.
     """
+    found: dict[int, Path] = {}
+    for path in sorted(Path(run_dir).iterdir()):
+        match = _CHECKPOINT.fullmatch(path.name)
+        if match is None or not path.is_dir():
+            continue
+        step = int(match.group(1))
+        if step in found:
+            raise ValueError(f"{found[step].name} and {path.name} are both step {step}")
+        found[step] = path
+    return found
+
+
+def field_output(run_dir: Path | str) -> dict:
+    """A run's plotfile and checkpoint steps, with each plotfile's ``Header`` and ``Cell_H`` hash.
+
+    Plotfiles are found with ``field_surrogate.corpus.scan_plotfiles``, the repository's one
+    definition of which plotfiles a directory holds; checkpoints with :func:`scan_checkpoints`.
+
+    Returns ``plotfiles`` and ``checkpoints`` (counts), ``plotfile_steps`` and
+    ``checkpoint_steps``, ``avg_pressure_in_every_plotfile``, and ``plotfile_header_sha256`` and
+    ``plotfile_cell_h_sha256`` (``{step: sha}``, string keys; a missing file is left out).
+    """
+    from mosquito_cfd.field_surrogate.corpus import scan_plotfiles
+
     run_dir = Path(run_dir)
-    plots = sorted(p for p in run_dir.glob("plt*") if p.is_dir())
-    checks = sorted(p for p in run_dir.glob("chk*") if p.is_dir())
-    headers = {}
+    plots = dict(sorted(scan_plotfiles(run_dir).items()))
+    checks = scan_checkpoints(run_dir)
+    headers: dict[str, str] = {}
+    cells: dict[str, str] = {}
     every = bool(plots)
-    for plot in plots:
+    for step, plot in plots.items():
         header = plot / "Header"
+        if (plot / CELL_H).is_file():
+            cells[str(step)] = _sha256(plot / CELL_H)
         if not header.is_file():
             every = False
             continue
-        headers[str(int(plot.name[3:]))] = _sha256(header)
+        headers[str(step)] = _sha256(header)
         every = every and _header_lists(header, "avg_pressure")
     return {
         "plotfiles": len(plots),
         "checkpoints": len(checks),
+        "plotfile_steps": list(plots),
+        "checkpoint_steps": sorted(checks),
         "avg_pressure_in_every_plotfile": every,
         "plotfile_header_sha256": headers,
+        "plotfile_cell_h_sha256": cells,
     }
 
 
@@ -512,18 +547,29 @@ def _field_output_problems(
         ("plotfiles", "plotfile_steps"),
         ("checkpoints", "checkpoint_steps"),
     ):
-        if output.get(key) != len(expected[steps_key]):
+        want = expected[steps_key]
+        have = output.get(steps_key)
+        if output.get(key) != len(want):
             problems.append(
-                f"field_output.{key} is {output.get(key)}, the deck implies "
-                f"{len(expected[steps_key])}"
+                f"field_output.{key} is {output.get(key)}, the deck implies {len(want)}"
+            )
+        if have != want:
+            have_set = set(have) if isinstance(have, list) else set()
+            missing = sorted(set(want) - have_set)[:3]
+            extra = sorted(have_set - set(want))[:3]
+            problems.append(
+                f"field_output.{steps_key} differ from the deck's: missing {missing}, "
+                f"unexpected {extra}"
             )
     if kind != "C1" and output.get("avg_pressure_in_every_plotfile") is not True:
         problems.append("field_output: a plotfile Header does not list avg_pressure")
-    headers = output.get("plotfile_header_sha256")
-    if not isinstance(headers, Mapping) or len(headers) != output.get("plotfiles"):
-        problems.append(
-            "field_output.plotfile_header_sha256 does not hash every plotfile"
-        )
+    steps = {str(s) for s in expected["plotfile_steps"]}
+    for key in ("plotfile_header_sha256", "plotfile_cell_h_sha256"):
+        hashes = output.get(key)
+        if not isinstance(hashes, Mapping) or set(hashes) != steps:
+            problems.append(f"field_output.{key} does not hash every plotfile")
+        elif not all(re.fullmatch(r"[0-9a-f]{64}", str(v)) for v in hashes.values()):
+            problems.append(f"field_output.{key} holds a value that is not a SHA-256")
     return problems
 
 
@@ -591,8 +637,13 @@ def check_study_precedence(
                 continue
             for rel in STUDY_GATED_FILES:
                 recorded = hashes.get(rel)
-                if recorded is None:
+                if not isinstance(recorded, str) or not re.fullmatch(
+                    r"[0-9a-f]{64}", recorded
+                ):
                     failures.append(f"{label}: no recorded study SHA-256 for {rel}")
+                    continue
+                if not (repo_root / rel).is_file():
+                    failures.append(f"{label}: the gated file {rel} is missing")
                     continue
                 current = _sha256(repo_root / rel)
                 if current != recorded and not _deviation_ok(
@@ -613,10 +664,15 @@ def check_study_precedence(
         if isinstance(manifest, dict):
             declared = {
                 "records": {
-                    e["name"]
+                    str(e.get("name"))
                     for e in [*manifest.get("runs", []), *manifest.get("controls", [])]
+                    if isinstance(e, Mapping)
                 },
-                "probes": {e["name"] for e in manifest.get("probes", [])},
+                "probes": {
+                    str(e.get("name"))
+                    for e in manifest.get("probes", [])
+                    if isinstance(e, Mapping)
+                },
             }
             for folder, names in declared.items():
                 for name in sorted(names - found[folder]):
@@ -729,6 +785,7 @@ def _verdict(current: bool, large: bool) -> str:
 def _within_tolerance(value: object) -> bool:
     return (
         isinstance(value, (int, float))
+        and not isinstance(value, bool)
         and math.isfinite(value)
         and value <= DOMAIN_TOLERANCE
     )
@@ -739,6 +796,7 @@ def decide_domain_outcome(
     *,
     precedence: Sequence[str],
     d12: Mapping[str, Mapping[str, float]],
+    d12_errors: Mapping[str, str] | None = None,
 ) -> dict:
     """Apply the pre-registered outcome rule (:data:`RULE_ROWS`); the first matching row wins.
 
@@ -748,6 +806,8 @@ def decide_domain_outcome(
         precedence: ``check_study_precedence``'s failures (empty when it passes).
         d12: ``domain_difference`` at beat 12 between ``large_c`` and ``current_c``, per
             configuration and target.
+        d12_errors: Why a configuration's ``d12`` could not be computed, by configuration;
+            it is given in the row-1 reason.
 
     Returns:
         ``action``, ``n``, ``row``, the deciding ``run`` and ``reason``, the per-configuration
@@ -784,7 +844,9 @@ def decide_domain_outcome(
     for c in CONFIGS:
         for target in TARGETS:
             if target not in (d12.get(c) or {}):
-                return stop(1, f"d12 for {c} {target} is missing")
+                why = (d12_errors or {}).get(c)
+                suffix = f": {why}" if why else ""
+                return stop(1, f"d12 for {c} {target} is missing{suffix}")
     settles = {name: _settles(runs[name]) for name in needed}
     out["verdicts"] = {
         c: _verdict(settles[f"current_{c}"], settles[f"large_{c}"]) for c in CONFIGS
@@ -858,3 +920,74 @@ def decide_domain_outcome(
         reason="neither domain settles in every configuration",
     )
     return out
+
+
+# --------------------------------------------------------------------------- outcome inputs
+
+
+def load_datasets(
+    study_dir: Path | str, entries: Mapping[str, Mapping]
+) -> dict[str, pd.DataFrame]:
+    """Each run's rows of its domain's committed ``dataset.parquet`` (runs with none left out)."""
+    out = {}
+    for name, entry in entries.items():
+        path = Path(study_dir) / entry["grid"] / "dataset.parquet"
+        if path.exists():
+            frame = pd.read_parquet(
+                path, filters=[("config_name", "==", entry["config"])]
+            )
+            if not frame.empty:
+                out[name] = frame
+    return out
+
+
+def domain_d12(
+    datasets: Mapping[str, pd.DataFrame], entries: Mapping[str, Mapping]
+) -> tuple[dict[str, dict[str, float]], dict[str, str]]:
+    """``d12`` per configuration, and why it could not be computed where it could not.
+
+    ``d12`` is :func:`domain_difference` of ``large_c`` against ``current_c`` (the reference)
+    at :data:`DOMAIN_DIFFERENCE_BEAT`, with each run's own deck ``stop_time``.
+    """
+    d12: dict[str, dict[str, float]] = {}
+    errors: dict[str, str] = {}
+    for c in CONFIGS:
+        large, current = f"large_{c}", f"current_{c}"
+        missing = [n for n in (large, current) if n not in datasets]
+        if missing:
+            errors[c] = f"no dataset rows for {', '.join(missing)}"
+            continue
+        try:
+            d12[c] = domain_difference(
+                datasets[large],
+                datasets[current],
+                beat=DOMAIN_DIFFERENCE_BEAT,
+                large_stop_time=float(entries[large]["stop_time"]),
+                current_stop_time=float(entries[current]["stop_time"]),
+                names=(large, current),
+            )
+        except ValueError as exc:
+            errors[c] = str(exc)
+    return d12, errors
+
+
+def compute_outcome(
+    study_dir: Path | str, *, settling_report: Mapping, precedence: Sequence[str]
+) -> dict:
+    """The study's pre-registered outcome: ``d12`` from the committed datasets, then the rule.
+
+    Gated with the rule, so what the decision reads (which datasets, which beat, which stop
+    times, which run is the reference) cannot change without a deviation.
+
+    Returns:
+        :func:`decide_domain_outcome`'s result, with ``d12`` and ``d12_errors`` added.
+    """
+    manifest = json.loads(
+        (Path(study_dir) / "settling_manifest.json").read_text(encoding="utf-8")
+    )
+    entries = {e["name"]: e for e in manifest["runs"]}
+    d12, errors = domain_d12(load_datasets(study_dir, entries), entries)
+    outcome = decide_domain_outcome(
+        settling_report, precedence=precedence, d12=d12, d12_errors=errors
+    )
+    return {**outcome, "d12": d12, "d12_errors": errors}

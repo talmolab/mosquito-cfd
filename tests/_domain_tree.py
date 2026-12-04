@@ -112,6 +112,9 @@ def write_outputs(run_dir: Path, deck_text: str, *, variables: tuple[str, ...]) 
         (plot / "Header").write_text(
             header + f"step {step}\n", encoding="utf-8", newline="\n"
         )
+        # Level_0/Cell_H holds per-FAB min/max: make it differ per run and step.
+        (plot / "Level_0").mkdir()
+        (plot / "Level_0" / "Cell_H").write_bytes(f"{run_dir.name} {step}\n".encode())
     for step in steps["checkpoint_steps"]:
         (run_dir / f"chk{step:05d}").mkdir(parents=True)
 

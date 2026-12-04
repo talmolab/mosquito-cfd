@@ -15,11 +15,11 @@ Usage, from the repository root::
 from __future__ import annotations
 
 import argparse
-import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from mosquito_cfd.benchmarks.metadata import get_git_info
 from mosquito_cfd.force_surrogate.settling_domain_figure import (
     build_wake_front_data,
     write_wake_front_data,
@@ -39,12 +39,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.plot_root is not None:
         write_wake_front_data(build_wake_front_data(args.plot_root), args.data)
         print(f"wrote {args.data}")
-    commit = subprocess.run(
-        ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False
-    ).stdout.strip()
-    metrics = write_wake_front_figure(
-        args.data, args.out_dir, git_commit=commit or "unknown"
-    )
+    git = get_git_info()
+    commit = git.get("commit")
+    if not commit or git.get("dirty") is not False:
+        print(
+            "figure not written: run from a clean checkout so the figure names its commit "
+            f"(commit {commit!r}, dirty {git.get('dirty')!r})"
+        )
+        return 1
+    metrics = write_wake_front_figure(args.data, args.out_dir, git_commit=commit)
     for config, arrivals in metrics["arrivals"].items():
         cells = [
             f"{depth}: "

@@ -288,8 +288,108 @@ def test_cost_projection_without_n_or_k():
     assert out["by_beats"]["8"]["large_gpu_hours_times_k"] is None
 
 
-def test_k_follows_the_records():
-    assert rep.measured_k(
-        {"current_a": 0.1, "large_a": 0.5, "large_b": 0.7}
-    ) == pytest.approx(6.0)
-    assert rep.measured_k({"current_a": 0.1}) is None
+def test_k_follows_the_long_records_only():
+    entries = {
+        "current_a": {"kind": "long", "grid": "current"},
+        "current_c1": {"kind": "C1", "grid": "current"},
+        "large_a": {"kind": "long", "grid": "large"},
+        "large_b": {"kind": "long", "grid": "large"},
+        "probe_large": {"kind": "probe", "grid": "large"},
+    }
+    seconds = {
+        "current_a": 0.1,
+        "current_c1": 0.9,  # 400 steps: start-up cost, not counted
+        "large_a": 0.5,
+        "large_b": 0.7,
+        "probe_large": 5.0,
+    }
+    assert rep.measured_k(seconds, entries) == pytest.approx(6.0, rel=1e-12)
+    assert rep.measured_k({"current_a": 0.1}, entries) is None
+
+
+# ----------------------------------------------------------------- carried field sections
+
+
+def _real_entries():
+    names = [f"{d}_{c}" for d in ("current", "large") for c in rep.CONFIGS]
+    return {n: {} for n in [*names, rep.ZONLY_RUN]}
+
+
+def _complete_fields(entries):
+    wake = {
+        n: {"frames": [{"header_sha256": "a" * 64}], "flagged": False} for n in entries
+    }
+    near = {
+        f"{o}/{c}": {
+            "other_header_sha256": {"0": "b" * 64},
+            "current_header_sha256": {"0": "c" * 64},
+        }
+        for o, c in rep.domain_pairs()
+    }
+    return {"wake_front": wake, "near_wing": near}
+
+
+def test_complete_field_sections_pass():
+    entries = _real_entries()
+    assert rep.field_section_problems(_complete_fields(entries), entries) == []
+    assert len(rep.domain_pairs()) == 4
+
+
+@pytest.mark.parametrize(
+    ("edit", "match"),
+    [
+        (
+            lambda f: f["near_wing"].pop("zonly_s55_f115_p30/current_s55_f115_p30"),
+            "missing",
+        ),
+        (
+            lambda f: f["near_wing"]["large_s35_f085_p30/current_s35_f085_p30"].update(
+                other_header_sha256={}
+            ),
+            "no plotfile hashes",
+        ),
+        (
+            lambda f: f["near_wing"]["large_s45_f100_p30/current_s45_f100_p30"][
+                "current_header_sha256"
+            ].update({"1": None}),
+            "not a SHA-256",
+        ),
+        (
+            lambda f: f["wake_front"]["zonly_s55_f115_p30"].update(flagged=None),
+            "flagged",
+        ),
+        (
+            lambda f: f["wake_front"]["large_s55_f115_p30"]["frames"][0].pop(
+                "header_sha256"
+            ),
+            "not a SHA-256",
+        ),
+        (lambda f: f.update(wake_front={}), "no frames"),
+        (
+            lambda f: f["wake_front"]["current_s35_f085_p30"].update(frames=[]),
+            "no frames",
+        ),
+    ],
+)
+def test_field_sections_fail_closed(edit, match):
+    entries = _real_entries()
+    fields = _complete_fields(entries)
+    edit(fields)
+    problems = rep.field_section_problems(fields, entries)
+    assert problems and any(match in p for p in problems)
+
+
+def test_wake_flux_reads_the_layer_below_the_hinge_not_above():
+    x, y, z = _centres(64), _centres(32), _centres(64)
+    w = np.zeros((64, 32, 64))
+    w[:, :, :] = -1.0 * z[None, None, :]  # depends on z: each layer is distinguishable
+    flux = rep.wake_flux(w, x, y, z, hinge=(4.0, 0.5, 4.0), depths=(0.9375,))
+    level = 4.0 - 0.9375  # 3.0625 (below); 4.9375 would be the sign-flipped layer
+    assert flux["q_plane"][0.9375] == pytest.approx(-level * 64 * 32 * DX * DX)
+
+
+def test_non_finite_values_are_written_as_null():
+    out = rep._json_safe(
+        {"a": float("inf"), "b": [float("nan"), 1.0], "c": {"d": -float("inf")}}
+    )
+    assert out == {"a": None, "b": [None, 1.0], "c": {"d": None}}
