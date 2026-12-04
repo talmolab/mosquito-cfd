@@ -230,6 +230,8 @@ def test_section_ends_at_the_next_heading_of_either_level():
         # One per statement the force-surrogate delta requires of this section.
         "the project's own choices",
         "half-amplitudes; the peak-to-peak values are twice the levels",
+        "Stroke half-amplitude φ₀",
+        "Pitch half-amplitude α₀",
         "717 ± 59 Hz",
         "39° ± 4° peak-to-peak",
         "Their time unit is ℓ²ν\\*/ν",
