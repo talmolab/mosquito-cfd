@@ -25,8 +25,8 @@ RHO = 1.0  # fluid density [dimensionless]
 
 # Validated reference kinematics (the van Veen-style demo point documented in RESULTS.md).
 VALIDATED_F_STAR = 1.0  # dimensionless flap frequency (1 wingbeat per time unit)
-VALIDATED_PHI_AMP_DEG = 70.0  # stroke amplitude [deg]
-VALIDATED_PITCH_AMP_DEG = 45.0  # pitch amplitude [deg]
+VALIDATED_PHI_AMP_DEG = 70.0  # stroke half-amplitude [deg]
+VALIDATED_PITCH_AMP_DEG = 45.0  # pitch half-amplitude [deg]
 VALIDATED_NU_STAR = (
     0.115  # dimensionless viscosity (ns.vel_visc_coef); Re~100 at phi=70
 )
@@ -35,15 +35,15 @@ VALIDATED_NU_STAR = (
 DT = 5e-4  # fixed timestep [dimensionless time]; ns.fixed_dt in the validated base
 N_WINGBEATS = 2  # whole wingbeats each sweep config must cover (run-duration scaling)
 
-# Aedes aegypti-anchored kinematic sweep grid (Bomphrey et al. 2017, Nature 544:92-95,
-# DOI 10.1038/nature21727; see docs/force_surrogate/roadmap.md "Verified source numbers").
-# Stroke brackets the Aedes 39 deg; f* = 1.0 ~ 717 Hz (0.85/1.15 ~ 609/825 Hz); pitch
-# centred on the validated 45 deg. The Hz figures are Bomphrey's male *Culex* numbers (#201),
-# not a mapping to *Anopheles coluzzii*; that comparison (Re and reduced frequency, not f* to Hz)
-# is in docs/mosquito-flight-scale.md.
-AEDES_STROKE_AMP_DEG = (35.0, 45.0, 55.0)  # stroke amplitude levels [deg]
-AEDES_FREQUENCY_FSTAR = (0.85, 1.0, 1.15)  # dimensionless frequency levels (f*)
-AEDES_PITCH_AMP_DEG = (30.0, 45.0, 60.0)  # pitch amplitude levels [deg]
+# Preliminary kinematic sweep grid: the levels of the committed prelim_sweep and
+# prelim_sweep_fine corpora. They are the project's own choices and are not anchored on
+# measured mosquito kinematics. The stroke and pitch levels are half-amplitudes (phi_0 and
+# alpha_0; the peak-to-peak values are twice the levels), and f* is dimensionless. What the
+# levels are, and how they compare with Anopheles coluzzii flight, is in
+# docs/force_surrogate/roadmap.md ("Sweep design") and docs/mosquito-flight-scale.md.
+PRELIM_GRID_STROKE_AMP_DEG = (35.0, 45.0, 55.0)  # stroke half-amplitude levels [deg]
+PRELIM_GRID_FREQUENCY_FSTAR = (0.85, 1.0, 1.15)  # dimensionless frequency levels (f*)
+PRELIM_GRID_PITCH_AMP_DEG = (30.0, 45.0, 60.0)  # pitch half-amplitude levels [deg]
 
 # Held-out split for the eventual predicted-vs-CFD figure (CC-4): seeded, non-corner.
 N_HOLDOUT = 6  # number of held-out configs (training-exclusion label only)

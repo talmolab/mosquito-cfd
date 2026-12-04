@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from mosquito_cfd._provenance import BAKED_COMMIT_SOURCE
 from mosquito_cfd.force_surrogate.train import (
     MLP_ARCHITECTURE,
     MLP_CLASS,
@@ -705,6 +706,12 @@ def test_the_runner_ridge_path_names_no_model_io():
         (dict(entries=()), "no entries"),
         (dict(git_state={"commit": "c" * 40}), "dirty"),
         (dict(git_state=dict(GIT, dirty=None)), "dirty"),
+        # fix-provenance-missing-dirty D4: the bench stays stricter than the field corpus, which
+        # accepts this baked-commit shape.
+        (
+            dict(git_state={"commit": "c" * 40, "source": BAKED_COMMIT_SOURCE}),
+            "dirty or its state is unknown",
+        ),
         (dict(timestamp=""), "timestamp"),
         (dict(device="bogus"), "device"),
         (dict(device="cuda:1"), "device"),
@@ -721,6 +728,18 @@ def test_refusals_happen_before_any_write(tmp_path, monkeypatch, kwargs, match):
     with pytest.raises(ValueError, match=match):
         _run(tmp_path, monkeypatch, **kwargs)
     assert not (tmp_path / "out").exists()
+
+
+def test_an_explicit_clean_state_is_not_refused_as_dirty(tmp_path, monkeypatch):
+    # Positive control for the baked-shape refusal above: exactly {commit, dirty: False} runs.
+    _, out, _ = _run(
+        tmp_path,
+        monkeypatch,
+        git_state={"commit": "c" * 40, "dirty": False},
+        entries=("ridge_fixed",),
+    )
+    meta = json.loads((out / "run_metadata.json").read_text(encoding="utf-8"))
+    assert meta["git"]["dirty"] is False
 
 
 def test_a_dirty_tree_is_allowed_with_allow_dirty(tmp_path, monkeypatch):

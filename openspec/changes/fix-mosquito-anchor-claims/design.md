@@ -10,11 +10,11 @@ were made against the ±100° axis lines of panel c, on an 800-pixel copy (about
 
 1. **Fig. 1c** is, by its legend, "standardized stroke cycle kinematics from one individual
    (mean±s.d.; n=33 wingbeats)". Its stroke-angle trace (φ, red) runs from about +24° to about
-   −19°: a range of about 44°. A half-amplitude of 39° would need a range of about 78°.
+   −19°: a range of about 43°. A half-amplitude of 39° would need a range of about 78°.
 2. **Fig. 1d** draws each insect's stroke as one sector with its angle printed: mosquito 44°,
    fruit fly 140°, honeybee 91°, hawkmoth 116°. If these were half-amplitudes the fruit fly would
-   sweep 280°. The text's 39° sentence ends by citing this panel. The 44° matches the range of
-   the Fig. 1c individual, so it is probably the same individual: the text says "We present one mosquito by way of
+   sweep 280°. The text's 39° sentence ends by citing this panel. The 44° is within the reading's
+   precision of the Fig. 1c range, so it is probably the same individual: the text says "We present one mosquito by way of
    example (M08; Fig. 1)".
    39° ± 4° is the mean ± s.d. the text reports for the mosquitoes measured; whether over
    wingbeats or over sequences is not stated.
@@ -268,9 +268,11 @@ live specification with every active change's delta applied.)
   mat (the `binary` entries of `.gitattributes`), and npy and npz, which an unmerged branch
   carries.
 
-Every other file is read with `read_text(encoding="utf-8")`; today all 493 in-scope files decode,
+Every other file is read with `read_text(encoding="utf-8")`; today all 494 in-scope files decode,
 and the scan takes under three seconds. A decode error, a missing `git`, a tree that is not a
-checkout, or an in-scope tracked file missing from disk fails the test; none skips. Untracked files are not
+checkout, or an in-scope tracked file missing from disk or unreadable (a directory entry, such as
+a submodule) fails the test; none skips. A submodule added later must therefore be excluded by
+path. Untracked files are not
 scanned, so new files are `git add`-ed before the guard is run.
 
 **Structure**, so every part can be tested without a repository:
@@ -283,7 +285,9 @@ scanned, so new files are `git add`-ed before the guard is run.
   item (a line matching `^\s*(?:[-*+]|\d+[.)])\s+`, with its continuation lines) a unit of its
   own;
 - one function per rule, `rule(unit) -> bool`;
-- `scan(root, paths, allowlist=ALLOWLIST)` and `scan_specs(specs_dir, changes_dir)`.
+- `scan(root, paths, allowlist=ALLOWLIST, scanned=None)` and
+  `scan_specs(specs_dir, changes_dir, scanned=None)`; `scanned`, when given, records each file
+  or capability whose text was scanned, so a test can compare it with what should be read.
 
 **Rules.** The patterns below are regular expressions, applied case-insensitively to a
 normalised unit. `G` stands for the genus, `E` for the epithet and `P` for the old constant
@@ -306,12 +310,12 @@ SPECIES  \bG\b|\bE\b
 IDENT    (?<![a-z0-9])(?:G|E)_
 D39      (?<![\w.])39(?:\.0)?(?:\s*±\s*\d+(?:\.\d+)?)?\s*(?:°|deg\b|degrees?\b|-degree)(?!\s*(?-i:C)(?![A-Za-z]))
 LABEL    peak[- –]to[- –]peak|total stroke
-HALF     ±\s*39(?:\.0)?(?!\d|\.\d)|(?:φ0|φ_0|phi_?0|phi_amp|half-amplitude)\s*(?:=|:|≈|~|of|is|was)?\s*±?\s*39(?:\.0)?(?!\d|\.\d)
+HALF     ±\s*39(?:\.0)?(?!\d|\.\d)|(?:φ0|φ_0|phi_?0|phi_amp|half-amplitude)\s*(?:(?:=|:|≈|~|of|is|was)\s*)?(?:±\s*)?39(?:\.0)?(?!\d|\.\d)
 ENCL     bracket\w*
-ANCHOR   biologically[- ]anchored|mosquito[- ]anchored|re-anchor\w*
-FSTAR    (?<!\w)(?:f\\?\*|f_star|fstar)
+ANCHOR   biologically[-\s]+anchored|mosquito[-\s]+anchored|(?<![a-z])re(?:-\s*)?anchor\w*
+FSTAR    (?:(?<!\w)f\\?\*|(?<![A-Za-z0-9])(?:f_star|fstar)(?![a-z]))
 FHZ      FSTAR.{0,60}?\d+(?:\.\d+)?\s*Hz
-TOK(n)   N.{0,20}Hz|Hz.{0,20}N   with N = (?<![\d.])(?:n)(?![\d.])
+TOK(n)   N.{0,20}HZ|HZ.{0,20}N   with N = (?<![A-Za-z\d.])(?:n)(?![\d.]) and HZ = (?<![A-Za-z])Hz(?![A-Za-z0-9])
 ```
 
 Every pattern, including "Bomphrey" and "Hz", is matched case-insensitively; only the Celsius
@@ -330,7 +334,10 @@ cannot tell which grid a sentence describes. Three consequences, each accepted:
   in its own proposal.
 - Correct text can fire: the enclosure verb negated ("do not bracket Bomphrey's stroke"), and a
   derivation written "φ₀ = 39°/2". D3 therefore fixes the wording: the enclosure verb is not
-  used, and the half-amplitude is written only as "φ₀ ≈ 19.5°".
+  used, and the half-amplitude is written only as "φ₀ ≈ 19.5°". Likewise "not biologically
+  anchored" fires, and so does a constant named after f\* (such as `FREQUENCY_FSTAR`) within 60
+  characters of an unrelated value in hertz.
+- A phrase wrapped inside a comment block, with `# ` starting the next line, is not caught.
 - The list-item pattern also splits wrapped prose whose line starts with a number and `)` or
   `.`, such as a year closing a citation. A label earlier in that sentence then no longer
   covers a value after the break, and the fix is to rewrap. Today's tree has two such splits

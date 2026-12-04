@@ -10,10 +10,13 @@ this change's confirmed test-strategy scoping decision).
 
 from __future__ import annotations
 
+import ast
 import os
 import subprocess
+from pathlib import Path
 
 import pytest
+from _git_fakes import all_fail_run as _always_fails_run
 from _git_fakes import git_subcommand as _git_subcommand
 from _git_fakes import text_mode as _text_mode
 
@@ -424,10 +427,12 @@ def test_get_git_info_handles_non_utf8_worktree_pointer(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def _always_fails_run(argv, **kwargs):
-    raise subprocess.CalledProcessError(1, argv)
+# Every test here that relies on no repository being visible uses ``no_repo_above``
+# (fix-provenance-missing-dirty, #234): without it, a ``.git`` above pytest's temporary directory
+# would block the baked commit, and the error-dict tests would pass for the wrong reason.
 
 
+@pytest.mark.usefixtures("no_repo_above")
 def test_get_git_info_uses_baked_commit_when_git_unavailable(tmp_path, monkeypatch):
     monkeypatch.setattr(mc.subprocess, "run", _always_fails_run)
     monkeypatch.setenv("MOSQUITO_CFD_COMMIT", "c" * 40)
@@ -437,6 +442,7 @@ def test_get_git_info_uses_baked_commit_when_git_unavailable(tmp_path, monkeypat
     assert result == {"commit": "c" * 40, "source": "docker-image-build-arg"}
 
 
+@pytest.mark.usefixtures("no_repo_above")
 def test_get_git_info_treats_unknown_sentinel_as_absent(tmp_path, monkeypatch):
     monkeypatch.setattr(mc.subprocess, "run", _always_fails_run)
     monkeypatch.setenv("MOSQUITO_CFD_COMMIT", "unknown")
@@ -446,6 +452,7 @@ def test_get_git_info_treats_unknown_sentinel_as_absent(tmp_path, monkeypatch):
     assert result == {"error": "git not available or not a repository"}
 
 
+@pytest.mark.usefixtures("no_repo_above")
 def test_get_git_info_no_baked_commit_env_falls_through_unchanged(
     tmp_path, monkeypatch
 ):
@@ -494,6 +501,7 @@ def test_get_git_info_ignores_baked_commit_when_worktree_retry_succeeds(
     assert "source" not in result
 
 
+@pytest.mark.usefixtures("no_repo_above")
 def test_get_git_info_attempts_direct_query_before_baked_commit_fallback(
     tmp_path, monkeypatch
 ):
@@ -512,6 +520,7 @@ def test_get_git_info_attempts_direct_query_before_baked_commit_fallback(
     assert result == {"commit": "c" * 40, "source": "docker-image-build-arg"}
 
 
+@pytest.mark.usefixtures("no_repo_above")
 def test_get_git_info_treats_malformed_baked_commit_as_absent_whitespace(
     tmp_path, monkeypatch
 ):
@@ -527,6 +536,7 @@ def test_get_git_info_treats_malformed_baked_commit_as_absent_whitespace(
     assert result == {"error": "git not available or not a repository"}
 
 
+@pytest.mark.usefixtures("no_repo_above")
 def test_get_git_info_treats_malformed_baked_commit_as_absent_truncated(
     tmp_path, monkeypatch
 ):
@@ -540,6 +550,7 @@ def test_get_git_info_treats_malformed_baked_commit_as_absent_truncated(
     assert result == {"error": "git not available or not a repository"}
 
 
+@pytest.mark.usefixtures("no_repo_above")
 def test_get_git_info_treats_malformed_baked_commit_as_absent_uppercase(
     tmp_path, monkeypatch
 ):
@@ -553,6 +564,7 @@ def test_get_git_info_treats_malformed_baked_commit_as_absent_uppercase(
     assert result == {"error": "git not available or not a repository"}
 
 
+@pytest.mark.usefixtures("no_repo_above")
 def test_get_git_info_treats_malformed_baked_commit_as_absent_trailing_newline(
     tmp_path, monkeypatch
 ):
@@ -565,3 +577,45 @@ def test_get_git_info_treats_malformed_baked_commit_as_absent_trailing_newline(
     assert mc.get_git_info(tmp_path) == {
         "error": "git not available or not a repository"
     }
+
+
+# ---------------------------------------------------------------------------
+# fix-provenance-missing-dirty (#234): the baked-commit source string has one definition
+# ---------------------------------------------------------------------------
+
+
+def _string_constants_outside_docstrings(tree: ast.AST) -> list[str]:
+    docstrings = set()
+    for node in ast.walk(tree):
+        if isinstance(
+            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        ):
+            body = node.body
+            if (
+                body
+                and isinstance(body[0], ast.Expr)
+                and isinstance(body[0].value, ast.Constant)
+            ):
+                docstrings.add(id(body[0].value))
+    return [
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in docstrings
+    ]
+
+
+def test_the_baked_commit_source_string_has_one_definition():
+    """Only ``_provenance.BAKED_COMMIT_SOURCE`` spells the source, so the writer and the reader
+    cannot drift apart. Limit: a concatenated or f-string literal would evade this check."""
+    src = Path(__file__).resolve().parents[1] / "src"
+    counts = {}
+    for path in sorted((src / "mosquito_cfd").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        n = _string_constants_outside_docstrings(tree).count("docker-image-build-arg")
+        if n:
+            counts[path.relative_to(src).as_posix()] = n
+
+    assert counts == {"mosquito_cfd/_provenance.py": 1}
+    assert not hasattr(mc, "_SOURCE_DOCKER_BUILD_ARG")
