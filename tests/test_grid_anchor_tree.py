@@ -174,6 +174,10 @@ def test_section_ends_at_the_next_heading_of_either_level():
         "**Why f\\* has no value in hertz.** The decks are dimensionless",
         "ℓ is the physical length given to the deck's unit length",
         "So once ℓ and the fluid are chosen, ν\\* fixes the time unit",
+        'The paper\'s word is "amplitude"',
+        "ν is the fluid's kinematic viscosity and ν\\* is the deck's dimensionless viscosity",
+        "(the simulated wing's nominal maximum chord)",
+        "is above it, and above the stroke of *Anopheles coluzzii*",
     ],
 )
 def test_the_roadmap_home_states_the_facts(phrase):
