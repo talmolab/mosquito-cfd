@@ -17,6 +17,7 @@ from test_grid_anchor_claims import (
     BINARY_EXTENSIONS,
     EXCLUDED_FILES,
     EXCLUDED_PREFIXES,
+    GENUS,
     in_scope,
     reynolds_values,
     scan,
@@ -57,6 +58,44 @@ def test_no_specification_claims_a_mosquito_anchor():
     assert found == []
     assert scanned == sorted(
         p.parent.name for p in _spec_claims.SPECS_DIR.glob("*/spec.md")
+    )
+
+
+_PLANTED = f"the {GENUS.capitalize()} grid"
+
+
+def test_scan_reads_the_text_of_every_in_scope_file(tmp_path):
+    """A stale phrase planted at every in-scope path is reported at every one.
+
+    This checks that each file's text reaches the rules, which ``scanned`` alone does not.
+    """
+    paths = [p for p in tracked_files(_REPO) if in_scope(p)]
+    for path in paths:
+        target = tmp_path / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(_PLANTED + "\n", encoding="utf-8")
+    reported = {v.split(": [", 1)[0] for v in scan(tmp_path, paths)}
+    assert reported == set(paths)
+
+
+def test_scan_specs_reads_the_requirements_of_every_capability(tmp_path):
+    """A stale requirement planted in every capability is reported for every one."""
+    capabilities = sorted(
+        p.parent.name for p in _spec_claims.SPECS_DIR.glob("*/spec.md")
+    )
+    specs, changes = tmp_path / "specs", tmp_path / "changes"
+    (changes / "archive").mkdir(parents=True)
+    for capability in capabilities:
+        spec = specs / capability / "spec.md"
+        spec.parent.mkdir(parents=True)
+        spec.write_text(
+            f"# {capability}\n\n## Requirements\n\n### Requirement: Planted\n\n"
+            f"{_PLANTED} SHALL exist.\n\n#### Scenario: s\n\n- **Then** ok\n",
+            encoding="utf-8",
+        )
+    found = scan_specs(specs, changes)
+    assert {v.split(":", 1)[0].removeprefix("spec ") for v in found} == set(
+        capabilities
     )
 
 
