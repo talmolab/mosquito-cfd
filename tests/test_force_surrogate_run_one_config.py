@@ -247,6 +247,19 @@ def test_solver_args_default_from_the_environment(tmp_path, monkeypatch):
     assert fake.calls[0][0] == PRE_CHANGE_ARGV
 
 
+def test_an_unbalanced_environment_value_is_a_clean_usage_error(tmp_path, monkeypatch):
+    monkeypatch.setenv(roc_mod.SOLVER_ARGS_ENV, "it's")
+    fake = FakeRunner(rows=5)
+    with pytest.raises(SystemExit) as exited:
+        main(_main_argv(tmp_path / "a"), mpi_runner=fake)
+    assert exited.value.code == 2 and fake.calls == []
+    fake = FakeRunner(rows=5)  # an explicit flag still wins over a bad variable
+    assert (
+        main(_main_argv(tmp_path / "b", solver_args="max_step=7"), mpi_runner=fake) == 0
+    )
+    assert fake.calls[0][0] == PRE_CHANGE_ARGV + ["max_step=7"]
+
+
 def test_unbalanced_solver_args_fail_before_any_run(tmp_path):
     fake = FakeRunner(rows=5)
     with pytest.raises(SystemExit) as exited:

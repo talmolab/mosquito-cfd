@@ -191,7 +191,11 @@ def _run_dir(
 
 
 def _launch():
-    return {"start_commit": HEAD, "git_status_porcelain": ""}
+    return {
+        "start_commit": HEAD,
+        "git_status_porcelain": "",
+        "launched_at": "2026-12-09T00:00:00+00:00",
+    }
 
 
 def _build(tmp_path, run="Y_PER_s55", kind="full", gpu="NVIDIA RTX A5000", **kw):
@@ -744,6 +748,64 @@ def test_the_report_cli_checks_the_current_code(tmp_path, fixture_table, capsys)
     assert PREREG in err and DIST in err and "deviations.json" in err
 
 
+def test_the_record_cli_checks_a_c4_probe_with_the_records_written(
+    tmp_path, monkeypatch
+):
+    """`record --kind c4_probe` succeeds once the gh-04 probe record is in the folder.
+
+    Only the record's construction (git, the run directory) is stubbed; the CLI's own checks
+    and writing run as they do on gh-04.
+    """
+    cli = _cli()
+    recs = fx.records()
+    monkeypatch.setattr(
+        cli.rep, "build_record", lambda **kw: recs["c4_probe_CUR_WALL_s55"]
+    )
+    records = tmp_path / "records_dir"
+    (records / "records").mkdir(parents=True)
+    (records / "launch.json").write_text("{}", encoding="utf-8")
+    argv = [
+        "record",
+        "--records-dir",
+        str(records),
+        "--run",
+        "CUR_WALL_s55",
+        "--kind",
+        "c4_probe",
+        "--run-dir",
+        str(tmp_path),
+        "--deck",
+        "x",
+        "--gpu-model",
+        "NVIDIA A40",
+        "--host",
+        "cluster",
+        "--image-digest",
+        fx.IMAGE,
+    ]
+    monkeypatch.setattr(cli.rep, "check_records", _python_311(cli.rep.check_records))
+    assert cli.main(argv) == 1  # no gh-04 probe record yet
+    rep.write_json(
+        records / "records" / "probe_CUR_WALL_s55.json", recs["probe_CUR_WALL_s55"]
+    )
+    assert cli.main(argv) == 0
+    written = json.loads(
+        (records / "records" / "c4_probe_CUR_WALL_s55.json").read_text(encoding="utf-8")
+    )
+    assert written == json.loads(json.dumps(recs["c4_probe_CUR_WALL_s55"]))
+    assert cli.main(argv) == 1  # never overwritten
+
+
+def _python_311(check):
+    """The fixture records say Python 3.11; pin that, whatever runs the test."""
+
+    def wrapped(*args, **kwargs):
+        kwargs["python_minor"] = "3.11"
+        return check(*args, **kwargs)
+
+    return wrapped
+
+
 def test_the_launch_cli_refuses_records_inside_the_repository(tmp_path, capsys):
     inside = (
         tmp_path / "examples" / "records"
@@ -799,15 +861,55 @@ def test_the_fallback_path_decides_end_to_end():
     assert report["reference"]["s55"]["CF_z"]["reason"] == "measured"
 
 
-def test_mixed_fallback_records_are_refused():
+def test_plain_records_in_a_fallback_pilot_are_kept_and_ignored():
+    """The failed plain runs that triggered R′, and the plain probes, stay as evidence.
+
+    In fallback mode a plain record of a box that has a fallback deck is ignored by the
+    decision and listed; a box with no fallback record counts as missing (matters).
+    """
     manifest, recs, tab = fx.fallback_case()
     plain = fx.records()
+    recs["R_s55"] = plain["R_s55"]  # the run whose failure triggered the fallback
+    recs["probe_R_s55"] = fx.record("R_s55", "probe")
+    recs["probe_R_FB_s55"] = {
+        **fx.record("R_s55", "probe"),
+        "run": "R_FB_s55",
+        "deck_sha256": next(
+            e["sha256"] for e in manifest["fallback_decks"] if e["run"] == "R_FB_s55"
+        ),
+        "command": fx.command("decks/inputs.3d.R_FB_s55", "probe"),
+    }
+    assert rep.check_records(recs, repo_root=REPO, manifest=manifest, **OK) == []
+    inputs = bp.pilot_inputs(recs, tab, manifest)
+    assert inputs.ignored == ["R_s55"]
+    report = rep.build_report(tab, recs, repo_root=REPO, manifest=manifest, **OK)
+    assert report["outcome"] == "DECIDED" and report["ignored_records"] == ["R_s55"]
     del recs["Y_PER_FB_s55"]
     recs["Y_PER_s55"] = plain["Y_PER_s55"]
-    problems = rep.check_records(recs, repo_root=REPO, manifest=manifest, **OK)
-    assert any("fallback" in p for p in problems)
-    with pytest.raises(ValueError, match="fallback"):
-        bp.pilot_inputs(recs, tab, manifest)
+    report = rep.build_report(tab, recs, repo_root=REPO, manifest=manifest, **OK)
+    assert report["ignored_records"] == ["R_s55", "Y_PER_s55"]
+    assert report["boxes"]["Y_PER"]["s55"]["admissible"] is False
+    assert report["boxes"]["Y_PER"]["s55"]["verdict"] == "matters"
+
+
+def test_a_c4_probe_is_checked_with_the_records_already_written():
+    """``record`` checks a new record together with the records already in the folder."""
+    recs = fx.records()
+    c4 = recs.pop("c4_probe_CUR_WALL_s55")
+    existing = {"probe_CUR_WALL_s55": recs["probe_CUR_WALL_s55"]}
+    assert (
+        rep.check_new_record(
+            "c4_probe_CUR_WALL_s55", c4, existing, repo_root=REPO, **OK
+        )
+        == []
+    )
+    problems = rep.check_new_record(
+        "c4_probe_CUR_WALL_s55", c4, {}, repo_root=REPO, **OK
+    )
+    assert any("no gh-04 probe record" in p for p in problems)
+    # An existing record never hides a problem of the new one, and is not overwritten.
+    with pytest.raises(ValueError, match="exists"):
+        rep.check_new_record("probe_CUR_WALL_s55", c4, existing, repo_root=REPO, **OK)
 
 
 def test_pilot_inputs_derive_the_decision_inputs(fixture_table, fixture_records):
@@ -1066,26 +1168,69 @@ def test_launch_keeps_the_previous_launch_state(tmp_path):
     checkout.mkdir()
     rep.launch(checkout, records, runner=FakeGit(head="4" * 40))
     rep.launch(checkout, records, runner=FakeGit(head="5" * 40))
-    assert json.loads((records / "launch.json").read_text())["start_commit"] == "5" * 40
+    state = json.loads((records / "launch.json").read_text())
+    assert state["start_commit"] == "5" * 40 and state["launched_at"]
     kept = [
         json.loads(p.read_text())["start_commit"] for p in records.glob("launch_*.json")
     ]
     assert kept == ["4" * 40]
+    # A removed backup never makes a later relaunch overwrite another.
+    rep.launch(checkout, records, runner=FakeGit(head="6" * 40))
+    next(p for p in records.glob("launch_*.json") if "4" * 12 in p.read_text()).unlink()
+    rep.launch(checkout, records, runner=FakeGit(head="7" * 40))
+    kept = sorted(
+        json.loads(p.read_text())["start_commit"][0]
+        for p in records.glob("launch_*.json")
+    )
+    assert kept == ["5", "6"]
 
 
-def test_the_first_record_is_the_common_ancestor_not_the_first_built():
-    recs = fx.records()
-    early = "0" * 40
-    recs["R_s55"] = {
-        **recs["R_s55"],
-        "start_commit": early,
-        "recorded_at": "2026-12-11T00:00:00+00:00",  # built later than the others
+def test_the_command_deck_is_its_last_mention():
+    """A single-file mount names the deck too; the solver's argument is the last mention."""
+    cmd = (
+        "docker run -v /h/decks/inputs.3d.R_s55:/w/inputs.3d.R_s55 img "
+        "amr3d /w/inputs.3d.R_s55 max_step=400"
+    )
+    assert rep.command_overrides(cmd, "decks/inputs.3d.R_s55") == ["max_step=400"]
+
+
+def _from_commit(rec, commit, launched_at, recorded_at):
+    return {
+        **rec,
+        "start_commit": commit,
+        "launched_at": launched_at,
+        "recorded_at": recorded_at,
         "provenance": {
-            **recs["R_s55"]["provenance"],
-            "start_commit": early,
-            "head_commit": early,
+            **rec["provenance"],
+            "start_commit": commit,
+            "head_commit": commit,
         },
     }
+
+
+def test_a_record_from_before_the_first_launch_is_refused():
+    """The base is the first launch's start commit, not any common ancestor (P < A)."""
+    recs = fx.records()
+    older = "0" * 40
+    recs["R_s55"] = _from_commit(
+        recs["R_s55"], older, "2026-12-11T00:00:00+00:00", "2026-12-11T01:00:00+00:00"
+    )
+
+    def is_ancestor(a, b):
+        return a == b or a == older  # P is an ancestor of A
+
+    problems = rep.check_records(
+        recs, repo_root=REPO, is_ancestor=is_ancestor, python_minor="3.11"
+    )
+    assert any("R_s55" in p and "first record" in p for p in problems)
+
+
+def test_the_first_record_is_the_first_launched_not_the_first_built():
+    recs = fx.records()
+    early = "0" * 40
+    recs["R_s55"] = _from_commit(  # launched first, recorded last
+        recs["R_s55"], early, "2026-12-01T00:00:00+00:00", "2026-12-11T00:00:00+00:00"
+    )
 
     def is_ancestor(a, b):
         return a == b or a == early

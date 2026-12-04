@@ -368,12 +368,13 @@ def main(argv: list[str] | None = None, *, mpi_runner: MpiRunner | None = None) 
     parser.add_argument("--retry", default=None)
     # Solver overrides appended after the deck (e.g. a probe's "max_step=400"); empty by default,
     # so every corpus workflow runs exactly as before (decide-boundary-model, force-surrogate).
-    parser.add_argument(
-        "--solver-args",
-        type=_solver_args,
-        default=_solver_args(os.environ.get(SOLVER_ARGS_ENV, "")),
-    )
+    parser.add_argument("--solver-args", type=_solver_args, default=None)
     args = parser.parse_args(argv)
+    if args.solver_args is None:  # no flag: the Argo template's environment variable
+        try:
+            args.solver_args = _solver_args(os.environ.get(SOLVER_ARGS_ENV, ""))
+        except argparse.ArgumentTypeError as exc:
+            parser.error(f"{SOLVER_ARGS_ENV}: {exc}")
 
     if mpi_runner is None:
         mpi_runner = _subprocess_mpi_runner

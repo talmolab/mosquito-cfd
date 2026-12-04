@@ -293,6 +293,31 @@ The review found three blocking items and nine important ones; all are fixed in 
 - **Smaller fixes:** the `table`/`report` CLI now reads the records folder; `report_differences`
   keeps its tolerance in nested values; and the report has `C4_status` (missing or failed).
 
+#### Re-review of the fix commits (2026-12-04)
+
+A re-review of the fix commit, by reproduction, found one blocking regression and two
+important ones. All are fixed:
+- **`record --kind c4_probe` could never succeed.** The CLI checked the new record alone, so
+  the set-level C4 rule never saw the gh-04 probe. `record` now checks it together with the
+  records already written (`check_new_record`). A CLI test covers it.
+- **A fallback pilot refused its own evidence.** The plain probes, and the failed plain R/R2
+  run that triggered the fallback, collided with their `_FB` runs. Duplicates are now keyed
+  on the recorded run id. In fallback mode, a plain record of a box that has a fallback deck is
+  kept, ignored by the decision, and listed as `ignored_records` in the report.
+- **The start-commit rule had become looser than the spec.** `launch` now writes
+  `launched_at`, and each record copies it. The first record is the first launched, and its
+  start commit is the base. A record from before the first launch is refused.
+- **Minor fixes:**
+  - the deck is the last mention in a command, since a single-file mount names it too;
+  - an unsplittable `MOSQUITO_CFD_SOLVER_ARGS` is a usage error (exit 2);
+  - relaunch backups never overwrite each other.
+- `tests/test_provenance_missing_dirty.py` lists every tracked `*run_metadata*.json`. The
+  #247 context sidecar now has its row (`no git object`). PR 2's figure sidecar will need one
+  too.
+- **Equivalent mutant:** in `pilot_inputs`, controls read from every table record rather than
+  the used ones. C1 and C2 come from the CUR boxes, which have no fallback deck, so neither is
+  ever ignored.
+
 #### Run-time notes from the review (tasks 7.1–7.3)
 
 - **R3 plotfiles.** R3 writes about 1.5 GB per plotfile, and 9 plotfiles per run, so about

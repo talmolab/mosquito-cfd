@@ -42,6 +42,7 @@
   },
   "confirmation_needed": true,
   "fallback_mode": false,
+  "ignored_records": [],
   "defaulted": {
     "y": {
       "defaulted": false,

@@ -46,6 +46,8 @@ EXPECTED_VERDICTS: dict[str, str] = {
     # A 7-character commit ("81d6306"): refused on the commit before the dirty rule is reached.
     "examples/flapping_wing/run_metadata_t3c.json": "refuse git.commit",
     "examples/heaving_ellipsoid/run_metadata_t2b.json": ACCEPT,
+    # A figure sidecar (git_commit only), like the settling figures'.
+    "examples/boundary_pilot/context/yz_slice_247_run_metadata.json": NO_GIT,
     "examples/prelim_sweep/figures/run_metadata.json": ACCEPT,
     "examples/prelim_sweep/figures/s35_f085_p30_run_metadata.json": ACCEPT,
     "examples/prelim_sweep/figures/s55_f115_p60_run_metadata.json": ACCEPT,

@@ -336,6 +336,7 @@ def launch(
     if fetched.returncode != 0:
         raise LaunchRefused("git fetch origin main failed")
     state = settling.git_launch_state(root, runner=runner)
+    state["launched_at"] = datetime.now(UTC).isoformat(timespec="microseconds")
     dirty = settling._dirty_lines(state["git_status_porcelain"])
     if dirty:
         raise LaunchRefused(f"the tree is dirty: {dirty[0]!r}")
@@ -350,7 +351,9 @@ def launch(
     current = records / "launch.json"
     if current.exists():
         # A relaunch after a fast-forward pull: keep every earlier launch state.
-        n = len(list(records.glob("launch_*.json"))) + 1
+        n = 1
+        while (records / f"launch_{n}.json").exists():
+            n += 1
         current.rename(records / f"launch_{n}.json")
     write_json(current, state)
     return state
@@ -396,6 +399,7 @@ RECORD_FIELDS: dict[str, tuple[type, ...]] = {
     "force_csv_sha256": (str,),
     "run_log_sha256": (str,),
     "start_commit": (str,),
+    "launched_at": (str,),
     "recorded_at": (str,),
     "provenance": (dict,),
     "gated_sha256": (dict,),
@@ -578,6 +582,7 @@ def build_record(
         "force_csv_sha256": _sha256_file(csv),
         "run_log_sha256": _sha256_file(log),
         "start_commit": str(launch["start_commit"]),
+        "launched_at": str(launch["launched_at"]),
         "recorded_at": recorded_at or datetime.now(UTC).isoformat(timespec="seconds"),
         "provenance": provenance,
         "gated_sha256": gated_hashes(root),
@@ -735,19 +740,12 @@ def check_records(
         if len(values) > 1:
             out.append(f"records disagree on {field}")
     out += _set_problems(valid, entries)
-    first = min(valid.values(), key=lambda r: (r["recorded_at"], r["run"]))
-    # The pilot base is the start commit every other one descends from (the first launch),
-    # whatever order the records were built in.
-    starts = sorted(
-        {r["start_commit"] for r in valid.values()},
-        key=lambda s: min(
-            r["recorded_at"] for r in valid.values() if r["start_commit"] == s
-        ),
+    # The first record is the first launched (records may be built in any order); its
+    # start commit is the pilot base, which every record's start commit must descend from.
+    first = min(
+        valid.values(), key=lambda r: (r["launched_at"], r["recorded_at"], r["run"])
     )
-    base = next(
-        (s for s in starts if all(is_ancestor(s, t) for t in starts)),
-        first["start_commit"],
-    )
+    base = first["start_commit"]
     for name, rec in valid.items():
         if not is_ancestor(base, rec["start_commit"]):
             out.append(
@@ -767,15 +765,31 @@ def check_records(
     return out
 
 
+def check_new_record(
+    name: str, record: Mapping, existing: Mapping[str, Mapping], **kwargs
+) -> list[str]:
+    """``check_records`` of the records already written plus a new one (the ``record`` CLI).
+
+    Set-level rules (C4's reference, duplicates, confirms) need the other records.
+
+    Raises:
+        ValueError: If a record of that name exists (records are evidence).
+    """
+    if name in existing:
+        raise ValueError(f"a record named {name} exists; records are never overwritten")
+    return check_records({**existing, name: record}, **kwargs)
+
+
 def command_overrides(command: list | str, deck_path: str) -> list[str] | None:
     """The solver tokens after the deck in a run's command, or None if it runs another deck.
 
-    The deck is the token whose file name is the deck's (``inputs.3d.<run>``).
+    The deck is the last token whose file name is the deck's (``inputs.3d.<run>``): a
+    container command can name it earlier too, in a single-file mount.
     """
     tokens = list(command) if isinstance(command, list) else shlex.split(command)
     deck_name = Path(deck_path).name
-    for i, token in enumerate(tokens):
-        if str(token).replace("\\", "/").rsplit("/", 1)[-1] == deck_name:
+    for i in range(len(tokens) - 1, -1, -1):
+        if str(tokens[i]).replace("\\", "/").rsplit("/", 1)[-1] == deck_name:
             return [str(t) for t in tokens[i + 1 :]]
     return None
 
@@ -812,11 +826,15 @@ def _deck_problems(rec: Mapping, entry: Mapping) -> list[str]:
 def _set_problems(
     valid: Mapping[str, Mapping], entries: Mapping[str, Mapping]
 ) -> list[str]:
-    """Problems of the record set as a whole: duplicates, C4's reference, fallback, confirms."""
+    """Problems of the record set as a whole: duplicates, C4's reference, confirms.
+
+    Duplicates are keyed on the run id as recorded, so a plain run and its fallback run (a
+    fallback pilot keeps the plain one as evidence) are not duplicates.
+    """
     out = []
     seen: dict[tuple[str, str], str] = {}
     for name, rec in valid.items():
-        key = (bp.canonical_run(rec["run"]), rec["kind"])
+        key = (rec["run"], rec["kind"])
         if key in seen:
             out.append(
                 f"duplicate records for {key[1]} run {key[0]}: {seen[key]}, {name}"
@@ -840,15 +858,6 @@ def _set_problems(
     table = {
         n: r for n, r in valid.items() if r["kind"] in TABLE_KINDS and n in entries
     }
-    if any(entries[n].get("fallback") for n in table):
-        for name in table:
-            box = bp.BOXES.get(entries[name]["box"])
-            if (
-                box is not None
-                and bp.fallback_box(box) != box
-                and not entries[name].get("fallback")
-            ):
-                out.append(f"{name}: a plain deck among fallback records")
     confirms = {
         tuple(r["confirms"] or ()) for r in table.values() if r["kind"] == "confirm"
     }
@@ -973,6 +982,7 @@ REPORT_KEYS: tuple[str, ...] = (
     "production_box",
     "confirmation_needed",
     "fallback_mode",
+    "ignored_records",
     "defaulted",
     "thresholds",
     "runs",
@@ -1183,6 +1193,7 @@ def build_report(
         },
         "confirmation_needed": d.confirmation_needed,
         "fallback_mode": fallback_mode,
+        "ignored_records": inputs.ignored,
         "defaulted": d.defaulted,
         "thresholds": bp.preregistered_values(),
         "runs": {

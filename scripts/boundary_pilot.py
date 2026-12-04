@@ -131,11 +131,14 @@ def cmd_record(args: argparse.Namespace) -> int:
     )
     name = args.run if args.kind in rep.TABLE_KINDS else f"{args.kind}_{args.run}"
     out = records_dir / "records" / f"{name}.json"
-    if out.exists():
+    existing = _load_records(records_dir / "records") if out.parent.is_dir() else {}
+    if out.exists() or name in existing:
         print(f"refused: {out} exists (records are evidence)", file=sys.stderr)
         return 1
-    problems = rep.check_records(
-        {name: record}, repo_root=args.repo_root, is_ancestor=lambda a, b: True
+    # Checked with the records already written: C4's reference, duplicates and confirms are
+    # rules about the set. The ancestry of start commits is checked by `report`.
+    problems = rep.check_new_record(
+        name, record, existing, repo_root=args.repo_root, is_ancestor=lambda a, b: True
     )
     if problems:
         print("refused:\n" + "\n".join(problems), file=sys.stderr)

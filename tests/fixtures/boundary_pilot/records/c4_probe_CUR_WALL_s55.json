@@ -30,6 +30,7 @@
   "force_csv_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
   "run_log_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
   "start_commit": "1111111111111111111111111111111111111111",
+  "launched_at": "2026-12-09T00:00:00+00:00",
   "recorded_at": "2026-12-10T00:00:00+00:00",
   "provenance": {
     "start_commit": "1111111111111111111111111111111111111111",

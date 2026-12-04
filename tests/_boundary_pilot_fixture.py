@@ -106,6 +106,7 @@ def record(run: str, kind: str, spec: dict | None = None, **changes) -> dict:
         ),
         "run_log_sha256": "e" * 64,
         "start_commit": START,
+        "launched_at": "2026-12-09T00:00:00+00:00",
         "recorded_at": "2026-12-10T00:00:00+00:00",
         "provenance": {
             "start_commit": START,

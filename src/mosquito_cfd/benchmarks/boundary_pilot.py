@@ -1271,6 +1271,7 @@ class PilotInputs:
     ``coefficients`` are keyed by canonical run id (a fallback run under its box's id).
     ``controls`` holds the recorded C1, C2 and C4 results (None when missing).
     ``withheld`` says which statement about existing data has no supported measurement.
+    ``ignored`` lists the plain runs a fallback pilot keeps as evidence but does not use.
     """
 
     measurements: Measurements
@@ -1278,6 +1279,7 @@ class PilotInputs:
     fallback_mode: bool
     controls: dict[str, dict | None]
     withheld: dict[str, bool]
+    ignored: list[str]
 
 
 def _deck_by_sha(manifest: Mapping) -> dict[str, Mapping]:
@@ -1294,8 +1296,10 @@ def pilot_inputs(
 ) -> PilotInputs:
     """Assemble the decision's inputs from accepted run records and the coefficient table.
 
-    - Fallback mode holds when any table run used a fallback deck; then every box that has a
-      fallback deck must have used it, and each fallback run stands for its box.
+    - Fallback mode holds when any table run used a fallback deck. Then each fallback run
+      stands for its box, and a plain run of a box that has a fallback deck (such as the failed
+      R or R2 run that triggered the fallback) is kept as evidence but ignored; a box with no
+      fallback run counts as missing.
     - C1 is the full CUR_WALL × s55 record's; C2 the full CUR_OUT × val record's; C4 the one
       ``c4_probe`` record's. A missing control counts as not passed.
     - The confirmation is the ``confirms`` choices of the confirm records.
@@ -1303,14 +1307,16 @@ def pilot_inputs(
       inadmissible (the corpus: C1 and CUR_WALL × s55; T2a/T4/T3c: C2 and CUR_OUT × val).
 
     Raises:
-        ValueError: On a mixed fallback set, two records for one run, more than one
-            ``c4_probe`` record, or confirm records that disagree.
+        ValueError: On two records for one run, more than one ``c4_probe`` record, or confirm
+            records that disagree.
     """
     decks = _deck_by_sha(manifest)
     table_records = [r for r in records.values() if r["kind"] in TABLE_KINDS]
     fallback_mode = any(decks[r["deck_sha256"]].get("fallback") for r in table_records)
     coefficients: dict[str, RunCoefficients] = {}
     peaks: dict[str, Mapping[str, float]] = {}
+    ignored: list[str] = []
+    used: list[Mapping] = []
     for rec in table_records:
         entry = decks[rec["deck_sha256"]]
         run = canonical_run(rec["run"])
@@ -1321,10 +1327,9 @@ def pilot_inputs(
             and fallback_box(box) != box
             and not entry.get("fallback")
         ):
-            raise ValueError(
-                f"{rec['run']} used a plain deck while other runs used fallback decks; "
-                "a fallback pilot reruns every box that has a fallback deck"
-            )
+            ignored.append(rec["run"])
+            continue
+        used.append(rec)
         if run in coefficients:
             raise ValueError(f"two records stand for run {run}")
         rows = table[table["run"] == rec["run"]]
@@ -1341,7 +1346,7 @@ def pilot_inputs(
             peaks[run] = rec["vv_peaks"]
 
     def control(run: str, name: str) -> dict | None:
-        for rec in table_records:
+        for rec in used:
             if rec["kind"] == "full" and canonical_run(rec["run"]) == run:
                 return dict((rec.get("controls") or {}).get(name) or {}) or None
         return None
@@ -1354,9 +1359,7 @@ def pilot_inputs(
         if c4_records
         else None
     )
-    confirms = {
-        tuple(r["confirms"] or ()) for r in table_records if r["kind"] == "confirm"
-    }
+    confirms = {tuple(r["confirms"] or ()) for r in used if r["kind"] == "confirm"}
     if len(confirms) > 1:
         raise ValueError(f"the confirm records disagree: {sorted(confirms)}")
     controls = {
@@ -1384,6 +1387,7 @@ def pilot_inputs(
             "corpus": not (_passed(controls["C1"]) and admissible("CUR_WALL_s55")),
             "validation": not (_passed(controls["C2"]) and admissible("CUR_OUT_val")),
         },
+        ignored=sorted(ignored),
     )
 
 
