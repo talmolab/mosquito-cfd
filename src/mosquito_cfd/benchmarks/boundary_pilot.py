@@ -21,17 +21,36 @@ import json
 import math
 import re
 import subprocess
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+import tempfile
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from mosquito_cfd.benchmarks.flapping_wing import (
+    body_frame_overall_match,
+    reconstruct_wing_body_forces,
+)
 from mosquito_cfd.benchmarks.wing_kinematics import euler_angles, rotation_matrix
 from mosquito_cfd.force_surrogate.constants import DT
-from mosquito_cfd.force_surrogate.dataset import deduplicate_init_iter_rows
+from mosquito_cfd.force_surrogate.dataset import (
+    _extract_config,
+    deduplicate_init_iter_rows,
+)
 from mosquito_cfd.force_surrogate.geometry_guard import read_deck_value
+from mosquito_cfd.force_surrogate.settling import (
+    ForceComparison,
+    SettlingDataError,
+    _dist,
+    _split_beats,
+    compare_force_csv,
+    drop_clamped_rows,
+)
+from mosquito_cfd.force_surrogate.settling import (
+    print_unit as print_unit,  # re-exported: the C1/C4 tolerance unit
+)
 from mosquito_cfd.geometry.vertex_io import read_vertex_file
 
 # --------------------------------------------------------------------------- constants
@@ -790,3 +809,861 @@ def write_pilot_files(files: Mapping[str, bytes], pilot_dir: Path | str) -> None
             path.unlink()
     for rel, data in files.items():
         (pilot_dir / rel).write_bytes(data)
+
+
+# --------------------------------------------------------------------------- coefficients
+# Spec requirement "Pilot coefficients, distance and van Veen shift".
+
+COEFFICIENTS: tuple[str, ...] = ("CF_x", "CF_y", "CF_z", "CF_mx", "CF_my", "CF_mz")
+FORCE_COEFFICIENTS = COEFFICIENTS[:3]
+MOMENT_COEFFICIENTS = COEFFICIENTS[3:]
+BEATS: tuple[int, ...] = tuple(range(1, N_BEATS + 1))
+POOLED_BEATS: tuple[int, ...] = BEATS[1:]  # beat 1 carries the start-up
+VV_TERMS: tuple[str, ...] = ("normal", "chord")
+_FORCE_COLUMNS = ("Fx", "Fy", "Fz", "Mx", "My", "Mz")
+
+
+def config_for_deck(deck_path: Path | str, name: str) -> dict:
+    """A one-row manifest config for ``dataset._extract_config``, built from a pilot deck.
+
+    The deck path is resolved relative to its own directory (pass ``deck_path.parent`` as the
+    manifest directory). ``reynolds`` is not read by the pilot and is NaN.
+    """
+    deck = Path(deck_path)
+    text = deck.read_text(encoding="utf-8")
+    return {
+        "name": name,
+        "index": 0,
+        "input_file": deck.name,
+        "frequency_fstar": read_deck_value(
+            text, "particle_inputs.kinematics_frequency"
+        ),
+        "stroke_amp_deg": read_deck_value(
+            text, "particle_inputs.kinematics_stroke_amp"
+        ),
+        "pitch_amp_deg": read_deck_value(text, "particle_inputs.kinematics_pitch_amp"),
+        "reynolds": math.nan,
+        "split": "pilot",
+    }
+
+
+def coefficient_frame(
+    csv_path: Path | str, deck_path: Path | str, *, name: str
+) -> pd.DataFrame:
+    """Every row of a run's coefficients, exactly as the corpus extractor computes them."""
+    deck = Path(deck_path)
+    frame, _ = _extract_config(
+        config_for_deck(deck, name), Path(csv_path), deck.parent, None
+    )
+    return frame
+
+
+@dataclass(frozen=True)
+class RunCoefficients:
+    """A run's first ``N_BEATS`` complete beats, or why it is inadmissible."""
+
+    run: str
+    admissible: bool
+    reason: str | None
+    beats: list[pd.DataFrame] = field(default_factory=list)
+
+
+def run_coefficients(
+    csv_path: Path | str, deck_path: Path | str, *, name: str
+) -> RunCoefficients:
+    """A run's beats after ``drop_clamped_rows`` and ``_split_beats``.
+
+    A run is inadmissible, without raising, if a force value is not finite, ``_split_beats``
+    raises, or it has fewer than ``N_BEATS`` complete beats.
+    """
+    raw = pd.read_csv(csv_path)
+    present = [c for c in _FORCE_COLUMNS if c in raw.columns]
+    if present and not np.all(np.isfinite(raw[present].to_numpy(dtype=float))):
+        return RunCoefficients(name, False, "a force value is not finite")
+    frame = coefficient_frame(csv_path, deck_path, name=name)
+    text = Path(deck_path).read_text(encoding="utf-8")
+    stop_time = read_deck_value(text, "stop_time")
+    f_star = read_deck_value(text, "particle_inputs.kinematics_frequency")
+    kept = drop_clamped_rows(frame, stop_time=stop_time, dt=DT)
+    try:
+        beats, _ = _split_beats(kept, name, f_star, DT)
+    except SettlingDataError as exc:
+        return RunCoefficients(name, False, f"_split_beats: {exc}")
+    if len(beats) < N_BEATS:
+        return RunCoefficients(
+            name, False, f"{len(beats)} complete beats; the pilot needs {N_BEATS}"
+        )
+    return RunCoefficients(name, True, None, list(beats[:N_BEATS]))
+
+
+def _beat_rows(beat: pd.DataFrame, b: int) -> pd.DataFrame:
+    """Beat ``b``'s rows; beat 1 loses its start-up rows (phase < ``PHASE_START``)."""
+    if b != 1:
+        return beat
+    return beat[beat["phase"].to_numpy(dtype=float) >= PHASE_START]
+
+
+def distance(
+    box_beats: list[pd.DataFrame],
+    ref_beats: list[pd.DataFrame],
+    beat: int,
+    coefficient: str,
+    *,
+    peak_beats: list[pd.DataFrame] | None = None,
+) -> float:
+    """``D``: RMS of the box minus the reference (at the box's phases) over the peak.
+
+    The peak is the reference's peak |coefficient| in the same beat, or ``peak_beats``'s (R's
+    peak for R3 against R2). In beat 1, start-up rows are dropped from every run before the
+    peak and the RMS. A zero or non-finite peak, or a non-finite result, gives ``+inf``.
+    """
+    box = _beat_rows(box_beats[beat - 1], beat)
+    ref = _beat_rows(ref_beats[beat - 1], beat)
+    peak_rows = _beat_rows(
+        (ref_beats if peak_beats is None else peak_beats)[beat - 1], beat
+    )
+    if box.empty or ref.empty or peak_rows.empty:
+        return math.inf
+    with np.errstate(all="ignore"):
+        peak = float(np.max(np.abs(peak_rows[coefficient].to_numpy(dtype=float))))
+        if not math.isfinite(peak) or peak == 0.0:
+            return math.inf
+        value = _dist(box, ref, coefficient, peak)[0]
+    return value if math.isfinite(value) else math.inf
+
+
+def distances(
+    box_beats: list[pd.DataFrame],
+    ref_beats: list[pd.DataFrame],
+    *,
+    peak_beats: list[pd.DataFrame] | None = None,
+) -> dict[tuple[int, str], float]:
+    """:func:`distance` for every beat and coefficient, keyed ``(beat, coefficient)``."""
+    return {
+        (b, c): distance(box_beats, ref_beats, b, c, peak_beats=peak_beats)
+        for b in BEATS
+        for c in COEFFICIENTS
+    }
+
+
+def vv_peaks(csv_path: Path | str, kin: Kinematics) -> dict[str, float]:
+    """Beat-1 van Veen peaks |CF_normal| and |CF_chord| of a run.
+
+    The CSV is cut to ``t < 1 / f*`` in a temporary file, then passed through the unchanged
+    ``reconstruct_wing_body_forces`` and ``body_frame_overall_match`` (whose window has no
+    upper bound, so a whole run would take its peaks over every beat).
+    """
+    raw = pd.read_csv(csv_path)
+    cut = raw[raw["time"].to_numpy(dtype=float) < 1.0 / kin.f_star]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "beat1.csv"
+        cut.to_csv(path, index=False)
+        decomp = reconstruct_wing_body_forces(
+            path,
+            f_star=kin.f_star,
+            phi_amp_deg=kin.stroke_deg,
+            pitch_amp_deg=kin.pitch_deg,
+            deviation_amp_deg=kin.deviation_deg,
+        )
+    match = body_frame_overall_match(decomp)
+    return {"normal": match["peak_cf_normal"], "chord": match["peak_cf_chord"]}
+
+
+def shift(value: float, reference: float, *, norm: float | None = None) -> float:
+    """``|value − reference| / |norm|``, the norm defaulting to the reference.
+
+    ``+inf`` if any input is not finite or the norm is zero.
+    """
+    denominator = abs(reference if norm is None else norm)
+    out = (
+        abs(value - reference) / denominator
+        if denominator != 0 and math.isfinite(denominator)
+        else math.inf
+    )
+    return out if math.isfinite(out) else math.inf
+
+
+# --------------------------------------------------------------------------- error budget
+# Spec requirement "Error of the reference and verdicts".
+
+# C4 passes when every coefficient's D is at most this fraction of its threshold.
+C4_TAU_FRACTION = 0.01
+# The report flags D_noise above this fraction of the threshold.
+NOISE_FLAG_FRACTION = 0.1
+
+
+@dataclass(frozen=True)
+class Thresholds:
+    """The verdict thresholds (injectable for tests; the defaults are pre-registered)."""
+
+    force: float = TAU_FORCE
+    moment: float = TAU_MOMENT
+    vv_normal: float = TAU_VV_NORMAL
+    vv_chord: float = TAU_VV_CHORD
+
+    def tau(self, coefficient: str) -> float:
+        """τ_c: the force threshold for CF_x..CF_z, the moment one for CF_mx..CF_mz."""
+        if coefficient in MOMENT_COEFFICIENTS:
+            return self.moment
+        if coefficient in FORCE_COEFFICIENTS:
+            return self.force
+        raise KeyError(coefficient)
+
+    def tau_vv(self, term: str) -> float:
+        """τ_q for the van Veen ``normal`` or ``chord`` peak."""
+        return {"normal": self.vv_normal, "chord": self.vv_chord}[term]
+
+
+DEFAULT_THRESHOLDS = Thresholds()
+
+
+def pooled_value(per_beat: Mapping[int, float]) -> float:
+    """``sqrt(mean over b ∈ {2, 3, 4} of d(b)²)``."""
+    return math.sqrt(sum(per_beat[b] ** 2 for b in POOLED_BEATS) / len(POOLED_BEATS))
+
+
+def inflation_factor(
+    d1: float,
+    d2: float,
+    noise: float,
+    tau: float,
+    *,
+    c4_passed: bool = True,
+    r3_admissible: bool = True,
+) -> tuple[float, str]:
+    """``K`` and its reason, from the first rule that applies (pooled ``d1``, ``d2``, noise).
+
+    Order: ``c4_failed``, ``r3_inadmissible``, ``non_finite``, ``below_noise``,
+    ``not_monotone``, ``slow_decay``, then ``measured`` or ``floored``.
+    """
+    if not c4_passed:
+        return EPS_INFLATION, "c4_failed"
+    if not r3_admissible:
+        return EPS_INFLATION, "r3_inadmissible"
+    if not (math.isfinite(d1) and math.isfinite(d2)) or d2 == 0:
+        return EPS_INFLATION, "non_finite"
+    gate = math.inf if math.isnan(noise) else max(2 * noise, NOISE_GATE_FRACTION * tau)
+    if d2 < gate:
+        return EPS_INFLATION, "below_noise"
+    rho = d1 / d2
+    if rho <= 1:
+        return K_MAX, "not_monotone"
+    k = rho / (rho - 1)
+    if k > K_MAX:
+        return K_MAX, "slow_decay"
+    if k < K_MIN:
+        return K_MIN, "floored"
+    return k, "measured"
+
+
+def error_budget(d1: float, d2: float, noise: float, k: float, reason: str) -> float:
+    """``ε* = K · d1 + noise``, or ``max(K_MAX · d1, d1 + d2) + noise`` when not shrinking."""
+    if reason == "not_monotone":
+        return max(K_MAX * d1, d1 + d2) + noise
+    return k * d1 + noise
+
+
+# --------------------------------------------------------------------------- verdicts
+
+MATTERS = "matters"
+DOESNT_MATTER = "doesnt_matter"
+INCONCLUSIVE = "inconclusive"
+
+
+def verdict(
+    d: Mapping[tuple[int, str], float],
+    eps: Mapping[tuple[int, str], float],
+    *,
+    shifts: Mapping[str, float] | None = None,
+    eps_vv: Mapping[str, float] | None = None,
+    thresholds: Thresholds = DEFAULT_THRESHOLDS,
+) -> str:
+    """One box's verdict for one kinematics, over every (beat, coefficient) and q.
+
+    doesn't matter: ``D + ε* ≤ τ`` everywhere (and ``S + ε*_vv ≤ τ_q``); matters:
+    ``D − ε* > τ`` somewhere (or ``S − ε*_vv > τ_q``); inconclusive otherwise. A non-finite
+    value fails both comparisons, so it never gives "doesn't matter".
+    """
+    pairs = [(d[key], eps[key], thresholds.tau(key[1])) for key in d]
+    if shifts is not None:
+        assert eps_vv is not None
+        pairs += [(shifts[q], eps_vv[q], thresholds.tau_vv(q)) for q in VV_TERMS]
+    if any(value - e > tau for value, e, tau in pairs):
+        return MATTERS
+    if all(value + e <= tau for value, e, tau in pairs):
+        return DOESNT_MATTER
+    return INCONCLUSIVE
+
+
+def pooled_verdict(verdicts: Iterable[str]) -> str:
+    """Pool the kinematics: matters if either is; doesn't matter only if both are."""
+    values = list(verdicts)
+    if MATTERS in values:
+        return MATTERS
+    if values and all(v == DOESNT_MATTER for v in values):
+        return DOESNT_MATTER
+    return INCONCLUSIVE
+
+
+def adequacy_failures(
+    eps: Mapping[str, Mapping[tuple[int, str], float]],
+    eps_vv: Mapping[str, float],
+    *,
+    thresholds: Thresholds = DEFAULT_THRESHOLDS,
+) -> list[tuple]:
+    """The adequacy failures, which are reported and never stop the pilot.
+
+    Every ``(k, b, c)`` with ``ε* > REFERENCE_FRACTION · τ_c`` and ``("val", q)`` with
+    ``ε*_vv > REFERENCE_FRACTION · τ_q``; a non-finite value fails.
+    """
+    out: list[tuple] = []
+    for k, values in eps.items():
+        for (b, c), e in values.items():
+            if not e <= REFERENCE_FRACTION * thresholds.tau(c):
+                out.append((k, b, c))
+    for q, e in eps_vv.items():
+        if not e <= REFERENCE_FRACTION * thresholds.tau_vv(q):
+            out.append(("val", q))
+    return out
+
+
+def noise_flags(
+    noise: Mapping[str, Mapping[tuple[int, str], float]],
+    *,
+    thresholds: Thresholds = DEFAULT_THRESHOLDS,
+) -> list[tuple]:
+    """Every ``(k, b, c)`` whose ``D_noise > NOISE_FLAG_FRACTION · τ_c`` (non-finite flags)."""
+    return [
+        (k, b, c)
+        for k, values in noise.items()
+        for (b, c), value in values.items()
+        if not value <= NOISE_FLAG_FRACTION * thresholds.tau(c)
+    ]
+
+
+# --------------------------------------------------------------------------- assessment
+
+FACTOR_BOXES: tuple[str, ...] = ("Y_PER", "Y_HALF", "Z_WALL", "Z_OUT", "X_TIGHT")
+CURRENT_BOXES: tuple[str, ...] = ("CUR_WALL", "CUR_OUT")
+CONFIRM = "CONFIRM"
+
+
+@dataclass
+class Measurements:
+    """What the runs measured: the inputs of :func:`assess` and :func:`decide`.
+
+    Run ids are ``<box>_<kinematics>`` (``C3_<k>`` for C3, ``CONFIRM_<k>`` for a confirmation
+    run). ``distances[run]`` is the D the spec assigns to the run: against R for R2, the factor,
+    current and confirmation boxes; against CUR_WALL for C3 (D_noise); and against R2 over R's
+    peak for R3 (d2). ``shifts`` holds the same for the van Veen terms (``val`` runs only).
+    ``confirmation`` is the (y, z, x) choices the CONFIRM runs confirm, or None when none ran
+    (a declined confirmation).
+    """
+
+    c1_passed: bool
+    c4_passed: bool
+    admissible: dict[str, bool]
+    distances: dict[str, dict[tuple[int, str], float]]
+    shifts: dict[str, dict[str, float]]
+    confirmation: tuple[str, str, str] | None = None
+
+
+def _reference_of(run: str) -> tuple[str, str | None]:
+    """The run a pilot run is measured against, and the run whose peak normalises it."""
+    box, k = run.rsplit("_", 1)
+    if box == "R3":
+        return f"R2_{k}", f"R_{k}"
+    if box == "C3":
+        return f"CUR_WALL_{k}", None
+    return f"R_{k}", None
+
+
+def build_measurements(
+    runs: Mapping[str, RunCoefficients],
+    peaks: Mapping[str, Mapping[str, float]],
+    *,
+    c1_passed: bool,
+    c4_passed: bool,
+    confirmation: tuple[str, str, str] | None = None,
+) -> Measurements:
+    """Pair every admissible run with its reference (see :class:`Measurements`).
+
+    ``runs`` maps run id to coefficients; ``peaks`` maps each ``val`` run id to its beat-1
+    van Veen peaks (:func:`vv_peaks`). A run whose reference (or peak run) is missing or
+    inadmissible gets ``+inf`` everywhere. R is the reference and gets no entry.
+    """
+
+    def usable(run: str | None) -> bool:
+        return run is None or (run in runs and runs[run].admissible)
+
+    per_run: dict[str, dict[tuple[int, str], float]] = {}
+    shifts: dict[str, dict[str, float]] = {}
+    for run, rc in runs.items():
+        if not rc.admissible or run.startswith("R_"):
+            continue
+        ref, peak = _reference_of(run)
+        if not (usable(ref) and usable(peak)):
+            per_run[run] = _all(math.inf)
+        else:
+            per_run[run] = distances(
+                rc.beats,
+                runs[ref].beats,
+                peak_beats=None if peak is None else runs[peak].beats,
+            )
+        if run.endswith("_val"):
+            mine, theirs = peaks.get(run), peaks.get(ref)
+            norm = peaks.get(peak) if peak is not None else theirs
+            shifts[run] = {
+                q: (
+                    shift(mine[q], theirs[q], norm=norm[q])
+                    if mine and theirs and norm
+                    else math.inf
+                )
+                for q in VV_TERMS
+            }
+    return Measurements(
+        c1_passed=c1_passed,
+        c4_passed=c4_passed,
+        admissible={run: rc.admissible for run, rc in runs.items()},
+        distances=per_run,
+        shifts=shifts,
+        confirmation=confirmation,
+    )
+
+
+@dataclass
+class Assessment:
+    """Every K, ε*, verdict and adequacy value of a pilot (see :func:`assess`)."""
+
+    K: dict[str, dict[str, tuple[float, str]]]
+    eps: dict[str, dict[tuple[int, str], float]]
+    noise: dict[str, dict[tuple[int, str], float]]
+    K_vv: dict[str, tuple[float, str]]
+    eps_vv: dict[str, float]
+    noise_vv: dict[str, float]
+    verdicts: dict[str, dict[str, str]]
+    pooled: dict[str, str]
+    noise_only_pooled: dict[str, str]
+    default_groups: dict[str, list[str]]
+    adequacy_failures: list[tuple]
+    noise_flags: list[tuple]
+
+
+def _all(value: float) -> dict[tuple[int, str], float]:
+    return {(b, c): value for b in BEATS for c in COEFFICIENTS}
+
+
+def _group(coefficient: str) -> str:
+    return "moment" if coefficient in MOMENT_COEFFICIENTS else "force"
+
+
+def _default_groups(d, eps, noise, shifts, eps_vv, noise_vv, thresholds) -> set[str]:
+    """Groups whose values fail with ε* but pass with the noise alone."""
+    out = set()
+    for key, value in d.items():
+        tau = thresholds.tau(key[1])
+        if not value + eps[key] <= tau and value + noise[key] <= tau:
+            out.add(_group(key[1]))
+    if shifts is not None:
+        for q in VV_TERMS:
+            tau = thresholds.tau_vv(q)
+            if not shifts[q] + eps_vv[q] <= tau and shifts[q] + noise_vv[q] <= tau:
+                out.add("van_veen")
+    return out
+
+
+def assess(
+    m: Measurements, *, thresholds: Thresholds = DEFAULT_THRESHOLDS
+) -> Assessment:
+    """K, ε*, verdicts, adequacy and flags from the measurements.
+
+    An inadmissible C3 gives ``D_noise = S_noise = +inf``; an inadmissible R3 gives the reason
+    ``r3_inadmissible``; an inadmissible box is "matters".
+    """
+
+    def ok(run: str) -> bool:
+        return bool(m.admissible.get(run, False))
+
+    nan = _all(math.nan)
+    K: dict = {}
+    eps: dict = {}
+    noise: dict = {}
+    for k in KINEMATICS:
+        noise[k] = dict(m.distances[f"C3_{k}"]) if ok(f"C3_{k}") else _all(math.inf)
+        d1 = m.distances.get(f"R2_{k}", nan) if ok(f"R2_{k}") else nan
+        r3_ok = ok(f"R3_{k}")
+        d2 = m.distances.get(f"R3_{k}", nan) if r3_ok else nan
+        K[k], eps[k] = {}, {}
+        for c in COEFFICIENTS:
+            K[k][c] = inflation_factor(
+                pooled_value({b: d1[(b, c)] for b in BEATS}),
+                pooled_value({b: d2[(b, c)] for b in BEATS}),
+                pooled_value({b: noise[k][(b, c)] for b in BEATS}),
+                thresholds.tau(c),
+                c4_passed=m.c4_passed,
+                r3_admissible=r3_ok,
+            )
+            for b in BEATS:
+                eps[k][(b, c)] = error_budget(
+                    d1[(b, c)], d2[(b, c)], noise[k][(b, c)], *K[k][c]
+                )
+    nan_vv = {q: math.nan for q in VV_TERMS}
+    noise_vv = (
+        dict(m.shifts["C3_val"]) if ok("C3_val") else {q: math.inf for q in VV_TERMS}
+    )
+    s1 = m.shifts.get("R2_val", nan_vv) if ok("R2_val") else nan_vv
+    r3_val = ok("R3_val")
+    s2 = m.shifts.get("R3_val", nan_vv) if r3_val else nan_vv
+    K_vv, eps_vv = {}, {}
+    for q in VV_TERMS:
+        K_vv[q] = inflation_factor(
+            s1[q],
+            s2[q],
+            noise_vv[q],
+            thresholds.tau_vv(q),
+            c4_passed=m.c4_passed,
+            r3_admissible=r3_val,
+        )
+        eps_vv[q] = error_budget(s1[q], s2[q], noise_vv[q], *K_vv[q])
+    boxes = [*FACTOR_BOXES, *CURRENT_BOXES]
+    if m.confirmation is not None:
+        boxes.append(CONFIRM)
+    verdicts: dict[str, dict[str, str]] = {}
+    noise_only: dict[str, dict[str, str]] = {}
+    groups: dict[str, list[str]] = {}
+    for box in boxes:
+        verdicts[box], noise_only[box] = {}, {}
+        found: set[str] = set()
+        for k in KINEMATICS:
+            run = f"{box}_{k}"
+            if not ok(run):
+                verdicts[box][k] = noise_only[box][k] = MATTERS
+                continue
+            d = m.distances[run]
+            shifts = m.shifts[run] if k == "val" else None
+            vv = eps_vv if k == "val" else None
+            verdicts[box][k] = verdict(
+                d, eps[k], shifts=shifts, eps_vv=vv, thresholds=thresholds
+            )
+            noise_only[box][k] = verdict(
+                d,
+                noise[k],
+                shifts=shifts,
+                eps_vv=noise_vv if k == "val" else None,
+                thresholds=thresholds,
+            )
+            found |= _default_groups(
+                d, eps[k], noise[k], shifts, eps_vv, noise_vv, thresholds
+            )
+        groups[box] = sorted(found)
+    return Assessment(
+        K=K,
+        eps=eps,
+        noise=noise,
+        K_vv=K_vv,
+        eps_vv=eps_vv,
+        noise_vv=noise_vv,
+        verdicts=verdicts,
+        pooled={b: pooled_verdict(v.values()) for b, v in verdicts.items()},
+        noise_only_pooled={
+            b: pooled_verdict(v.values()) for b, v in noise_only.items()
+        },
+        default_groups=groups,
+        adequacy_failures=adequacy_failures(eps, eps_vv, thresholds=thresholds),
+        noise_flags=noise_flags(noise, thresholds=thresholds),
+    )
+
+
+# --------------------------------------------------------------------------- decision
+# Spec requirement "Pre-registered decision rule".
+
+AXES: tuple[str, ...] = ("y", "z", "x")
+# Options per axis, in row order (cheapest first); every option but the last has its box.
+AXIS_OPTIONS: dict[str, tuple[str, ...]] = {
+    "y": ("periodic", "half_model", "isolated"),
+    "z": ("outflow_current", "wall_current", "outflow_far"),
+    "x": ("current", "far"),
+}
+AXIS_BOXES: dict[str, tuple[str, ...]] = {
+    "y": ("Y_PER", "Y_HALF"),
+    "z": ("Z_OUT", "Z_WALL"),
+    "x": ("X_TIGHT",),
+}
+# (lo, hi, periodic, lo_bc, hi_bc) of each option.
+_OPTION_GEOMETRY: dict[str, tuple[int, int, int, int, int]] = {
+    "periodic": (0, 4, 1, 0, 0),
+    "half_model": (0, 8, 0, 3, 2),
+    "isolated": (-4, 8, 0, 2, 2),
+    "outflow_current": (0, 8, 0, 2, 2),
+    "wall_current": (0, 8, 0, 4, 4),
+    "outflow_far": (-6, 10, 0, 2, 2),
+    "current": (0, 8, 0, 2, 2),
+    "far": (-4, 12, 0, 2, 2),
+}
+# Already-run boxes a production box can equal, in box-table order (R2 and R3 cannot).
+MATCHABLE: tuple[str, ...] = tuple(n for n in BOXES if n not in ("R2", "R3"))
+
+
+def production_box(choices: Mapping[str, str], *, fallback_mode: bool = False) -> Box:
+    """The production box of per-axis ``choices``; with R′ codes in fallback mode."""
+    per_axis = [_OPTION_GEOMETRY[choices[a]] for a in ("x", "y", "z")]
+    box = Box(
+        "PRODUCTION",
+        tuple(g[0] for g in per_axis),
+        tuple(g[1] for g in per_axis),
+        tuple(g[2] for g in per_axis),
+        tuple(g[3] for g in per_axis),
+        tuple(g[4] for g in per_axis),
+        tuple(int((g[1] - g[0]) / GRID_SPACING) for g in per_axis),
+    )
+    return fallback_box(box) if fallback_mode else box
+
+
+def match_box(box: Box, *, fallback_mode: bool = False) -> str | None:
+    """The already-run box ``box`` equals (the fallback boxes in fallback mode), or None."""
+    for name in MATCHABLE:
+        candidate = fallback_box(BOXES[name]) if fallback_mode else BOXES[name]
+        if candidate.geometry() == box.geometry():
+            return name
+    return None
+
+
+def _all_choices() -> list[dict[str, str]]:
+    return [
+        {"y": y, "z": z, "x": x}
+        for y in AXIS_OPTIONS["y"]
+        for z in AXIS_OPTIONS["z"]
+        for x in AXIS_OPTIONS["x"]
+    ]
+
+
+MATCHED_CHOICES: dict[str, dict[str, str]] = {
+    name: c for c in _all_choices() if (name := match_box(production_box(c)))
+}
+
+
+def confirmed_fallback(choices: Mapping[str, str], pooled: Mapping[str, str]) -> str:
+    """The matched box a failed or declined confirmation falls back to.
+
+    Among the matched boxes whose pooled verdict is "doesn't matter" (R always qualifies) and
+    whose choice on every axis is the decided one or later in that axis's row order: the one
+    with the fewest cells, ties going to the earlier row of the box table.
+    """
+    order = list(BOXES)
+
+    def later_or_equal(name: str) -> bool:
+        own = MATCHED_CHOICES[name]
+        return all(
+            AXIS_OPTIONS[a].index(own[a]) >= AXIS_OPTIONS[a].index(choices[a])
+            for a in AXES
+        )
+
+    candidates = [
+        n
+        for n in MATCHABLE
+        if (n == "R" or pooled.get(n) == DOESNT_MATTER) and later_or_equal(n)
+    ]
+    return min(candidates, key=lambda n: (BOXES[n].cells, order.index(n)))
+
+
+@dataclass(frozen=True)
+class Decision:
+    """Outcome of :func:`decide`.
+
+    ``choices`` are the decided per-axis choices; ``box`` is the box to use (the production
+    box, or the fallback box under ``fallback_to_confirmed``) and ``box_name`` the already-run
+    box it is (None for a confirmed, unmatched production box). ``tag`` is ``matched``,
+    ``confirmed`` or ``fallback_to_confirmed``. ``confirmation_needed`` says the production box
+    matches no box already run, so only a confirmation run could confirm it.
+    """
+
+    outcome: str
+    choices: dict[str, str] | None = None
+    production_box: Box | None = None
+    box: Box | None = None
+    box_name: str | None = None
+    tag: str | None = None
+    confirmation_needed: bool = False
+    defaulted: dict[str, dict] | None = None
+    assessment: Assessment | None = None
+
+
+def decide(
+    m: Measurements,
+    *,
+    fallback_mode: bool = False,
+    thresholds: Thresholds = DEFAULT_THRESHOLDS,
+) -> Decision:
+    """The pre-registered decision: stops, per-axis choices, confirmation and fallback.
+
+    ``CONTROL_FAILED`` when C1 failed, then ``REFERENCE_INADMISSIBLE`` when R or R2 is
+    inadmissible; otherwise ``DECIDED``. Inconclusive counts as matters. Adequacy never stops.
+
+    Raises:
+        ValueError: If confirmation runs confirm choices other than the decided ones.
+    """
+    if not m.c1_passed:
+        return Decision("CONTROL_FAILED")
+    for k in KINEMATICS:
+        for ref in ("R", "R2"):
+            if not m.admissible.get(f"{ref}_{k}", False):
+                return Decision("REFERENCE_INADMISSIBLE")
+    a = assess(m, thresholds=thresholds)
+    choices: dict[str, str] = {}
+    defaulted: dict[str, dict] = {}
+    for axis in AXES:
+        boxes = AXIS_BOXES[axis]
+        index = next(
+            (i for i, b in enumerate(boxes) if a.pooled[b] == DOESNT_MATTER), len(boxes)
+        )
+        choices[axis] = AXIS_OPTIONS[axis][index]
+        cheaper = [
+            b
+            for b in boxes[:index]
+            if a.pooled[b] == INCONCLUSIVE and a.noise_only_pooled[b] == DOESNT_MATTER
+        ]
+        defaulted[axis] = {
+            "defaulted": bool(cheaper),
+            "by": sorted({g for b in cheaper for g in a.default_groups[b]}),
+        }
+    production = production_box(choices, fallback_mode=fallback_mode)
+    matched = match_box(production, fallback_mode=fallback_mode)
+    common = {
+        "choices": choices,
+        "production_box": production,
+        "defaulted": defaulted,
+        "assessment": a,
+    }
+    if matched is not None:
+        if matched == "R" or a.pooled[matched] == DOESNT_MATTER:
+            return Decision(
+                "DECIDED", box=production, box_name=matched, tag="matched", **common
+            )
+    else:
+        if m.confirmation is not None:
+            if tuple(m.confirmation) != tuple(choices[x] for x in AXES):
+                raise ValueError(
+                    f"the confirmation runs confirm {m.confirmation}, not the decided "
+                    f"{tuple(choices[x] for x in AXES)}"
+                )
+            if a.pooled[CONFIRM] == DOESNT_MATTER:
+                return Decision(
+                    "DECIDED",
+                    box=production,
+                    tag="confirmed",
+                    confirmation_needed=True,
+                    **common,
+                )
+    name = confirmed_fallback(choices, a.pooled)
+    box = fallback_box(BOXES[name]) if fallback_mode else BOXES[name]
+    return Decision(
+        "DECIDED",
+        box=box,
+        box_name=name,
+        tag="fallback_to_confirmed",
+        confirmation_needed=matched is None,
+        **common,
+    )
+
+
+# --------------------------------------------------------------------------- controls
+# Spec requirement "Pilot controls and fallback".
+
+CORPUS_DATASET = "examples/prelim_sweep/dataset.parquet"
+C1_CONFIG = "s55_f115_p30"
+C1_DECLARED_STEPS = 3478
+PROBE_STEPS = 400
+S55_F_STAR = 1.15
+C2_DECLARED_STEPS = 2000
+
+
+def c1_reference(repo_root: Path | str) -> pd.DataFrame:
+    """The committed corpus rows of s55_f115_p30 (C1's reference)."""
+    return pd.read_parquet(
+        Path(repo_root) / CORPUS_DATASET, filters=[("config_name", "==", C1_CONFIG)]
+    )
+
+
+def c1(
+    run_csv: Path | str, reference: pd.DataFrame, *, probe: bool = False
+) -> ForceComparison:
+    """C1: CUR_WALL × s55 reproduces the corpus rows over the first 3,478 (probe: 400) steps."""
+    return compare_force_csv(
+        run_csv,
+        reference,
+        config_name="CUR_WALL_s55",
+        dt=DT,
+        run_stop_time=N_BEATS / S55_F_STAR,
+        reference_stop_time=2 / S55_F_STAR,
+        declared_steps=PROBE_STEPS if probe else C1_DECLARED_STEPS,
+    )
+
+
+def c2(run_csv: Path | str, repo_root: Path | str) -> ForceComparison:
+    """C2: CUR_OUT × val against the pinned, de-duplicated T2a CSV over 2,000 steps."""
+    _, reference = c2_reference(repo_root)
+    return compare_force_csv(
+        run_csv,
+        reference,
+        config_name="CUR_OUT_val",
+        dt=DT,
+        run_stop_time=N_BEATS / 1.0,
+        reference_stop_time=1.0,
+        declared_steps=C2_DECLARED_STEPS,
+    )
+
+
+@dataclass(frozen=True)
+class C4Result:
+    """C4's per-coefficient distance and limit, and whether every one is within its limit."""
+
+    passed: bool
+    distances: dict[str, float]
+    limits: dict[str, float]
+
+
+def c4(
+    a40: pd.DataFrame,
+    gh04: pd.DataFrame,
+    *,
+    thresholds: Thresholds = DEFAULT_THRESHOLDS,
+) -> C4Result:
+    """C4: the A40 probe against the gh-04 probe, over rows with phase ≥ ``PHASE_START``.
+
+    D is normalised by the gh-04 peak within the probe; it passes when every coefficient's D
+    is at most ``C4_TAU_FRACTION · τ_c``.
+    """
+    run = a40[a40["phase"].to_numpy(dtype=float) >= PHASE_START]
+    ref = gh04[gh04["phase"].to_numpy(dtype=float) >= PHASE_START]
+    out: dict[str, float] = {}
+    limits: dict[str, float] = {}
+    for c in COEFFICIENTS:
+        limits[c] = C4_TAU_FRACTION * thresholds.tau(c)
+        with np.errstate(all="ignore"):
+            peak = (
+                float(np.max(np.abs(ref[c].to_numpy(dtype=float)))) if len(ref) else 0.0
+            )
+            value = (
+                _dist(run, ref, c, peak)[0]
+                if len(run) and math.isfinite(peak) and peak != 0
+                else math.inf
+            )
+        out[c] = value if math.isfinite(value) else math.inf
+    return C4Result(all(out[c] <= limits[c] for c in COEFFICIENTS), out, limits)
+
+
+def c4_bit_level(a40_csv: Path | str, gh04_csv: Path | str) -> ForceComparison:
+    """C4's reported bit-level check: ``compare_force_csv`` over the 400 probe steps."""
+    reference = deduplicate_init_iter_rows(
+        pd.read_csv(gh04_csv), name="C4 gh-04 probe", csv_path=gh04_csv
+    )
+    stop = N_BEATS / S55_F_STAR
+    return compare_force_csv(
+        a40_csv,
+        reference,
+        config_name="C4",
+        dt=DT,
+        run_stop_time=stop,
+        reference_stop_time=stop,
+        declared_steps=PROBE_STEPS,
+    )

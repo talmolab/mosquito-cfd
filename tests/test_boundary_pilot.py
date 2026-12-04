@@ -705,3 +705,980 @@ def test_fallback_decks_are_listed_only_when_generated():
         codes = deck["ns.lo_bc"].split() + deck["ns.hi_bc"].split()
         assert "4" in codes, entry["run"]
     assert _manifest()["fallback"] is False and _manifest()["fallback_decks"] == []
+
+
+# ------------------------------------------------------------------ Coefficients and distance
+
+CORPUS = REPO / "examples" / "prelim_sweep" / "dataset.parquet"
+FORCES = ("Fx", "Fy", "Fz", "Mx", "My", "Mz")
+PILOT_S55 = DECKS_DIR / "inputs.3d.CUR_WALL_s55"
+PILOT_VAL = DECKS_DIR / "inputs.3d.CUR_OUT_val"
+
+
+def _n_steps(stop_time: float) -> int:
+    return math.ceil(round(stop_time / bp.DT, 9))
+
+
+def _forces(time: np.ndarray, f_star: float, scale: float = 1.0) -> dict:
+    w = 2 * np.pi * f_star * time
+    return {
+        "Fx": scale * (50 * np.sin(w) + 5),
+        "Fy": scale * (20 * np.cos(w) + 3),
+        "Fz": scale * (-300 * np.sin(w) ** 2 - 40),
+        "Mx": scale * (-90 * np.cos(w) + 7),
+        "My": scale * (30 * np.sin(2 * w) + 2),
+        "Mz": scale * (120 * np.sin(w) - 9),
+    }
+
+
+def _write_csv(path, time, forces, *, init_rows=0):
+    frame = pd.DataFrame(
+        {
+            "iStep": np.rint(np.asarray(time) / bp.DT).astype(np.int64),
+            "time": time,
+            "X": 4.0,
+            "Y": 2.0,
+            "Z": 4.0,
+            **{c: np.asarray(forces[c], dtype=float) for c in FORCES},
+        }
+    )
+    if init_rows:
+        zero = frame.iloc[[0]].copy()
+        zero[list(FORCES)] = 0.0
+        frame = pd.concat([zero] * init_rows + [frame], ignore_index=True)
+    frame.to_csv(path, index=False)
+    return path
+
+
+def _run_csv(path, f_star, *, n_beats=4, scale=1.0, init_rows=0, mutate=None):
+    time = np.arange(_n_steps(n_beats / f_star)) * bp.DT
+    forces = _forces(time, f_star, scale)
+    if mutate is not None:
+        mutate(time, forces)
+    return _write_csv(path, time, forces, init_rows=init_rows)
+
+
+def test_the_config_builder_reads_the_deck():
+    config = bp.config_for_deck(S55_DECK, "s55_f115_p30")
+    assert config["name"] == "s55_f115_p30"
+    assert config["input_file"] == S55_DECK.name
+    assert (
+        config["frequency_fstar"],
+        config["stroke_amp_deg"],
+        config["pitch_amp_deg"],
+    ) == (1.15, 55.0, 30.0)
+    assert bp.config_for_deck(VAL_DECK, "v")["frequency_fstar"] == 1.0
+
+
+def test_coefficient_parity_with_the_corpus(tmp_path):
+    """Scenario: Coefficient parity with the corpus (bit for bit)."""
+    rows = pd.read_parquet(
+        CORPUS, filters=[("config_name", "==", "s55_f115_p30")]
+    ).sort_values("time", kind="stable")
+    csv = _write_csv(
+        tmp_path / "IB_Particle_1.csv",
+        rows["time"].to_numpy(),
+        {c: rows[c].to_numpy() for c in FORCES},
+    )
+    frame = bp.coefficient_frame(csv, S55_DECK, name="s55_f115_p30")
+    for column in ("time", "phase", "wingbeat", *bp.COEFFICIENTS):
+        np.testing.assert_array_equal(
+            frame[column].to_numpy(), rows[column].to_numpy(), err_msg=column
+        )
+
+
+def test_an_admissible_run(tmp_path):
+    run = bp.run_coefficients(_run_csv(tmp_path / "a.csv", 1.15), PILOT_S55, name="a")
+    assert run.admissible and run.reason is None
+    assert len(run.beats) == bp.N_BEATS
+    assert [int(b["wingbeat"].iloc[0]) for b in run.beats] == [0, 1, 2, 3]
+
+
+def test_inadmissible_runs(tmp_path):
+    """Scenario: Inadmissible runs."""
+
+    def spike_last(time, forces):
+        forces["Fz"][-1] = 1e6  # the clamped final step (dt = 2.6e-4)
+
+    clamped = bp.run_coefficients(
+        _run_csv(tmp_path / "c.csv", 1.15, mutate=spike_last), PILOT_S55, name="c"
+    )
+    assert clamped.admissible
+    stop = 4 / 1.15
+    assert stop - _n_steps(stop) * bp.DT + bp.DT == pytest.approx(2.6e-4, abs=1e-5)
+    assert max(float(b["time"].max()) for b in clamped.beats) + bp.DT <= stop + 1e-9
+    clean = bp.run_coefficients(_run_csv(tmp_path / "k.csv", 1.15), PILOT_S55, name="k")
+    assert bp.distances(clamped.beats, clean.beats) == {
+        key: 0.0 for key in bp.distances(clean.beats, clean.beats)
+    }
+
+    three = bp.run_coefficients(
+        _run_csv(tmp_path / "3.csv", 1.15, n_beats=3), PILOT_S55, name="3"
+    )
+    assert not three.admissible and "3" in three.reason
+
+    # Beat 2 loses its second half (incomplete) while beats 3 and 4 are complete.
+    t = np.arange(_n_steps(stop)) * bp.DT
+    keep = (t * 1.15 < 1.0) | (t * 1.15 >= 1.5)
+    gap = _write_csv(
+        tmp_path / "g.csv", t[keep], {c: v[keep] for c, v in _forces(t, 1.15).items()}
+    )
+    incomplete = bp.run_coefficients(gap, PILOT_S55, name="g")
+    assert not incomplete.admissible and "beat 2" in incomplete.reason
+
+    def one_nan(time, forces):
+        forces["Fz"][1234] = np.nan
+
+    nan = bp.run_coefficients(
+        _run_csv(tmp_path / "n.csv", 1.15, mutate=one_nan), PILOT_S55, name="n"
+    )
+    assert not nan.admissible and "finite" in nan.reason
+
+
+def _beats(fn, *, n=200, beats=4):
+    """Synthetic beats on phase k / n (so 0.25 is a sample)."""
+    phase = np.arange(n) / n
+    out = []
+    for b in range(1, beats + 1):
+        frame = pd.DataFrame({"phase": phase, "wingbeat": b - 1})
+        for c in bp.COEFFICIENTS:
+            frame[c] = fn(b, c, phase)
+        out.append(frame)
+    return out
+
+
+def _sine(b, c, phase):
+    return np.sin(2 * np.pi * phase)
+
+
+def test_identical_runs_have_zero_distance():
+    """Scenario: Identical runs have zero distance."""
+    r = _beats(_sine)
+    d = bp.distances(r, r)
+    assert set(d) == {(b, c) for b in bp.BEATS for c in bp.COEFFICIENTS}
+    assert all(v == 0.0 for v in d.values())
+
+
+def test_a_known_offset():
+    """Scenario: A known offset (and the start-up drop applies to beat 1 only)."""
+    r = _beats(_sine)
+    box = _beats(lambda b, c, p: np.sin(2 * np.pi * p) + (0.01 if c == "CF_z" else 0))
+    assert bp.distance(box, r, 2, "CF_z") == pytest.approx(0.01, abs=1e-9)
+    early = _beats(lambda b, c, p: np.sin(2 * np.pi * p) + np.where(p < 0.05, 0.3, 0))
+    assert bp.distance(early, r, 2, "CF_z") > 0
+    assert bp.distance(early, r, 1, "CF_z") == 0.0
+
+
+def test_beat_1_start_up_rows_are_excluded_before_the_peak():
+    """Scenario: Beat-1 start-up rows are excluded before the peak."""
+
+    def ref(b, c, p):
+        return np.where(p < 0.05, 100.0, np.sin(2 * np.pi * p))
+
+    def box(b, c, p):
+        return ref(b, c, p) + np.where(p < 0.05, 10.0, 0.01)
+
+    assert bp.distance(_beats(box), _beats(ref), 1, "CF_z") == pytest.approx(
+        0.01, abs=1e-9
+    )
+
+
+def test_reference_start_up_rows_do_not_reach_the_interpolation():
+    """Beat-1 start-up rows are dropped from both runs, not only the box's.
+
+    The reference samples sit half a step from the box's, so the box's first kept sample
+    would interpolate against the reference's last start-up sample (100) if it were kept.
+    """
+    n = 200
+    ref = _beats(lambda b, c, p: np.where(p < 0.05, 100.0, 1.0), n=n)
+    for beat in ref:
+        beat["phase"] = beat["phase"] + 0.5 / n
+    box = _beats(lambda b, c, p: np.where(p < 0.05, 7.0, 1.01), n=n)
+    assert bp.distance(box, ref, 1, "CF_z") == pytest.approx(0.01, abs=1e-9)
+
+
+def test_a_zero_peak():
+    """Scenario: A zero peak gives +inf."""
+    zero = _beats(lambda b, c, p: np.zeros_like(p))
+    assert bp.distance(_beats(_sine), zero, 2, "CF_z") == math.inf
+    nan = _beats(lambda b, c, p: np.full_like(p, np.nan))
+    assert bp.distance(nan, _beats(_sine), 2, "CF_z") == math.inf
+
+
+def test_the_r3_distance_uses_r_s_peak():
+    """Scenario: The R3 distance uses R's peak."""
+    r = _beats(_sine)
+    r2 = _beats(lambda b, c, p: 2 * np.sin(2 * np.pi * p))
+    r3 = _beats(lambda b, c, p: 2 * np.sin(2 * np.pi * p) + 0.01)
+    assert bp.distance(r3, r2, 2, "CF_z", peak_beats=r) == pytest.approx(0.01, abs=1e-9)
+    assert bp.distance(r3, r2, 2, "CF_z") == pytest.approx(0.005, abs=1e-9)
+    assert bp.shift(2.01, 2.0, norm=1.0) == pytest.approx(0.01, abs=1e-12)
+    assert bp.shift(2.01, 2.0) == pytest.approx(0.005, abs=1e-12)
+
+
+def _rc(run, fn=_sine, admissible=True):
+    if not admissible:
+        return bp.RunCoefficients(run, False, "test")
+    return bp.RunCoefficients(run, True, None, _beats(fn))
+
+
+def _plus(offset, scale=1.0):
+    return lambda b, c, p: scale * np.sin(2 * np.pi * p) + offset
+
+
+def test_build_measurements_pairs_each_run_with_its_reference():
+    """The R3 distance uses R's peak; C3 is measured against CUR_WALL; the rest against R."""
+    runs = {}
+    for k in bp.KINEMATICS:
+        runs[f"R_{k}"] = _rc(f"R_{k}")
+        runs[f"R2_{k}"] = _rc(f"R2_{k}", _plus(0.0, 2.0))
+        runs[f"R3_{k}"] = _rc(f"R3_{k}", _plus(0.01, 2.0))
+        runs[f"CUR_WALL_{k}"] = _rc(f"CUR_WALL_{k}", _plus(0.5))
+        runs[f"C3_{k}"] = _rc(f"C3_{k}", _plus(0.503))
+        runs[f"Y_PER_{k}"] = _rc(f"Y_PER_{k}", _plus(0.02))
+    runs["Y_HALF_s55"] = _rc("Y_HALF_s55", admissible=False)
+    peaks = {
+        "R_val": {"normal": 1.0, "chord": 1.0},
+        "R2_val": {"normal": 2.0, "chord": 2.0},
+        "R3_val": {"normal": 2.01, "chord": 2.0},
+        "CUR_WALL_val": {"normal": 4.0, "chord": 1.0},
+        "C3_val": {"normal": 4.04, "chord": 1.0},
+        "Y_PER_val": {"normal": 1.1, "chord": 1.0},
+    }
+    m = bp.build_measurements(runs, peaks, c1_passed=True, c4_passed=False)
+    assert (m.c1_passed, m.c4_passed, m.confirmation) == (True, False, None)
+    assert m.admissible["Y_HALF_s55"] is False and "Y_HALF_s55" not in m.distances
+    assert "R_s55" not in m.distances
+    assert m.distances["R3_s55"][(2, "CF_z")] == pytest.approx(0.01, abs=1e-9)
+    assert m.distances["R2_s55"][(2, "CF_z")] == pytest.approx(math.sqrt(0.5), abs=1e-9)
+    assert m.distances["C3_val"][(3, "CF_x")] == pytest.approx(0.003 / 1.5, abs=1e-9)
+    assert m.distances["Y_PER_s55"][(2, "CF_y")] == pytest.approx(0.02, abs=1e-9)
+    assert m.shifts["R3_val"]["normal"] == pytest.approx(0.01, abs=1e-12)
+    assert m.shifts["C3_val"]["normal"] == pytest.approx(0.01, abs=1e-12)
+    assert m.shifts["Y_PER_val"]["normal"] == pytest.approx(0.1, abs=1e-12)
+    assert "Y_PER_s55" not in m.shifts and "R_val" not in m.shifts
+
+
+def test_build_measurements_with_an_unusable_reference_gives_inf():
+    runs = {
+        "R_s55": _rc("R_s55"),
+        "CUR_WALL_s55": _rc("CUR_WALL_s55", admissible=False),
+        "C3_s55": _rc("C3_s55"),
+        "R2_s55": _rc("R2_s55", admissible=False),
+        "R3_s55": _rc("R3_s55"),
+    }
+    m = bp.build_measurements(runs, {}, c1_passed=True, c4_passed=True)
+    assert set(m.distances["C3_s55"].values()) == {math.inf}
+    assert set(m.distances["R3_s55"].values()) == {math.inf}
+
+
+def test_shift_of_a_zero_or_non_finite_peak():
+    assert bp.shift(1.0, 0.0) == math.inf
+    assert bp.shift(math.nan, 1.0) == math.inf
+    assert bp.shift(1.0, 1.0, norm=math.inf) == math.inf
+
+
+def test_the_van_veen_shift_uses_beat_1_only(tmp_path, kinematics):
+    """Scenario: The van Veen shift uses beat 1 only."""
+    from mosquito_cfd.benchmarks.flapping_wing import (
+        body_frame_overall_match,
+        reconstruct_wing_body_forces,
+    )
+
+    def louder_beat_3(time, forces):
+        late = (time >= 2.0) & (time < 3.0)
+        for c in FORCES:
+            forces[c] = np.where(late, 5 * forces[c], forces[c])
+
+    csv = _run_csv(tmp_path / "v.csv", 1.0, init_rows=2, mutate=louder_beat_3)
+    peaks = bp.vv_peaks(csv, kinematics["val"])
+    full = body_frame_overall_match(
+        reconstruct_wing_body_forces(csv, f_star=1.0, phi_amp_deg=70, pitch_amp_deg=45)
+    )
+    assert full["peak_cf_chord"] > peaks["chord"]
+    cut = pd.read_csv(csv)
+    cut = cut[cut["time"] < 1.0]
+    cut.to_csv(tmp_path / "cut.csv", index=False)
+    one = body_frame_overall_match(
+        reconstruct_wing_body_forces(
+            tmp_path / "cut.csv", f_star=1.0, phi_amp_deg=70, pitch_amp_deg=45
+        )
+    )
+    assert peaks == {"normal": one["peak_cf_normal"], "chord": one["peak_cf_chord"]}
+
+
+# ------------------------------------------------------------------ Error of the reference
+
+
+def _per_beat(value, beat1=None):
+    out = {b: value for b in bp.BEATS}
+    if beat1 is not None:
+        out[1] = beat1
+    return out
+
+
+def _k(d1, d2, noise=0.0005, tau=0.02, **kw):
+    return bp.inflation_factor(
+        bp.pooled_value(_per_beat(d1) if not isinstance(d1, dict) else d1),
+        bp.pooled_value(_per_beat(d2) if not isinstance(d2, dict) else d2),
+        bp.pooled_value(_per_beat(noise)),
+        tau,
+        **kw,
+    )
+
+
+def test_measured_inflation_factor():
+    """Scenario: Measured inflation factor."""
+    assert _k(0.004, 0.002) == (2.0, "measured")
+    assert bp.error_budget(0.004, 0.002, 0.0005, 2.0, "measured") == pytest.approx(
+        0.0085, abs=1e-12
+    )
+    assert _k(0.004, 0.005) == (6.0, "not_monotone")
+    assert bp.error_budget(0.004, 0.005, 0.0005, 6.0, "not_monotone") == pytest.approx(
+        0.0245, abs=1e-12
+    )
+    assert _k(0.004, 0.004) == (6.0, "not_monotone")
+    assert _k(0.004, 0.004 / 1.1) == (6.0, "slow_decay")
+    assert _k(0.004, 0.001) == (1.42, "floored")
+    assert bp.error_budget(0.004, 0.001, 0.0005, 1.42, "floored") == pytest.approx(
+        0.00618, abs=1e-12
+    )
+    assert _k(0.004, 0.0009) == (3.0, "below_noise")
+    assert bp.error_budget(0.004, 0.0009, 0.0005, 3.0, "below_noise") == pytest.approx(
+        0.0125, abs=1e-12
+    )
+    assert _k(math.inf, 0.002) == (3.0, "non_finite")
+    assert _k(0.004, 0.0) == (3.0, "non_finite")
+    assert _k(0.004, 0.005, r3_admissible=False) == (3.0, "r3_inadmissible")
+    assert _k(0.004, 0.005, r3_admissible=False, c4_passed=False) == (3.0, "c4_failed")
+    assert _k(0.004, math.nan, r3_admissible=False) == (3.0, "r3_inadmissible")
+    assert _k(0.0008, 0.0009) == (3.0, "below_noise")
+    assert _k(0.004, 0.0009, noise=1e-7) == (3.0, "below_noise")  # absolute floor 0.001
+    assert _k(0.004, 0.0015, noise=0.001) == (3.0, "below_noise")  # noise arm 0.002
+    assert _k(0.004, 0.0021, noise=0.001)[1] == "measured"
+
+
+def test_pooling_over_beats_2_to_4():
+    d2 = {1: 1.0, 2: 0.001, 3: 0.002, 4: 0.003}
+    rho = 0.004 / math.sqrt(14e-6 / 3)
+    k, reason = _k(0.004, d2)
+    assert reason == "measured"
+    assert k == pytest.approx(rho / (rho - 1), abs=1e-4)
+    assert k == pytest.approx(2.1742, abs=1e-4)
+
+
+def test_a_trend_that_is_not_shrinking_takes_d1_plus_d2():
+    k, reason = _k(0.0002, 0.003)
+    assert (k, reason) == (6.0, "not_monotone")
+    assert bp.error_budget(0.0002, 0.003, 0.0005, k, reason) == pytest.approx(
+        0.0037, abs=1e-12
+    )
+
+
+def test_measured_k_for_the_van_veen_terms():
+    """Scenario: Measured K for the van Veen terms."""
+    k, reason = bp.inflation_factor(0.02, 0.01, 0.0005, 0.10)
+    assert (k, reason) == (2.0, "measured")
+    assert bp.error_budget(0.02, 0.01, 0.0005, k, reason) == pytest.approx(
+        0.0405, abs=1e-12
+    )
+    assert bp.inflation_factor(0.02, 0.004, 0.0005, 0.10) == (3.0, "below_noise")
+    k, reason = bp.inflation_factor(0.001, 0.006, 0.0005, 0.10)
+    assert (k, reason) == (6.0, "not_monotone")
+    assert bp.error_budget(0.001, 0.006, 0.0005, k, reason) == pytest.approx(
+        0.0075, abs=1e-12
+    )
+
+
+def test_error_budget():
+    """Scenario: Error budget (no usable trend: K = EPS_INFLATION)."""
+    assert bp.error_budget(0.001, 0.0, 0.0005, 3.0, "non_finite") == pytest.approx(
+        0.0035, abs=1e-12
+    )
+
+
+# ------------------------------------------------------------------ Verdicts
+
+
+def _zero(value=0.0):
+    return {(b, c): value for b in bp.BEATS for c in bp.COEFFICIENTS}
+
+
+def _one(b, c, value, base=0.0):
+    out = _zero(base)
+    out[(b, c)] = value
+    return out
+
+
+def test_exact_boundaries():
+    """Scenario: Exact boundaries (dyadic values)."""
+    t = bp.Thresholds(force=0.5, moment=0.5, vv_normal=0.5, vv_chord=0.5)
+    eps = _one(2, "CF_z", 0.25)
+    got = [bp.verdict(_one(2, "CF_z", d), eps, thresholds=t) for d in (0.25, 0.5, 0.75)]
+    assert got == ["doesnt_matter", "inconclusive", "inconclusive"]
+    assert bp.verdict(_one(2, "CF_z", 0.875), eps, thresholds=t) == "matters"
+
+
+def test_verdict_boundaries_at_the_real_threshold():
+    """Scenario: Verdict boundaries at the real threshold."""
+    eps = _one(3, "CF_x", 0.004)
+    got = [
+        bp.verdict(_one(3, "CF_x", d), eps) for d in (0.0159, 0.0161, 0.0239, 0.0241)
+    ]
+    assert got == ["doesnt_matter", "inconclusive", "inconclusive", "matters"]
+
+
+def test_thresholds_map_to_coefficients():
+    """Scenario: Thresholds map to coefficients."""
+    t = bp.Thresholds(force=0.02, moment=0.05, vv_normal=0.05, vv_chord=0.10)
+    assert bp.verdict(_one(2, "CF_my", 0.03), _zero(), thresholds=t) == "doesnt_matter"
+    assert bp.verdict(_one(2, "CF_y", 0.03), _zero(), thresholds=t) == "matters"
+    assert bp.verdict(_one(2, "CF_my", 0.03), _zero()) == "matters"
+    assert bp.verdict(_one(2, "CF_y", 0.03), _zero()) == "matters"
+    for c in bp.COEFFICIENTS:
+        expected = 0.05 if c in bp.MOMENT_COEFFICIENTS else 0.02
+        assert t.tau(c) == expected
+
+
+def test_van_veen_shift_alone_decides():
+    """Scenario: van Veen shift alone decides."""
+    zero_vv = {"normal": 0.0, "chord": 0.0}
+    assert (
+        bp.verdict(
+            _zero(), _zero(), shifts={"normal": 0, "chord": 0.12}, eps_vv=zero_vv
+        )
+        == "matters"
+    )
+    assert (
+        bp.verdict(
+            _zero(), _zero(), shifts={"normal": 0, "chord": 0.07}, eps_vv=zero_vv
+        )
+        == "doesnt_matter"
+    )
+    assert (
+        bp.verdict(
+            _zero(), _zero(), shifts={"normal": 0.07, "chord": 0}, eps_vv=zero_vv
+        )
+        == "matters"
+    )
+
+
+def test_non_finite_values_never_pass():
+    """Scenario: Non-finite values and reported adequacy (verdict part)."""
+    assert bp.verdict(_one(2, "CF_z", math.nan), _zero()) == "inconclusive"
+    assert (
+        bp.verdict(_one(2, "CF_z", 0.001), _one(2, "CF_z", math.nan)) == "inconclusive"
+    )
+    nan_vv = {"normal": math.nan, "chord": 0.0}
+    assert (
+        bp.verdict(_zero(), _zero(), shifts={"normal": 0, "chord": 0}, eps_vv=nan_vv)
+        == "inconclusive"
+    )
+
+
+def test_pooled_verdicts():
+    pooled = bp.pooled_verdict
+    assert pooled(["matters", "doesnt_matter"]) == "matters"
+    assert pooled(["doesnt_matter", "doesnt_matter"]) == "doesnt_matter"
+    assert pooled(["inconclusive", "doesnt_matter"]) == "inconclusive"
+    assert pooled(["inconclusive", "matters"]) == "matters"
+
+
+def test_adequacy_is_reported_naming_each_failure():
+    """Scenario: Non-finite values and reported adequacy (adequacy part)."""
+    eps = {"s55": _one(2, "CF_z", 0.011), "val": _one(3, "CF_mx", math.nan)}
+    eps_vv = {"normal": 0.0, "chord": 0.06}
+    failures = bp.adequacy_failures(eps, eps_vv)
+    assert ("s55", 2, "CF_z") in failures
+    assert ("val", 3, "CF_mx") in failures
+    assert ("val", "chord") in failures
+    assert len(failures) == 3
+    assert bp.adequacy_failures({"s55": _one(2, "CF_z", 0.01)}, {}) == []
+
+
+def test_noise_flags():
+    """Scenario: Flags (the D_noise part; dt_min is flagged by the report)."""
+    flags = bp.noise_flags({"s55": _one(2, "CF_z", 0.003)})
+    assert flags == [("s55", 2, "CF_z")]
+    assert bp.noise_flags({"s55": _one(2, "CF_z", 0.001)}) == []
+    t = bp.Thresholds(force=0.02, moment=0.05, vv_normal=0.05, vv_chord=0.10)
+    assert bp.noise_flags({"s55": _one(2, "CF_mz", 0.004)}, thresholds=t) == []
+    assert bp.noise_flags({"s55": _one(2, "CF_z", 0.004)}, thresholds=t) == [
+        ("s55", 2, "CF_z")
+    ]
+
+
+# ------------------------------------------------------------------ Decision
+
+
+def _measurements(**fields) -> bp.Measurements:
+    """Every run admissible and every distance and shift zero."""
+    runs = [f"{b}_{k}" for b in bp.BOXES for k in bp.KINEMATICS] + ["C3_s55", "C3_val"]
+    m = bp.Measurements(
+        c1_passed=True,
+        c4_passed=True,
+        admissible={run: True for run in runs},
+        distances={run: _zero() for run in runs if not run.startswith("R_")},
+        shifts={
+            run: {"normal": 0.0, "chord": 0.0}
+            for run in runs
+            if run.endswith("_val") and not run.startswith("R_")
+        },
+    )
+    for key, value in fields.items():
+        setattr(m, key, value)
+    return m
+
+
+def _set(m, run, values):
+    m.distances[run] = values
+    return m
+
+
+CHEAPEST = {"y": "periodic", "z": "outflow_current", "x": "current"}
+
+
+def test_the_baseline_decides_the_cheapest_box():
+    d = bp.decide(_measurements())
+    assert d.outcome == "DECIDED"
+    assert d.choices == CHEAPEST
+    assert (d.box_name, d.tag) == ("CUR_OUT", "matched")
+
+
+def _matters(m, *runs):
+    for run in runs:
+        _set(m, run, _one(2, "CF_z", 1.0))
+    return m
+
+
+def _inconclusive(m, *runs):
+    for run in runs:
+        _set(m, run, _one(2, "CF_z", math.nan))
+    return m
+
+
+def _row_c1_failed(m):
+    m.c1_passed = False
+
+
+def _row_both_stops(m):
+    m.c1_passed = False
+    m.admissible["R_s55"] = False
+
+
+def _row(admissible=None, matters=(), inconclusive=()):
+    def apply(m):
+        for run in admissible or ():
+            m.admissible[run] = False
+        _matters(m, *matters)
+        _inconclusive(m, *inconclusive)
+
+    return apply
+
+
+STOPS_AND_BRANCHES = [
+    ("C1 failed", _row_c1_failed, "CONTROL_FAILED", None),
+    ("R inadmissible", _row(admissible=["R_s55"]), "REFERENCE_INADMISSIBLE", None),
+    ("R2 inadmissible", _row(admissible=["R2_val"]), "REFERENCE_INADMISSIBLE", None),
+    ("both stops, C1 first", _row_both_stops, "CONTROL_FAILED", None),
+    ("y half", _row(matters=["Y_PER_s55"]), "DECIDED", ("half_model", None, None)),
+    (
+        "y isolated",
+        _row(matters=["Y_PER_val", "Y_HALF_s55"]),
+        "DECIDED",
+        ("isolated", None, None),
+    ),
+    ("z wall", _row(matters=["Z_OUT_s55"]), "DECIDED", (None, "wall_current", None)),
+    (
+        "z far",
+        _row(matters=["Z_OUT_s55", "Z_WALL_val"]),
+        "DECIDED",
+        (None, "outflow_far", None),
+    ),
+    ("x far", _row(matters=["X_TIGHT_val"]), "DECIDED", (None, None, "far")),
+    ("both z pass", _row(), "DECIDED", (None, "outflow_current", None)),
+    (
+        "inconclusive is matters",
+        _row(inconclusive=["Y_PER_s55"]),
+        "DECIDED",
+        ("half_model", None, None),
+    ),
+    (
+        "inadmissible factor box",
+        _row(admissible=["Z_OUT_val"]),
+        "DECIDED",
+        (None, "wall_current", None),
+    ),
+    (
+        "matters for s55 only is pooled as matters",
+        _row(matters=["X_TIGHT_s55"]),
+        "DECIDED",
+        (None, None, "far"),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "label, apply, outcome, choices",
+    STOPS_AND_BRANCHES,
+    ids=[r[0] for r in STOPS_AND_BRANCHES],
+)
+def test_every_stop_and_branch(label, apply, outcome, choices):
+    """Scenario: Every stop and branch."""
+    m = _measurements()
+    apply(m)
+    d = bp.decide(m)
+    assert d.outcome == outcome
+    if choices is None:
+        assert d.choices is None
+        return
+    for axis, choice in zip(("y", "z", "x"), choices):
+        assert d.choices[axis] == (choice or CHEAPEST[axis]), axis
+
+
+def test_an_inadmissible_box_counts_as_matters():
+    m = _measurements()
+    m.admissible["Z_OUT_val"] = False
+    del m.distances["Z_OUT_val"], m.shifts["Z_OUT_val"]
+    d = bp.decide(m)
+    assert d.assessment.verdicts["Z_OUT"] == {"s55": "doesnt_matter", "val": "matters"}
+    assert d.assessment.pooled["Z_OUT"] == "matters"
+
+
+def test_s55_matters_val_doesnt_is_pooled_as_matters():
+    m = _matters(_measurements(), "Y_PER_s55")
+    d = bp.decide(m)
+    assert d.assessment.verdicts["Y_PER"] == {
+        "s55": "matters",
+        "val": "doesnt_matter",
+    }
+    assert d.assessment.pooled["Y_PER"] == "matters"
+
+
+def test_a_failed_adequacy_still_decides():
+    m = _measurements()
+    for k in bp.KINEMATICS:
+        _set(m, f"R2_{k}", _zero(0.01))  # eps* = 3 * 0.01 everywhere
+    d = bp.decide(m)
+    assert d.outcome == "DECIDED"
+    assert d.assessment.adequacy_failures
+    assert d.choices == {"y": "isolated", "z": "outflow_far", "x": "far"}
+    assert (d.box_name, d.tag) == ("R", "matched")
+    assert all(v == "inconclusive" for v in d.assessment.pooled.values())
+
+
+def _defaulted(box, d_value):
+    m = _measurements()
+    for k in bp.KINEMATICS:
+        _set(m, f"R2_{k}", _zero(0.002))  # eps* = 0.006 (K = 3, d2 = 0)
+    _set(m, f"{box}_s55", _one(2, "CF_z", d_value))
+    return bp.decide(m)
+
+
+@pytest.mark.parametrize(
+    "box, axis", [("Y_PER", "y"), ("Z_OUT", "z"), ("X_TIGHT", "x")]
+)
+def test_each_axis_defaulted_and_its_negative(box, axis):
+    """Scenario: Every stop and branch -- defaulted toward a later option, and the negative."""
+    d = _defaulted(box, 0.02)  # D + eps* > tau, D + D_noise = tau
+    assert d.choices[axis] != CHEAPEST[axis]
+    assert d.defaulted[axis] == {"defaulted": True, "by": ["force"]}
+    d = _defaulted(box, 0.021)  # inconclusive, but D + D_noise > tau as well
+    assert d.choices[axis] != CHEAPEST[axis]
+    assert d.defaulted[axis] == {"defaulted": False, "by": []}
+    other = next(a for a in ("y", "z", "x") if a != axis)
+    assert d.defaulted[other] == {"defaulted": False, "by": []}
+
+
+def test_defaults_by_moment_are_reported_apart_from_force():
+    m = _measurements()
+    for k in bp.KINEMATICS:
+        _set(m, f"R2_{k}", _zero(0.002))
+    _set(m, "Y_PER_s55", _one(2, "CF_my", 0.02))
+    assert bp.decide(m).defaulted["y"] == {"defaulted": True, "by": ["moment"]}
+
+
+def test_an_inadmissible_r3_decides_with_r3_inadmissible_everywhere():
+    m = _measurements()
+    m.admissible["R3_s55"] = False
+    m.admissible["R3_val"] = False
+    d = bp.decide(m)
+    assert d.outcome == "DECIDED" and d.tag == "matched"
+    reasons = {reason for k in d.assessment.K.values() for (_, reason) in k.values()}
+    assert reasons == {"r3_inadmissible"}
+    assert {reason for (_, reason) in d.assessment.K_vv.values()} == {"r3_inadmissible"}
+
+
+def test_an_inadmissible_c3_makes_every_cheaper_option_inconclusive():
+    m = _measurements()
+    m.admissible["C3_s55"] = False
+    m.admissible["C3_val"] = False
+    del m.distances["C3_s55"], m.distances["C3_val"], m.shifts["C3_val"]
+    d = bp.decide(m)
+    assert d.outcome == "DECIDED"
+    for box in ("Y_PER", "Y_HALF", "Z_WALL", "Z_OUT", "X_TIGHT", "CUR_WALL", "CUR_OUT"):
+        assert d.assessment.pooled[box] == "inconclusive", box
+    assert all(v == math.inf for k in d.assessment.noise.values() for v in k.values())
+    assert d.assessment.noise_vv == {"normal": math.inf, "chord": math.inf}
+    assert d.choices == {"y": "isolated", "z": "outflow_far", "x": "far"}
+
+
+def test_c4_failure_sets_every_k_and_still_decides():
+    """Scenario: C4 gates the use of R3 (decision part)."""
+    m = _measurements(c4_passed=False)
+    d = bp.decide(m)
+    assert d.outcome == "DECIDED"
+    pairs = [kr for k in d.assessment.K.values() for kr in k.values()]
+    pairs += list(d.assessment.K_vv.values())
+    assert set(pairs) == {(bp.EPS_INFLATION, "c4_failed")}
+
+
+def test_a_measured_k_reaches_the_budget():
+    m = _measurements()
+    for k in bp.KINEMATICS:
+        _set(m, f"R2_{k}", _zero(0.004))
+        _set(m, f"R3_{k}", _zero(0.002))
+        _set(m, f"C3_{k}", _zero(0.0005))
+    d = bp.decide(m)
+    assert d.assessment.K["s55"]["CF_z"] == (2.0, "measured")
+    assert d.assessment.eps["s55"][(2, "CF_z")] == pytest.approx(0.0085, abs=1e-12)
+
+
+def test_a_measured_k_reaches_the_van_veen_budget():
+    """Scenario: Measured K for the van Veen terms, through the assessment."""
+    m = _measurements()
+    m.shifts["R2_val"] = {"normal": 0.0, "chord": 0.02}
+    m.shifts["R3_val"] = {"normal": 0.0, "chord": 0.01}
+    m.shifts["C3_val"] = {"normal": 0.0, "chord": 0.0005}
+    a = bp.decide(m).assessment
+    assert a.K_vv["chord"] == (2.0, "measured")
+    assert a.eps_vv["chord"] == pytest.approx(0.0405, abs=1e-12)
+    assert a.noise_vv["chord"] == 0.0005
+
+
+Y_ROWS = {
+    "periodic": ((0, 4), 1, (0, 0)),
+    "half_model": ((0, 8), 0, (3, 2)),
+    "isolated": ((-4, 8), 0, (2, 2)),
+}
+Z_ROWS = {
+    "outflow_current": ((0, 8), (2, 2)),
+    "wall_current": ((0, 8), (4, 4)),
+    "outflow_far": ((-6, 10), (2, 2)),
+}
+X_ROWS = {"current": ((0, 8), (2, 2)), "far": ((-4, 12), (2, 2))}
+MATCHED = {
+    ("periodic", "wall_current", "current"): "CUR_WALL",
+    ("periodic", "outflow_current", "current"): "CUR_OUT",
+    ("isolated", "outflow_far", "far"): "R",
+    ("periodic", "outflow_far", "far"): "Y_PER",
+    ("half_model", "outflow_far", "far"): "Y_HALF",
+    ("isolated", "wall_current", "far"): "Z_WALL",
+    ("isolated", "outflow_current", "far"): "Z_OUT",
+    ("isolated", "outflow_far", "current"): "X_TIGHT",
+}
+
+
+def test_all_18_production_boxes():
+    """Scenario: All 18 production boxes."""
+    matched = {}
+    for y, (y_ext, y_per, y_bc) in Y_ROWS.items():
+        for z, (z_ext, z_bc) in Z_ROWS.items():
+            for x, (x_ext, x_bc) in X_ROWS.items():
+                choices = {"y": y, "z": z, "x": x}
+                box = bp.production_box(choices)
+                assert (box.prob_lo, box.prob_hi) == (
+                    (x_ext[0], y_ext[0], z_ext[0]),
+                    (x_ext[1], y_ext[1], z_ext[1]),
+                )
+                assert box.is_periodic == (0, y_per, 0)
+                assert box.lo_bc == (x_bc[0], y_bc[0], z_bc[0])
+                assert box.hi_bc == (x_bc[1], y_bc[1], z_bc[1])
+                assert bp.box_problems(box) == []
+                name = bp.match_box(box)
+                if name is not None:
+                    matched[(y, z, x)] = name
+    assert matched == MATCHED
+
+
+def _confirmable():
+    """Decided (periodic, wall_current, far): Y_PER and Z_WALL pass, Z_OUT and X_TIGHT matter."""
+    return _matters(_measurements(), "Z_OUT_s55", "X_TIGHT_s55")
+
+
+def test_confirmation_fails_or_is_declined():
+    """Scenario: Confirmation fails or is declined."""
+    decided = {"y": "periodic", "z": "wall_current", "x": "far"}
+    declined = bp.decide(_confirmable())
+    assert declined.choices == decided
+    assert declined.confirmation_needed
+    assert (declined.outcome, declined.tag, declined.box_name) == (
+        "DECIDED",
+        "fallback_to_confirmed",
+        "Y_PER",
+    )
+    for value in (1.0, math.nan):
+        m = _confirmable()
+        m.confirmation = ("periodic", "wall_current", "far")
+        for k in bp.KINEMATICS:
+            m.admissible[f"CONFIRM_{k}"] = True
+            m.distances[f"CONFIRM_{k}"] = _one(2, "CF_z", value)
+        m.shifts["CONFIRM_val"] = {"normal": 0.0, "chord": 0.0}
+        d = bp.decide(m)
+        assert (d.outcome, d.tag, d.box_name) == (
+            "DECIDED",
+            "fallback_to_confirmed",
+            "Y_PER",
+        )
+    m = _confirmable()
+    m.confirmation = ("periodic", "wall_current", "far")
+    for k in bp.KINEMATICS:
+        m.admissible[f"CONFIRM_{k}"] = True
+        m.distances[f"CONFIRM_{k}"] = _zero()
+    m.shifts["CONFIRM_val"] = {"normal": 0.0, "chord": 0.0}
+    d = bp.decide(m)
+    assert (d.tag, d.box_name) == ("confirmed", None)
+    assert d.box.geometry() == bp.production_box(decided).geometry()
+
+
+def test_a_confirmation_of_other_choices_is_refused():
+    m = _confirmable()
+    m.confirmation = ("isolated", "wall_current", "current")
+    with pytest.raises(ValueError, match="confirmation"):
+        bp.decide(m)
+
+
+def test_with_no_other_qualifying_box_the_fallback_is_r():
+    pooled = {name: "matters" for name in bp.MATCHABLE}
+    choices = {"y": "periodic", "z": "wall_current", "x": "far"}
+    assert bp.confirmed_fallback(choices, pooled) == "R"
+
+
+def test_the_fallback_tie_goes_to_the_box_table_order():
+    m = _matters(
+        _measurements(), "Y_PER_s55"
+    )  # half_model; Z_OUT, Z_WALL, X_TIGHT pass
+    d = bp.decide(m)
+    assert d.choices == {"y": "half_model", "z": "outflow_current", "x": "current"}
+    assert (d.tag, d.box_name) == ("fallback_to_confirmed", "Z_WALL")
+    assert bp.BOXES["Z_WALL"].cells == bp.BOXES["X_TIGHT"].cells == 786432
+
+
+def test_a_matched_box_that_does_not_pass_falls_back():
+    m = _inconclusive(_matters(_measurements(), "Z_OUT_val"), "CUR_WALL_s55")
+    d = bp.decide(m)
+    assert d.choices == {"y": "periodic", "z": "wall_current", "x": "current"}
+    assert (d.tag, d.box_name) == ("fallback_to_confirmed", "Y_PER")
+
+
+def test_matching_under_the_fallback():
+    """Scenario: Matching under the fallback."""
+    choices = {"y": "isolated", "z": "outflow_far", "x": "far"}
+    fb = bp.production_box(choices, fallback_mode=True)
+    assert fb.geometry() == bp.fallback_box(bp.BOXES["R"]).geometry()
+    assert bp.match_box(fb, fallback_mode=True) == "R"
+    plain = bp.production_box(choices)
+    assert bp.match_box(plain) == "R"
+    assert plain.geometry() != bp.fallback_box(bp.BOXES["R"]).geometry()
+    assert bp.match_box(plain, fallback_mode=True) is None
+    m = _measurements()
+    for name in ("Y_PER", "Y_HALF", "Z_WALL", "Z_OUT", "X_TIGHT"):
+        _matters(m, f"{name}_s55")
+    d = bp.decide(m, fallback_mode=True)
+    assert (d.box_name, d.tag) == ("R", "matched")
+    assert d.box.geometry() == bp.fallback_box(bp.BOXES["R"]).geometry()
+
+
+# ------------------------------------------------------------------ Controls
+
+
+def _c1_rows():
+    return bp.c1_reference(REPO)
+
+
+def _c1_csv(tmp_path, reference, *, n=None, mutate=None):
+    n = _n_steps(4 / 1.15) if n is None else n
+    time = np.arange(n) * bp.DT
+    forces = {c: np.resize(reference[c].to_numpy(), n) for c in FORCES}
+    if mutate is not None:
+        mutate(forces)
+    return _write_csv(tmp_path / "c1.csv", time, forces)
+
+
+def test_c1_reference_is_the_corpus_prefix():
+    ref = _c1_rows()
+    assert len(ref) == 3478
+    assert {"time", *FORCES} <= set(ref.columns)
+
+
+def test_c1_over_the_corpus_prefix(tmp_path):
+    """Scenario: C1 over the corpus prefix."""
+    ref = _c1_rows()
+    assert bp.c1(_c1_csv(tmp_path, ref), ref).passed
+    i = int(np.argmax(np.abs(ref["Fz"].to_numpy())))
+    unit = float(bp.print_unit(ref["Fz"].iloc[i]))
+
+    def nudge(units):
+        def apply(forces):
+            forces["Fz"][i] += units * unit
+
+        return apply
+
+    assert not bp.c1(_c1_csv(tmp_path, ref, mutate=nudge(3)), ref).passed
+    assert bp.c1(_c1_csv(tmp_path, ref, mutate=nudge(1.4)), ref).passed
+    probe = _c1_csv(tmp_path, ref, n=400)
+    result = bp.c1(probe, ref, probe=True)
+    assert result.passed and result.n_compared == 400
+    assert not bp.c1(probe, ref).passed
+
+
+def test_c4_gates_the_use_of_r3():
+    """Scenario: C4 gates the use of R3 (the control)."""
+    phase = np.arange(400) * bp.DT * 1.15
+    gh04 = pd.DataFrame({"time": phase / 1.15, "phase": phase})
+    for c in bp.COEFFICIENTS:
+        gh04[c] = np.sin(2 * np.pi * phase) + 0.2
+    peak = float(np.max(np.abs(gh04.loc[gh04["phase"] >= bp.PHASE_START, "CF_z"])))
+    a40 = gh04.copy()
+    a40["CF_z"] = gh04["CF_z"] + 0.0003 * peak
+    result = bp.c4(a40, gh04)
+    assert not result.passed
+    assert result.distances["CF_z"] == pytest.approx(0.0003, abs=1e-12)
+    assert result.limits["CF_z"] == pytest.approx(0.0002, abs=1e-15)
+    a40["CF_z"] = gh04["CF_z"] + 0.00019 * peak
+    assert bp.c4(a40, gh04).passed
+    # Start-up rows (phase < PHASE_START) are outside C4.
+    a40 = gh04.copy()
+    a40.loc[a40["phase"] < bp.PHASE_START, "CF_z"] += 5.0
+    assert bp.c4(a40, gh04).passed
+
+
+def test_c4_passes_at_exactly_its_limit():
+    """D equal to 0.01 tau passes: 2**-10 exactly, with tau chosen so 0.01 tau is too."""
+    tau = 0.09765625
+    assert bp.C4_TAU_FRACTION * tau == 2**-10
+    t = bp.Thresholds(force=tau, moment=tau)
+    phase = np.array([0.1, 0.2, 0.3, 0.4])
+    gh04 = pd.DataFrame({"phase": phase})
+    for c in bp.COEFFICIENTS:
+        gh04[c] = np.array([1.0, 0.0, 0.0, 0.0])
+    a40 = gh04.copy()
+    a40["CF_z"] = np.array([1.0, 2**-9, 0.0, 0.0])  # RMS 2**-10 over peak 1
+    result = bp.c4(a40, gh04, thresholds=t)
+    assert result.distances["CF_z"] == 2**-10 == result.limits["CF_z"]
+    assert result.passed
+
+
+def test_c4_passes_a_pair_the_bit_level_check_fails(tmp_path):
+    """Scenario: C4 gates the use of R3 -- 3 units in the 6th figure."""
+    t = np.arange(400) * bp.DT
+    base = _forces(t, 1.15)
+    shifted = {c: v + 3 * bp.print_unit(v) for c, v in base.items()}
+    gh04_csv = _write_csv(tmp_path / "gh04.csv", t, base)
+    a40_csv = _write_csv(tmp_path / "a40.csv", t, shifted)
+    assert not bp.c4_bit_level(a40_csv, gh04_csv).passed
+    gh04 = bp.coefficient_frame(gh04_csv, PILOT_S55, name="gh04")
+    a40 = bp.coefficient_frame(a40_csv, PILOT_S55, name="a40")
+    result = bp.c4(a40, gh04)
+    assert result.passed
+    assert max(result.distances.values()) < 0.0002 / 4  # well under the limit
