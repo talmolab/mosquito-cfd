@@ -297,14 +297,37 @@ commit:
 
 The approved patterns missed text a person would plausibly write (G4, G5) and fired on data the
 repository will hold (G7). None of the three changes fires on a tracked file. G6 replaces the
-half-amplitude pattern with an equivalent one; the block above shows it.
+half-amplitude pattern with an equivalent one; design D4's pattern block shows it.
 
 ### Mutation testing of the fixes
 
 Twenty-seven new mutants (rule alternatives, the amended patterns, the scan path, the
-exclusions, the two robustness fixes) and eight document deletions. All are killed except
+exclusions, the two robustness fixes) and eight document deletions. All were killed except
 "the optional plus-minus after a half-amplitude name dropped", which is equivalent: the rule's
-first branch already catches a plus-minus before 39.
+first branch already catches a plus-minus before 39. The re-review below found further
+survivors this set did not include.
+
+### Re-review of the fix commits
+
+Three reviewers re-reviewed the fix commits one by one, by reproduction. The document fixes,
+G1, G6, G9, the robustness fixes and the record were found correct. Their findings, each fixed
+in its own commit:
+
+| Finding | Commit | Change |
+|---|---|---|
+| G4: "re-" wrapped at a line end still slipped through; "re-?" fired inside words | `bd71c8f` | the verb needs a word start; a line break may follow its hyphen |
+| G5: `t_f_start` and similar names near a value in hertz fired | `fbe57cf` | the f\* names may not be followed by a letter |
+| G7: `FREQ_825_HZ` stopped firing | `45dc092` | the number's lookbehind excludes letters, digits and the dot, not the underscore |
+| design.md's 43° reading; METHODS link text; `scan()` docstring | `d895fd8` | wording |
+| G3: windows pinned only to ranges; "was"; the dot after the number | `fe5281c` | strings at each window's limit and one beyond |
+| G2: six required statements still deletable; the constants check read the whole file | `541fe97` | an anchor each; the comment block directly above the constants |
+| G8: a skip inside `scan()` or `scan_specs()` passed | `27f5b3e` | both record what they scanned; the tree tests compare it |
+
+Every survivor the re-review listed is now killed, with the equivalent plus-minus mutant still
+the one exception. Accepted, and stated in D4: a constant name such as `FREQUENCY_FSTAR` within
+60 characters of an unrelated value in hertz fires; the anchor phrases fire on "not
+biologically anchored"; a phrase wrapped inside a comment block (`# ` on the next line) is not
+caught.
 
 ### Suggestions not taken in this PR
 

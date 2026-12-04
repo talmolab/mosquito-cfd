@@ -332,7 +332,10 @@ cannot tell which grid a sentence describes. Three consequences, each accepted:
   in its own proposal.
 - Correct text can fire: the enclosure verb negated ("do not bracket Bomphrey's stroke"), and a
   derivation written "φ₀ = 39°/2". D3 therefore fixes the wording: the enclosure verb is not
-  used, and the half-amplitude is written only as "φ₀ ≈ 19.5°".
+  used, and the half-amplitude is written only as "φ₀ ≈ 19.5°". Likewise "not biologically
+  anchored" fires, and so does a constant named after f\* (such as `FREQUENCY_FSTAR`) within 60
+  characters of an unrelated value in hertz.
+- A phrase wrapped inside a comment block, with `# ` starting the next line, is not caught.
 - The list-item pattern also splits wrapped prose whose line starts with a number and `)` or
   `.`, such as a year closing a citation. A label earlier in that sentence then no longer
   covers a value after the break, and the fix is to rewrap. Today's tree has two such splits
