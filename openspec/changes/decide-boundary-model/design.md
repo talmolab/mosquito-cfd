@@ -160,7 +160,10 @@ temporary file, using the unchanged T2a functions.
 - R3 measures ρ = `d1/d2`, pooled per (kinematics, coefficient) over beats 2–4 to reduce noise,
   with `d2` = R3 against R2.
 - K = ρ/(ρ − 1), clamped to [`K_MIN` 1.42, `K_MAX` 6]. A trend that is not shrinking, or
-  decays very slowly, takes `K_MAX` (the user's choice), so K has no jump at ρ = 1.
+  decays very slowly, takes `K_MAX` (the user's choice), so K has no jump at ρ = 1. When the
+  trend is not shrinking, ε\* also takes at least `d1 + d2`, because R's error is then at least
+  about the change from R2 to R3.
+- The pooled value is the RMS of the three per-beat values (beats 2–4).
 - K falls back to 3 when R3 cannot be used: C4 failed, R3 inadmissible, a non-finite value,
   or `d2` below `max(2·D_noise, 0.05·τ)`. C3's noise is expected around 1e-9 to 1e-6, so the
   absolute floor is what makes this gate bite.
@@ -230,7 +233,7 @@ from the root.
 | C1 | CUR_WALL × s55 against the corpus, first 3,478 steps | gating |
 | C2 | CUR_OUT × val against `forces_t2a_newconv.csv`, first 2,000 steps (reference de-duplicated) | withholds the T2a/T4/T3c statement on failure |
 | C3 | CUR_WALL with `max_grid_size` 16 vs 32, per kinematics | gives D_noise |
-| C4 | CUR_WALL × s55, 400-step probe on an A40 against the gh-04 probe | gates the use of R3; on failure K falls back to 3 |
+| C4 | CUR_WALL × s55, 400-step probe on an A40 against the gh-04 probe, judged against 0.01·τ before R3 launches | gates the use of R3; on failure K falls back to 3 |
 
 **C3's expected size.** The IB spreading uses atomics and reductions whose order depends on the
 decomposition. So C3 is expected to be around 1e-9–1e-6, far below τ. Repeats of the same deck need
@@ -247,7 +250,8 @@ probe, and 0 or 2 confirmation runs (at most one confirmation box, run with both
 - R3 runs through the existing single-config Argo runner, which gains an optional
   `--solver-args` (user decision, 2026-12-04) for the probe override and the arena.
 - On the preemptible class, a run that is evicted restarts from step 0, because there is no
-  checkpoint. One restart fits the 20 h limit and two do not. Before launch, the user sees the
+  checkpoint. A restart fits the 20 h limit only if the eviction comes before about 8 h (s55)
+  or 6.5 h (val). A later eviction, or two evictions, do not fit. Before launch, the user sees the
   quota and decides between preemptible and non-preemptible. Restarts and retry counts are
   recorded.
 - Cell-steps: 8.63e10 (8 boxes) + 8.82e10 (R2) + 0.20e10 (C3) = 1.76e11.

@@ -671,3 +671,66 @@ scenarios, in task 4.2a.
 - `record` from the copied files.
 
 **Preemption** restarts and retry counts are recorded.
+
+## PR #251 verification (2026-12-04): the fixes after round 5
+
+**Verdict: NEEDS REVISION** from both reviewers (math, TDD). The neutrality check is clean. Fixes:
+
+**The van Veen measured-K scenario.**
+> "the gate is max(2·0.0005, 0.05·0.10) = 0.005. d2 = 0.002 is below it"
+
+Fix: new values. S_R2 = 0.02 and a shift of 0.01 give K = 2 and ε\*_vv = 0.0405. A shift of 0.004
+gives `below_noise`.
+
+**C4's bit-level example.**
+> "a 7th-figure difference passes the bit-level check"
+
+Fix: the example now uses 3 units in the 6th significant figure.
+
+**C4's timing.**
+> "C4 cannot be judged before the about 25 A40-h are spent"
+
+Fix: C4 is judged against 0.01·τ alone, right after the probes. D_noise is reported afterwards.
+
+**The restart claim in D7.**
+> "'One restart fits the 20 h limit' … an eviction after about 8.3 h (s55) or 6.6 h (val) breaks
+> the 20 h limit"
+
+Fix: the sentence is corrected.
+
+**Gap A.**
+> "d1 → 0 with d2 > 0 … the rule understates ε"
+
+Fix: when the trend is not shrinking, ε\* = max(K_MAX·d1, d1 + d2) + D_noise, with a scenario.
+
+**Gap B.** The pooled-RMS definition was ambiguous.
+
+Fix: the pooled value is sqrt(mean over b ∈ {2, 3, 4} of d²), and D_noise in the gate is pooled
+the same way.
+
+**The cluster completion check.**
+> "`check_completion` requires rows ≥ ceil(0.99·`max-step`) … would mark it failed … and Argo
+> would retry it"
+
+Fix: task 7.1a passes `max-step` = the expected row count. The R3 arena is no longer passed again
+in `solver-args`.
+
+**The C4-probe hardware exception.** Hardware is now checked by kind (A40 for R3 and for
+`c4_probe`), with an accept/refuse scenario.
+
+**Surviving mutations.** Added rows for:
+- each arm of the gate;
+- pooling (unequal beats, plus a beat-1 outlier);
+- the reason order 4 vs 5 and 2 vs 3;
+- the van Veen R3 peak normalisation.
+
+**Small items:**
+- Task 1.1 now says 14 names.
+- The template parameter's default is on the `run-config` inputs.
+- `command` gets the split tokens.
+
+**Requirement text without a scenario:**
+- pooled verdicts across the two kinematics;
+- an inadmissible R3 does not enter fallback mode;
+- an inadmissible C3 gives +inf;
+- DECISION.md reports defaults by force and moment.

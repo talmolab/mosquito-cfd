@@ -3,10 +3,10 @@
 ### Requirement: Single-configuration pod run accepts optional solver arguments
 
 `force_surrogate/run_one_config.py` SHALL accept an optional `--solver-args` string, empty by
-default. It SHALL be split with `shlex.split` and appended to the `mpirun` argv after the deck
-path, and recorded unchanged in `run_metadata.json` `command`. The Argo template
-`force-surrogate-single-config` SHALL expose it as a `solver-args` parameter with an empty
-default.
+default. It SHALL be split with `shlex.split`, and the tokens SHALL be appended to the `mpirun`
+argv after the deck path and to the `run_metadata.json` `command` list. The Argo template
+`force-surrogate-single-config` SHALL expose it as a `solver-args` input parameter of its
+`run-config` template, with an empty default, so that workflows that omit it are unaffected.
 
 With the default, the argv and the recorded metadata SHALL be identical to the runner's behaviour
 before this change, so every existing corpus workflow behaves exactly as before.
@@ -28,4 +28,5 @@ before this change, so every existing corpus workflow behaves exactly as before.
 
 - **Given** the committed `force-surrogate-single-config` WorkflowTemplate
 - **When** it is parsed
-- **Then** it declares `solver-args` with an empty default and passes it to `run_one_config`
+- **Then** the `run-config` template's `inputs.parameters` declare `solver-args` with an empty
+  default, and pass it to `run_one_config`

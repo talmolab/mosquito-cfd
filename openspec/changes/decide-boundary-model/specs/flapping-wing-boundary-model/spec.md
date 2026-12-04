@@ -317,8 +317,9 @@ The error terms SHALL be:
 - `d1(k, b, c) = D_R2(k, b, c)`, which is R2 against R;
 - `d2(k, b, c)`, which is R3 against R2, computed with the D formula but normalised by **R's**
   peak;
-- `ρ(k, c)`, the ratio of the pooled RMS of `d1` over beats 2–4 to the pooled RMS of `d2` over
-  beats 2–4. It is pooled to reduce noise, and beat 1 is excluded because of start-up.
+- `ρ(k, c)` = pooled `d1` / pooled `d2`, where the pooled value of a per-beat quantity `d` is
+  `sqrt(mean over b ∈ {2, 3, 4} of d(k, b, c)²)`. Pooling reduces noise, and beat 1 is excluded
+  because of start-up.
 
 `K(k, c)` SHALL be taken from the first rule that applies, in this order, and the report SHALL
 record the matching reason:
@@ -333,8 +334,10 @@ record the matching reason:
 7. Otherwise `K = max(K_MIN, ρ/(ρ − 1))`, reason `measured` (or `floored` when `K_MIN` applies).
 
 For each (k, b, c), `ε*(k, b, c) = K(k, c) · d1(k, b, c) + D_noise(k, b, c)`, where `D_noise` is
-the C3 distance for the same kinematics. Here `D_noise` in rule 4 is the pooled C3 RMS over
-beats 2–4.
+the C3 distance for the same kinematics. `D_noise` in rule 4 is pooled the same way.
+
+**When the trend is not shrinking** (rule 5), R's error is at least about the change from R2 to
+R3. So `ε*(k, b, c) = max(K_MAX · d1, d1 + d2)(k, b, c) + D_noise(k, b, c)`.
 
 **The van Veen terms** SHALL use the same rules per q, with:
 - `d1 = S_R2(q)`;
@@ -407,20 +410,35 @@ cheaper option's box is inconclusive, but would be "doesn't matter" with ε\* re
 - **And** a pooled `d1 = +inf`, or `d2 = 0`, gives `K = 3`, reason `non_finite`, without raising
 - **And** R3 inadmissible together with `d2 = 0.005` gives reason `r3_inadmissible`, and C4
   failed together with R3 inadmissible gives reason `c4_failed`
+- **And** R3 inadmissible with `d2` = NaN gives `r3_inadmissible`, not `non_finite`
+- **And** `d1 = 0.0008` with `d2 = 0.0009` (below the gate, ρ < 1) gives `below_noise`, not
+  `not_monotone`
+- **And** the gate's two arms are tested separately:
+  - with `D_noise = 1e-7`, `d2 = 0.0009` gives `below_noise`, from the absolute floor
+    0.05·τ = 0.001;
+  - with `D_noise = 0.001`, `d2 = 0.0015` gives `below_noise`, from the noise arm 2·D_noise =
+    0.002
+- **And** pooling: with `d2` = 0.001, 0.002, 0.003 in beats 2–4 and `d2 = 1` in beat 1,
+  ρ = 0.004 / sqrt(14e-6 / 3), and K = ρ/(ρ − 1) ≈ 2.1743 (to 1e-4)
+- **And** for a trend that is not shrinking, `d1 = 0.0002` and `d2 = 0.003` give K = 6 and
+  ε\* = max(0.0012, 0.0032) + 0.0005 = 0.0037
 
 #### Scenario: The R3 distance uses R's peak
 
 - **Given** R, R2 and R3 frames where R's beat-2 CF_z peak is 1, R2's is 2, and R3 = R2 + 0.01
 - **When** `d2` is computed
 - **Then** it is 0.01 to within 1e-9, not 0.005
-- **And** for the van Veen terms, R3's chord shift against R2 is divided by `|P_R(chord)|`
+- **And** for the van Veen terms, `|P_R(chord)| = 1`, `P_R2 = 2` and `P_R3 = 2.01` give a
+  shift of 0.01, not 0.005
 
 #### Scenario: Measured K for the van Veen terms
 
-- **Given** `S_R2(chord) = 0.004`, R3's chord shift against R2 = 0.002 (relative to
-  `|P_R(chord)|`) and `S_noise(chord) = 0.0005`
+- **Given** `S_R2(chord) = 0.02`, R3's chord shift against R2 = 0.01 (relative to
+  `|P_R(chord)|`), `S_noise(chord) = 0.0005`, R3 admissible and C4 passed
 - **When** `ε*_vv(chord)` is computed
-- **Then** `K_vv = 2` and `ε*_vv(chord)` = 0.0085 to within 1e-12
+- **Then** `K_vv = 2` (reason `measured`) and `ε*_vv(chord)` = 0.0405 to within 1e-12
+- **And** a shift of 0.004, below the gate `max(2·0.0005, 0.05·0.10)` = 0.005, gives
+  `K_vv = 3`, reason `below_noise`
 
 #### Scenario: Error budget
 
@@ -527,7 +545,12 @@ Under the fallback, the far faces SHALL take the R′ codes, and matching SHALL 
   - inconclusive treated as matters;
   - an inadmissible factor box;
   - a failed adequacy with `DECIDED` still returned;
-  - each axis's "defaulted toward R" case and its negative
+  - each axis's "defaulted toward R" case and its negative;
+  - a box whose verdict is matters for `s55` and doesn't matter for `val`, pooled as matters;
+  - an inadmissible `R3`, which gives `DECIDED` with every K reason `r3_inadmissible`, and does
+    not enter fallback mode;
+  - an inadmissible C3, which gives `D_noise = S_noise = +inf` and leaves every cheaper option
+    inconclusive
 - **When** `decide` runs on each row
 - **Then** it returns the tabulated outcome and choices
 
@@ -590,8 +613,9 @@ s55_f115_p30 rows.
 **C4 (hardware).** A 400-step probe of `CUR_WALL × s55` SHALL be run on a cluster A40 and
 compared with the gh-04 probe of the same deck.
 - C4 SHALL pass when, for every coefficient, D (A40 against gh-04, over the probe rows with
-  phase ≥ `PHASE_START`, normalised by the gh-04 peak) is at most
-  `max(D_noise(s55, 1, c), 0.01 · τ_c)`.
+  phase ≥ `PHASE_START`, normalised by the gh-04 peak within the probe) is at most
+  `0.01 · τ_c`. It is judged right after the probes, before R3 is launched. `D_noise` does not
+  exist yet at that point; it is reported against C4 afterwards.
 - The bit-level comparison SHALL also be reported: `compare_force_csv` with the A40 CSV as the
   run and the gh-04 CSV de-duplicated as the reference, `dt = 5e-4`,
   `run_stop_time = reference_stop_time = 4/1.15`, `declared_steps = 400` and the C1 tolerance.
@@ -621,13 +645,13 @@ compared with the gh-04 probe of the same deck.
 
 #### Scenario: C4 gates the use of R3
 
-- **Given** an A40 probe whose CF_z D against the gh-04 probe is 0.0003, with `D_noise` = 1e-7
-  (limit `max(1e-7, 0.0002)` = 0.0002)
+- **Given** an A40 probe whose CF_z D against the gh-04 probe is 0.0003 (limit 0.01·0.02 =
+  0.0002)
 - **When** C4 and then ε\* are computed
 - **Then** C4 fails, every K equals `EPS_INFLATION` with the reason `c4_failed`, and `decide`
   still returns `DECIDED`
-- **And** a pair that differs only in the 7th significant figure fails the reported bit-level
-  check but passes C4, so K is measured
+- **And** a pair whose force values differ by 3 units in the 6th significant figure fails the
+  reported bit-level check but passes C4 (D well under 0.0002), so K is measured
 
 #### Scenario: C2 reference is pinned and de-duplicated
 
@@ -693,8 +717,8 @@ The report SHALL refuse a record in any of these cases:
   compare records with each other and with `deviations.json`, never with code recomputed on a
   newer main;
 - its `python_minor` differs from the running interpreter's;
-- its `gpu_model` does not match its deck's `host_class` in the manifest (`R3` and the C4 probe:
-  A40; every other run: A5000);
+- its `gpu_model` does not match the expected hardware: A40 for `R3` decks and for records of
+  kind `c4_probe`, and A5000 for every other record (from the manifest's `host_class`);
 - its provenance is dirty;
 - its deck sha256 matches no committed pilot deck, and no fallback deck listed in the manifest;
 - its IAMReX label differs from `docker/build-args.env`.
@@ -754,6 +778,8 @@ The report SHALL refuse a record in any of these cases:
 - **And** it is accepted when its deck sha256 equals the committed `R3` deck's
 - **And** it is refused when it was built from a dirty checkout, or when its `gpu_model` is an
   A5000
+- **And** a `c4_probe` record of the `CUR_WALL × s55` deck on an A40 is accepted, while a
+  `probe` record of that deck on an A40 is refused
 
 #### Scenario: A probe record
 
@@ -853,3 +879,5 @@ production box.
 - **Given** `pilot_report.json` with outcome `DECIDED` (added in PR 2)
 - **When** `DECISION.md`, the convention-page section and `openspec/project.md` are read
 - **Then** each names the same three choices, and a test fails if one disagrees with the report
+- **And** DECISION.md lists, per axis, whether the choice was defaulted, and whether by force or
+  by moment coefficients, matching the report

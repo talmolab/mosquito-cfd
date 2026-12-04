@@ -41,7 +41,7 @@ Co-Authored-By line.
 - [ ] 1.1 **Test first: "Constants agree".**
   - The test reads the effective spec.
   - It uses a table-row parser and a `boundary-constants` block parser, both in the pilot module.
-  - Every source must yield 11 names.
+  - Every source must yield all 14 names.
   - Mutations: edit each source alone, delete a constant from each, and empty a parse.
 - [ ] 1.2 Write `examples/boundary_pilot/PREREGISTRATION.md`. It is the frozen copy of:
   - the constants block;
@@ -234,13 +234,17 @@ rebases onto the other. Neither change edits the other's protected files.
   3. Submit one single-config workflow per run, with:
      - the image pinned by `@sha256`;
      - `config-name` = run id and `input-file` = `decks/<deck>`;
-     - `solver-args` carrying `max_step=400` for probes and the R3 arena.
+     - `solver-args` carrying `max_step=400` for probes. The R3 arena is already in its deck;
+     - `max-step` = the expected row count: 400 for probes, and `round(N_BEATS / f* / 5e-4)`
+       (6957 for s55, 8000 for val) for full runs. `check_completion` requires rows ≥ 0.99 ×
+       `max-step`, and the deck's own `max_step` carries the 1.1 headroom, so passing that value
+       would mark a complete run as failed and retry it.
   4. Show the user the quota and the preemption state, and get a go-ahead on preemptible or not.
   5. Check the workflows with `monitor_workflow.sh get`, not the CLI exit code. Do a mid-run
      check of the R3 CSV (rows and `dt_min`).
   6. Build each record with `record` from the copied CSV, `run.log` and `run_metadata.json`.
 - [ ] 7.2 Run probes of all 22 runs (`max_step=400`), with the two R3 probes on the A40, plus the
-  C4 probe. Check C1 and C4 over 400 steps. Report to the
+  C4 probe. Check C1 and C4 over 400 steps. C4 is decided here, before R3 is launched. Report to the
   user: the measured seconds per step, the projected cost, `dt_min` and any instability.
 - [ ] 7.3 Run R, R2, both `CUR_WALL` runs and both C3 runs on gh-04, with R3 on the cluster in
   parallel. If R or R2 fails to finish, propose
