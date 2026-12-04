@@ -141,9 +141,9 @@ _FHZ = re.compile(_FSTAR_SRC + r".{0,60}?\d+(?:\.\d+)?\s*Hz", _I)
 
 
 def _hz_token(numbers: str) -> re.Pattern[str]:
-    # The number may not follow a letter, and Hz must stand alone, so base64 data such as
+    # The number may not follow a letter or a digit, and Hz must stand alone, so base64 data such as
     # "825z5kvJdT3l55YJhz" does not match.
-    n = rf"(?<![\w.])(?:{numbers})(?![\d.])"
+    n = rf"(?<![A-Za-z\d.])(?:{numbers})(?![\d.])"
     hz = r"(?<![A-Za-z])Hz(?![A-Za-z0-9])"
     return re.compile(rf"{n}.{{0,20}}{hz}|{hz}.{{0,20}}{n}", _I)
 
@@ -422,6 +422,7 @@ _MUST_FIRE = {
         "about 825 Hz",
         "Hz: 609",
         "the 825Hz level",
+        "FREQ_825_HZ",
         "Bomphrey's 717 Hz corresponds to f* = 1.0.",
     ),
 }
@@ -497,6 +498,7 @@ _MUST_PASS = (
     "t_f_start = 0  # sampled at 50 Hz",
     "the pre-anchored hinge and a preanchored mesh",
     "kQ825+Hz/a",
+    "the 825 Hz7 and 609 Hzq",
     "the T39° probe",
     # Sentences this change writes.
     "# They are the project's own choices and are not anchored on\n"
