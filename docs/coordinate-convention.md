@@ -281,9 +281,38 @@ theorem, because the domain has open outflow boundaries.
 shift are measurements), along with two further checks: the raw force and moment share one
 convention, and the coefficients satisfy the mirror inequality.
 
-## Simulation deck mapping
+## Boundary model
 
-`examples/flapping_wing/inputs.3d.validation` places the wing in this convention: **x = chord**
-(pressure-outflow, streamwise), **y = span** (periodic — an infinite-span / spanwise model), **z =
-vertical/lift** (pressure-outflow), with the domain widened in z for lift clearance and the hinge on the
-span-along-y geometry. See that deck and `RESULTS.md` for the concrete values.
+This section is the one place that describes the boundaries of the flapping-wing decks. Other
+documents link here rather than restating the values.
+
+The decks place the wing in this convention: **x = chord** (streamwise), **y = span**, **z =
+vertical/lift**, with the hinge on the span-along-y geometry. Boundary codes in `ns.lo_bc` and
+`ns.hi_bc` are, per axis x y z: `0` periodic, `2` pressure outflow, `4` slip wall.
+
+| Deck family | Domain (`prob_lo` to `prob_hi`) | `geometry.is_periodic` | `ns.lo_bc` / `ns.hi_bc` |
+|---|---|---|---|
+| Validation demo, `examples/flapping_wing/inputs.3d.validation`, and its convergence decks `inputs.3d.convergence_medium` and `inputs.3d.convergence_fine` | 0 0 0 to 8 4 8 | `0 1 0` | `2 0 2` / `2 0 2` |
+| Coarse corpus, `examples/prelim_sweep/inputs/` (and its base deck) | 0 0 0 to 8 4 8 | `0 1 0` | `2 0 4` / `2 0 4` |
+| Fine corpus, `examples/prelim_sweep_fine/inputs/` (and its pilot, `examples/prelim_sweep_fine_pilot/`) | 0 0 0 to 8 4 8 | `0 1 0` | `2 0 4` / `2 0 4` |
+| Settling check, `examples/settling_check/{coarse,fine}/` (runs and controls) | 0 0 0 to 8 4 8 | `0 1 0` | `2 0 4` / `2 0 4` |
+| Older decks, `examples/flapping_wing/inputs.3d.production` and `inputs.3d.validation_v2` | 0 0 0 to 8 4 8 | `0 1 0` | `2 0 4` / `2 0 4` |
+
+The families differ only in grid size (`amr.n_cell`) and kinematics. The boundary-pilot decks in
+`examples/boundary_pilot/decks/` are generated, one per pilot box; their boxes are described in
+[`examples/boundary_pilot/README.md`](../examples/boundary_pilot/README.md).
+
+**Span (y).** Every deck above is periodic in y with period 4. The root is at y = 0.5 and the
+span is about 2.95, so each tip sits about one chord (1.05) from the root of the next periodic
+copy. A run therefore models a spanwise row of identical wings flapping in sync, not a single
+wing. Nobody chose this period, and its effect has not been measured
+([#247](https://github.com/talmolab/mosquito-cfd/issues/247)).
+
+**Lift direction (z).** The corpora (and the settling check) use z slip walls, `2 0 4`. The
+validation demo uses z outflow, `2 0 2`. So the van Veen and grid-convergence checks validate one
+setup while the surrogates train on another
+([#248](https://github.com/talmolab/mosquito-cfd/issues/248)).
+
+**Status: undecided, #247/#248.** The change `decide-boundary-model` measures both effects in a
+pre-registered pilot ([`examples/boundary_pilot/`](../examples/boundary_pilot/README.md)). When
+it is decided, this line links to `examples/boundary_pilot/DECISION.md`.

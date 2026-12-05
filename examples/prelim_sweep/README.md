@@ -185,6 +185,7 @@ differ in **sign**: the coefficients `CF_x..CF_mz` are the IB force and moment *
 the raw `Fx..Mz` keep the solver's `ib_force`/`ib_moment`, which act on the fluid; see
 [force and moment sign](../../docs/coordinate-convention.md#force-and-moment-sign). Forces come from the IB-particle CSV **only**
 (`amr.plot_int = -1`, CC-6); no plotfiles.
+The decks' domain and boundary conditions are in the [boundary model](../../docs/coordinate-convention.md#boundary-model).
 
 | File | Status | Contents |
 |---|---|---|

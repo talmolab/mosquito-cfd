@@ -361,17 +361,17 @@ ready, stack PR 2 on it, then retarget PR 2 to main after PR 1b merges.
 **#204 sequencing.** #204 edits `examples/prelim_sweep_fine/README.md`. Whichever merges second
 rebases onto the other. Neither change edits the other's protected files.
 
-- [ ] 6.1 **Tests first** (`tests/test_boundary_docs.py`):
+- [x] 6.1 **Tests first** (`tests/test_boundary_docs.py`):
   - "The retired term is absent from live docs, effective specs and tests";
   - "Canonical section and links".
   These tests are committed with 6.2–6.4.
-- [ ] 6.2 Rename and expand `## Simulation deck mapping` in `docs/coordinate-convention.md` into
+- [x] 6.2 Rename and expand `## Simulation deck mapping` in `docs/coordinate-convention.md` into
   `## Boundary model`, with the content the spec names.
-- [ ] 6.3 Add the links to `RESULTS.md` (its BC table becomes one sentence and the link), both
+- [x] 6.3 Add the links to `RESULTS.md` (its BC table becomes one sentence and the link), both
   corpus READMEs, `docs/aerodynamics_validation/roadmap.md` and `openspec/project.md`.
   The links go where the spec says: next to the existing convention links in the READMEs, in the
   roadmap's T2a row, and under RESULTS' `### Boundary Conditions` heading.
-- [ ] 6.4 In `tests/test_new_convention_deck_and_docs.py`:
+- [x] 6.4 In `tests/test_new_convention_deck_and_docs.py`:
   - rename `test_deck_infinite_span_periodic` to `test_deck_y_periodic_span`;
   - reword the module docstring (line 4) and the function docstring.
   The assertions do not change.
@@ -379,6 +379,35 @@ rebases onto the other. Neither change edits the other's protected files.
   `/pre-merge-check`, then open PR 1b. Either it merges before PR 2, or PR 2 is stacked on it.
   A stacked PR 2's CI runs against the PR 1b branch, and PR 2 is retargeted to main after PR 1b
   merges. PR 2's changelog entry is rebased after PR 1b's lands.
+
+### Reconciliation of PR 1b with the proposal
+
+No rule changed. Interpretations:
+- **The section's table lists every flapping-wing deck family, not only the five the spec
+  names.** The coordinate-convention delta says the boundaries of *every* flapping-wing deck are
+  described only in this section. So the table also has the fine-grid pilot decks
+  (`examples/prelim_sweep_fine_pilot/`) and the two older decks in `examples/flapping_wing/`
+  (`inputs.3d.production`, `inputs.3d.validation_v2`, both `2 0 4`). The generated pilot decks
+  are not tabulated; the section links to the pilot README for them.
+- **The fine README's link is in the `inputs/` row of its "What's here" table.** Its only
+  convention link is in the `dataset.parquet` row of the same table, which is about the
+  dataset, not the decks. The coarse README's line follows its convention links directly.
+- **"Do not restate the BC values" is tested.** For each linking document other than the
+  roadmap, the test refuses the deck keys `ns.lo_bc`, `ns.hi_bc`, `geometry.is_periodic` and
+  any `d d d` BC code triple (digits 0–4).
+- **The "undecided" check is literal.** The section must contain `undecided, #247/#248`, or a
+  relative link to `examples/boundary_pilot/DECISION.md` (PR 2).
+- **The links test reproduces GitHub's heading slugs** (lower case, punctuation other than `-`
+  and `_` dropped, spaces to hyphens, `-1` for repeats, fenced code skipped). It checks the
+  link fragments against the page's real headings, not a hard-coded string.
+- **The guard checks that the effective-spec substitution happens.** One test fails if any
+  live or added capability is missing from the scanned set. Another uses a synthetic live spec
+  that keeps the term: the guard finds it, and stops finding it once a MODIFIED delta replaces
+  the block. On this branch the live `coordinate-convention` spec still has the term, and the
+  effective text does not.
+- **Mutation check:** 49 mutants of the test module and the docs; 48 killed. The survivor is
+  equivalent: skipping links that start with `/` is redundant, because such a path never
+  normalizes to the relative target.
 
 ## Between PRs: runs (each step needs the user's go-ahead)
 
