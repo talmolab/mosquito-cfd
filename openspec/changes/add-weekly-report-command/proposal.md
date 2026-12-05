@@ -45,7 +45,17 @@ scientific audience.
 ## Assumption to confirm at approval
 
 - A proposal-only PR counts as a doc PR and is not linked. Its decision can still appear through
-  its issue.
+  its issue. (Accepted with the proposal, 2026-12-04.)
+
+## Changes made during implementation
+
+### Why `Propose[ :]` instead of `Propose `?
+
+The approved rule recognised a proposal title only by the prefix `Propose ` (with a space), but
+the spec's own regression table expects #241 to be a `proposal`, and its real title is
+"Propose: a missing git.dirty is clean only for …" (a colon). Found while capturing the PR
+fixture. The rule now accepts `Propose` followed by a space or a colon; `Proposed fix` and
+`Proposes x` are still not proposals (tested).
 
 ## Impact
 

@@ -286,7 +286,8 @@ order:
 2. Otherwise each path is normalized: backslashes become `/` and a leading `./` is removed. A
    file is documentation when its path starts with `openspec/` or ends in `.md`. When every file
    is documentation, the reason is:
-   - `proposal` when the stripped title starts with `Propose ` or `docs(openspec): propose`;
+   - `proposal` when the stripped title starts with `Propose ` or `Propose:` (`Propose`
+     followed by a space or a colon) or with `docs(openspec): propose`;
    - `docs-only` otherwise.
 3. Any other PR is included.
 
@@ -318,6 +319,13 @@ hand. It SHALL NOT guess.
 - **WHEN** the title is `Propose correcting the mosquito-anchor claims` and every file is under
   `openspec/changes/`
 - **THEN** it returns `("exclude", "proposal")`
+
+#### Scenario: Propose with a colon is a proposal
+
+- **WHEN** the title is `Propose: a missing git.dirty is clean only for a commit baked into the
+  image` and every file is under `openspec/changes/`
+- **THEN** it returns `("exclude", "proposal")`. A title such as `Proposed fix` is not a
+  proposal.
 
 #### Scenario: Docs-titled PR with code is kept
 
