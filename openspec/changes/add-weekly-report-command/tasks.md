@@ -213,7 +213,11 @@ Commit 5: `feat(weekly-report): CLI`. Commit 6: `feat(weekly-report): /weekly-re
   deselected, since Linux git cannot follow the Windows gitdir pointer; CI runs the pin.)
   Run the new test files under WSL with a separate uv venv, from a WSL-native clone, so
   that the history-pin test can run git.
-- [ ] 6.4 Run CI's exact steps locally:
+- [x] 6.4 (Windows: 5064 passed, 48 skipped, 22 deselected. The weekly-report tests, the
+  `CONVENTION_FIXES` pin and `test_fine_corpus_git_commit_names_a_capable_commit` all passed.
+  The expected-skips list below was too narrow: the 48 skips are all pre-existing environment
+  skips (no cluster plotfiles, no physicsnemo, no Windows symlink privilege, POSIX-only), none
+  from this change.) Run CI's exact steps locally:
   - `uv lock --check`;
   - `uv sync --frozen --group viz`;
   - `uv run pytest -v -m "not gpu"` (CI's command), then the same with `-rs`. Expected skips:
