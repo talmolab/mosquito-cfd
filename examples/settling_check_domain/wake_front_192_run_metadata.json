@@ -1,0 +1,14 @@
+{
+  "git_commit": "0f33380f0106d62bb97db4d898299ed61b5317ba",
+  "git_diff_hash": null,
+  "git_dirty": false,
+  "inputs": {
+    "wake_front_192.json": "17a5b16fd458d14b7523c81c1c3d356692ec1b4efbfb3e75fbd6bb47782012b2"
+  },
+  "outputs": [
+    "wake_front_192.png",
+    "wake_front_192_metrics.json"
+  ],
+  "script": "scripts/make_wake_front_figure.py",
+  "source": "Z:/users/eberrigan/mosquito-cfd/examples/settling_check_2026-11/coarse"
+}

@@ -72,6 +72,7 @@ EXPECTED_VERDICTS: dict[str, str] = {
     "examples/settling_check/settling_rule_figure_run_metadata.json": NO_GIT,
     "examples/settling_check/settling_traces_coarse_run_metadata.json": NO_GIT,
     "examples/settling_check/settling_traces_fine_run_metadata.json": NO_GIT,
+    "examples/settling_check_domain/wake_front_192_run_metadata.json": NO_GIT,
     "tests/fixtures/run_metadata/argo_status_multi_config.json": NO_GIT,
     "tests/fixtures/run_metadata/argo_status_simple.json": NO_GIT,
     "tests/fixtures/run_metadata/argo_status_with_retry.json": NO_GIT,

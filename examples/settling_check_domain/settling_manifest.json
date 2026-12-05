@@ -1,0 +1,476 @@
+{
+  "change": "add-settling-domain-check",
+  "checkpoints_per_beat": 1,
+  "controls": [
+    {
+      "config": "s55_f115_p30",
+      "deck": "current/controls/inputs.3d.c1_s55_f115_p30",
+      "deck_sha256": "f0be7eaaeca8a30846052e5736607efd3813aa051d7ae7d8a2a314825a08146d",
+      "declared_keys": [
+        "amrex.the_arena_init_size",
+        "max_step"
+      ],
+      "domain": {
+        "hinge": [
+          4.0,
+          0.5,
+          4.0
+        ],
+        "n_cell": [
+          64,
+          32,
+          64
+        ],
+        "offset_cells": [
+          0,
+          0,
+          0
+        ],
+        "prob_hi": [
+          8.0,
+          4.0,
+          8.0
+        ]
+      },
+      "grid": "current",
+      "image": "ghcr.io/talmolab/mosquito-cfd@sha256:07625ce41bef8dae5983afddf5a3d09a3fb7706cb29292d19a479600967b24d3",
+      "kind": "C1",
+      "max_step": 400,
+      "name": "current_c1_s55_f115_p30",
+      "reference": "examples/prelim_sweep/dataset.parquet",
+      "source_deck": "examples/prelim_sweep/inputs/inputs.3d.s55_f115_p30",
+      "source_deck_sha256": "fc6d150d232ee6482a2b8c22e505fd855f2b272fd0858af9a559cf18fbbaf2f0",
+      "stop_time": 1.7391304347826089
+    }
+  ],
+  "frames_per_beat": 20,
+  "images": {
+    "current": "ghcr.io/talmolab/mosquito-cfd@sha256:07625ce41bef8dae5983afddf5a3d09a3fb7706cb29292d19a479600967b24d3",
+    "large": "ghcr.io/talmolab/mosquito-cfd@sha256:07625ce41bef8dae5983afddf5a3d09a3fb7706cb29292d19a479600967b24d3",
+    "zonly": "ghcr.io/talmolab/mosquito-cfd@sha256:07625ce41bef8dae5983afddf5a3d09a3fb7706cb29292d19a479600967b24d3"
+  },
+  "n_wingbeats": 12,
+  "preregistration": "examples/settling_check_domain/PREREGISTRATION.md",
+  "probes": [
+    {
+      "config": "s55_f115_p30",
+      "controls": [
+        "C4"
+      ],
+      "deck": "large/probe/inputs.3d.probe_s55_f115_p30",
+      "deck_sha256": "072dba7ec32484168c74c639187d69b627ebd8ba4df3960a9cf5a885e098dd8f",
+      "declared_keys": [
+        "amr.check_int",
+        "amr.check_per",
+        "amr.derive_plot_vars",
+        "amr.n_cell",
+        "amr.plot_per",
+        "amrex.the_arena_init_size",
+        "geometry.prob_hi",
+        "max_step",
+        "particle_inputs.hinge_x",
+        "particle_inputs.hinge_z",
+        "particle_inputs.x",
+        "particle_inputs.z",
+        "stop_time"
+      ],
+      "domain": {
+        "hinge": [
+          8.0,
+          0.5,
+          18.0
+        ],
+        "n_cell": [
+          128,
+          64,
+          192
+        ],
+        "offset_cells": [
+          32,
+          0,
+          112
+        ],
+        "prob_hi": [
+          16.0,
+          8.0,
+          24.0
+        ]
+      },
+      "grid": "large",
+      "image": "ghcr.io/talmolab/mosquito-cfd@sha256:07625ce41bef8dae5983afddf5a3d09a3fb7706cb29292d19a479600967b24d3",
+      "kind": "probe",
+      "max_step": 400,
+      "name": "probe_large_s55_f115_p30",
+      "source_deck": "examples/prelim_sweep/inputs/inputs.3d.s55_f115_p30",
+      "source_deck_sha256": "fc6d150d232ee6482a2b8c22e505fd855f2b272fd0858af9a559cf18fbbaf2f0",
+      "stop_time": 10.434782608695652
+    }
+  ],
+  "runs": [
+    {
+      "config": "s35_f085_p30",
+      "controls": [
+        "C3",
+        "C4",
+        "C5"
+      ],
+      "deck": "current/inputs/inputs.3d.s35_f085_p30",
+      "deck_sha256": "b42a0c89d32eb9c86eb838d2bac88195f02732652b42c9cf94b2985a46e74de1",
+      "declared_keys": [
+        "amr.check_int",
+        "amr.check_per",
+        "amr.derive_plot_vars",
+        "amr.plot_per",
+        "amrex.the_arena_init_size",
+        "max_step",
+        "stop_time"
+      ],
+      "domain": {
+        "hinge": [
+          4.0,
+          0.5,
+          4.0
+        ],
+        "n_cell": [
+          64,
+          32,
+          64
+        ],
+        "offset_cells": [
+          0,
+          0,
+          0
+        ],
+        "prob_hi": [
+          8.0,
+          4.0,
+          8.0
+        ]
+      },
+      "grid": "current",
+      "image": "ghcr.io/talmolab/mosquito-cfd@sha256:07625ce41bef8dae5983afddf5a3d09a3fb7706cb29292d19a479600967b24d3",
+      "kind": "long",
+      "max_step": 28235,
+      "n_wingbeats": 12,
+      "name": "current_s35_f085_p30",
+      "source_deck": "examples/prelim_sweep/inputs/inputs.3d.s35_f085_p30",
+      "source_deck_sha256": "2adcf16409b77142a46710da016333dcbc1a8b4045a06639f97768da50fff630",
+      "stop_time": 14.117647058823529
+    },
+    {
+      "config": "s45_f100_p30",
+      "controls": [
+        "C3",
+        "C4",
+        "C5"
+      ],
+      "deck": "current/inputs/inputs.3d.s45_f100_p30",
+      "deck_sha256": "fc696bd1ec75f6793a2a13e2d5eb9370cc0998924540366837c44ae1d000817b",
+      "declared_keys": [
+        "amr.check_int",
+        "amr.check_per",
+        "amr.derive_plot_vars",
+        "amr.plot_per",
+        "amrex.the_arena_init_size",
+        "max_step",
+        "stop_time"
+      ],
+      "domain": {
+        "hinge": [
+          4.0,
+          0.5,
+          4.0
+        ],
+        "n_cell": [
+          64,
+          32,
+          64
+        ],
+        "offset_cells": [
+          0,
+          0,
+          0
+        ],
+        "prob_hi": [
+          8.0,
+          4.0,
+          8.0
+        ]
+      },
+      "grid": "current",
+      "image": "ghcr.io/talmolab/mosquito-cfd@sha256:07625ce41bef8dae5983afddf5a3d09a3fb7706cb29292d19a479600967b24d3",
+      "kind": "long",
+      "max_step": 24000,
+      "n_wingbeats": 12,
+      "name": "current_s45_f100_p30",
+      "source_deck": "examples/prelim_sweep/inputs/inputs.3d.s45_f100_p30",
+      "source_deck_sha256": "1273980ad0d0f1d6d8076d26ab7c9e9c7df7dd50ef42657d3fb5a494d2773668",
+      "stop_time": 12.0
+    },
+    {
+      "config": "s55_f115_p30",
+      "controls": [
+        "C3",
+        "C4",
+        "C5"
+      ],
+      "deck": "current/inputs/inputs.3d.s55_f115_p30",
+      "deck_sha256": "ac9ed4e574d519353f44dbb420d7cb9726909ac3bee50b539c788adcc148cc20",
+      "declared_keys": [
+        "amr.check_int",
+        "amr.check_per",
+        "amr.derive_plot_vars",
+        "amr.plot_per",
+        "amrex.the_arena_init_size",
+        "max_step",
+        "stop_time"
+      ],
+      "domain": {
+        "hinge": [
+          4.0,
+          0.5,
+          4.0
+        ],
+        "n_cell": [
+          64,
+          32,
+          64
+        ],
+        "offset_cells": [
+          0,
+          0,
+          0
+        ],
+        "prob_hi": [
+          8.0,
+          4.0,
+          8.0
+        ]
+      },
+      "grid": "current",
+      "image": "ghcr.io/talmolab/mosquito-cfd@sha256:07625ce41bef8dae5983afddf5a3d09a3fb7706cb29292d19a479600967b24d3",
+      "kind": "long",
+      "max_step": 20870,
+      "n_wingbeats": 12,
+      "name": "current_s55_f115_p30",
+      "source_deck": "examples/prelim_sweep/inputs/inputs.3d.s55_f115_p30",
+      "source_deck_sha256": "fc6d150d232ee6482a2b8c22e505fd855f2b272fd0858af9a559cf18fbbaf2f0",
+      "stop_time": 10.434782608695652
+    },
+    {
+      "config": "s35_f085_p30",
+      "controls": [
+        "C4"
+      ],
+      "deck": "large/inputs/inputs.3d.s35_f085_p30",
+      "deck_sha256": "96b2a5bbe92e36488854a161fd00843802110f27a03f6c1b91c6ba4fea35525e",
+      "declared_keys": [
+        "amr.check_int",
+        "amr.check_per",
+        "amr.derive_plot_vars",
+        "amr.n_cell",
+        "amr.plot_per",
+        "amrex.the_arena_init_size",
+        "geometry.prob_hi",
+        "max_step",
+        "particle_inputs.hinge_x",
+        "particle_inputs.hinge_z",
+        "particle_inputs.x",
+        "particle_inputs.z",
+        "stop_time"
+      ],
+      "domain": {
+        "hinge": [
+          8.0,
+          0.5,
+          18.0
+        ],
+        "n_cell": [
+          128,
+          64,
+          192
+        ],
+        "offset_cells": [
+          32,
+          0,
+          112
+        ],
+        "prob_hi": [
+          16.0,
+          8.0,
+          24.0
+        ]
+      },
+      "grid": "large",
+      "image": "ghcr.io/talmolab/mosquito-cfd@sha256:07625ce41bef8dae5983afddf5a3d09a3fb7706cb29292d19a479600967b24d3",
+      "kind": "long",
+      "max_step": 28235,
+      "n_wingbeats": 12,
+      "name": "large_s35_f085_p30",
+      "source_deck": "examples/prelim_sweep/inputs/inputs.3d.s35_f085_p30",
+      "source_deck_sha256": "2adcf16409b77142a46710da016333dcbc1a8b4045a06639f97768da50fff630",
+      "stop_time": 14.117647058823529
+    },
+    {
+      "config": "s45_f100_p30",
+      "controls": [
+        "C4"
+      ],
+      "deck": "large/inputs/inputs.3d.s45_f100_p30",
+      "deck_sha256": "6a5847754c8897275b41774f61741b2f06875b14689b9731e844bcc7387037b3",
+      "declared_keys": [
+        "amr.check_int",
+        "amr.check_per",
+        "amr.derive_plot_vars",
+        "amr.n_cell",
+        "amr.plot_per",
+        "amrex.the_arena_init_size",
+        "geometry.prob_hi",
+        "max_step",
+        "particle_inputs.hinge_x",
+        "particle_inputs.hinge_z",
+        "particle_inputs.x",
+        "particle_inputs.z",
+        "stop_time"
+      ],
+      "domain": {
+        "hinge": [
+          8.0,
+          0.5,
+          18.0
+        ],
+        "n_cell": [
+          128,
+          64,
+          192
+        ],
+        "offset_cells": [
+          32,
+          0,
+          112
+        ],
+        "prob_hi": [
+          16.0,
+          8.0,
+          24.0
+        ]
+      },
+      "grid": "large",
+      "image": "ghcr.io/talmolab/mosquito-cfd@sha256:07625ce41bef8dae5983afddf5a3d09a3fb7706cb29292d19a479600967b24d3",
+      "kind": "long",
+      "max_step": 24000,
+      "n_wingbeats": 12,
+      "name": "large_s45_f100_p30",
+      "source_deck": "examples/prelim_sweep/inputs/inputs.3d.s45_f100_p30",
+      "source_deck_sha256": "1273980ad0d0f1d6d8076d26ab7c9e9c7df7dd50ef42657d3fb5a494d2773668",
+      "stop_time": 12.0
+    },
+    {
+      "config": "s55_f115_p30",
+      "controls": [
+        "C4"
+      ],
+      "deck": "large/inputs/inputs.3d.s55_f115_p30",
+      "deck_sha256": "0ec681e6bc6ea80556641e7c39f8e604ee8ec26ed5bbe06db653f2e6fb1c3b48",
+      "declared_keys": [
+        "amr.check_int",
+        "amr.check_per",
+        "amr.derive_plot_vars",
+        "amr.n_cell",
+        "amr.plot_per",
+        "amrex.the_arena_init_size",
+        "geometry.prob_hi",
+        "max_step",
+        "particle_inputs.hinge_x",
+        "particle_inputs.hinge_z",
+        "particle_inputs.x",
+        "particle_inputs.z",
+        "stop_time"
+      ],
+      "domain": {
+        "hinge": [
+          8.0,
+          0.5,
+          18.0
+        ],
+        "n_cell": [
+          128,
+          64,
+          192
+        ],
+        "offset_cells": [
+          32,
+          0,
+          112
+        ],
+        "prob_hi": [
+          16.0,
+          8.0,
+          24.0
+        ]
+      },
+      "grid": "large",
+      "image": "ghcr.io/talmolab/mosquito-cfd@sha256:07625ce41bef8dae5983afddf5a3d09a3fb7706cb29292d19a479600967b24d3",
+      "kind": "long",
+      "max_step": 20870,
+      "n_wingbeats": 12,
+      "name": "large_s55_f115_p30",
+      "source_deck": "examples/prelim_sweep/inputs/inputs.3d.s55_f115_p30",
+      "source_deck_sha256": "fc6d150d232ee6482a2b8c22e505fd855f2b272fd0858af9a559cf18fbbaf2f0",
+      "stop_time": 10.434782608695652
+    },
+    {
+      "config": "s55_f115_p30",
+      "controls": [
+        "C4"
+      ],
+      "deck": "zonly/inputs/inputs.3d.s55_f115_p30",
+      "deck_sha256": "ad645383aa4bf015b3dcc256a9c3e01b71fdf1eec00a782599b7a7e2cd6fb47a",
+      "declared_keys": [
+        "amr.check_int",
+        "amr.check_per",
+        "amr.derive_plot_vars",
+        "amr.n_cell",
+        "amr.plot_per",
+        "amrex.the_arena_init_size",
+        "geometry.prob_hi",
+        "max_step",
+        "particle_inputs.hinge_z",
+        "particle_inputs.z",
+        "stop_time"
+      ],
+      "domain": {
+        "hinge": [
+          4.0,
+          0.5,
+          18.0
+        ],
+        "n_cell": [
+          64,
+          32,
+          192
+        ],
+        "offset_cells": [
+          0,
+          0,
+          112
+        ],
+        "prob_hi": [
+          8.0,
+          4.0,
+          24.0
+        ]
+      },
+      "grid": "zonly",
+      "image": "ghcr.io/talmolab/mosquito-cfd@sha256:07625ce41bef8dae5983afddf5a3d09a3fb7706cb29292d19a479600967b24d3",
+      "kind": "long",
+      "max_step": 20870,
+      "n_wingbeats": 12,
+      "name": "zonly_s55_f115_p30",
+      "source_deck": "examples/prelim_sweep/inputs/inputs.3d.s55_f115_p30",
+      "source_deck_sha256": "fc6d150d232ee6482a2b8c22e505fd855f2b272fd0858af9a559cf18fbbaf2f0",
+      "stop_time": 10.434782608695652
+    }
+  ],
+  "schema_version": 1
+}

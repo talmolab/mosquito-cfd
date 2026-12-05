@@ -333,7 +333,9 @@ an artifact.
 family's limits are recorded on the same data and metrics
 ([`docs/field_surrogate/roadmap.md`](../../docs/field_surrogate/roadmap.md), F3a; OpenSpec change
 `add-surrogate-comparison-bench`). Every number below is from this 2-beat corpus and is to be
-recomputed after the corpus is regenerated (#192). The bench's own statement of what no result
+recomputed if the corpus is regenerated (#192 decided `stop`; the domain study in
+[`examples/settling_check_domain/`](../settling_check_domain/README.md), #204, decides whether a
+regeneration follows). The bench's own statement of what no result
 here may claim (`BENCH_SCOPE`, also in `bench/summary.json`):
 
 > Interpolation inside, and extrapolation to a held-out outer layer of, a 3 × 3 × 3 grid of

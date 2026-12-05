@@ -89,6 +89,9 @@ of the box changing by more than `0.1 u_ref`, and from beat 5 on, none has more 
 
 ## Mean lift drift and the domain caveat
 
+> The domain caveat is tested by the domain study (#204) in
+> [`../settling_check_domain/`](../settling_check_domain/README.md).
+
 Mean CF_z per beat changes by:
 
 | run | beat 6 | beat 7 | beat 8 |
@@ -166,5 +169,6 @@ change regenerates the corpora, each needs the code listed first (`design.md` D1
 ## Outcome confirmation
 
 Confirmed by the user on 2026-11-30 (task 13.2): `stop`. The corpora are not regenerated in this
-change. A larger-domain study of `s55_f115_p30` (#204) and realistic *Anopheles* kinematics (#217)
-would each be a separate change.
+change. The larger-domain study (#204) is the separate change `add-settling-domain-check`, in
+[`../settling_check_domain/`](../settling_check_domain/README.md). Realistic *Anopheles*
+kinematics (#217) would be another.
