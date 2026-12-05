@@ -98,6 +98,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - T3c local run script `t3c_run_local.sh` for reproducible A5000 re-runs with D6 dt/step overrides (#52)
 
 ### Changed
+- One canonical description of the flapping-wing boundaries (`decide-boundary-model` PR 1b; advances #247, #248). `docs/coordinate-convention.md`'s "Simulation deck mapping" section becomes `## Boundary model`:
+  - a table of every hand-maintained flapping-wing deck family, with its domain, `geometry.is_periodic`, `ns.lo_bc`/`ns.hi_bc` and declared pivot. The fine-grid pilot's run decks and the two older decks keep the pre-T2a pivot and are marked;
+  - y periodic with period 4, so each tip is 1.05 L_ref (about one chord) from the next copy's root at mid-stroke;
+  - the corpora use z slip walls (`2 0 4`) while the validation demo and its convergence decks use z outflow (`2 0 2`);
+  - the pre-T2a boundaries, and the status: undecided, #247/#248.
+
+  `examples/flapping_wing/RESULTS.md` (its BC table becomes one sentence and the link), both corpus READMEs, the aerodynamics-validation roadmap's T2a row and a new one-line `## Flapping-wing boundary model` section in `openspec/project.md` link to it. `tests/test_boundary_docs.py` checks the section against every tracked flapping-wing deck, checks the links (relative, resolving to a real heading, not in code or comments), and checks that the linking documents do not restate BC values. It also guards the retired name of the y-periodic box across every tracked text file and the effective specs, with positive controls; three pinned decks are exempt by name. `test_deck_infinite_span_periodic` is renamed `test_deck_y_periodic_span`, with the same assertions.
 - **BREAKING (internal):** the sweep-grid level constants in `mosquito_cfd.force_surrogate.constants` are renamed: `AEDES_STROKE_AMP_DEG`, `AEDES_FREQUENCY_FSTAR` and `AEDES_PITCH_AMP_DEG` become `PRELIM_GRID_STROKE_AMP_DEG`, `PRELIM_GRID_FREQUENCY_FSTAR` and `PRELIM_GRID_PITCH_AMP_DEG`. The values are unchanged, no alias is kept, and the package does not re-export them. No corpus, deck or manifest changes (`fix-mosquito-anchor-claims`, advances #201, #237, #79).
 - A missing `git.dirty` is clean only for a commit baked into the image (`fix-provenance-missing-dirty`, #234):
   - `run_provenance`, which gates every `FieldCorpus.snapshot`, accepts a `git` block with no `dirty` key only when it is exactly `{commit, source: "docker-image-build-arg"}`. That shape is defined once, as `mosquito_cfd._provenance.BAKED_COMMIT_SOURCE`. A present `dirty` must still be `false`.

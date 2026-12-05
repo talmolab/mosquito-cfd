@@ -375,7 +375,7 @@ rebases onto the other. Neither change edits the other's protected files.
   - rename `test_deck_infinite_span_periodic` to `test_deck_y_periodic_span`;
   - reword the module docstring (line 4) and the function docstring.
   The assertions do not change.
-- [ ] 6.5 Add the `docs/CHANGELOG.md` entry as the last commit. Run the checks and
+- [x] 6.5 Add the `docs/CHANGELOG.md` entry as the last commit. Run the checks and
   `/pre-merge-check`, then open PR 1b. Either it merges before PR 2, or PR 2 is stacked on it.
   A stacked PR 2's CI runs against the PR 1b branch, and PR 2 is retargeted to main after PR 1b
   merges. PR 2's changelog entry is rebased after PR 1b's lands.
