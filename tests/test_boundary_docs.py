@@ -136,10 +136,17 @@ def scan_targets(
         if text is not None:
             targets.append((rel, text))
     for cap in capabilities(specs_dir, changes_dir):
-        text = effective_text(cap, specs_dir=specs_dir, changes_dir=changes_dir)
         live_path = specs_dir / cap / "spec.md"
-        if live_path.is_file():
-            preamble, uncovered = live_preamble(live_path.read_text(encoding="utf-8"))
+        try:
+            text = effective_text(cap, specs_dir=specs_dir, changes_dir=changes_dir)
+            live = (
+                live_path.read_text(encoding="utf-8") if live_path.is_file() else None
+            )
+        except (OSError, UnicodeDecodeError, ValueError, NotImplementedError) as err:
+            errors.append(f"spec {cap}: cannot build the effective text ({err!r})")
+            continue
+        if live is not None:
+            preamble, uncovered = live_preamble(live)
             errors.extend(
                 f"spec {cap}: line outside the scan: {ln!r}" for ln in uncovered
             )
@@ -285,6 +292,14 @@ def test_live_spec_line_outside_every_block_is_an_error(tmp_path):
     ]
 
 
+def test_unreadable_spec_is_a_named_error(tmp_path):
+    kw = _empty_spec_dirs(tmp_path)
+    (kw["changes_dir"] / "chg" / "specs" / "cap").mkdir(parents=True)  # no spec.md
+    targets, errors = scan_targets([], tmp_path, **kw)
+    assert targets == []
+    assert len(errors) == 1 and errors[0].startswith("spec cap: cannot build")
+
+
 def test_capabilities_live_and_active_only(tmp_path):
     kw = _empty_spec_dirs(tmp_path)
     (kw["specs_dir"] / "a").mkdir()
@@ -401,7 +416,7 @@ HISTORICAL_BC_DOC = "docs/aerodynamics_validation/roadmap.md"
 T2A_ROW_PREFIX = "| ✅ **T2a**"
 
 _HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
-_FENCE = re.compile(r"^ {0,3}(```|~~~)")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 _LINK = re.compile(
     r"(?<!!)\[[^\]\n]*\]\(\s*<?([^)\s>]+)>?(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)"
 )
@@ -413,7 +428,11 @@ _BC_KEYS = ("ns.lo_bc", "ns.hi_bc", "geometry.is_periodic")
 
 
 def _unfenced(markdown: str) -> list[str | None]:
-    """The lines of ``markdown``, with None for fence lines and lines inside fenced code."""
+    """The lines of ``markdown``, with None for fence lines and lines inside fenced code.
+
+    As in CommonMark, a fence closes only on a line of the same character, at least as long as
+    the opening run, with nothing after it.
+    """
     out: list[str | None] = []
     fence: str | None = None
     for line in markdown.splitlines():
@@ -422,7 +441,12 @@ def _unfenced(markdown: str) -> list[str | None]:
             fence = m.group(1)
             out.append(None)
         elif fence is not None:
-            if line.strip().startswith(fence):
+            closing = re.fullmatch(r" {0,3}(`+|~+)\s*", line)
+            if (
+                closing
+                and closing.group(1)[0] == fence[0]
+                and len(closing.group(1)) >= len(fence)
+            ):
                 fence = None
             out.append(None)
         else:
@@ -464,7 +488,10 @@ def section(markdown: str, heading: str) -> str:
     raw = markdown.splitlines()
     plain = _unfenced(markdown)
     stripped = [None if ln is None else ln.rstrip() for ln in plain]
-    start = stripped.index(heading)
+    try:
+        start = stripped.index(heading)
+    except ValueError:
+        raise ValueError(f"{heading!r} not found outside fenced code") from None
     out = []
     for line, unfenced in zip(raw[start + 1 :], plain[start + 1 :], strict=True):
         m = _HEADING.match(unfenced) if unfenced is not None else None
@@ -656,7 +683,20 @@ def test_link_resolution_rejects_wrong_targets():
 # ---------------------------------------------------------------------------------------------
 
 _TICKED = re.compile(r"`([^`]+)`")
-_NUMBER = re.compile(r"-?\d+(?:\.\d*)?")
+_NUMBER = re.compile(r"-?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?")
+_TABLE_HEADER = [
+    "Deck family",
+    "Decks",
+    "Domain (`prob_lo` to `prob_hi`)",
+    "`geometry.is_periodic`",
+    "`ns.lo_bc` / `ns.hi_bc`",
+    "Declared pivot (`hinge_y`, `hinge_z`)",
+]
+_SEPARATOR = re.compile(r"\|[\s:|\-]+\|")
+_PIVOT = re.compile(r"(-?[\d.]+),\s*(-?[\d.]+)")
+#: A floor on the number of decks found, so a broken filter cannot pass by finding none
+#: (72 when written: 3 demo, 28 + 27 corpus, 4 fine pilot, 8 settling, 2 older).
+MIN_DECKS = 70
 
 
 def _numbers(text: str) -> tuple[float, ...]:
@@ -664,16 +704,28 @@ def _numbers(text: str) -> tuple[float, ...]:
 
 
 def boundary_table(body: str) -> list[dict]:
-    """The rows of the section's table: deck paths and the values each row states."""
+    """The rows of the section's table: deck paths and the values each row states.
+
+    Raises ValueError for a table whose header or row shape is not the expected one.
+    """
+    lines = [ln.strip() for ln in body.splitlines() if ln.strip().startswith("|")]
+    if not lines:
+        raise ValueError("no table in the section")
+    header = [c.strip() for c in lines[0].strip("|").split("|")]
+    if header != _TABLE_HEADER:
+        raise ValueError(f"unexpected table header: {header}")
     rows = []
-    for line in body.splitlines():
-        if not line.startswith("|") or line.startswith("|---"):
+    for line in lines[1:]:
+        if _SEPARATOR.fullmatch(line):
             continue
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if cells[0] == "Deck family":
-            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if len(cells) != len(_TABLE_HEADER):
+            raise ValueError(f"row with {len(cells)} cells: {line!r}")
         lo, hi = cells[2].split(" to ")
         bc_lo, bc_hi = _TICKED.findall(cells[4])
+        pivot = _PIVOT.fullmatch(cells[5])
+        if not pivot:
+            raise ValueError(f"pivot cell is not 'y, z': {cells[5]!r}")
         rows.append(
             {
                 "family": cells[0],
@@ -683,7 +735,7 @@ def boundary_table(body: str) -> list[dict]:
                 "geometry.is_periodic": _numbers(cells[3]),
                 "ns.lo_bc": _numbers(bc_lo),
                 "ns.hi_bc": _numbers(bc_hi),
-                "pivot": _numbers(cells[5]),
+                "pivot": (float(pivot.group(1)), float(pivot.group(2))),
             }
         )
     return rows
@@ -706,7 +758,11 @@ def deck_values(text: str) -> dict[str, tuple[float, ...]]:
 
 
 def flapping_wing_decks(tracked: list[str]) -> list[str]:
-    """Tracked hand-maintained flapping-wing decks (the generated pilot decks excluded)."""
+    """Tracked hand-maintained flapping-wing decks under ``examples/``.
+
+    The generated pilot decks are excluded (the section links their README), and so are test
+    fixtures outside ``examples/``, which are not run.
+    """
     decks = []
     for path in tracked:
         if not path.startswith("examples/") or path.startswith(
@@ -717,7 +773,7 @@ def flapping_wing_decks(tracked: list[str]) -> list[str]:
         if "inputs.3d" not in name:
             continue
         text = _read(path)
-        if re.search(r"^particle_inputs\.hinge_y\s*=", text, re.MULTILINE):
+        if re.search(r"^\s*particle_inputs\.hinge_y\s*=", text, re.MULTILINE):
             decks.append(path)
     return decks
 
@@ -740,11 +796,14 @@ def row_for(deck: str, rows: list[dict]) -> dict:
 def test_boundary_table_matches_every_flapping_wing_deck():
     rows = boundary_table(section(_read(CONVENTION), "## Boundary model"))
     decks = flapping_wing_decks(tracked_files())
-    assert len(decks) >= 70
+    assert len(decks) >= MIN_DECKS
     used: set[str] = set()
     for deck in decks:
         row = row_for(deck, rows)
-        values = deck_values(_read(deck))
+        try:
+            values = deck_values(_read(deck))
+        except (KeyError, ValueError) as err:
+            pytest.fail(f"{deck}: cannot read the boundary keys ({err!r})")
         stated = {k: row[k] for k in values}
         assert values == stated, f"{deck} disagrees with row {row['family']!r}"
         used.update(
@@ -754,6 +813,54 @@ def test_boundary_table_matches_every_flapping_wing_deck():
         )
     stale = [t for row in rows for t in row["decks"] if t not in used]
     assert stale == [], f"table paths that name no deck: {stale}"
+
+
+_HEADER_LINE = "| " + " | ".join(_TABLE_HEADER) + " |"
+_ROW = "| F | `a/` | 0 0 0 to 8 4 8 | `0 1 0` | `2 0 4` / `2 0 4` | 0.5, 4.0 |"
+
+
+def test_boundary_table_parses_and_refuses_bad_shapes():
+    rows = boundary_table(
+        f"{_HEADER_LINE}\n| --- | :-- | --- | --- | --- | --- |\n{_ROW}\n"
+    )
+    assert rows == [
+        {
+            "family": "F",
+            "decks": ["a/"],
+            "geometry.prob_lo": (0.0, 0.0, 0.0),
+            "geometry.prob_hi": (8.0, 4.0, 8.0),
+            "geometry.is_periodic": (0.0, 1.0, 0.0),
+            "ns.lo_bc": (2.0, 0.0, 4.0),
+            "ns.hi_bc": (2.0, 0.0, 4.0),
+            "pivot": (0.5, 4.0),
+        }
+    ]
+    for bad in (
+        "no table",
+        _HEADER_LINE.replace("Deck family", "Family") + "\n" + _ROW,
+        _HEADER_LINE + "\n" + _ROW.replace(" | 0.5, 4.0 |", " |"),
+        _HEADER_LINE + "\n" + _ROW.replace("0.5, 4.0", "0.5, 4.0 (see #108)"),
+    ):
+        with pytest.raises(ValueError):
+            boundary_table(bad)
+
+
+def test_deck_values_parse():
+    deck = (
+        "geometry.prob_lo = 0. 0. 0.  # lo\ngeometry.prob_hi = 8. 4. 8.\n"
+        "geometry.is_periodic = 0 1 0\nns.lo_bc = 2 0 4\nns.hi_bc = 2 0 4\n"
+        "  particle_inputs.hinge_y = 0.5\nparticle_inputs.hinge_z = 4.0e0\n"
+    )
+    assert deck_values(deck)["pivot"] == (0.5, 4.0)
+    assert deck_values(deck)["geometry.prob_hi"] == (8.0, 4.0, 8.0)
+    assert _numbers("1e-3 2.5E+1") == (0.001, 25.0)
+
+
+def test_fences_close_only_on_a_matching_run():
+    page = "````\n```\nhidden\n```\n````\nshown\n~~~\n```python\nhidden2\n~~~\nshown2\n"
+    assert [ln for ln in _unfenced(page) if ln is not None] == ["shown", "shown2"]
+    info = "```\n```python\nhidden3\n```\nshown3\n"
+    assert [ln for ln in _unfenced(info) if ln is not None] == ["shown3"]
 
 
 def test_row_for_prefers_the_most_specific_path():

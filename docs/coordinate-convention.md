@@ -302,24 +302,29 @@ pressure outflow, `4` slip wall. A path ending in `/` stands for every deck in t
 
 Every family shares the 8 × 4 × 8 domain and the y period. Apart from the z codes, the decks also
 differ in grid size, kinematics, run length and solver settings (for example `ns.init_iter` and
-`ns.cfl`). The rows marked "pre-T2a pivot" pivot at midspan, below the wing, rather than at the
-span end; `inputs.3d.production` is also at a different operating point. The boundary-pilot
+`ns.cfl`). With the current span-along-y `wing.vertex`, the rows marked "pre-T2a pivot" put the
+pivot at midspan, below the wing, rather than at the span end. The two older decks were written
+for the old span-along-z wing, for which that point was the root; `inputs.3d.production` is also
+at a different operating point. The boundary-pilot
 decks in `examples/boundary_pilot/decks/` are generated, one per pilot box, and are described in
 [`examples/boundary_pilot/README.md`](../examples/boundary_pilot/README.md).
 
-**Span (y).** Every deck above is periodic in y with period 4. The wing body is centred at
-y = 2.0 and spans y = 0.525 to 3.475 (2.95). At mid-stroke (φ = 0), where they are closest, each
-tip is therefore 1.05 L_ref, about one chord, from the root of the next periodic copy. A run models
+**Span (y).** Every deck above is periodic in y with period 4. Lengths are in L_ref, the
+nominal chord. At mid-stroke (φ = 0) the wing spans y = 0.525 to 3.475 (2.95), centred at
+y = 2.0, so each tip is 1.05 from the root of the next periodic copy, about one chord. That is
+where the copies are closest. A run models
 a spanwise row of identical wings flapping in sync, not a single wing. The period was not chosen
 to model an isolated wing, and its effect has not been measured
 ([#247](https://github.com/talmolab/mosquito-cfd/issues/247)).
 
-**Lift direction (z).** The corpora and the settling check use z slip walls, `2 0 4`. The
+**Lift direction (z).** Every deck except the validation demo uses z slip walls, `2 0 4`. The
 validation demo uses z outflow, `2 0 2`. So the van Veen and grid-convergence checks validate a
 setup whose z boundary differs from the one the surrogates train on
-([#248](https://github.com/talmolab/mosquito-cfd/issues/248)). Before T2a (#1, PR #38) the
-validation deck had z walls as well; the contrast baseline in `RESULTS.md` (`forces.csv`) ran
-with them.
+([#248](https://github.com/talmolab/mosquito-cfd/issues/248)).
+
+**Before T2a.** Until T2a (#1, PR #38) the validation deck used the old span-along-z wing, with
+`2 0 4` and y periodic: the slip walls were at the wing's span ends, not in its lift direction.
+The contrast baseline in `RESULTS.md` (`forces.csv`) ran that way.
 
 **Status: undecided, #247/#248.** The change `decide-boundary-model` measures both effects in a
 pre-registered pilot ([`examples/boundary_pilot/`](../examples/boundary_pilot/README.md)). When

@@ -133,8 +133,9 @@ nu* = V_mid / Re = 11.5 / 100 = 0.115 (r_mid = hinge-to-midspan = 1.5)
 
 The domain and boundary conditions of this deck, and how they differ from the corpus decks, are
 described in the [boundary model](../../docs/coordinate-convention.md#boundary-model).
-The contrast baseline at the end of this file (`forces.csv`) ran with a different z boundary, so
-that comparison changes the z boundary as well as the motion.
+The contrast baseline at the end of this file (`forces.csv`) ran with the old span-along-z wing,
+whose span ends faced the z walls, so that comparison changes the wing's orientation relative to
+the boundaries as well as the motion.
 
 ---
 

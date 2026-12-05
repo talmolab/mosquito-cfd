@@ -435,7 +435,27 @@ The review found two false statements in the new section, and gaps in the tests.
   exempt only in its T2a row, links in code or comments refused, BC words refused, `section()`
   skips fenced code and trailing spaces, and the table-against-decks test.
 
-**Mutation check** (local, 78 mutants of the test module and the docs): 74 killed. Survivors:
+#### Re-review of the fix commit (2026-12-04)
+
+A re-review of the fix, by reproduction, found two wrong statements in it and minor gaps. All
+are fixed:
+- The pre-T2a z walls were described as lift-direction walls. The old deck used the
+  span-along-z wing, so its `2 0 4` walls were at the span ends. The section's "Before T2a"
+  paragraph and the RESULTS sentence now say so.
+- "Pivot at midspan, below the wing" holds only with the current span-along-y `wing.vertex`.
+  The two older decks were written for the span-along-z wing, for which that point was the root.
+  The section now says both.
+- Wording: lengths are in L_ref (the nominal chord); the wing's extent is given at mid-stroke;
+  "every deck except the validation demo uses z slip walls".
+- Tests: fences close only on a matching run (CommonMark); `section()` names a missing heading;
+  `boundary_table` checks its header, row shape and pivot cell; numbers parse exponents; an
+  indented hinge key is found; unreadable deck keys and spec files are named errors.
+
+**#253 coordination.** #253 adds decks under `examples/settling_check_domain/`. The table test
+will refuse them until #253 adds their rows to the section's table (with their own domain for
+the large boxes). Whichever of #253 and PR 1b merges second adds those rows.
+
+**Mutation check** (local, 85 mutants of the test module and the docs): 81 killed. Survivors:
 - skipping links that start with `/`: equivalent, since such a path never normalizes to the
   relative target;
 - three weakened assertions that the clean repository cannot trip: the capability check made a
