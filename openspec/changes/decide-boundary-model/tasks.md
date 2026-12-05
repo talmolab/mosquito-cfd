@@ -361,24 +361,112 @@ ready, stack PR 2 on it, then retarget PR 2 to main after PR 1b merges.
 **#204 sequencing.** #204 edits `examples/prelim_sweep_fine/README.md`. Whichever merges second
 rebases onto the other. Neither change edits the other's protected files.
 
-- [ ] 6.1 **Tests first** (`tests/test_boundary_docs.py`):
+- [x] 6.1 **Tests first** (`tests/test_boundary_docs.py`):
   - "The retired term is absent from live docs, effective specs and tests";
   - "Canonical section and links".
   These tests are committed with 6.2–6.4.
-- [ ] 6.2 Rename and expand `## Simulation deck mapping` in `docs/coordinate-convention.md` into
+- [x] 6.2 Rename and expand `## Simulation deck mapping` in `docs/coordinate-convention.md` into
   `## Boundary model`, with the content the spec names.
-- [ ] 6.3 Add the links to `RESULTS.md` (its BC table becomes one sentence and the link), both
+- [x] 6.3 Add the links to `RESULTS.md` (its BC table becomes one sentence and the link), both
   corpus READMEs, `docs/aerodynamics_validation/roadmap.md` and `openspec/project.md`.
   The links go where the spec says: next to the existing convention links in the READMEs, in the
   roadmap's T2a row, and under RESULTS' `### Boundary Conditions` heading.
-- [ ] 6.4 In `tests/test_new_convention_deck_and_docs.py`:
+- [x] 6.4 In `tests/test_new_convention_deck_and_docs.py`:
   - rename `test_deck_infinite_span_periodic` to `test_deck_y_periodic_span`;
   - reword the module docstring (line 4) and the function docstring.
   The assertions do not change.
-- [ ] 6.5 Add the `docs/CHANGELOG.md` entry as the last commit. Run the checks and
+- [x] 6.5 Add the `docs/CHANGELOG.md` entry as the last commit. Run the checks and
   `/pre-merge-check`, then open PR 1b. Either it merges before PR 2, or PR 2 is stacked on it.
   A stacked PR 2's CI runs against the PR 1b branch, and PR 2 is retargeted to main after PR 1b
   merges. PR 2's changelog entry is rebased after PR 1b's lands.
+
+### Reconciliation of PR 1b with the proposal
+
+No rule changed. Interpretations:
+- **The section's table lists every hand-maintained flapping-wing deck, not only the five
+  families the spec names.** The coordinate-convention delta says the boundaries of *every*
+  flapping-wing deck are described only in this section. So the table also has the fine-grid
+  pilot (its base deck, and its run decks) and the two older decks in `examples/flapping_wing/`
+  (`inputs.3d.production`, `inputs.3d.validation_v2`). The fine-pilot run decks and the older
+  decks keep the pre-T2a pivot (`hinge_y` 2.0, `hinge_z` 2.5), so the table has a declared-pivot
+  column and marks those rows. The generated pilot decks are not tabulated; the section links to
+  the pilot README for them.
+- **The table is tested against the decks.** Every tracked deck under `examples/` with a
+  `particle_inputs.hinge_y` key, outside `examples/boundary_pilot/`, must be named by exactly one
+  most-specific row path, and must match that row's domain, `is_periodic`, `lo_bc`/`hi_bc` and
+  declared pivot. A row path that names no deck fails.
+- **The fine README's link is in the `inputs/` row of its "What's here" table.** Its convention
+  links are in the `dataset.parquet` row of the same table and in the surrogate section; the
+  `inputs/` row is the one about the decks. The coarse README's line follows its convention
+  links directly.
+- **"Do not restate the BC values" is tested as a tripwire.** For each linking document (the
+  roadmap without its T2a row), the test refuses the deck keys `ns.lo_bc`, `ns.hi_bc`,
+  `geometry.is_periodic`, any `d d d` code triple (digits 0–4) and the words "outflow" and
+  "slip wall". It can flag an unrelated digit triple, which should then be reworded.
+- **The "undecided" check is literal.** The section must contain `undecided, #247/#248`, or a
+  relative link to `examples/boundary_pilot/DECISION.md` (PR 2).
+- **The links test reproduces GitHub's heading slugs** (lower case, punctuation other than `-`
+  and `_` dropped, spaces to hyphens, `-1` for repeats, fenced code skipped; setext headings are
+  not recognised). Links inside code spans, fenced code or HTML comments, and image links, do not
+  count. Fragments are checked against the page's real headings, not a hard-coded string.
+- **The live spec's preamble is scanned too.** The effective text holds only requirement
+  blocks, so each live spec's text before its first requirement is added to its target, and a
+  live line in neither is an error (the coverage rule of `test_grid_anchor_claims.scan_specs`).
+  A tracked file that is missing, unreadable or not UTF-8 is a named error, never a skip.
+- **The guard checks that the effective-spec substitution happens.** The scanned capabilities
+  must equal those with a tracked live spec or active delta (read from `git ls-files`). A
+  synthetic live spec that keeps the term is caught, and stops being caught once a MODIFIED
+  delta replaces the block. On this branch the live `coordinate-convention` spec still has the
+  term, and the effective text does not.
+- **Known gaps of the spec's pattern** (not changed, since the spec fixes the class): a soft
+  hyphen, U+2212 minus and markdown emphasis between the words are not caught.
+
+#### Pre-PR review (2026-12-04): fixes
+
+The review found two false statements in the new section, and gaps in the tests. All are fixed:
+- "The families differ only in grid size and kinematics" was false (the z codes, run length,
+  `ns.init_iter`, `ns.cfl` and, for two families, the pivot differ). It is replaced.
+- The span paragraph said "the root is at y = 0.5" for every deck. It now gives the wing's
+  extent (y = 0.525 to 3.475, centred at y = 2.0 in every deck), states the 1.05 L_ref gap at
+  mid-stroke, where the copies are closest, and the pre-T2a pivot rows are marked.
+- RESULTS.md says that the contrast baseline (`forces.csv`) ran with a different z boundary,
+  which the removed table had stated; the section says the pre-T2a deck had z walls.
+- Tests: preamble coverage, named file errors, an independent capability set, the roadmap
+  exempt only in its T2a row, links in code or comments refused, BC words refused, `section()`
+  skips fenced code and trailing spaces, and the table-against-decks test.
+
+#### Re-review of the fix commit (2026-12-04)
+
+A re-review of the fix, by reproduction, found two wrong statements in it and minor gaps. All
+are fixed:
+- The pre-T2a z walls were described as lift-direction walls. The old deck used the
+  span-along-z wing, so its `2 0 4` walls were at the span ends. The section's "Before T2a"
+  paragraph and the RESULTS sentence now say so.
+- "Pivot at midspan, below the wing" holds only with the current span-along-y `wing.vertex`.
+  The two older decks were written for the span-along-z wing, for which that point was the root.
+  The section now says both.
+- Wording: lengths are in L_ref (the nominal chord); the wing's extent is given at mid-stroke;
+  "every deck except the validation demo uses z slip walls".
+- Tests: fences close only on a matching run (CommonMark); `section()` names a missing heading;
+  `boundary_table` checks its header, row shape and pivot cell; numbers parse exponents; an
+  indented hinge key is found; unreadable deck keys and spec files are named errors.
+
+A narrow re-review of that fix found one false sentence it had added ("every deck except the
+validation demo uses z slip walls": the convergence decks, and some generated pilot decks, use
+z outflow). It now reads "every deck in the table except the validation demo and its
+convergence decks". The pivot cell's number pattern now refuses malformed values such as
+`0.5.1` and accepts exponents, like the deck side.
+
+**#253 coordination.** #253 adds decks under `examples/settling_check_domain/`. The table test
+will refuse them until #253 adds their rows to the section's table (with their own domain for
+the large boxes). Whichever of #253 and PR 1b merges second adds those rows.
+
+**Mutation check** (local, 85 mutants of the test module and the docs): 81 killed. Survivors:
+- skipping links that start with `/`: equivalent, since such a path never normalizes to the
+  relative target;
+- three weakened assertions that the clean repository cannot trip: the capability check made a
+  subset check, the roadmap fully exempted, and the stale-table-path check removed. The paired
+  data mutants (a BC triple in another roadmap row, a stale path in the table) are killed.
 
 ## Between PRs: runs (each step needs the user's go-ahead)
 
