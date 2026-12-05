@@ -1,0 +1,433 @@
+"""Structural guard for ``.claude/commands/weekly-report.md`` (OpenSpec ``add-weekly-report-command``).
+
+The command is a prompt, not code: this test pins its text contract (spec requirement
+"CI-Enforced Command Structure"), so a deleted, moved or negated gate, or a lost rule, fails CI.
+It cannot check what the model does at runtime. These are covered only by this text pin and the
+manual acceptance run:
+
+- Vault Commit Gate step 7 ("Wrong committed set is not auto-repaired");
+- "Failed paste offers the fallback";
+- the recorded paste answer.
+
+Each anchor is searched only inside its own section (from its ``## `` heading to the next ``## ``
+line outside a fenced block), case-insensitively and whitespace-collapsed. Failures are
+``AssertionError``s naming the heading or anchor, never ``KeyError``.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from mosquito_cfd import weekly_report as wr
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+COMMAND = REPO_ROOT / ".claude" / "commands" / "weekly-report.md"
+
+HEADINGS = (
+    "## Prerequisites",
+    "## Content rules",
+    "## Step 0: Confirm the meeting date and unrecorded runs",
+    "## Step 1: Window and folder",
+    "## Step 2: Collect",
+    "## Step 3: Classify PRs",
+    "## Step 4: Figures",
+    "## Step 5: Draft the report",
+    "## Step 6: Lint, render and metadata",
+    "## Step 7: Review gate",
+    "## Step 8: Vault commit gate",
+    "## Step 9: Port-issue gate",
+)
+
+ANCHORS: dict[str, tuple[str, ...]] = {
+    "## Content rules": (
+        "about 20 seconds",
+        "no internal code names",
+        "N seeds",
+        "GCI",
+        "grid uncertainty unknown",
+        "realized dt",
+        "would flip the conclusion",
+        "never claims more",
+        "reduced frequency k is not matched",
+        "Anopheles coluzzii",
+        "τ for phase",
+        "λN for the penalty",
+        "never φ for phase",
+        "never α for the penalty",
+    ),
+    "## Step 0: Confirm the meeting date and unrecorded runs": (
+        "Any cluster or GPU runs this week not recorded in a PR or issue? "
+        "Give the run_metadata.json paths.",
+    ),
+    "## Step 1: Window and folder": ("--reports-dir",),
+    "## Step 2: Collect": (
+        "in_window",
+        "mergedAt",
+        "updatedAt",
+        "createdAt",
+        "closedAt",
+        "committer date",
+    ),
+    "## Step 3: Classify PRs": ("gh api --paginate",),
+    "## Step 4: Figures": (
+        "save_report_figure",
+        "lint_figure",
+        "REPORT_UNITS",
+        "frame phrase",
+        "normalized by F_ref",
+        "normalized by M_ref",
+        "about the hinge",
+        "reused_figure_is_current",
+        "origin/main",
+        "#202",
+        "#203",
+        "#207",
+        "#208",
+        "Provisional (unmerged PR #N):",
+    ),
+    "## Step 7: Review gate": (
+        "file:///",
+        "Ctrl+A",
+        "Ctrl+C",
+        "headings, PR links and every figure",
+        "drag in each PNG from `figures/`",
+    ),
+    "## Step 8: Vault commit gate": (
+        "rev-parse --show-toplevel",
+        "git diff --cached --quiet",
+        "git branch --show-current",
+        "git rev-parse HEAD",
+        "repos.vault.commit",
+        'git add -- "<folder>"',
+        "git rm -r --cached --quiet",
+        "rev-parse --show-prefix",
+        "git diff --cached --name-only -z",
+        "git check-ignore",
+        'git commit -m "weekly-report: <date>"',
+        "git show -z --name-only --format= HEAD",
+        "git reset --soft HEAD~1",
+        "git update-ref -d HEAD",
+        "git rm -r --cached",
+    ),
+    "## Step 9: Port-issue gate": ("advances #N", "/new-feature"),
+}
+
+GATE = "only after the user's explicit OK"
+GATE_SECTIONS = ("## Step 8: Vault commit gate", "## Step 9: Port-issue gate")
+GOOGLE = "never write to Google Docs"
+NEVER_TOKENS = ("git add -A", "git push", "--amend", "--no-verify")
+NEGATIONS = re.compile(r"\b(?:not|never|don't)\b")
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.replace("’", "'").split()).lower()
+
+
+def sections(doc: str) -> dict[str, str]:
+    """Split ``doc`` at ``## `` lines outside fenced blocks."""
+    found: dict[str, list[str]] = {}
+    current = None
+    fenced = False
+    for line in doc.splitlines():
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        if not fenced and line.startswith("## "):
+            current = line.strip()
+            found[current] = []
+            continue
+        if current is not None:
+            found[current].append(line)
+    return {key: "\n".join(lines) for key, lines in found.items()}
+
+
+def _section(secs: dict[str, str], heading: str) -> str:
+    if heading not in secs:
+        raise AssertionError(f"missing heading {heading!r}")
+    return secs[heading]
+
+
+def _sentences(text: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[.;])\s+|\n", text) if s.strip()]
+
+
+def gate_present(text: str, anchor: str = GATE) -> bool:
+    """Whether some sentence holds ``anchor`` with no negation before it."""
+    target = _norm(anchor)
+    for sentence in _sentences(text):
+        norm = _norm(sentence)
+        at = norm.find(target)
+        if at >= 0 and not NEGATIONS.search(norm[:at]):
+            return True
+    return False
+
+
+def _never_sentence(text: str) -> str | None:
+    for sentence in _sentences(text):
+        norm = _norm(sentence)
+        if norm.startswith("never") and all(_norm(t) in norm for t in NEVER_TOKENS):
+            return sentence
+    return None
+
+
+def check_document(doc: str) -> None:
+    """Raise ``AssertionError`` naming the first broken part of the command contract."""
+    secs = sections(doc)
+    order = [h for h in secs if h in HEADINGS]
+    for heading in HEADINGS:
+        _section(secs, heading)
+    if order != list(HEADINGS):
+        raise AssertionError(f"headings out of order: {order}")
+    if [h for h in secs if h not in HEADINGS]:
+        raise AssertionError(
+            f"unexpected '## ' headings: {[h for h in secs if h not in HEADINGS]}"
+        )
+    for heading, anchors in ANCHORS.items():
+        text = _norm(_section(secs, heading))
+        for anchor in anchors:
+            if _norm(anchor) not in text:
+                raise AssertionError(f"anchor {anchor!r} missing from {heading!r}")
+    for heading in GATE_SECTIONS:
+        if not gate_present(_section(secs, heading)):
+            raise AssertionError(
+                f"gate anchor {GATE!r} missing or negated in {heading!r}"
+            )
+    if _norm(GATE) in _norm(_section(secs, "## Step 7: Review gate")):
+        raise AssertionError(
+            f"gate anchor {GATE!r} must not be in Step 7 (paste check first)"
+        )
+    if _norm(GOOGLE) not in _norm(_section(secs, "## Step 9: Port-issue gate")):
+        raise AssertionError(f"anchor {GOOGLE!r} missing from Step 9")
+    never = _never_sentence(_section(secs, "## Step 8: Vault commit gate"))
+    if never is None:
+        raise AssertionError("never-rule sentence missing from Step 8")
+    rest = _norm(doc.replace(never, "", 1))
+    for token in NEVER_TOKENS:
+        if _norm(token) in rest:
+            raise AssertionError(f"{token!r} appears outside the never-rule sentence")
+
+
+# ---------------------------------------------------------------------------
+# the real command file
+# ---------------------------------------------------------------------------
+
+
+def _doc() -> str:
+    return COMMAND.read_text(encoding="utf-8")
+
+
+def test_command_file_meets_the_contract():
+    """Scenario: Rules present in the command (and every other pinned anchor)."""
+    check_document(_doc())
+
+
+def _worked_example(doc: str) -> str:
+    content = _section(sections(doc), "## Content rules")
+    match = re.search(r"```[^\n]*\n(.*?)\n```", content, re.DOTALL)
+    assert match, "no fenced worked example in Content rules"
+    return match.group(1)
+
+
+def _example_spec(block: str) -> dict:
+    title = next(
+        line[4:].strip() for line in block.splitlines() if line.startswith("### ")
+    )
+    urls = re.findall(r"\]\(([^)\s]+)\)", block)
+    assert urls, "the worked example links no PR"
+    refs = [
+        {"kind": "merged_pr", "item_title": title, "ref": u, "url": u} for u in urls
+    ]
+    return {"references": refs, "figures": [], "excluded_prs": []}
+
+
+def _wrap(block: str) -> str:
+    return f"## Example\n\n{block}\n\n## Next\n\n- x\n"
+
+
+def test_worked_example_passes_the_lint():
+    """Scenario: Worked example passes the lint."""
+    block = _worked_example(_doc())
+    assert "pull/231" in block
+    assert wr.lint_report(_wrap(block), _example_spec(block)) == []
+
+
+def test_example_without_its_plain_terms_line_fails():
+    """Scenario: Example without its plain-terms line fails."""
+    block = _worked_example(_doc())
+    stripped = "\n".join(
+        line
+        for line in block.splitlines()
+        if not line.startswith("**In plain terms:**")
+    )
+    assert wr.lint_report(_wrap(stripped), _example_spec(block)) != []
+
+
+def _maintainer_path(doc: str) -> str:
+    step1 = _section(sections(doc), "## Step 1: Window and folder")
+    match = re.search(r'--reports-dir\s+"([^"]+)"', step1)
+    assert match, "Step 1 has no quoted --reports-dir example"
+    return match.group(1)
+
+
+def find_path_leaks(value: str, roots: list[Path]) -> list[Path]:
+    """Files under ``roots`` whose text contains ``value``."""
+    leaks = []
+    for root in roots:
+        for path in sorted(root.rglob("*")):
+            if path.is_file() and path.suffix in {
+                ".py",
+                ".md",
+                ".json",
+                ".toml",
+                ".txt",
+            }:
+                if value in path.read_text(encoding="utf-8", errors="replace"):
+                    leaks.append(path)
+    return leaks
+
+
+def test_maintainer_path_stays_out_of_code():
+    """Requirement: Maintainer Path Stays Out of Code."""
+    value = _maintainer_path(_doc())
+    leaks = find_path_leaks(value, [REPO_ROOT / "src", REPO_ROOT / "scripts"])
+    assert leaks == [], f"maintainer path {value!r} found in {leaks}"
+
+
+def test_path_leak_fails(tmp_path):
+    """Scenario: Path leak fails (the finder names the leaking file)."""
+    value = _maintainer_path(_doc())
+    leak = tmp_path / "scripts" / "x.py"
+    leak.parent.mkdir()
+    leak.write_text(f'DEFAULT = r"{value}"\n', encoding="utf-8")
+    assert find_path_leaks(value, [tmp_path / "scripts"]) == [leak]
+
+
+# ---------------------------------------------------------------------------
+# self-tests of the checker on synthetic documents
+# ---------------------------------------------------------------------------
+
+
+def _replace_in(doc: str, heading: str, old: str, new: str) -> str:
+    secs = sections(doc)
+    body = _section(secs, heading)
+    assert old in body, f"{old!r} not in {heading}"
+    return doc.replace(body, body.replace(old, new), 1)
+
+
+STEP8_GATE_LINE = "Commit only after the user's explicit OK on the shown report."
+
+
+def _step8_without_gate(doc: str) -> str:
+    doc = _replace_in(
+        doc, "## Step 8: Vault commit gate", STEP8_GATE_LINE, "Commit the report."
+    )
+    return _replace_in(
+        doc,
+        "## Step 8: Vault commit gate",
+        "which runs only after the user's explicit OK",
+        "which runs at once",
+    )
+
+
+def test_deleted_gate_fails():
+    """Scenario: Deleted gate fails."""
+    with pytest.raises(AssertionError, match=re.escape(GATE)):
+        check_document(_step8_without_gate(_doc()))
+
+
+def test_moved_gate_fails():
+    """Scenario: Moved gate fails."""
+    doc = _step8_without_gate(_doc())
+    doc = _replace_in(
+        doc,
+        "## Step 7: Review gate",
+        "Show the user",
+        f"{STEP8_GATE_LINE}\nShow the user",
+    )
+    with pytest.raises(AssertionError, match=re.escape(GATE)):
+        check_document(doc)
+
+
+def test_negated_gate_fails():
+    """Scenario: Negated gate fails."""
+    doc = _step8_without_gate(_doc())
+    doc = _replace_in(
+        doc,
+        "## Step 8: Vault commit gate",
+        "Commit the report.",
+        "Do not commit only after the user's explicit OK.",
+    )
+    with pytest.raises(AssertionError, match=re.escape(GATE)):
+        check_document(doc)
+
+
+def test_push_outside_the_never_rule_fails():
+    """Scenario: Push outside the never-rule fails."""
+    doc = _replace_in(
+        _doc(),
+        "## Step 8: Vault commit gate",
+        STEP8_GATE_LINE,
+        f"{STEP8_GATE_LINE}\nThen `git push` the folder.",
+    )
+    with pytest.raises(AssertionError, match="git push"):
+        check_document(doc)
+
+
+def test_add_all_outside_the_never_rule_fails():
+    """Scenario: Add-all outside the never-rule fails."""
+    doc = _replace_in(
+        _doc(),
+        "## Step 5: Draft the report",
+        "Write `report.md`",
+        "Run `git add -A`. Write `report.md`",
+    )
+    with pytest.raises(AssertionError, match="git add -A"):
+        check_document(doc)
+
+
+def test_missing_heading_fails():
+    """Scenario: Missing heading fails (AssertionError, not KeyError)."""
+    doc = _doc().replace("## Step 4: Figures", "## Figures", 1)
+    with pytest.raises(AssertionError, match=re.escape("## Step 4: Figures")):
+        check_document(doc)
+
+
+def test_paste_fallback_deletion_fails():
+    """Paste check comes before the commit OK: deleting the fallback anchor fails."""
+    doc = _replace_in(
+        _doc(),
+        "## Step 7: Review gate",
+        "drag in each PNG from `figures/`",
+        "add the images",
+    )
+    with pytest.raises(AssertionError, match="drag in each PNG"):
+        check_document(doc)
+
+
+def test_commit_gate_in_step_7_fails():
+    """Scenario: Paste check comes before the commit OK (the commit gate is not in Step 7)."""
+    doc = _replace_in(
+        _doc(),
+        "## Step 7: Review gate",
+        "Show the user",
+        f"{STEP8_GATE_LINE}\nShow the user",
+    )
+    with pytest.raises(AssertionError, match="Step 7"):
+        check_document(doc)
+
+
+def test_never_rule_missing_fails():
+    """The never-rule sentence itself is pinned."""
+    doc = _doc().replace(
+        "Never `git add -A`, `git push`, `--amend` or `--no-verify`.", "", 1
+    )
+    with pytest.raises(AssertionError, match="never-rule"):
+        check_document(doc)
+
+
+def test_heading_inside_a_fence_is_not_a_section():
+    """A ``## `` line inside a fenced block does not start a section."""
+    doc = "## A\n```\n## B\n```\ntext\n"
+    assert list(sections(doc)) == ["## A"]

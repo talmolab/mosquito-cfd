@@ -487,6 +487,10 @@ out of sync with it (its own `stability == "stable_at_5e-4"` check was unfalsifi
 runbook directly. Before submitting at all, also cluster-freely check wing geometry itself with
 `scripts/make_wing_phase_diagnostic.py` (no cluster run needed) as an even earlier, zero-cost gate.
 
+**Weekly subgroup report:** `/weekly-report` (`.claude/commands/weekly-report.md`) drafts the
+Monday report into the vault, with its tested helpers in `src/mosquito_cfd/weekly_report.py` and
+`scripts/weekly_report.py`. The procedure lives in the command file only.
+
 ## References
 
 ### Scientific
