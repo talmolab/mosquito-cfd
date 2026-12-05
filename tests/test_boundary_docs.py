@@ -5,12 +5,13 @@ Two spec scenarios:
 - ``flapping-wing-boundary-model`` / "Canonical section and links": the boundaries of every
   flapping-wing deck are described once, in ``## Boundary model`` of
   ``docs/coordinate-convention.md``, and the linking documents point there instead of restating
-  the values.
+  the values. The section's table is also checked against every tracked flapping-wing deck.
 - ``coordinate-convention`` / "The retired term is absent from live docs, effective specs and
   tests": the old name for the y-periodic box (the pattern ``RETIRED`` below) is gone from every
   tracked text file, except the excluded paths and three decks that are exempt by name.
 
-Only ``git ls-files`` touches git, which works in CI's shallow checkout.
+Only ``git ls-files`` touches git, which works in CI's shallow checkout. Untracked files are not
+scanned until they are added.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from _spec_claims import effective_text
+from _spec_claims import effective_text, requirement_blocks
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -31,7 +32,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 # ---------------------------------------------------------------------------------------------
 
 #: The retired term, case-insensitive: "infinite", any run of whitespace, ASCII hyphen, the
-#: Unicode dashes U+2010..U+2015 or underscores, then "span".
+#: Unicode dashes U+2010..U+2015 or underscores, then "span". This is the spec's class exactly;
+#: spellings outside it (soft hyphen, U+2212, markdown emphasis between the words) are not
+#: caught, as recorded in tasks.md.
 RETIRED = re.compile(r"infinite[\s\-‐-―_]*span", re.IGNORECASE)
 
 #: Pinned or identity-checked decks that keep the term. Never edited (see the spec delta).
@@ -51,6 +54,8 @@ EXCLUDED_FILES: frozenset[str] = frozenset(
 #: Excluded trees. ``openspec/specs/`` is not dropped: it is replaced by the effective text.
 EXCLUDED_PREFIXES: tuple[str, ...] = ("openspec/changes/", "openspec/specs/")
 
+_REQUIREMENT = re.compile(r"^###\s+Requirement:", re.MULTILINE)
+
 
 def is_excluded(path: str) -> bool:
     """True when the tracked ``path`` is not scanned as a file."""
@@ -66,6 +71,7 @@ def read_text_or_none(path: Path) -> str | None:
 
     Raises:
         UnicodeDecodeError: a file without a NUL byte that is not strict UTF-8.
+        OSError: the file is missing or cannot be read.
     """
     data = path.read_bytes()
     if b"\0" in data:
@@ -82,29 +88,68 @@ def capabilities(specs_dir: Path, changes_dir: Path) -> list[str]:
     return sorted(names)
 
 
+def live_preamble(live: str) -> tuple[str, list[str]]:
+    """A live spec's text before its first requirement, and its lines in no requirement block.
+
+    The effective text holds only requirement blocks, so the preamble (title, Purpose) is scanned
+    separately. A non-blank line in neither is returned, so no part of a live spec goes unscanned
+    (the same coverage rule as ``tests/test_grid_anchor_claims.scan_specs``).
+    """
+    live = live.replace("\r\n", "\n")
+    first = _REQUIREMENT.search(live)
+    preamble = live[: first.start()] if first else live
+    covered = set(preamble.split("\n"))
+    for block in requirement_blocks(live).values():
+        covered.update(block.split("\n"))
+    uncovered = [ln for ln in live.split("\n") if ln.strip() and ln not in covered]
+    return preamble, uncovered
+
+
 def scan_targets(
     tracked: list[str],
     root: Path,
     *,
     specs_dir: Path,
     changes_dir: Path,
-) -> list[tuple[str, str]]:
-    """``(label, text)`` for every scanned file and every capability's effective spec."""
-    targets = []
+) -> tuple[list[tuple[str, str]], list[str]]:
+    """``(label, text)`` for every scanned file and capability, and the files that failed.
+
+    A scanned file that is missing, unreadable or not strict UTF-8 is an error, never a skip.
+    Each capability's target is its effective text plus its live preamble.
+    """
+    targets: list[tuple[str, str]] = []
+    errors: list[str] = []
     for rel in tracked:
         if is_excluded(rel):
             continue
-        text = read_text_or_none(root / rel)
+        try:
+            text = read_text_or_none(root / rel)
+        except FileNotFoundError:
+            errors.append(f"{rel}: tracked file is missing from disk")
+            continue
+        except UnicodeDecodeError:
+            errors.append(f"{rel}: file is not UTF-8")
+            continue
+        except OSError as err:
+            errors.append(f"{rel}: cannot be read ({type(err).__name__})")
+            continue
         if text is not None:
             targets.append((rel, text))
     for cap in capabilities(specs_dir, changes_dir):
         text = effective_text(cap, specs_dir=specs_dir, changes_dir=changes_dir)
+        live_path = specs_dir / cap / "spec.md"
+        if live_path.is_file():
+            preamble, uncovered = live_preamble(live_path.read_text(encoding="utf-8"))
+            errors.extend(
+                f"spec {cap}: line outside the scan: {ln!r}" for ln in uncovered
+            )
+            text = f"{text}\n\n{preamble}"
         targets.append((f"effective spec: {cap}", text))
-    return targets
+    return targets, errors
 
 
-def retired_hits(targets: list[tuple[str, str]]) -> list[str]:
-    """``label: match`` for each target that contains the retired term."""
+def retired_term_hits(targets: list[tuple[str, str]]) -> list[str]:
+    """``label: match`` for each match of the retired term in ``targets``."""
     hits = []
     for label, text in targets:
         for match in RETIRED.finditer(text):
@@ -122,12 +167,12 @@ def tracked_files() -> list[str]:
             check=True,
             env=env,
         ).stdout
-    except (OSError, subprocess.CalledProcessError) as exc:
+        return [p for p in out.decode("utf-8").split("\0") if p]
+    except (OSError, subprocess.CalledProcessError, UnicodeDecodeError) as exc:
         pytest.fail(f"cannot list tracked files with git: {exc!r}")
-    return [p for p in out.decode("utf-8").split("\0") if p]
 
 
-def _repo_targets() -> list[tuple[str, str]]:
+def _repo_scan() -> tuple[list[tuple[str, str]], list[str]]:
     return scan_targets(
         tracked_files(),
         REPO_ROOT,
@@ -136,51 +181,125 @@ def _repo_targets() -> list[tuple[str, str]]:
     )
 
 
+def _empty_spec_dirs(tmp_path: Path) -> dict[str, Path]:
+    specs = tmp_path / "specs"
+    changes = tmp_path / "changes"
+    specs.mkdir()
+    changes.mkdir()
+    return {"specs_dir": specs, "changes_dir": changes}
+
+
 def test_retired_term_absent_from_live_docs_effective_specs_and_tests():
-    hits = retired_hits(_repo_targets())
+    targets, errors = _repo_scan()
+    assert errors == [], "files the guard could not scan:\n" + "\n".join(errors)
+    hits = retired_term_hits(targets)
     assert hits == [], "retired term found:\n" + "\n".join(hits)
 
 
+_LIVE_SPEC = re.compile(r"^openspec/specs/([^/]+)/spec\.md$")
+_DELTA_SPEC = re.compile(r"^openspec/changes/([^/]+)/specs/([^/]+)/spec\.md$")
+
+
 def test_every_capability_effective_spec_is_scanned():
-    """Each live capability and each capability an active change adds is scanned once."""
-    labels = [label for label, _ in _repo_targets()]
-    specs = REPO_ROOT / "openspec" / "specs"
-    expected = {p.name for p in specs.iterdir() if p.is_dir()}
-    expected.add(
-        "flapping-wing-boundary-model"
-    )  # added by decide-boundary-model until archive
-    scanned = {
+    """The scanned capabilities are exactly those with a tracked live spec or active delta."""
+    tracked = tracked_files()
+    expected = set()
+    for path in tracked:
+        if m := _LIVE_SPEC.match(path):
+            expected.add(m.group(1))
+        elif (m := _DELTA_SPEC.match(path)) and m.group(1) != "archive":
+            expected.add(m.group(2))
+    targets, _ = _repo_scan()
+    labels = [label for label, _ in targets]
+    scanned = [
         label.removeprefix("effective spec: ")
         for label in labels
         if label.startswith("effective spec: ")
-    }
-    assert expected <= scanned
+    ]
+    assert sorted(scanned) == sorted(expected)
+    assert (
+        "flapping-wing-boundary-model" in scanned
+    )  # added by this change until archive
     assert not any(label.startswith("openspec/specs/") for label in labels)
+
+
+def _write_live_spec(specs: Path, body: str) -> None:
+    (specs / "cap").mkdir()
+    (specs / "cap" / "spec.md").write_text(body, encoding="utf-8")
+
+
+_REQ_OLD = "### Requirement: Old\n\n{text}\n\n#### Scenario: S\n\n- x\n"
 
 
 def test_effective_spec_replaces_the_live_text(tmp_path):
     """A live spec that keeps the term is caught unless an active delta replaces its block."""
-    specs = tmp_path / "specs"
-    changes = tmp_path / "changes"
-    (specs / "cap").mkdir(parents=True)
-    (changes / "chg" / "specs" / "cap").mkdir(parents=True)
-    (specs / "cap" / "spec.md").write_text(
-        "# cap\n\n## Requirements\n\n### Requirement: Old\n\nAn infinite-span box.\n\n"
-        "#### Scenario: S\n\n- x\n",
-        encoding="utf-8",
+    kw = _empty_spec_dirs(tmp_path)
+    _write_live_spec(
+        kw["specs_dir"],
+        "# cap\n\n## Requirements\n\n" + _REQ_OLD.format(text="An infinite-span box."),
     )
-    delta = changes / "chg" / "specs" / "cap" / "spec.md"
+    delta_dir = kw["changes_dir"] / "chg" / "specs" / "cap"
+    delta_dir.mkdir(parents=True)
+    delta = delta_dir / "spec.md"
     delta.write_text(
         "## ADDED Requirements\n\n### Requirement: New\n\nOther.\n", encoding="utf-8"
     )
-    kw = {"specs_dir": specs, "changes_dir": changes}
-    assert retired_hits(scan_targets([], tmp_path, **kw)) != []
+    targets, errors = scan_targets([], tmp_path, **kw)
+    assert errors == []
+    assert retired_term_hits(targets) != []
     delta.write_text(
-        "## MODIFIED Requirements\n\n### Requirement: Old\n\nA y-periodic box.\n\n"
-        "#### Scenario: S\n\n- x\n",
+        "## MODIFIED Requirements\n\n" + _REQ_OLD.format(text="A y-periodic box."),
         encoding="utf-8",
     )
-    assert retired_hits(scan_targets([], tmp_path, **kw)) == []
+    targets, errors = scan_targets([], tmp_path, **kw)
+    assert errors == []
+    assert retired_term_hits(targets) == []
+
+
+def test_live_spec_preamble_is_scanned(tmp_path):
+    """The term in a live spec's Purpose (outside every requirement block) is caught."""
+    kw = _empty_spec_dirs(tmp_path)
+    _write_live_spec(
+        kw["specs_dir"],
+        "# cap\n\n## Purpose\n\nAn infinite-span box.\n\n## Requirements\n\n"
+        + _REQ_OLD.format(text="Clean."),
+    )
+    targets, errors = scan_targets([], tmp_path, **kw)
+    assert errors == []
+    assert [h.split(":")[0] for h in retired_term_hits(targets)] == ["effective spec"]
+
+
+def test_live_spec_line_outside_every_block_is_an_error(tmp_path):
+    """A section after the requirements is in no block and not in the preamble: refused."""
+    kw = _empty_spec_dirs(tmp_path)
+    _write_live_spec(
+        kw["specs_dir"],
+        "# cap\n\n## Requirements\n\n"
+        + _REQ_OLD.format(text="Clean.")
+        + "\n## Notes\n\nA note.\n",
+    )
+    _, errors = scan_targets([], tmp_path, **kw)
+    assert errors == [
+        "spec cap: line outside the scan: '## Notes'",
+        "spec cap: line outside the scan: 'A note.'",
+    ]
+
+
+def test_capabilities_live_and_active_only(tmp_path):
+    kw = _empty_spec_dirs(tmp_path)
+    (kw["specs_dir"] / "a").mkdir()
+    (kw["changes_dir"] / "archive" / "x" / "specs" / "b").mkdir(parents=True)
+    (kw["changes_dir"] / "archive" / "specs" / "f").mkdir(parents=True)
+    (kw["changes_dir"] / "c" / "specs" / "d").mkdir(parents=True)
+    (kw["changes_dir"] / "e").mkdir()
+    assert capabilities(kw["specs_dir"], kw["changes_dir"]) == ["a", "d"]
+
+
+def test_live_preamble_reports_uncovered_lines():
+    live = "# cap\n\n## Requirements\n\n### Requirement: A\n\nText.\n"
+    assert live_preamble(live) == ("# cap\n\n## Requirements\n\n", [])
+    preamble, uncovered = live_preamble("# cap\n")
+    assert preamble == "# cap\n" and uncovered == []
 
 
 @pytest.mark.parametrize(
@@ -200,12 +319,9 @@ def test_effective_spec_replaces_the_live_text(tmp_path):
 def test_positive_control_temporary_file(tmp_path, spelling):
     """Every spelling the pattern covers is found in a scanned file."""
     (tmp_path / "doc.md").write_text(f"before {spelling} after\n", encoding="utf-8")
-    specs = tmp_path / "specs"
-    changes = tmp_path / "changes"
-    specs.mkdir()
-    changes.mkdir()
-    targets = scan_targets(["doc.md"], tmp_path, specs_dir=specs, changes_dir=changes)
-    assert len(retired_hits(targets)) == 1
+    targets, errors = scan_targets(["doc.md"], tmp_path, **_empty_spec_dirs(tmp_path))
+    assert errors == []
+    assert len(retired_term_hits(targets)) == 1
 
 
 @pytest.mark.parametrize("deck", sorted(EXEMPT_DECKS))
@@ -243,7 +359,7 @@ def test_exclusions_are_exact(path, excluded):
     assert is_excluded(path) is excluded
 
 
-def test_binary_files_are_skipped_and_bad_utf8_fails(tmp_path):
+def test_binary_files_are_skipped_and_unreadable_files_fail(tmp_path):
     binary = tmp_path / "blob.bin"
     binary.write_bytes(b"infinite span\0\xff")
     assert read_text_or_none(binary) is None
@@ -251,17 +367,17 @@ def test_binary_files_are_skipped_and_bad_utf8_fails(tmp_path):
     bad.write_bytes(b"infinite span \xff")
     with pytest.raises(UnicodeDecodeError):
         read_text_or_none(bad)
-    specs = tmp_path / "specs"
-    changes = tmp_path / "changes"
-    specs.mkdir()
-    changes.mkdir()
-    with pytest.raises(UnicodeDecodeError):
-        scan_targets(
-            ["blob.bin", "bad.txt"], tmp_path, specs_dir=specs, changes_dir=changes
-        )
-    assert (
-        scan_targets(["blob.bin"], tmp_path, specs_dir=specs, changes_dir=changes) == []
+    (tmp_path / "adir").mkdir()
+    kw = _empty_spec_dirs(tmp_path)
+    targets, errors = scan_targets(
+        ["blob.bin", "bad.txt", "gone.md", "adir"], tmp_path, **kw
     )
+    assert targets == []
+    assert errors[:2] == [
+        "bad.txt: file is not UTF-8",
+        "gone.md: tracked file is missing from disk",
+    ]
+    assert len(errors) == 3 and errors[2].startswith("adir: cannot be read (")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -282,10 +398,36 @@ LINKING_DOCS: tuple[str, ...] = (
 
 #: The roadmap's historical T2a row is the one place allowed to keep BC values.
 HISTORICAL_BC_DOC = "docs/aerodynamics_validation/roadmap.md"
+T2A_ROW_PREFIX = "| ✅ **T2a**"
 
-_HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
-_LINK = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+_HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
+_FENCE = re.compile(r"^ {0,3}(```|~~~)")
+_LINK = re.compile(
+    r"(?<!!)\[[^\]\n]*\]\(\s*<?([^)\s>]+)>?(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)"
+)
+_CODE_SPAN = re.compile(r"(`+)(?:(?!\1).)+?\1")
+_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 _BC_TRIPLE = re.compile(r"(?<![\d.])[0-4] [0-4] [0-4](?![\d.])")
+_BC_WORDS = re.compile(r"outflow|slip[\s\-]wall", re.IGNORECASE)
+_BC_KEYS = ("ns.lo_bc", "ns.hi_bc", "geometry.is_periodic")
+
+
+def _unfenced(markdown: str) -> list[str | None]:
+    """The lines of ``markdown``, with None for fence lines and lines inside fenced code."""
+    out: list[str | None] = []
+    fence: str | None = None
+    for line in markdown.splitlines():
+        m = _FENCE.match(line)
+        if fence is None and m:
+            fence = m.group(1)
+            out.append(None)
+        elif fence is not None:
+            if line.strip().startswith(fence):
+                fence = None
+            out.append(None)
+        else:
+            out.append(line)
+    return out
 
 
 def github_slug(heading: str) -> str:
@@ -296,16 +438,15 @@ def github_slug(heading: str) -> str:
 
 
 def heading_slugs(markdown: str) -> list[str]:
-    """Slugs of every ATX heading outside fenced code, with GitHub's ``-1`` suffix for repeats."""
+    """Slugs of every ATX heading outside fenced code, with GitHub's ``-1`` suffix for repeats.
+
+    Setext headings are not recognised; none of the guarded pages uses them.
+    """
     seen: dict[str, int] = {}
     slugs = []
-    fenced = False
-    for line in markdown.splitlines():
-        if line.lstrip().startswith("```"):
-            fenced = not fenced
-            continue
-        m = _HEADING.match(line)
-        if fenced or not m:
+    for line in _unfenced(markdown):
+        m = _HEADING.match(line) if line is not None else None
+        if not m:
             continue
         base = github_slug(m.group(2))
         n = seen.get(base, 0)
@@ -315,23 +456,38 @@ def heading_slugs(markdown: str) -> list[str]:
 
 
 def section(markdown: str, heading: str) -> str:
-    """Text after the exact ``heading`` line, up to the next heading of the same or higher level."""
+    """Text after the ``heading`` line, up to the next heading of the same or higher level.
+
+    Fenced code is kept but never ends the section. Raises ValueError without the heading.
+    """
     level = len(heading) - len(heading.lstrip("#"))
-    lines = markdown.splitlines()
-    start = lines.index(heading)  # ValueError when the heading is missing
+    raw = markdown.splitlines()
+    plain = _unfenced(markdown)
+    stripped = [None if ln is None else ln.rstrip() for ln in plain]
+    start = stripped.index(heading)
     out = []
-    for line in lines[start + 1 :]:
-        m = _HEADING.match(line)
+    for line, unfenced in zip(raw[start + 1 :], plain[start + 1 :], strict=True):
+        m = _HEADING.match(unfenced) if unfenced is not None else None
         if m and len(m.group(1)) <= level:
             break
         out.append(line)
     return "\n".join(out)
 
 
+def prose(markdown: str) -> str:
+    """``markdown`` without fenced code, inline code spans and HTML comments."""
+    text = _COMMENT.sub("", markdown)
+    lines = [ln for ln in _unfenced(text) if ln is not None]
+    return "\n".join(_CODE_SPAN.sub("", ln) for ln in lines)
+
+
 def links_to(doc: str, markdown: str, target: str, slug: str) -> list[str]:
-    """Relative links in ``markdown`` (from repo path ``doc``) that resolve to ``target#slug``."""
+    """Relative links in ``markdown`` (from repo path ``doc``) that resolve to ``target#slug``.
+
+    Links in code, in HTML comments and image links do not count.
+    """
     found = []
-    for href in _LINK.findall(markdown):
+    for href in _LINK.findall(prose(markdown)):
         if "://" in href or href.startswith(("/", "#", "mailto:")):
             continue
         path, _, fragment = href.partition("#")
@@ -342,14 +498,24 @@ def links_to(doc: str, markdown: str, target: str, slug: str) -> list[str]:
 
 
 def restated_bc(text: str) -> list[str]:
-    """Every BC deck key and every BC-like code triple (``2 0 4``) in ``text``."""
-    keys = [k for k in ("ns.lo_bc", "ns.hi_bc", "geometry.is_periodic") if k in text]
-    return keys + _BC_TRIPLE.findall(text)
+    """Every BC deck key, BC code triple (``2 0 4``) and BC word in ``text``.
+
+    A tripwire: it may flag an unrelated digit triple, which should then be reworded.
+    """
+    keys = [k for k in _BC_KEYS if k in text]
+    return keys + _BC_TRIPLE.findall(text) + _BC_WORDS.findall(text)
 
 
 def has_table(body: str) -> bool:
     """True when any line of ``body`` is a markdown table row."""
     return any(line.lstrip().startswith("|") for line in body.splitlines())
+
+
+def without_t2a_row(text: str) -> str:
+    """The roadmap's text with its historical T2a row removed."""
+    return "\n".join(
+        ln for ln in text.splitlines() if not ln.startswith(T2A_ROW_PREFIX)
+    )
 
 
 def _read(rel: str) -> str:
@@ -372,12 +538,14 @@ def test_boundary_model_section_is_canonical():
 def test_linking_document_resolves_to_the_section(doc):
     hrefs = links_to(doc, _read(doc), CONVENTION, SLUG)
     assert hrefs, f"{doc} has no relative link to {CONVENTION}#{SLUG}"
-    assert SLUG in heading_slugs(_read(CONVENTION))
 
 
-@pytest.mark.parametrize("doc", [d for d in LINKING_DOCS if d != HISTORICAL_BC_DOC])
+@pytest.mark.parametrize("doc", LINKING_DOCS)
 def test_linking_document_does_not_restate_bc_values(doc):
-    assert restated_bc(_read(doc)) == []
+    text = _read(doc)
+    if doc == HISTORICAL_BC_DOC:
+        text = without_t2a_row(text)
+    assert restated_bc(text) == []
 
 
 def test_results_keeps_heading_without_bc_table():
@@ -394,12 +562,19 @@ def test_results_keeps_heading_without_bc_table():
         ("ns.hi_bc = 2 0 2", ["ns.hi_bc", "2 0 2"]),
         ("set geometry.is_periodic", ["geometry.is_periodic"]),
         ("ns.lo_bc only", ["ns.lo_bc"]),
+        ("| y | Periodic | z Pressure Outflow |", ["Outflow"]),
+        ("z slip walls and a slip-wall", ["slip wall", "slip-wall"]),
         ("ratio 1.2 0 4 and 12 0 4 and 2 0 40", []),
         ("no values here", []),
     ],
 )
-def test_restated_bc_detects_keys_and_triples(text, found):
+def test_restated_bc_detects_keys_triples_and_words(text, found):
     assert restated_bc(text) == found
+
+
+def test_without_t2a_row_drops_only_that_row():
+    text = "| ✅ **T2a** | `2 0 4` |\n| ✅ **T2b** | outflow |\n"
+    assert without_t2a_row(text) == "| ✅ **T2b** | outflow |"
 
 
 def test_has_table():
@@ -410,7 +585,7 @@ def test_has_table():
 
 def test_roadmap_link_is_in_the_t2a_row():
     doc = HISTORICAL_BC_DOC
-    rows = [line for line in _read(doc).splitlines() if line.startswith("| ✅ **T2a**")]
+    rows = [ln for ln in _read(doc).splitlines() if ln.startswith(T2A_ROW_PREFIX)]
     assert len(rows) == 1
     assert links_to(doc, rows[0], CONVENTION, SLUG)
 
@@ -436,28 +611,159 @@ def test_github_slug(heading, slug):
     assert github_slug(heading) == slug
 
 
-def test_section_keeps_subheadings_and_stops_at_same_level():
-    page = "## A\nx\n### sub\ny\n## B\nz\n"
+def test_section_keeps_subheadings_and_code_and_stops_at_same_level():
+    page = "## A \nx\n### sub\ny\n```bash\n# comment\n```\nw\n## B\nz\n"
     body = section(page, "## A")
-    assert "y" in body and "z" not in body
+    assert "y" in body and "# comment" in body and "w" in body and "z" not in body
     with pytest.raises(ValueError):
         section(page, "## C")
 
 
 def test_heading_slugs_dedupe_and_skip_fenced_code():
-    page = "# A\n\n## A\n\n```\n## Boundary model\n```\n\n### B c\n"
+    page = (
+        "# A\n\n## A\n\n```\n## Boundary model\n```\n\n~~~\n## X\n~~~\n\n  ### B c ##\n"
+    )
     assert heading_slugs(page) == ["a", "a-1", "b-c"]
 
 
 def test_link_resolution_rejects_wrong_targets():
     doc = "examples/prelim_sweep/README.md"
-    good = "[b](../../docs/coordinate-convention.md#boundary-model)"
-    assert links_to(doc, good, CONVENTION, SLUG)
+    href = "../../docs/coordinate-convention.md#boundary-model"
+    for good in (
+        f"[b]({href})",
+        f"[`b`]({href})",
+        f"[b]({href} 'title')",
+        f'[b](<{href}> "title")',
+    ):
+        assert links_to(doc, good, CONVENTION, SLUG), good
     for bad in (
         "[b](../docs/coordinate-convention.md#boundary-model)",
         "[b](../../docs/coordinate-convention.md#boundary)",
         "[b](../../docs/coordinate-convention.md)",
         "[b](https://github.com/x/y/blob/main/docs/coordinate-convention.md#boundary-model)",
         "[b](/docs/coordinate-convention.md#boundary-model)",
+        f"`[b]({href})`",
+        f"```\n[b]({href})\n```",
+        f"~~~\n[b]({href})\n~~~",
+        f"<!-- [b]({href}) -->",
+        f"![b]({href})",
     ):
         assert not links_to(doc, bad, CONVENTION, SLUG), bad
+
+
+# ---------------------------------------------------------------------------------------------
+# The section's table against the decks
+# ---------------------------------------------------------------------------------------------
+
+_TICKED = re.compile(r"`([^`]+)`")
+_NUMBER = re.compile(r"-?\d+(?:\.\d*)?")
+
+
+def _numbers(text: str) -> tuple[float, ...]:
+    return tuple(float(x) for x in _NUMBER.findall(text))
+
+
+def boundary_table(body: str) -> list[dict]:
+    """The rows of the section's table: deck paths and the values each row states."""
+    rows = []
+    for line in body.splitlines():
+        if not line.startswith("|") or line.startswith("|---"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if cells[0] == "Deck family":
+            continue
+        lo, hi = cells[2].split(" to ")
+        bc_lo, bc_hi = _TICKED.findall(cells[4])
+        rows.append(
+            {
+                "family": cells[0],
+                "decks": _TICKED.findall(cells[1]),
+                "geometry.prob_lo": _numbers(lo),
+                "geometry.prob_hi": _numbers(hi),
+                "geometry.is_periodic": _numbers(cells[3]),
+                "ns.lo_bc": _numbers(bc_lo),
+                "ns.hi_bc": _numbers(bc_hi),
+                "pivot": _numbers(cells[5]),
+            }
+        )
+    return rows
+
+
+def deck_values(text: str) -> dict[str, tuple[float, ...]]:
+    """The keys the table states, parsed from a deck (comments stripped)."""
+    kv = {}
+    for line in text.splitlines():
+        key, sep, value = line.split("#", 1)[0].partition("=")
+        if sep:
+            kv[key.strip()] = value.strip()
+    keys = ("geometry.prob_lo", "geometry.prob_hi", "geometry.is_periodic")
+    out = {k: _numbers(kv[k]) for k in (*keys, "ns.lo_bc", "ns.hi_bc")}
+    out["pivot"] = (
+        float(kv["particle_inputs.hinge_y"]),
+        float(kv["particle_inputs.hinge_z"]),
+    )
+    return out
+
+
+def flapping_wing_decks(tracked: list[str]) -> list[str]:
+    """Tracked hand-maintained flapping-wing decks (the generated pilot decks excluded)."""
+    decks = []
+    for path in tracked:
+        if not path.startswith("examples/") or path.startswith(
+            "examples/boundary_pilot/"
+        ):
+            continue
+        name = path.rsplit("/", 1)[-1]
+        if "inputs.3d" not in name:
+            continue
+        text = _read(path)
+        if re.search(r"^particle_inputs\.hinge_y\s*=", text, re.MULTILINE):
+            decks.append(path)
+    return decks
+
+
+def row_for(deck: str, rows: list[dict]) -> dict:
+    """The row whose most specific path (a file, or a directory ending in ``/``) names ``deck``."""
+    best: list[tuple[int, dict]] = []
+    for row in rows:
+        for token in row["decks"]:
+            if token == deck or (token.endswith("/") and deck.startswith(token)):
+                best.append((len(token), row))
+    if not best:
+        raise LookupError(f"{deck}: no row of the boundary table names it")
+    best.sort(key=lambda t: -t[0])
+    if len(best) > 1 and best[0][0] == best[1][0] and best[0][1] is not best[1][1]:
+        raise LookupError(f"{deck}: two rows name it equally")
+    return best[0][1]
+
+
+def test_boundary_table_matches_every_flapping_wing_deck():
+    rows = boundary_table(section(_read(CONVENTION), "## Boundary model"))
+    decks = flapping_wing_decks(tracked_files())
+    assert len(decks) >= 70
+    used: set[str] = set()
+    for deck in decks:
+        row = row_for(deck, rows)
+        values = deck_values(_read(deck))
+        stated = {k: row[k] for k in values}
+        assert values == stated, f"{deck} disagrees with row {row['family']!r}"
+        used.update(
+            t
+            for t in row["decks"]
+            if t == deck or (t.endswith("/") and deck.startswith(t))
+        )
+    stale = [t for row in rows for t in row["decks"] if t not in used]
+    assert stale == [], f"table paths that name no deck: {stale}"
+
+
+def test_row_for_prefers_the_most_specific_path():
+    rows = [
+        {"family": "dir", "decks": ["a/"]},
+        {"family": "file", "decks": ["a/b.inputs.3d"]},
+    ]
+    assert row_for("a/b.inputs.3d", rows)["family"] == "file"
+    assert row_for("a/c.inputs.3d", rows)["family"] == "dir"
+    with pytest.raises(LookupError):
+        row_for("z/c.inputs.3d", rows)
+    with pytest.raises(LookupError):
+        row_for("a/c", rows + [{"family": "dup", "decks": ["a/"]}])

@@ -383,31 +383,64 @@ rebases onto the other. Neither change edits the other's protected files.
 ### Reconciliation of PR 1b with the proposal
 
 No rule changed. Interpretations:
-- **The section's table lists every flapping-wing deck family, not only the five the spec
-  names.** The coordinate-convention delta says the boundaries of *every* flapping-wing deck are
-  described only in this section. So the table also has the fine-grid pilot decks
-  (`examples/prelim_sweep_fine_pilot/`) and the two older decks in `examples/flapping_wing/`
-  (`inputs.3d.production`, `inputs.3d.validation_v2`, both `2 0 4`). The generated pilot decks
-  are not tabulated; the section links to the pilot README for them.
-- **The fine README's link is in the `inputs/` row of its "What's here" table.** Its only
-  convention link is in the `dataset.parquet` row of the same table, which is about the
-  dataset, not the decks. The coarse README's line follows its convention links directly.
-- **"Do not restate the BC values" is tested.** For each linking document other than the
-  roadmap, the test refuses the deck keys `ns.lo_bc`, `ns.hi_bc`, `geometry.is_periodic` and
-  any `d d d` BC code triple (digits 0–4).
+- **The section's table lists every hand-maintained flapping-wing deck, not only the five
+  families the spec names.** The coordinate-convention delta says the boundaries of *every*
+  flapping-wing deck are described only in this section. So the table also has the fine-grid
+  pilot (its base deck, and its run decks) and the two older decks in `examples/flapping_wing/`
+  (`inputs.3d.production`, `inputs.3d.validation_v2`). The fine-pilot run decks and the older
+  decks keep the pre-T2a pivot (`hinge_y` 2.0, `hinge_z` 2.5), so the table has a declared-pivot
+  column and marks those rows. The generated pilot decks are not tabulated; the section links to
+  the pilot README for them.
+- **The table is tested against the decks.** Every tracked deck under `examples/` with a
+  `particle_inputs.hinge_y` key, outside `examples/boundary_pilot/`, must be named by exactly one
+  most-specific row path, and must match that row's domain, `is_periodic`, `lo_bc`/`hi_bc` and
+  declared pivot. A row path that names no deck fails.
+- **The fine README's link is in the `inputs/` row of its "What's here" table.** Its convention
+  links are in the `dataset.parquet` row of the same table and in the surrogate section; the
+  `inputs/` row is the one about the decks. The coarse README's line follows its convention
+  links directly.
+- **"Do not restate the BC values" is tested as a tripwire.** For each linking document (the
+  roadmap without its T2a row), the test refuses the deck keys `ns.lo_bc`, `ns.hi_bc`,
+  `geometry.is_periodic`, any `d d d` code triple (digits 0–4) and the words "outflow" and
+  "slip wall". It can flag an unrelated digit triple, which should then be reworded.
 - **The "undecided" check is literal.** The section must contain `undecided, #247/#248`, or a
   relative link to `examples/boundary_pilot/DECISION.md` (PR 2).
 - **The links test reproduces GitHub's heading slugs** (lower case, punctuation other than `-`
-  and `_` dropped, spaces to hyphens, `-1` for repeats, fenced code skipped). It checks the
-  link fragments against the page's real headings, not a hard-coded string.
-- **The guard checks that the effective-spec substitution happens.** One test fails if any
-  live or added capability is missing from the scanned set. Another uses a synthetic live spec
-  that keeps the term: the guard finds it, and stops finding it once a MODIFIED delta replaces
-  the block. On this branch the live `coordinate-convention` spec still has the term, and the
-  effective text does not.
-- **Mutation check:** 49 mutants of the test module and the docs; 48 killed. The survivor is
-  equivalent: skipping links that start with `/` is redundant, because such a path never
-  normalizes to the relative target.
+  and `_` dropped, spaces to hyphens, `-1` for repeats, fenced code skipped; setext headings are
+  not recognised). Links inside code spans, fenced code or HTML comments, and image links, do not
+  count. Fragments are checked against the page's real headings, not a hard-coded string.
+- **The live spec's preamble is scanned too.** The effective text holds only requirement
+  blocks, so each live spec's text before its first requirement is added to its target, and a
+  live line in neither is an error (the coverage rule of `test_grid_anchor_claims.scan_specs`).
+  A tracked file that is missing, unreadable or not UTF-8 is a named error, never a skip.
+- **The guard checks that the effective-spec substitution happens.** The scanned capabilities
+  must equal those with a tracked live spec or active delta (read from `git ls-files`). A
+  synthetic live spec that keeps the term is caught, and stops being caught once a MODIFIED
+  delta replaces the block. On this branch the live `coordinate-convention` spec still has the
+  term, and the effective text does not.
+- **Known gaps of the spec's pattern** (not changed, since the spec fixes the class): a soft
+  hyphen, U+2212 minus and markdown emphasis between the words are not caught.
+
+#### Pre-PR review (2026-12-04): fixes
+
+The review found two false statements in the new section, and gaps in the tests. All are fixed:
+- "The families differ only in grid size and kinematics" was false (the z codes, run length,
+  `ns.init_iter`, `ns.cfl` and, for two families, the pivot differ). It is replaced.
+- The span paragraph said "the root is at y = 0.5" for every deck. It now gives the wing's
+  extent (y = 0.525 to 3.475, centred at y = 2.0 in every deck), states the 1.05 L_ref gap at
+  mid-stroke, where the copies are closest, and the pre-T2a pivot rows are marked.
+- RESULTS.md says that the contrast baseline (`forces.csv`) ran with a different z boundary,
+  which the removed table had stated; the section says the pre-T2a deck had z walls.
+- Tests: preamble coverage, named file errors, an independent capability set, the roadmap
+  exempt only in its T2a row, links in code or comments refused, BC words refused, `section()`
+  skips fenced code and trailing spaces, and the table-against-decks test.
+
+**Mutation check** (local, 78 mutants of the test module and the docs): 74 killed. Survivors:
+- skipping links that start with `/`: equivalent, since such a path never normalizes to the
+  relative target;
+- three weakened assertions that the clean repository cannot trip: the capability check made a
+  subset check, the roadmap fully exempted, and the stale-table-path check removed. The paired
+  data mutants (a BC triple in another roadmap row, a stale path in the table) are killed.
 
 ## Between PRs: runs (each step needs the user's go-ahead)
 
