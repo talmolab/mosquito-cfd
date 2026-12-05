@@ -451,6 +451,12 @@ are fixed:
   `boundary_table` checks its header, row shape and pivot cell; numbers parse exponents; an
   indented hinge key is found; unreadable deck keys and spec files are named errors.
 
+A narrow re-review of that fix found one false sentence it had added ("every deck except the
+validation demo uses z slip walls": the convergence decks, and some generated pilot decks, use
+z outflow). It now reads "every deck in the table except the validation demo and its
+convergence decks". The pivot cell's number pattern now refuses malformed values such as
+`0.5.1` and accepts exponents, like the deck side.
+
 **#253 coordination.** #253 adds decks under `examples/settling_check_domain/`. The table test
 will refuse them until #253 adds their rows to the section's table (with their own domain for
 the large boxes). Whichever of #253 and PR 1b merges second adds those rows.

@@ -693,7 +693,9 @@ _TABLE_HEADER = [
     "Declared pivot (`hinge_y`, `hinge_z`)",
 ]
 _SEPARATOR = re.compile(r"\|[\s:|\-]+\|")
-_PIVOT = re.compile(r"(-?[\d.]+),\s*(-?[\d.]+)")
+_PIVOT = re.compile(
+    r"(-?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?),\s*(-?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?)"
+)
 #: A floor on the number of decks found, so a broken filter cannot pass by finding none
 #: (72 when written: 3 demo, 28 + 27 corpus, 4 fine pilot, 8 settling, 2 older).
 MIN_DECKS = 70
@@ -840,6 +842,7 @@ def test_boundary_table_parses_and_refuses_bad_shapes():
         _HEADER_LINE.replace("Deck family", "Family") + "\n" + _ROW,
         _HEADER_LINE + "\n" + _ROW.replace(" | 0.5, 4.0 |", " |"),
         _HEADER_LINE + "\n" + _ROW.replace("0.5, 4.0", "0.5, 4.0 (see #108)"),
+        _HEADER_LINE + "\n" + _ROW.replace("0.5, 4.0", "0.5.1, 4.0"),
     ):
         with pytest.raises(ValueError):
             boundary_table(bad)

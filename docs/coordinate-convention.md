@@ -317,13 +317,13 @@ a spanwise row of identical wings flapping in sync, not a single wing. The perio
 to model an isolated wing, and its effect has not been measured
 ([#247](https://github.com/talmolab/mosquito-cfd/issues/247)).
 
-**Lift direction (z).** Every deck except the validation demo uses z slip walls, `2 0 4`. The
-validation demo uses z outflow, `2 0 2`. So the van Veen and grid-convergence checks validate a
+**Lift direction (z).** Every deck in the table except the validation demo and its convergence
+decks uses z slip walls, `2 0 4`. Those three use z outflow, `2 0 2`. So the van Veen and grid-convergence checks validate a
 setup whose z boundary differs from the one the surrogates train on
 ([#248](https://github.com/talmolab/mosquito-cfd/issues/248)).
 
 **Before T2a.** Until T2a (#1, PR #38) the validation deck used the old span-along-z wing, with
-`2 0 4` and y periodic: the slip walls were at the wing's span ends, not in its lift direction.
+`2 0 4` and y periodic: the slip walls were beyond the wing's span ends, not in its lift direction.
 The contrast baseline in `RESULTS.md` (`forces.csv`) ran that way.
 
 **Status: undecided, #247/#248.** The change `decide-boundary-model` measures both effects in a
