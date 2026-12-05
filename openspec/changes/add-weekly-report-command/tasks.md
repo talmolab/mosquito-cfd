@@ -47,8 +47,9 @@
 
 Commit 1: `build(deps): add markdown and tzdata to the dev group`.
 
-- [ ] 1.1 Run `uv self update`, or match CI's uv version, and record the version.
-- [ ] 1.2 Run `uv add --group dev "markdown>=3.7" tzdata`, without `--upgrade`. Check the lock
+- [x] 1.1 Run `uv self update`, or match CI's uv version, and record the version. (Kept uv
+  0.8.11: the lock diff was exactly the expected one; see the proposal's implementation notes.)
+- [x] 1.2 Run `uv add --group dev "markdown>=3.7" tzdata`, without `--upgrade`. Check the lock
   diff:
   - it adds the `markdown` package;
   - it adds dev-group entries for both `markdown` and `tzdata`;
@@ -57,8 +58,8 @@ Commit 1: `build(deps): add markdown and tzdata to the dev group`.
   Check that `uv lock --check` passes. Check the
   installed version with `uv run python -c "import markdown; print(markdown.__version__)"`.
   Record both in the PR 2 description.
-- [ ] 1.3 Add `*.html text eol=lf` to `.gitattributes`.
-- [ ] 1.4 Add `fetch-depth: 0` and `filter: blob:none` to the `test` job's checkout in
+- [x] 1.3 Add `*.html text eol=lf` to `.gitattributes`.
+- [x] 1.4 Add `fetch-depth: 0` and `filter: blob:none` to the `test` job's checkout in
   `.github/workflows/ci.yml`. Update the docstring of
   `test_fine_corpus_git_commit_names_a_capable_commit`, which cites CI's shallow checkout as
   its skip reason.
@@ -67,13 +68,13 @@ Commit 1: `build(deps): add markdown and tzdata to the dev group`.
 
 Commit 2: `feat(weekly-report): window and PR classification`.
 
-- [ ] 2.1 `report_window` and `ReportWindow`. Write one test per Report Window scenario, using
+- [x] 2.1 `report_window` and `ReportWindow`. Write one test per Report Window scenario, using
   the temporary-repo helper. The invalid-folder list is parametrized.
-- [ ] 2.2 `in_window`. Write one test per Window Membership scenario. Add a `tzdata` test: in a
+- [x] 2.2 `in_window`. Write one test per Window Membership scenario. Add a `tzdata` test: in a
   subprocess, call `zoneinfo.reset_tzpath(to=[])`, then load
   `ZoneInfo("America/Los_Angeles")`. This proves the declared `tzdata` package is enough on every
   platform.
-- [ ] 2.3 Capture `tests/fixtures/weekly_report/merged_prs.json` once, from
+- [x] 2.3 Capture `tests/fixtures/weekly_report/merged_prs.json` once, from
   `gh pr view <n> --json number,title,url,mergedAt,files` for PRs #229–#251. Hand-write the
   expected verdict on each row. Then write one test per PR Classification scenario, including
   the 99-file and 100-file boundaries.
@@ -82,7 +83,7 @@ Commit 2: `feat(weekly-report): window and PR classification`.
 
 Commit 3: `feat(weekly-report): figure lint and reuse policy`.
 
-- [ ] 3.1 `lint_figure` and `save_report_figure`. Write one test per Figure Lint scenario. Also
+- [x] 3.1 `lint_figure` and `save_report_figure`. Write one test per Figure Lint scenario. Also
   test:
   - mathtext `(m/s)` as the final unit;
   - a whitespace-only label;
@@ -92,7 +93,7 @@ Commit 3: `feat(weekly-report): figure lint and reuse policy`.
   - a figure on a non-Agg canvas is still linted;
   - a `pHYs` of 200 dpi and no `Software` chunk on a saved PNG, read with Pillow;
   - `REPORT_UNITS` equals the pinned list.
-- [ ] 3.2 `reused_figure_is_current(repo, path, commit, fixes=...)`. Write one test per Reused
+- [x] 3.2 `reused_figure_is_current(repo, path, commit, fixes=...)`. Write one test per Reused
   Figure Policy scenario, including the rename and revert cases, passing `fixes=` with
   temporary-repo SHAs. The pin test:
   - uses `git log --first-parent --format="%H %s"` on HEAD, with subject matching;
@@ -107,10 +108,10 @@ Commit 3: `feat(weekly-report): figure lint and reuse policy`.
 
 Commit 4: `feat(weekly-report): lint_report, render_html, build_metadata`.
 
-- [ ] 4.1 `render_html`. Write one test per Paste-Ready HTML scenario. Build the CRLF input in
+- [x] 4.1 `render_html`. Write one test per Paste-Ready HTML scenario. Build the CRLF input in
   the test, not from a committed file. The golden test's docstring gives the regeneration
   command, and its failure message prints `markdown.__version__`.
-- [ ] 4.2 `lint_report`. Write one test per Report Lint scenario. Also test:
+- [x] 4.2 `lint_report`. Write one test per Report Lint scenario. Also test:
   - a duplicate label;
   - an unknown label;
   - labels out of order;
@@ -122,7 +123,7 @@ Commit 4: `feat(weekly-report): lint_report, render_html, build_metadata`.
 
   Commit the fixtures `good/report.md`, `good/spec.json`, `good/figures/*.png` and
   `good/report.html`.
-- [ ] 4.3 `build_metadata`. Write one test per Provenance scenario. Also test:
+- [x] 4.3 `build_metadata`. Write one test per Provenance scenario. Also test:
   - a missing figure file, and a missing script file;
   - a `script_sha256` mismatch;
   - a short input commit;
@@ -139,7 +140,7 @@ Commit 4: `feat(weekly-report): lint_report, render_html, build_metadata`.
   - a `url` missing on a `run` (allowed);
   - a `label_check` that does not match `origin`;
   - a `provisional_pr` with a mismatched N.
-- [ ] 4.4 Lazy imports. In a subprocess run with `sys.executable -I`, import
+- [x] 4.4 Lazy imports. In a subprocess run with `sys.executable -I`, import
   `mosquito_cfd.weekly_report` with `zoneinfo.ZoneInfo` patched to raise. Assert that the import
   succeeds and that `matplotlib`, `matplotlib.pyplot` and `markdown` are not in `sys.modules`.
 
@@ -147,7 +148,7 @@ Commit 4: `feat(weekly-report): lint_report, render_html, build_metadata`.
 
 Commit 5: `feat(weekly-report): CLI`. Commit 6: `feat(weekly-report): /weekly-report command`.
 
-- [ ] 5.1 `tests/test_weekly_report_cli.py`. Import the script with
+- [x] 5.1 `tests/test_weekly_report_cli.py`. Import the script with
   `importlib.util.spec_from_file_location`, call `main(argv)` in-process, and add one subprocess
   smoke run. Write one test per Report CLI and Folder Layout scenario. Also test:
   - `classify` from the fixture file and from stdin, with and without `--start`/`--end`;
@@ -160,7 +161,7 @@ Commit 5: `feat(weekly-report): CLI`. Commit 6: `feat(weekly-report): /weekly-re
   - a baked-commit result without `dirty` is refused;
   - vault `dirty` ignores untracked files outside the folder and counts tracked changes;
   - no stderr contains `Traceback`.
-- [ ] 5.2 `tests/test_weekly_report_command.py`.
+- [x] 5.2 `tests/test_weekly_report_command.py`.
   1. First, the synthetic-document self-tests: one per CI-Enforced Command Structure scenario.
   2. Then the real-file anchor test and the worked-example test (Report Content Rules).
   3. Then the maintainer-path test (Maintainer Path Stays Out of Code).
@@ -178,7 +179,7 @@ Commit 5: `feat(weekly-report): CLI`. Commit 6: `feat(weekly-report): /weekly-re
   "Paste check comes before the commit OK" gets a synthetic-document self-test: deleting the
   fallback anchor from Step 7 fails.
   Mutation: delete each anchor from the real file and confirm a failure.
-- [ ] 5.3 Add a pointer-only bullet for `/weekly-report` next to the `/submit-cluster-sweep`
+- [x] 5.3 Add a pointer-only bullet for `/weekly-report` next to the `/submit-cluster-sweep`
   paragraph in `openspec/project.md`. Include it in commit 6.
 
 ## 6. Acceptance and verification (before merging PR 2)
@@ -205,10 +206,12 @@ Commit 5: `feat(weekly-report): CLI`. Commit 6: `feat(weekly-report): /weekly-re
 
   If pasting drops the images, switch to the D3 fallback and update the spec before merging. The
   first real report runs from `main` after the merge.
-- [ ] 6.2 On Windows, run the CLI with the command file's `--reports-dir` example and
+- [x] 6.2 On Windows, run the CLI with the command file's `--reports-dir` example and
   `--date 2026-12-07`. Run `render` on a scratch folder whose path has spaces, and run `classify`
   on a non-ASCII title. Run the golden-HTML and metadata byte tests natively.
-- [ ] 6.3 Run the new test files under WSL with a separate uv venv, from a WSL-native clone, so
+- [x] 6.3 (304 passed on CPython 3.11.14; run from the /mnt/c worktree with the history pin
+  deselected, since Linux git cannot follow the Windows gitdir pointer; CI runs the pin.)
+  Run the new test files under WSL with a separate uv venv, from a WSL-native clone, so
   that the history-pin test can run git.
 - [ ] 6.4 Run CI's exact steps locally:
   - `uv lock --check`;

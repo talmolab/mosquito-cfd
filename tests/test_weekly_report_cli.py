@@ -373,11 +373,13 @@ def test_lint_does_not_create_metadata(isolated, capsys):
 def test_render_writes_html(isolated, capsys):
     """``render`` writes report.html (UTF-8, LF), matching the golden output."""
     folder = _report_folder(isolated)
-    code, _, _ = _run(["render", str(folder)], capsys)
+    code, out, _ = _run(["render", str(folder)], capsys)
     assert code == 0
     assert (folder / "report.html").read_bytes() == (
         FIXTURES / "good" / "report.html"
     ).read_bytes()
+    # The Step 7 paste check opens this link (spaces percent-encoded).
+    assert _json(out)["uri"] == (folder / "report.html").resolve().as_uri()
 
 
 def test_failed_render_leaves_no_file(isolated, capsys):

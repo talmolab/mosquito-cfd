@@ -182,8 +182,9 @@ last, after the lint passes; a failing step leaves no partial file.
 Show the user the report text, each figure with its caption, the window, and the excluded-PR list
 with reasons. Then ask for the paste check before anything is committed:
 
-1. Open `report.html` in a browser: print its absolute path and its `file:///` link, built with
-   `Path(...).resolve().as_uri()` so spaces are percent-encoded.
+1. Open `report.html` in a browser: print its absolute path and its `file:///` link (the `html`
+   and `uri` that `render` printed; the link is built with `Path(...).resolve().as_uri()`, so
+   spaces are percent-encoded).
 2. Press Ctrl+A, then Ctrl+C.
 3. Paste into the subgroup Google Doc, or a scratch doc.
 4. Confirm that the headings, PR links and every figure arrived, at a readable size.

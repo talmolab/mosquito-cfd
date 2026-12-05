@@ -57,6 +57,25 @@ the spec's own regression table expects #241 to be a `proposal`, and its real ti
 fixture. The rule now accepts `Propose` followed by a space or a colon; `Proposed fix` and
 `Proposes x` are still not proposals (tested).
 
+### Other implementation notes (no rule changed)
+
+- **Blank lines between labels.** Python-Markdown joins consecutive lines into one paragraph,
+  so labels written on adjacent lines would paste into Google Docs as one run-on paragraph. The
+  grammar already allows blank lines inside an item; the command and the golden fixture put one
+  between labels so each label pastes as its own paragraph.
+- **`render` also prints the `file:///` link** (`uri`), built with `Path.resolve().as_uri()`, so
+  Step 7 of the command can show it exactly as Paste Check Before Approval requires.
+- **Additive helpers** in `weekly_report.py` used by the CLI: `write_report_html`,
+  `date_folder_tracked`, `init_report_folder`, `vault_state`, `mosquito_state`. `init` prints the
+  kept files as `kept`; `classify` also accepts a single `gh pr view` object.
+- **`origin/main` lookup** uses `git rev-parse --verify -q origin/main^{commit}`, the same commit
+  as `git rev-parse origin/main` but failing cleanly when the ref is missing.
+- **uv** stayed at 0.8.11 (task 1.1): `uv add` produced exactly the expected lock diff (the
+  `markdown` package plus dev-group entries for `markdown` and `tzdata`, `tzdata` unchanged at
+  2025.3), so no update was needed.
+- **Order slip.** The command file was written before its structural test. To compensate, every
+  pinned anchor (77) was deleted from the real command file in turn and the test failed each time.
+
 ## Impact
 
 - **Affected specs:** new `weekly-report-command`.

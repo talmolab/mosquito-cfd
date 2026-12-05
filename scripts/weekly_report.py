@@ -158,8 +158,8 @@ def cmd_lint(args: argparse.Namespace) -> int:
 
 def cmd_render(args: argparse.Namespace) -> int:
     """Write report.html with every figure embedded."""
-    target = wr.write_report_html(args.folder)
-    _emit({"html": str(Path(target).resolve())})
+    target = Path(wr.write_report_html(args.folder)).resolve()
+    _emit({"html": str(target), "uri": target.as_uri()})
     return 0
 
 
