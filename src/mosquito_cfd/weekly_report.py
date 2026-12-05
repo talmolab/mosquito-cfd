@@ -1258,3 +1258,156 @@ def _write_atomic(path: Path, text: str) -> None:
     finally:
         if tmp.exists():
             tmp.unlink()
+
+
+def write_report_html(folder: Path | str) -> Path:
+    """Render ``folder/report.md`` and write ``folder/report.html`` atomically (UTF-8, LF)."""
+    root = Path(folder)
+    text = render_html(root / "report.md")
+    target = root / "report.html"
+    _write_atomic(target, text)
+    return target
+
+
+# ---------------------------------------------------------------------------
+# Report folders and repository state (used by scripts/weekly_report.py)
+# ---------------------------------------------------------------------------
+
+_DRAFT_FILES = ("report.md", "report.html", "metadata.json")
+_DRAFT_DIRS = ("figures", "scripts")
+
+
+def date_folder_tracked(reports_dir: Path | str, name: str) -> bool:
+    """Whether git knows the report folder ``name`` (in the index or in HEAD).
+
+    Pathspecs are relative to ``reports_dir``. A folder outside any repository is untracked; with
+    an unborn HEAD only the index is checked.
+
+    Raises:
+        RuntimeError: a git listing failed.
+    """
+    path = Path(reports_dir)
+    state = repo_head_state(path)
+    if state == "no_repo":
+        return False
+    index = _run_git(path, "ls-files", "-z", "--", name)
+    if index.returncode != 0:
+        raise RuntimeError(f"git ls-files failed for {path}: {_stderr(index)}")
+    if index.stdout.strip(b"\0"):
+        return True
+    if state == "unborn":
+        return False
+    tree = _run_git(path, "ls-tree", "-r", "-z", "--name-only", "HEAD", "--", name)
+    if tree.returncode != 0:
+        raise RuntimeError(f"git ls-tree failed for {path}: {_stderr(tree)}")
+    return bool(tree.stdout.strip(b"\0"))
+
+
+def init_report_folder(
+    reports_dir: Path | str, report_date: date, *, overwrite_draft: bool = False
+) -> tuple[Path, ReportWindow, list[str]]:
+    """Create ``reports_dir/<date>/{figures,scripts}`` for a new report.
+
+    A folder git already tracks is never touched. An untracked draft is cleared only with
+    ``overwrite_draft``: its report files and the contents of ``figures/`` and ``scripts/`` are
+    deleted; any other file is kept and returned.
+
+    Returns:
+        ``(folder, window, kept)``, where ``kept`` lists the other files left in place.
+
+    Raises:
+        ValueError: the folder is tracked, or is a draft and ``overwrite_draft`` is false.
+    """
+    root = Path(reports_dir)
+    window = report_window(root, report_date)
+    name = report_date.isoformat()
+    folder = root / name
+    kept: list[str] = []
+    if folder.exists():
+        if date_folder_tracked(root, name):
+            raise ValueError(
+                f"report folder {folder} is tracked in git; a committed report is never "
+                "overwritten"
+            )
+        if not overwrite_draft:
+            raise ValueError(
+                f"draft report folder {folder} exists; pass --overwrite-draft (after the user "
+                "confirms) to clear it"
+            )
+        for entry in sorted(folder.rglob("*")):
+            rel = entry.relative_to(folder)
+            if entry.is_dir():
+                continue
+            if rel.parts[0] in _DRAFT_DIRS or (
+                len(rel.parts) == 1 and rel.name in _DRAFT_FILES
+            ):
+                entry.unlink()
+            else:
+                kept.append(rel.as_posix())
+        for sub in _DRAFT_DIRS:
+            target = folder / sub
+            if target.is_dir():
+                for child in sorted(target.rglob("*"), reverse=True):
+                    if child.is_dir():
+                        child.rmdir()
+    for sub in _DRAFT_DIRS:
+        (folder / sub).mkdir(parents=True, exist_ok=True)
+    return folder, window, kept
+
+
+def vault_state(folder: Path | str) -> dict[str, Any]:
+    """HEAD commit and tracked-change state of the repository holding ``folder``.
+
+    ``dirty`` counts tracked changes outside ``folder`` only; untracked files are ignored.
+
+    Raises:
+        RuntimeError: ``folder`` is not in a repository, or the repository has no commits.
+    """
+    path = Path(folder)
+    top = _run_git(path, "rev-parse", "--show-toplevel")
+    if top.returncode != 0:
+        raise RuntimeError(f"report folder {path} is not inside a git repository")
+    root = Path(top.stdout.decode("utf-8", "surrogateescape").strip())
+    head = _run_git(root, "rev-parse", "--verify", "-q", "HEAD")
+    if head.returncode != 0:
+        raise RuntimeError(f"vault {root} has an unborn HEAD (no commits yet)")
+    prefix = _run_git(path, "rev-parse", "--show-prefix")
+    rel = prefix.stdout.decode("utf-8", "surrogateescape").strip().rstrip("/")
+    args = ["status", "--porcelain", "--untracked-files=no", "--", "."]
+    if rel:
+        args.append(f":(exclude){rel}")
+    status = _run_git(root, *args)
+    if status.returncode != 0:
+        raise RuntimeError(f"git status failed for vault {root}: {_stderr(status)}")
+    return {
+        "commit": head.stdout.decode().strip(),
+        "dirty": bool(status.stdout.strip()),
+    }
+
+
+def mosquito_state(repo: Path | str) -> tuple[dict[str, Any], str]:
+    """``({"commit", "dirty"}, origin/main commit)`` for the mosquito-cfd checkout ``repo``.
+
+    Raises:
+        RuntimeError: git provenance is unavailable, ``dirty`` is not a bool, or ``origin/main``
+            is missing.
+    """
+    from mosquito_cfd.benchmarks import metadata as bench_metadata
+
+    path = Path(repo)
+    info = bench_metadata.get_git_info(path)
+    if "error" in info:
+        raise RuntimeError(
+            f"git provenance unavailable for repo {path}: {info['error']}"
+        )
+    commit, dirty = info.get("commit"), info.get("dirty")
+    if not is_full_commit_sha(commit) or not isinstance(dirty, bool):
+        raise RuntimeError(
+            f"git provenance for repo {path} lacks a full commit and a bool dirty: {info!r}"
+        )
+    main = _run_git(path, "rev-parse", "--verify", "-q", "origin/main^{commit}")
+    if main.returncode != 0:
+        raise RuntimeError(
+            f"origin/main is missing in repo {path}; run git fetch origin"
+        )
+    return {"commit": commit, "dirty": dirty}, main.stdout.decode().strip()

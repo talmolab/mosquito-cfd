@@ -1,0 +1,582 @@
+"""Report CLI and Report Folder Layout tests for ``scripts/weekly_report.py`` (add-weekly-report-command).
+
+``main(argv)`` runs in-process (loaded with ``spec_from_file_location``, the scripts/ convention);
+one subprocess smoke run checks the real entry point. Git runs on temporary repositories only:
+the mosquito-cfd side is passed with ``--repo`` and ``origin/main`` is made with ``update-ref``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from _git_fakes import git, make_repo, recording_run, write_file
+
+from mosquito_cfd import weekly_report as wr
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = REPO_ROOT / "scripts" / "weekly_report.py"
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "weekly_report"
+DATE = "2026-12-07"
+
+
+def _load():
+    spec = importlib.util.spec_from_file_location("weekly_report_cli", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+cli = _load()
+
+
+def _run(argv, capsys):
+    code = cli.main(argv)
+    out, err = capsys.readouterr()
+    return code, out, err
+
+
+def _json(out):
+    return json.loads(out)
+
+
+@pytest.fixture
+def isolated(tmp_path, monkeypatch):
+    """Isolated git config and a ceiling at tmp_path, so tmp folders are never in a repo."""
+    make_repo(tmp_path, monkeypatch, name="_isolation")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    return tmp_path
+
+
+# ---------------------------------------------------------------------------
+# window / init
+# ---------------------------------------------------------------------------
+
+
+def test_required_reports_dir(capsys):
+    """Scenario: Required reports dir."""
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["window", "--date", DATE])
+    assert exc.value.code != 0
+    assert "--reports-dir" in capsys.readouterr().err
+
+
+def test_window_prints_json(isolated, capsys):
+    """``window`` prints start, end and start_source."""
+    code, out, _ = _run(
+        ["window", "--reports-dir", str(isolated / "reports"), "--date", DATE], capsys
+    )
+    assert code == 0
+    assert _json(out) == {
+        "start": "2026-11-30",
+        "end": DATE,
+        "start_source": "fallback_7d",
+    }
+
+
+def test_override_directory(isolated, capsys):
+    """Scenario: Override directory."""
+    reports = isolated / "reports"
+    code, out, _ = _run(["init", "--reports-dir", str(reports), "--date", DATE], capsys)
+    assert code == 0, out
+    assert (reports / DATE / "figures").is_dir() and (
+        reports / DATE / "scripts"
+    ).is_dir()
+    data = _json(out)
+    assert data["start_source"] == "fallback_7d"
+    assert Path(data["folder"]) == (reports / DATE).resolve()
+
+
+@pytest.mark.parametrize("bad", ["2026-13-01", "2026-12-7", "20261207"])
+def test_malformed_date(isolated, capsys, bad):
+    """Scenario: Malformed date."""
+    code, out, err = _run(
+        ["window", "--reports-dir", str(isolated), "--date", bad], capsys
+    )
+    assert code != 0
+    assert len(err.strip().splitlines()) == 1 and "Traceback" not in err
+    assert bad in err
+
+
+def _vault(
+    tmp_path, monkeypatch, files=None, *, commit=True, layout="notes/weekly-reports/"
+):
+    repo = make_repo(
+        tmp_path,
+        monkeypatch,
+        {"README.txt": b"vault\n", **(files or {})},
+        name="vault",
+        commit=commit,
+    )
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    reports = repo / layout
+    reports.mkdir(parents=True, exist_ok=True)
+    return repo, reports
+
+
+def _init(reports, capsys, *extra):
+    return _run(["init", "--reports-dir", str(reports), "--date", DATE, *extra], capsys)
+
+
+def _snapshot(folder: Path):
+    return {
+        p.relative_to(folder).as_posix(): p.read_bytes()
+        for p in sorted(folder.rglob("*"))
+        if p.is_file()
+    }
+
+
+@pytest.mark.parametrize("flag", [[], ["--overwrite-draft"]])
+def test_committed_report_is_never_overwritten(tmp_path, monkeypatch, capsys, flag):
+    """Scenario: Committed report is never overwritten."""
+    repo, reports = _vault(
+        tmp_path, monkeypatch, {f"notes/weekly-reports/{DATE}/report.md": b"done\n"}
+    )
+    before = _snapshot(reports / DATE)
+    code, _, err = _init(reports, capsys, *flag)
+    assert code != 0 and "tracked" in err
+    assert _snapshot(reports / DATE) == before
+
+
+def test_draft_refused_without_the_flag(tmp_path, monkeypatch, capsys):
+    """Scenario: Draft refused without the flag."""
+    _, reports = _vault(tmp_path, monkeypatch)
+    write_file(reports, f"{DATE}/report.md", b"draft\n")
+    before = _snapshot(reports / DATE)
+    code, _, err = _init(reports, capsys)
+    assert code != 0 and "--overwrite-draft" in err
+    assert _snapshot(reports / DATE) == before
+
+
+def test_draft_cleared_with_the_flag(tmp_path, monkeypatch, capsys):
+    """Scenario: Draft cleared with the flag."""
+    _, reports = _vault(tmp_path, monkeypatch)
+    folder = reports / DATE
+    write_file(folder, "metadata.json", b"{}\n")
+    write_file(folder, "report.md", b"draft\n")
+    write_file(folder, "figures/a.png", b"png")
+    write_file(folder, "scripts/a.py", b"print()\n")
+    write_file(folder, "notes.txt", b"keep me\n")
+    code, out, _ = _init(reports, capsys, "--overwrite-draft")
+    assert code == 0
+    assert (
+        not (folder / "metadata.json").exists() and not (folder / "report.md").exists()
+    )
+    assert list((folder / "figures").iterdir()) == []
+    assert list((folder / "scripts").iterdir()) == []
+    assert (folder / "notes.txt").read_bytes() == b"keep me\n"
+    assert "notes.txt" in _json(out)["kept"]
+
+
+def test_committed_folder_removed_from_the_index_is_still_tracked(
+    tmp_path, monkeypatch, capsys
+):
+    """Scenario: Committed folder removed from the index is still tracked."""
+    repo, reports = _vault(
+        tmp_path, monkeypatch, {f"notes/weekly-reports/{DATE}/report.md": b"done\n"}
+    )
+    git(reports, "rm", "-q", "--cached", "-r", DATE)
+    before = _snapshot(reports / DATE)
+    code, _, _ = _init(reports, capsys, "--overwrite-draft")
+    assert code != 0
+    assert _snapshot(reports / DATE) == before
+
+
+def test_draft_cleared_in_an_unborn_repo(tmp_path, monkeypatch, capsys):
+    """Scenario: Draft cleared in an unborn repo."""
+    _, reports = _vault(tmp_path, monkeypatch, commit=False)
+    assert wr.repo_head_state(reports) == "unborn"
+    write_file(reports, f"{DATE}/report.md", b"draft\n")
+    code, _, err = _init(reports, capsys, "--overwrite-draft")
+    assert code == 0, err
+    assert not (reports / DATE / "report.md").exists()
+
+
+def test_draft_outside_any_repo_is_untracked(isolated, capsys):
+    """A draft folder outside any repository is untracked: the flag clears it."""
+    reports = isolated / "plain-reports"
+    write_file(reports, f"{DATE}/report.md", b"draft\n")
+    assert wr.date_folder_tracked(reports, DATE) is False
+    code, _, err = _init(reports, capsys, "--overwrite-draft")
+    assert code == 0, err
+    assert not (reports / DATE / "report.md").exists()
+
+
+def test_staged_only_folder_is_tracked(tmp_path, monkeypatch, capsys):
+    """Scenario: Staged-only folder is tracked."""
+    repo, reports = _vault(tmp_path, monkeypatch)
+    write_file(reports, f"{DATE}/report.md", b"draft\n")
+    git(repo, "add", "-A")
+    code, _, _ = _init(reports, capsys, "--overwrite-draft")
+    assert code != 0
+
+
+def test_init_git_runs_untranslated(tmp_path, monkeypatch, capsys):
+    """Scenario: Git runs untranslated (init half)."""
+    _, reports = _vault(tmp_path, monkeypatch)
+    write_file(reports, f"{DATE}/report.md", b"draft\n")
+    fake, calls = recording_run(subprocess.run)
+    monkeypatch.setattr(wr.subprocess, "run", fake)
+    _init(reports, capsys, "--overwrite-draft")
+    assert calls
+    for call in calls:
+        assert call["env"]["LC_ALL"] == "C" and call["env"]["LANGUAGE"] == "C", call
+
+
+# ---------------------------------------------------------------------------
+# classify
+# ---------------------------------------------------------------------------
+
+
+def _rows():
+    return json.loads((FIXTURES / "merged_prs.json").read_text(encoding="utf-8"))
+
+
+def test_classify_from_file(capsys):
+    """``classify`` splits the fixture PRs into included and excluded."""
+    code, out, _ = _run(["classify", str(FIXTURES / "merged_prs.json")], capsys)
+    assert code == 0
+    data = _json(out)
+    assert sorted(r["number"] for r in data["included"]) == [231, 232, 242, 246]
+    assert {r["number"]: r["reason"] for r in data["excluded"]}[241] == "proposal"
+    assert data["out_of_window"] == []
+    assert set(data["included"][0]) == {"number", "title", "url"}
+
+
+def test_classify_from_stdin(capsys, monkeypatch):
+    """``classify -`` reads gh output from stdin as UTF-8."""
+    import io
+
+    raw = (FIXTURES / "merged_prs.json").read_bytes()
+    monkeypatch.setattr(
+        sys, "stdin", io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8")
+    )
+    code, out, _ = _run(["classify", "-"], capsys)
+    assert code == 0
+    assert len(_json(out)["included"]) == 4
+
+
+def test_classify_window_filter(capsys):
+    """With both bounds, rows outside the Pacific window are listed as out_of_window."""
+    code, out, _ = _run(
+        [
+            "classify",
+            str(FIXTURES / "merged_prs.json"),
+            "--start",
+            "2026-12-03",
+            "--end",
+            "2026-12-05",
+        ],
+        capsys,
+    )
+    assert code == 0
+    data = _json(out)
+    inside = {r["number"] for r in data["included"]} | {
+        r["number"] for r in data["excluded"]
+    }
+    for row in _rows():
+        merged = row["mergedAt"]
+        from datetime import date, datetime
+
+        window = wr.ReportWindow(date(2026, 12, 3), date(2026, 12, 5), "given")
+        expected_in = wr.in_window(datetime.fromisoformat(merged), window)
+        assert (row["number"] in inside) == expected_in, row["number"]
+        assert (row["number"] in data["out_of_window"]) == (not expected_in)
+
+
+def test_one_window_bound(capsys):
+    """Scenario: One window bound."""
+    code, _, err = _run(
+        ["classify", str(FIXTURES / "merged_prs.json"), "--start", DATE], capsys
+    )
+    assert code != 0 and "--end" in err
+
+
+def test_malformed_gh_row(tmp_path, capsys):
+    """Scenario: Malformed gh row."""
+    row = {
+        "number": 1,
+        "title": "x",
+        "url": "https://x.invalid/pull/1",
+        "mergedAt": "2026-12-01T00:00:00Z",
+    }
+    path = tmp_path / "rows.json"
+    path.write_text(json.dumps([row]), encoding="utf-8")
+    code, _, err = _run(["classify", str(path)], capsys)
+    assert code != 0
+    assert len(err.strip().splitlines()) == 1 and "files" in err
+
+
+def test_non_ascii_titles(tmp_path):
+    """Scenario: Non-ASCII titles (real subprocess, so the Windows console encoding matters)."""
+    row = {
+        "number": 209,
+        "title": "Name each frame and write ω_peak in F_ref",
+        "url": "https://x.invalid/pull/209",
+        "mergedAt": "2026-11-23T00:00:00Z",
+        "files": [{"path": "src/x.py"}],
+    }
+    path = tmp_path / "rows.json"
+    path.write_text(json.dumps([row], ensure_ascii=False), encoding="utf-8")
+    env = {**os.environ, "PYTHONIOENCODING": ""}
+    env.pop("PYTHONUTF8", None)
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT), "classify", str(path)],
+        capture_output=True,
+        env=env,
+    )
+    assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
+    assert "ω_peak" in proc.stdout.decode("utf-8")
+
+
+# ---------------------------------------------------------------------------
+# lint / render
+# ---------------------------------------------------------------------------
+
+
+def _report_folder(tmp_path):
+    folder = tmp_path / "reports" / DATE
+    shutil.copytree(FIXTURES / "good", folder)
+    (folder / "report.html").unlink()
+    return folder
+
+
+def test_lint_clean(isolated, capsys):
+    """``lint`` passes the golden report."""
+    folder = _report_folder(isolated)
+    code, out, _ = _run(["lint", str(folder), str(folder / "spec.json")], capsys)
+    assert code == 0 and _json(out) == {"problems": []}
+
+
+def test_lint_does_not_create_metadata(isolated, capsys):
+    """Scenario: Lint does not create metadata."""
+    folder = _report_folder(isolated)
+    md = folder / "report.md"
+    md.write_text(
+        md.read_text(encoding="utf-8").replace("pull/240>", "pull/250>"),
+        encoding="utf-8",
+    )
+    code, out, _ = _run(["lint", str(folder), str(folder / "spec.json")], capsys)
+    assert code != 0
+    assert any("PR 250" in p for p in _json(out)["problems"])
+    assert not (folder / "metadata.json").exists()
+
+
+def test_render_writes_html(isolated, capsys):
+    """``render`` writes report.html (UTF-8, LF), matching the golden output."""
+    folder = _report_folder(isolated)
+    code, _, _ = _run(["render", str(folder)], capsys)
+    assert code == 0
+    assert (folder / "report.html").read_bytes() == (
+        FIXTURES / "good" / "report.html"
+    ).read_bytes()
+
+
+def test_failed_render_leaves_no_file(isolated, capsys):
+    """Scenario: Failed render leaves no file (absent, or byte-unchanged)."""
+    folder = _report_folder(isolated)
+    (folder / "figures" / "lift.png").unlink()
+    code, _, err = _run(["render", str(folder)], capsys)
+    assert code != 0 and "figures/lift.png" in err
+    assert not (folder / "report.html").exists()
+    (folder / "report.html").write_bytes(b"old")
+    code, _, _ = _run(["render", str(folder)], capsys)
+    assert code != 0
+    assert (folder / "report.html").read_bytes() == b"old"
+    assert [p.name for p in folder.iterdir() if p.name.startswith(".")] == []
+
+
+# ---------------------------------------------------------------------------
+# metadata
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def metadata_setup(tmp_path, monkeypatch):
+    """A vault repo holding a report folder, and a mosquito-cfd repo with origin/main."""
+    vault, reports = _vault(tmp_path, monkeypatch)
+    folder = reports / DATE
+    shutil.copytree(FIXTURES / "good", folder)
+    (folder / "report.html").unlink()
+    mosquito = make_repo(tmp_path, monkeypatch, {"x.py": b"x\n"}, name="mosquito")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    git(mosquito, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return vault, folder, mosquito
+
+
+def _metadata(folder, mosquito, capsys):
+    return _run(
+        ["metadata", str(folder), str(folder / "spec.json"), "--repo", str(mosquito)],
+        capsys,
+    )
+
+
+def test_metadata_writes_file(metadata_setup, capsys):
+    """``metadata`` computes both repos' state and writes metadata.json."""
+    vault, folder, mosquito = metadata_setup
+    code, _, err = _metadata(folder, mosquito, capsys)
+    assert code == 0, err
+    meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+    assert (
+        meta["repos"]["mosquito_cfd"]["commit"]
+        == git(mosquito, "rev-parse", "HEAD").decode().strip()
+    )
+    assert meta["repos"]["mosquito_cfd"]["dirty"] is False
+    assert (
+        meta["repos"]["vault"]["commit"]
+        == git(vault, "rev-parse", "HEAD").decode().strip()
+    )
+
+
+def test_vault_dirty_ignores_the_report_and_untracked_files(metadata_setup, capsys):
+    """Vault dirty counts tracked changes outside the report folder only."""
+    vault, folder, mosquito = metadata_setup
+    write_file(vault, "unrelated-untracked.md", b"note\n")
+    assert wr.vault_state(folder)["dirty"] is False
+    git(vault, "add", "--", str(folder))  # the report itself, staged, is not "dirty"
+    assert wr.vault_state(folder)["dirty"] is False
+    write_file(vault, "README.txt", b"changed\n")
+    assert wr.vault_state(folder)["dirty"] is True
+
+
+def test_failed_metadata_leaves_no_file(metadata_setup, capsys):
+    """Scenario: Failed metadata leaves no file."""
+    _, folder, mosquito = metadata_setup
+    spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
+    spec["figures"][0]["sha256"] = "0" * 64
+    (folder / "spec.json").write_text(json.dumps(spec), encoding="utf-8")
+    code, _, err = _metadata(folder, mosquito, capsys)
+    assert code != 0 and "sha256" in err
+    assert not (folder / "metadata.json").exists()
+
+
+def test_missing_origin_main(metadata_setup, capsys):
+    """Scenario: Missing origin/main."""
+    _, folder, mosquito = metadata_setup
+    git(mosquito, "update-ref", "-d", "refs/remotes/origin/main")
+    code, _, err = _metadata(folder, mosquito, capsys)
+    assert code != 0 and "origin/main" in err and str(mosquito) in err
+
+
+def test_folder_outside_any_repo(isolated, capsys):
+    """A FOLDER outside any repo exits nonzero, naming the folder."""
+    folder = _report_folder(isolated)
+    mosquito = isolated / "_isolation"
+    git(mosquito, "update-ref", "refs/remotes/origin/main", "HEAD")
+    code, _, err = _metadata(folder, mosquito, capsys)
+    assert code != 0 and str(folder) in err
+
+
+def test_unborn_vault(tmp_path, monkeypatch, capsys):
+    """A vault with an unborn HEAD makes ``metadata`` exit nonzero, naming the vault."""
+    vault, reports = _vault(tmp_path, monkeypatch, commit=False)
+    folder = reports / DATE
+    shutil.copytree(FIXTURES / "good", folder)
+    mosquito = make_repo(tmp_path, monkeypatch, name="mosquito")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    git(mosquito, "update-ref", "refs/remotes/origin/main", "HEAD")
+    code, _, err = _metadata(folder, mosquito, capsys)
+    assert code != 0 and "unborn" in err and str(vault) in err
+
+
+@pytest.mark.parametrize(
+    "info",
+    [
+        {"error": "git not available or not a repository"},
+        {"commit": "a" * 40, "source": "baked"},
+        {"commit": "a" * 40, "dirty": "no"},
+    ],
+)
+def test_bad_git_info_refused(metadata_setup, capsys, monkeypatch, info):
+    """A get_git_info error, a baked commit without dirty, or a non-bool dirty is refused."""
+    _, folder, mosquito = metadata_setup
+    import mosquito_cfd.benchmarks.metadata as bm
+
+    monkeypatch.setattr(bm, "get_git_info", lambda path=None: dict(info))
+    code, _, err = _metadata(folder, mosquito, capsys)
+    assert code != 0 and str(mosquito) in err
+    assert not (folder / "metadata.json").exists()
+
+
+# ---------------------------------------------------------------------------
+# cross-cutting
+# ---------------------------------------------------------------------------
+
+
+def test_never_calls_gh(metadata_setup, capsys, monkeypatch, tmp_path):
+    """Scenario: Never calls gh (PATH shim plus a recording subprocess fake)."""
+    _, folder, mosquito = metadata_setup
+    shim = tmp_path / "shim"
+    shim.mkdir()
+    sentinel = tmp_path / "gh-was-called"
+    (shim / "gh").write_text(f"#!/bin/sh\ntouch '{sentinel}'\n", encoding="utf-8")
+    (shim / "gh").chmod(0o755)
+    (shim / "gh.cmd").write_text(
+        f'@echo off\r\ntype nul > "{sentinel}"\r\n', encoding="utf-8"
+    )
+    monkeypatch.setenv("PATH", str(shim) + os.pathsep + os.environ["PATH"])
+    fake, calls = recording_run(subprocess.run)
+    monkeypatch.setattr(wr.subprocess, "run", fake)
+    monkeypatch.setattr(cli.subprocess, "run", fake)
+
+    reports = folder.parent
+    runs = [
+        ["window", "--reports-dir", str(reports), "--date", DATE],
+        ["classify", str(FIXTURES / "merged_prs.json")],
+        ["lint", str(folder), str(folder / "spec.json")],
+        ["render", str(folder)],
+        ["metadata", str(folder), str(folder / "spec.json"), "--repo", str(mosquito)],
+        ["init", "--reports-dir", str(tmp_path / "fresh"), "--date", DATE],
+    ]
+    for argv in runs:
+        _run(argv, capsys)
+    assert not sentinel.exists()
+    assert all(Path(c["argv"][0]).stem.lower() != "gh" for c in calls), calls
+
+
+def test_no_traceback_on_errors(isolated, capsys):
+    """Errors are one line on stderr, never a traceback."""
+    for argv in (
+        ["render", str(isolated / "nope")],
+        ["lint", str(isolated / "nope"), str(isolated / "nope.json")],
+        ["classify", str(isolated / "nope.json")],
+    ):
+        code, _, err = _run(argv, capsys)
+        assert code != 0
+        assert "Traceback" not in err and len(err.strip().splitlines()) == 1, err
+
+
+def test_subprocess_smoke(isolated):
+    """The real entry point runs."""
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "window",
+            "--reports-dir",
+            str(isolated / "r"),
+            "--date",
+            DATE,
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["start_source"] == "fallback_7d"
+
+
+def test_spec_hash_helper_matches_fixture():
+    """The golden spec's figure hash still matches its PNG (guards fixture drift)."""
+    spec = json.loads((FIXTURES / "good" / "spec.json").read_text(encoding="utf-8"))
+    png = FIXTURES / "good" / "figures" / "lift.png"
+    assert spec["figures"][0]["sha256"] == hashlib.sha256(png.read_bytes()).hexdigest()
+    assert re.fullmatch(r"[0-9a-f]{64}", spec["figures"][0]["script_sha256"])
