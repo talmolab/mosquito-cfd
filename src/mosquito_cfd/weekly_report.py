@@ -35,6 +35,62 @@ _PROPOSAL_TITLE = re.compile(r"Propose[ :]|docs\(openspec\): propose")
 _ARCHIVE_TITLE = "chore(openspec): archive"
 _GH_FILE_LIMIT = 100
 
+REPORT_DPI = 200
+MAX_FIGURE_WIDTH_IN = 6.5
+MIN_FONT_PT = 9.0
+MAX_CAPTION_CHARS = 200
+
+REPORT_UNITS = frozenset(
+    {
+        "–",
+        "wingbeats",
+        "chords",
+        "deg",
+        "deg/s",
+        "rad",
+        "rad/s",
+        "%",
+        "s",
+        "ms",
+        "Hz",
+        "1/s",
+        "m/s",
+        "mm/s",
+        "mm",
+        "mm²",
+        "mm⁴",
+        "m²/s",
+        "mg",
+        "N",
+        "mN",
+        "μN",
+        "N·m",
+        "Pa",
+        "°C",
+        "GPU-h",
+        "h",
+        "cells",
+        "steps",
+    }
+)
+_UNIT_HINTS = {
+    "-": "use (–)",
+    "−": "use (–)",
+    "—": "use (–)",
+    "\u00b5N": "use μN (U+03BC)",
+    "N⋅m": "use N·m",
+}
+
+# Merge commits of the PRs that fixed the force/moment conventions: #126 (fixes #108, moment
+# reference), #147 (#109, force sign), #168 (#141, van Veen model), #209 (#181, frames and
+# ω_peak in F_ref). Earlier fixes are ancestors of these.
+CONVENTION_FIXES = (
+    "de081f3db296c30264fece2bbade3d54cf21bfa2",
+    "e1ee11de57dddaf7b0473605978a607225d76c98",
+    "5fd6b2c696dbba16dcf26a38d50985dfb5303e65",
+    "7a507b742dbcebf64a451f333445bbcc7b3ac53d",
+)
+
 
 class ReportWindow(NamedTuple):
     """The dates a report covers: ``[start, end)`` in Pacific days."""
@@ -237,3 +293,376 @@ def classify_pr(
             return ("exclude", "proposal")
         return ("exclude", "docs-only")
     return ("include", None)
+
+
+# ---------------------------------------------------------------------------
+# Figure lint
+# ---------------------------------------------------------------------------
+
+_UNIT_AT_END = re.compile(r"^(.*)\(([^()]*)\)$", re.DOTALL)
+_TIME_WORD = re.compile(r"(?i)\btime\b")
+_TIME_SCALED = ("t/T", "t·f*", "t⋅f*", "tU/c")
+_TIME_QUANTITY = re.compile(
+    r"(?i)\btime[- ](?:averaged|average|mean|resolved|step(?:s|ping)?|fraction)\b"
+)
+_COMPUTE_COST = re.compile(
+    r"(?i)wall[- ]?(?:clock|time)|\bruntime\b|\bcost\b|per[- ]step"
+)
+_COMPUTE_UNITS = ("h", "GPU-h")
+
+_FORCE_SYMBOL = re.compile(
+    r"\bC_?[FMLD]_?[xyz]?\b|\bC[FM]_|\bCd\b|\b[FM]_?(?:[xyz]|normal|chord)\b"
+)
+_FORCE_WORD = re.compile(
+    r"\b(?:lift|drag|thrust|forces?|torque)\b|\bmoments?\b(?! of (?:area|inertia)|[- ]arm)",
+    re.IGNORECASE,
+)
+_MOMENT_SYMBOL = re.compile(r"\bC_?M(?:_?[xyz])?\b|\bCM_|\bCF_m[xyz]\b|\bM_?[xyz]\b")
+_MOMENT_WORD = re.compile(
+    r"\b(?:moments?(?! of (?:area|inertia)|[- ]arm)|torque)\b", re.IGNORECASE
+)
+_FORCE_UNITS = ("N", "mN", "μN", "N·m")
+_FRAME_PHRASES = (
+    "lab-frame",
+    "lab frame",
+    "wing-frame",
+    "wing frame",
+    "body-frame",
+    "body frame",
+)
+_OLD_F_REF = "624.79"
+
+
+def _split_unit(label: str) -> tuple[str, str | None]:
+    """``(quantity, unit)`` for a label ending in ``(unit)``; ``unit`` is None otherwise."""
+    match = _UNIT_AT_END.match(label.rstrip())
+    if match is None:
+        return label.strip(), None
+    return match.group(1).strip(), match.group(2)
+
+
+def _label_forms(label: str) -> tuple[str, str]:
+    """The glued and spaced normalizations of a label (spec: Figure Lint, Frames)."""
+    base = label.replace("$", "")
+    base = re.sub(r"\\[ ,;:!]", " ", base)
+    base = base.replace("\u00b5", "\u03bc")
+    glued = re.sub(r"\\[A-Za-z]+ ?", "", base).replace("{", "").replace("}", "")
+    spaced = re.sub(r"\\[A-Za-z]+", " ", base).replace("{", " ").replace("}", " ")
+    return glued, spaced
+
+
+def _force_kind(label: str) -> tuple[bool, bool, bool]:
+    """``(is_force, is_moment, has_frame_phrase)`` for one label or legend entry."""
+    forms = _label_forms(label)
+    _, unit = _split_unit(label.replace("\u00b5", "\u03bc"))
+    is_force = unit in _FORCE_UNITS or any(
+        _FORCE_SYMBOL.search(f) or _FORCE_WORD.search(f) for f in forms
+    )
+    is_moment = unit == "N·m" or any(
+        _MOMENT_SYMBOL.search(f) or _MOMENT_WORD.search(f) for f in forms
+    )
+    framed = any(
+        re.search(rf"(?<![\w-]){re.escape(p)}(?![\w-])", f, re.IGNORECASE)
+        for p in _FRAME_PHRASES
+        for f in forms
+    )
+    return is_force, is_moment, framed
+
+
+def _unit_problems(where: str, label: str) -> list[str]:
+    quantity, unit = _split_unit(label)
+    if unit is None:
+        return [f"{where}: label {label!r} does not end with a (unit)"]
+    if unit in REPORT_UNITS:
+        return []
+    hint = _UNIT_HINTS.get(unit.strip())
+    suffix = f": {hint}" if hint else "; allowed units are REPORT_UNITS"
+    return [f"{where}: label {label!r} has unit ({unit}), not in REPORT_UNITS{suffix}"]
+
+
+def _time_problems(where: str, label: str, caption: str) -> list[str]:
+    quantity, unit = _split_unit(label)
+    if unit is None:
+        return []
+    is_time = quantity == "t" or bool(_TIME_WORD.search(quantity))
+    if not is_time:
+        return []
+    if any(token in quantity for token in _TIME_SCALED) or _TIME_QUANTITY.search(
+        quantity
+    ):
+        return []
+    if _COMPUTE_COST.search(quantity) or unit in _COMPUTE_UNITS:
+        return []
+    if unit == "–":
+        return [
+            f"{where}: label {label!r} is unscaled time: use (wingbeats) for t·f*, t/T, or τ"
+        ]
+    if unit in ("s", "ms") and "flight-scale" not in caption:
+        return [
+            f"{where}: label {label!r} is time in ({unit}): the caption must name the "
+            "flight-scale mapping"
+        ]
+    return []
+
+
+def _force_problems(
+    where: str, label: str, caption: str, *, with_unit: bool
+) -> list[str]:
+    is_force, is_moment, framed = _force_kind(label)
+    if not is_force:
+        return []
+    problems = []
+    if not framed:
+        problems.append(
+            f"{where}: {label!r} is a force or moment without a frame phrase "
+            "(lab-frame, wing-frame or body-frame; 'on wing' names a sign, not a frame)"
+        )
+    if with_unit and _split_unit(label)[1] == "–":
+        ref = "M_ref" if is_moment else "F_ref"
+        if "normalized by" not in caption or ref not in caption:
+            problems.append(
+                f"{where}: {label!r} is a coefficient: the caption must say "
+                f"'normalized by {ref}'"
+            )
+    if is_moment and "about the hinge" not in caption:
+        problems.append(
+            f"{where}: {label!r} is a moment: the caption must say 'about the hinge'"
+        )
+    return problems
+
+
+def _axes_name(index: int, ax) -> str:
+    title = ax.get_title().strip()
+    return f"axes {index} ({title!r})" if title else f"axes {index}"
+
+
+def _shares_label(ax, axis_name: str, all_axes) -> bool:
+    """Whether another axes sharing this axis carries a non-blank label for it."""
+    group = ax.get_shared_x_axes() if axis_name == "x" else ax.get_shared_y_axes()
+    getter = "get_xlabel" if axis_name == "x" else "get_ylabel"
+    for other in group.get_siblings(ax):
+        if other is not ax and other in all_axes and getattr(other, getter)().strip():
+            return True
+    return False
+
+
+def _is_twin(ax, earlier) -> bool:
+    bounds = ax.get_position().bounds
+    for other in earlier:
+        if getattr(other, "_colorbar", None) is not None:
+            continue
+        shares = other in ax.get_shared_x_axes().get_siblings(ax) or other in (
+            ax.get_shared_y_axes().get_siblings(ax)
+        )
+        if shares and other.get_position().bounds == bounds:
+            return True
+    return False
+
+
+def lint_figure(fig, caption: str) -> list[str]:
+    """Every way ``fig`` and ``caption`` break the report figure standard.
+
+    The figure is drawn without rendering first, so tick labels and sizes are the real ones.
+
+    Args:
+        fig: A matplotlib ``Figure``.
+        caption: The one-line caption that will sit under the figure.
+
+    Returns:
+        One message per problem (empty when the figure passes). Axes are named by index and
+        title.
+    """
+    from matplotlib.text import Text
+
+    fig.draw_without_rendering()
+    problems: list[str] = []
+    all_axes = list(fig.axes)
+    counted = 0
+
+    for index, ax in enumerate(all_axes):
+        where = _axes_name(index, ax)
+        cbar = getattr(ax, "_colorbar", None)
+        if cbar is not None:
+            label = (
+                ax.get_ylabel() if cbar.orientation == "vertical" else ax.get_xlabel()
+            )
+            if not label.strip():
+                problems.append(f"{where}: colorbar is unlabeled")
+            else:
+                problems += _unit_problems(f"{where} colorbar", label)
+                problems += _force_problems(
+                    f"{where} colorbar", label, caption, with_unit=True
+                )
+            continue
+        if not _is_twin(ax, all_axes[:index]):
+            counted += 1
+        # Axes3D draws its own axes: `axison` is always False there; `_axis3don` is its switch.
+        axes_on = getattr(ax, "_axis3don", True) if ax.name == "3d" else ax.axison
+        if not ax.get_visible() or not axes_on:
+            continue
+        if not ax.has_data():
+            problems.append(f"{where}: axes is empty (no data)")
+            continue
+        axis_labels = [("x", ax.get_xlabel()), ("y", ax.get_ylabel())]
+        if ax.name == "3d":
+            axis_labels.append(("z", ax.get_zlabel()))
+        for axis_name, label in axis_labels:
+            if not label.strip():
+                if axis_name in ("x", "y") and _shares_label(ax, axis_name, all_axes):
+                    continue
+                problems.append(f"{where}: {axis_name}-label is missing")
+                continue
+            problems += _unit_problems(f"{where} {axis_name}-label", label)
+            problems += _time_problems(f"{where} {axis_name}-label", label, caption)
+            problems += _force_problems(
+                f"{where} {axis_name}-label", label, caption, with_unit=True
+            )
+        _, entries = ax.get_legend_handles_labels()
+        if len(entries) >= 2 and ax.get_legend() is None and not fig.legends:
+            problems.append(f"{where}: {len(entries)} labelled series but no legend")
+
+    legends = [ax.get_legend() for ax in all_axes if ax.get_legend() is not None]
+    for legend in [*legends, *fig.legends]:
+        for text in legend.get_texts():
+            problems += _force_problems(
+                "legend", text.get_text(), caption, with_unit=False
+            )
+
+    suptitle = fig.get_suptitle().strip()
+    if not suptitle:
+        if counted > 1:
+            problems.append("figure: several axes need a suptitle")
+        elif counted == 1:
+            main = next(a for a in all_axes if getattr(a, "_colorbar", None) is None)
+            if not main.get_title().strip():
+                problems.append("figure: title is missing (suptitle or axes title)")
+        else:
+            problems.append("figure: title is missing")
+
+    width = fig.get_figwidth()
+    if width > MAX_FIGURE_WIDTH_IN:
+        problems.append(
+            f"figure: size {width:.2f} in wide exceeds {MAX_FIGURE_WIDTH_IN} in (Google Doc width)"
+        )
+    small = sorted(
+        {
+            (t.get_fontsize(), t.get_text())
+            for t in fig.findobj(Text)
+            if t.get_visible()
+            and t.get_text().strip()
+            and t.get_fontsize() < MIN_FONT_PT
+        }
+    )
+    for size, text in small:
+        problems.append(
+            f"figure: text size {size:g} pt is below {MIN_FONT_PT:g} pt: {text!r}"
+        )
+
+    if not caption.strip():
+        problems.append("caption: blank")
+    if "\n" in caption or "\r" in caption:
+        problems.append("caption: must be a single line")
+    if len(caption) > MAX_CAPTION_CHARS:
+        problems.append(f"caption: {len(caption)} characters, over {MAX_CAPTION_CHARS}")
+    if _OLD_F_REF in caption:
+        problems.append(f"caption: {_OLD_F_REF} is the superseded tip-speed F_ref")
+    return problems
+
+
+def save_report_figure(fig, path: Path | str, caption: str) -> str:
+    """Lint ``fig`` and, only if it passes, save it as a report PNG.
+
+    Args:
+        fig: A matplotlib ``Figure``.
+        path: Destination ``.png`` (its folder must exist).
+        caption: The figure's one-line caption.
+
+    Returns:
+        The caption, for the report metadata.
+
+    Raises:
+        ValueError: a non-``.png`` path, or any lint problem (all listed); nothing is written.
+        FileNotFoundError: the destination folder does not exist.
+    """
+    target = Path(path)
+    if target.suffix != ".png":
+        raise ValueError(f"report figures are PNG: {target} does not end in .png")
+    if not target.parent.is_dir():
+        raise FileNotFoundError(f"folder for the figure is missing: {target.parent}")
+    problems = lint_figure(fig, caption)
+    if problems:
+        raise ValueError(
+            "figure fails the report standard:\n- " + "\n- ".join(problems)
+        )
+    fig.savefig(
+        target,
+        format="png",
+        dpi=REPORT_DPI,
+        metadata={"Software": None},
+        backend="agg",
+    )
+    return caption
+
+
+# ---------------------------------------------------------------------------
+# Reused figures
+# ---------------------------------------------------------------------------
+
+
+def reused_figure_is_current(
+    repo: Path | str,
+    path: str,
+    commit: str,
+    fixes: Sequence[str] = CONVENTION_FIXES,
+) -> bool:
+    """Whether a committed figure can be reused as it is.
+
+    True only when the figure's exact content first appeared at or after every convention fix,
+    and the local file matches the committed bytes. A rename or a revert to old bytes does not
+    make old content current.
+
+    Args:
+        repo: The mosquito-cfd checkout.
+        path: The figure path relative to the repository root (forward slashes).
+        commit: The commit to take the figure from (current ``origin/main``).
+        fixes: Commits the figure's content must equal or descend from.
+
+    Returns:
+        Whether the figure may be reused.
+
+    Raises:
+        ValueError: a commit in ``fixes`` is not in the repository.
+        RuntimeError: git failed unexpectedly.
+    """
+    root = Path(repo)
+    for fix in fixes:
+        if _run_git(root, "cat-file", "-e", f"{fix}^{{commit}}").returncode != 0:
+            raise ValueError(f"convention-fix commit {fix} is not in {root}")
+    blob = _run_git(root, "rev-parse", "--verify", "-q", f"{commit}:{path}")
+    if blob.returncode != 0:
+        return False
+    blob_id = blob.stdout.decode().strip()
+    log = _run_git(
+        root, "log", "--no-renames", "--format=%H", f"--find-object={blob_id}", commit
+    )
+    if log.returncode != 0:
+        raise RuntimeError(f"git log failed for {path} in {root}: {_stderr(log)}")
+    shas = log.stdout.decode().split()
+    if not shas:
+        return False
+    introduced = shas[-1]
+    for fix in fixes:
+        ancestor = _run_git(root, "merge-base", "--is-ancestor", fix, introduced)
+        if ancestor.returncode == 1:
+            return False
+        if ancestor.returncode != 0:
+            raise RuntimeError(
+                f"git merge-base failed for {fix} and {introduced}: {_stderr(ancestor)}"
+            )
+    committed = _run_git(root, "cat-file", "blob", blob_id)
+    if committed.returncode != 0:
+        raise RuntimeError(f"git cat-file failed for {path}: {_stderr(committed)}")
+    local = root / path
+    if not local.is_file():
+        return False
+    return local.read_bytes() == committed.stdout

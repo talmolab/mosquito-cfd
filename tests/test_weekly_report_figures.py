@@ -1,0 +1,728 @@
+"""Figure Lint and Reused Figure Policy tests (OpenSpec ``add-weekly-report-command``).
+
+Figures are built with ``matplotlib.figure.Figure`` (no pyplot global state), so no figure leaks
+between tests and no display is needed. Each test docstring names its spec scenario.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+import pytest  # noqa: E402
+from _git_fakes import commit_all, git, make_repo, write_file  # noqa: E402
+from matplotlib.figure import Figure  # noqa: E402
+
+from mosquito_cfd import weekly_report as wr  # noqa: E402
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+GOOD_CAPTION = "Lift over one beat, normalized by F_ref."
+
+
+def _fig(
+    ylabel="Speed (m/s)",
+    xlabel="Time (wingbeats)",
+    *,
+    title="Speed over one beat",
+    width=6.0,
+    lines=1,
+    legend=False,
+):
+    fig = Figure(figsize=(width, 3.0))
+    ax = fig.add_subplot()
+    for i in range(lines):
+        ax.plot([0, 1], [i, i + 1], label=f"series {i}")
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
+    ax.set_title(title)
+    if legend:
+        ax.legend()
+    return fig, ax
+
+
+def _problems(fig, caption=GOOD_CAPTION):
+    return wr.lint_figure(fig, caption)
+
+
+def _has(problems, word):
+    return any(word in p for p in problems)
+
+
+def _label_problems(label, caption=GOOD_CAPTION):
+    fig, _ = _fig(ylabel=label)
+    return _problems(fig, caption)
+
+
+# ---------------------------------------------------------------------------
+# baseline
+# ---------------------------------------------------------------------------
+
+
+def test_compliant_figure_has_no_problems():
+    """A plain, well-labelled figure passes (the baseline every negative test departs from)."""
+    fig, _ = _fig()
+    assert _problems(fig) == []
+
+
+def test_report_units_pinned():
+    """REPORT_UNITS is the spec's exact list."""
+    assert wr.REPORT_UNITS == frozenset(
+        {
+            "–",
+            "wingbeats",
+            "chords",
+            "deg",
+            "deg/s",
+            "rad",
+            "rad/s",
+            "%",
+            "s",
+            "ms",
+            "Hz",
+            "1/s",
+            "m/s",
+            "mm/s",
+            "mm",
+            "mm²",
+            "mm⁴",
+            "m²/s",
+            "mg",
+            "N",
+            "mN",
+            "μN",
+            "N·m",
+            "Pa",
+            "°C",
+            "GPU-h",
+            "h",
+            "cells",
+            "steps",
+        }
+    )
+    assert wr.REPORT_DPI == 200
+
+
+# ---------------------------------------------------------------------------
+# units
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("label", ["Force", "CFD (true)", "()", "[N]", "   "])
+def test_unitless_and_unknown_unit_labels_rejected(label):
+    """Scenario: Unitless and unknown-unit labels rejected (whitespace label too)."""
+    problems = _label_problems(label)
+    assert _has(problems, "unit") or _has(problems, "y-label"), problems
+    if label.strip():
+        assert any(repr(label) in p for p in problems), problems
+
+
+def test_unit_must_end_the_label():
+    """Scenario: Unit must end the label."""
+    assert _has(_label_problems("Force (N) per wing"), "unit")
+
+
+@pytest.mark.parametrize(
+    ("label", "hint"),
+    [
+        ("lab-frame C_F,z on wing (-)", "use (–)"),
+        ("lab-frame C_F,z on wing (−)", "use (–)"),
+        ("lab-frame C_F,z on wing (—)", "use (–)"),
+        ("lab-frame force (µN)", "use μN (U+03BC)"),
+        ("lab-frame moment (N⋅m)", "use N·m"),
+    ],
+)
+def test_lookalike_units_rejected_with_hint(label, hint):
+    """Scenario: Lookalike dash rejected with hint (and the µ / ⋅ lookalikes)."""
+    problems = _label_problems(
+        label, caption="x, normalized by F_ref, about the hinge."
+    )
+    assert _has(problems, hint), problems
+
+
+@pytest.mark.parametrize(
+    "label", ["R² (cycle-mean) (–)", "Speed (m/s)", "Span (chords)"]
+)
+def test_note_before_the_unit_accepted(label):
+    """Scenario: Note before the unit accepted."""
+    assert not _has(_label_problems(label), "unit")
+
+
+def test_mathtext_unit_accepted():
+    """A mathtext quantity with a plain final unit is fine."""
+    assert not _has(_label_problems("$v_{tip}$ (m/s)"), "unit")
+
+
+# ---------------------------------------------------------------------------
+# time axes
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "xlabel", ["Time (–)", "t (–)", "Solver time (–)", "Time to wall contact (–)"]
+)
+def test_unscaled_time_rejected(xlabel):
+    """Scenarios: Unscaled time rejected; Wall contact is still a time axis."""
+    fig, _ = _fig(xlabel=xlabel)
+    assert _has(_problems(fig), "unscaled time"), _problems(fig)
+
+
+@pytest.mark.parametrize(
+    "xlabel",
+    [
+        "Time (wingbeats)",
+        "Time t/T (–)",
+        "τ (–)",
+        "Time t·f* (–)",
+        "time tU/c (–)",
+        "per-step wall time (s)",
+        "Time-averaged speed (m/s)",
+        "time-stepping error (%)",
+        "Run time (GPU-h)",
+    ],
+)
+def test_scaled_or_exempt_time_accepted(xlabel):
+    """Scenarios: Scaled time accepted; Compute cost / Time-averaged are not time axes."""
+    fig, _ = _fig(xlabel=xlabel)
+    assert not _has(_problems(fig), "time"), _problems(fig)
+
+
+def test_time_averaged_force_is_not_a_time_axis():
+    """Scenario: Time-averaged quantity is not a time axis."""
+    problems = _label_problems("Time-averaged lab-frame C_L (–)")
+    assert not _has(problems, "time"), problems
+
+
+def test_seconds_need_flight_scale_caption():
+    """A time axis in seconds needs the flight-scale mapping named in the caption."""
+    fig, _ = _fig(xlabel="Time (s)")
+    assert _has(_problems(fig), "flight-scale")
+    fig, _ = _fig(xlabel="Time (s)")
+    assert not _has(_problems(fig, "Speed, via the flight-scale mapping."), "time")
+
+
+# ---------------------------------------------------------------------------
+# frames, normalization, moments
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("label", ["C_F,z on wing (–)", "$C_{F,z}$ (–)"])
+def test_sign_wording_is_not_a_frame(label):
+    """Scenario: Sign wording is not a frame."""
+    assert _has(_label_problems(label), "frame")
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "$C_{F_z}$ (–)",
+        "CFz (–)",
+        r"$\mathbf{F}_z$ (N)",
+        "C_L (–)",
+        r"$\bar{C}_L$ (–)",
+        r"$C_{\rm L}$ (–)",
+        r"$U^2\cdot C_L$ (–)",
+        r"$\frac{F_z}{F_{ref}}$ (–)",
+        "lift (–)",
+        "Moment of lift about the hinge (N·m)",
+        r"$|\mathbf{F}|$ (N)",
+        r"$\tau_y$ (N·m)",
+    ],
+)
+def test_other_force_notations_are_frame_checked(label):
+    """Scenario: Other force notations are frame-checked."""
+    caption = "x, normalized by F_ref and M_ref, about the hinge."
+    assert _has(_label_problems(label, caption), "frame"), label
+
+
+def test_non_force_labels_are_not_frame_checked():
+    """Scenario: Non-force labels are not frame-checked (labels and legend entries)."""
+    fig = Figure(figsize=(6.0, 3.0))
+    ax = fig.add_subplot()
+    ax.plot([0, 1], [0, 1], label="my run")
+    ax.plot([0, 1], [1, 0], label="cf. van Veen")
+    ax.set_xlabel("CFL (–)")
+    ax.set_ylabel("c_max (chords)")
+    ax.set_title("Stability")
+    ax.legend()
+    assert not _has(_problems(fig, "CFL against chord."), "frame")
+    assert not _has(_label_problems("Second moment of area (mm⁴)"), "frame")
+    assert not _has(_label_problems("Moment arm (mm)"), "frame")
+    assert not _has(_label_problems("moment-arm length (mm)"), "frame")
+
+
+def test_frame_phrase_must_be_whole():
+    """Scenario: Frame phrase must be whole."""
+    fig, ax = _fig()
+    ax.lines[0].set_label("lab framework force")
+    ax.legend()
+    assert _has(_problems(fig), "frame")
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        r"$\text{lab-frame}\ C_{F,z}$ (–)",  # control space after a command
+        r"$\mathrm{lab\ frame}\ C_L$ (–)",  # control space inside the phrase
+        r"$\text{lab-frame}F_z$ (N)",  # glued form joins words; spaced form keeps it
+    ],
+)
+def test_latex_frame_phrase_accepted(label):
+    """A frame phrase written in LaTeX is still found (both normalizations)."""
+    kind = wr._force_kind(label)
+    assert kind[0], (
+        f"{label} must be detected as a force for this test to mean anything"
+    )
+    assert not _has(_label_problems(label), "frame"), _label_problems(label)
+
+
+def test_micro_sign_unit_triggers_the_force_backstop():
+    """``(µN)`` with the micro sign is still a force unit (and gets the μ hint)."""
+    problems = _label_problems("$F$ (µN)")
+    assert _has(problems, "frame"), problems
+    assert _has(problems, "use μN (U+03BC)"), problems
+
+
+def test_framed_force_accepted():
+    """Scenario: Framed force accepted."""
+    problems = _label_problems(
+        "wing-frame C_F,normal on wing (–)", "Normal force, normalized by F_ref."
+    )
+    assert not _has(problems, "frame") and not _has(problems, "normaliz"), problems
+
+
+def test_force_coefficient_needs_normalization_caption():
+    """A (–) force label needs 'normalized by F_ref' in the caption."""
+    problems = _label_problems("lab-frame C_F,z (–)", "Lift over one beat.")
+    assert _has(problems, "normaliz") and _has(problems, "F_ref"), problems
+
+
+def test_dimensional_force_needs_no_normalization():
+    """A force in newtons has no normalization requirement."""
+    problems = _label_problems("lab-frame force (N)", "Lift over one beat.")
+    assert not _has(problems, "normaliz"), problems
+
+
+def test_moment_normalized_by_m_ref_accepted():
+    """Scenario: Moment normalized by M_ref accepted."""
+    problems = _label_problems(
+        "lab-frame C_M,y (–)", "Pitch moment, normalized by M_ref, about the hinge."
+    )
+    assert problems == [], problems
+
+
+def test_moment_normalized_by_the_wrong_reference():
+    """Scenario: Moment normalized by the wrong reference."""
+    problems = _label_problems(
+        "lab-frame CF_my (–)", "Pitch moment, normalized by F_ref, about the hinge."
+    )
+    assert _has(problems, "M_ref"), problems
+
+
+@pytest.mark.parametrize("label", ["lab-frame C_M,y (–)", "lab-frame CF_my (–)"])
+def test_moment_caption_needs_the_hinge(label):
+    """Scenario: Moment caption needs the hinge."""
+    problems = _label_problems(label, "Pitch moment, normalized by M_ref.")
+    assert _has(problems, "about the hinge"), problems
+
+
+def test_old_normalization_rejected():
+    """Scenario: Old normalization rejected."""
+    fig, _ = _fig()
+    assert _has(_problems(fig, "Lift, F_ref = 624.79."), "624.79")
+
+
+def test_legend_entry_is_frame_checked():
+    """Scenario: Legend entry is frame-checked."""
+    fig, ax = _fig()
+    ax.lines[0].set_label("CF_x (chord / streamwise)")
+    ax.legend()
+    assert _has(_problems(fig), "frame")
+
+
+# ---------------------------------------------------------------------------
+# legend, axes, colorbars, titles
+# ---------------------------------------------------------------------------
+
+
+def test_legend_required_for_several_series():
+    """Scenario: Legend required for several series."""
+    fig, _ = _fig(lines=2)
+    assert _has(_problems(fig), "legend")
+
+
+def test_legend_required_for_scatter_and_bar_series():
+    """Scatter and bar series count as labelled series."""
+    fig, ax = _fig()
+    ax.lines[0].remove()
+    ax.scatter([0, 1], [0, 1], label="scatter")
+    ax.bar([0, 1], [1, 2], label="bars")
+    assert _has(_problems(fig), "legend")
+
+
+def test_legend_not_required():
+    """Scenario: Legend not required (one series, or a figure legend)."""
+    fig, _ = _fig(lines=1)
+    assert not _has(_problems(fig), "legend")
+    fig, _ = _fig(lines=2)
+    fig.legend()
+    assert not _has(_problems(fig), "legend")
+    fig, ax = _fig(lines=1)
+    ax.plot([0, 1], [1, 1])  # default _child label: not a labelled series
+    assert not _has(_problems(fig), "legend")
+
+
+def test_twin_and_shared_axes():
+    """Scenario: Twin and shared axes."""
+    fig, ax = _fig()
+    twin = ax.twinx()
+    twin.plot([0, 1], [3, 4], color="C1")
+    twin.set_ylabel("Height (mm)")
+    assert not _has(_problems(fig), "x-label")
+    # A twin is not a second panel: the main axes title still suffices.
+    assert not _has(_problems(fig), "title"), _problems(fig)
+    twin.set_ylabel("Height")
+    assert _has(_problems(fig), "Height")
+
+    fig = Figure(figsize=(6.0, 5.0))
+    axes = fig.subplots(2, 1, sharex=True)
+    for a in axes:
+        a.plot([0, 1], [0, 1])
+        a.set_xlabel("Time (wingbeats)")
+        a.set_ylabel("Speed (m/s)")
+        a.label_outer()
+    fig.suptitle("Two panels")
+    assert not _has(_problems(fig), "x-label"), _problems(fig)
+
+
+def test_3d_axes_need_a_z_label():
+    """Scenario: 3-D axes need a z-label."""
+    fig = Figure(figsize=(6.0, 4.0))
+    ax = fig.add_subplot(projection="3d")
+    ax.plot([0, 1], [0, 1], [0, 1])
+    ax.set_xlabel("x (chords)")
+    ax.set_ylabel("y (chords)")
+    ax.set_title("Path")
+    assert _has(_problems(fig), "z-label")
+    ax.set_zlabel("z (chords)")
+    assert not _has(_problems(fig), "z-label")
+
+
+def test_axis_off_and_empty_axes():
+    """Scenario: Axis off and empty axes."""
+    fig = Figure(figsize=(6.0, 3.0))
+    off, empty = fig.subplots(1, 2)
+    off.imshow([[0, 1], [1, 0]])
+    off.axis("off")
+    empty.set_xlabel("x (chords)")
+    empty.set_ylabel("y (chords)")
+    fig.suptitle("Panels")
+    problems = _problems(fig)
+    assert [p for p in problems if "empty" in p] and all(
+        "axes 0" not in p for p in problems
+    )
+
+
+@pytest.mark.parametrize("orientation", ["vertical", "horizontal"])
+def test_colorbar_label(orientation):
+    """Scenario: Colorbar label."""
+    fig = Figure(figsize=(6.0, 4.0))
+    ax = fig.add_subplot()
+    image = ax.imshow([[0, 1], [1, 0]])
+    ax.set_xlabel("x (chords)")
+    ax.set_ylabel("y (chords)")
+    ax.set_title("Field")
+    cbar = fig.colorbar(image, ax=ax, orientation=orientation)
+    assert _has(_problems(fig), "colorbar is unlabeled")
+    cbar.set_label("Vorticity (1/s)")
+    assert _problems(fig) == [], _problems(fig)
+
+
+def test_single_axes_title():
+    """Scenario: Single-axes title (plus a colorbar, no suptitle)."""
+    fig = Figure(figsize=(6.0, 4.0))
+    ax = fig.add_subplot()
+    image = ax.imshow([[0, 1], [1, 0]])
+    ax.set_xlabel("x (chords)")
+    ax.set_ylabel("y (chords)")
+    ax.set_title("Field")
+    fig.colorbar(image, ax=ax).set_label("Vorticity (1/s)")
+    assert not _has(_problems(fig), "title")
+
+
+def test_multi_axes_title():
+    """Scenario: Multi-axes title."""
+    fig = Figure(figsize=(6.0, 3.0))
+    for a in fig.subplots(1, 2):
+        a.plot([0, 1], [0, 1])
+        a.set_xlabel("Time (wingbeats)")
+        a.set_ylabel("Speed (m/s)")
+        a.set_title("panel")
+    assert _has(_problems(fig), "title")
+    fig.suptitle("Both panels")
+    assert not _has(_problems(fig), "title")
+
+
+# ---------------------------------------------------------------------------
+# size and caption
+# ---------------------------------------------------------------------------
+
+
+def test_size_within_bounds():
+    """Scenario: Size within bounds (exactly 6.5 in, exactly 9 pt)."""
+    fig, ax = _fig(width=6.5)
+    ax.tick_params(labelsize=9)
+    ax.xaxis.label.set_fontsize(9)
+    assert not _has(_problems(fig), "size")
+
+
+@pytest.mark.parametrize(
+    "case", ["wide", "ticks", "legend", "z-ticks", "colorbar-ticks"]
+)
+def test_size_out_of_bounds(case):
+    """Scenario: Size out of bounds (no caller draw)."""
+    if case == "wide":
+        fig, _ = _fig(width=6.51)
+    elif case == "ticks":
+        fig, ax = _fig()
+        ax.tick_params(labelsize=8)
+    elif case == "legend":
+        fig, ax = _fig(lines=2)
+        ax.legend(fontsize=8.9)
+    elif case == "z-ticks":
+        fig = Figure(figsize=(6.0, 4.0))
+        ax = fig.add_subplot(projection="3d")
+        ax.plot([0, 1], [0, 1], [0, 1])
+        ax.set_xlabel("x (chords)")
+        ax.set_ylabel("y (chords)")
+        ax.set_zlabel("z (chords)")
+        ax.set_title("Path")
+        ax.zaxis.set_tick_params(labelsize=8)
+    else:
+        fig = Figure(figsize=(6.0, 4.0))
+        ax = fig.add_subplot()
+        image = ax.imshow([[0, 1], [1, 0]])
+        ax.set_xlabel("x (chords)")
+        ax.set_ylabel("y (chords)")
+        ax.set_title("Field")
+        cbar = fig.colorbar(image, ax=ax)
+        cbar.set_label("Vorticity (1/s)")
+        cbar.ax.tick_params(labelsize=8)
+    assert _has(_problems(fig), "size"), _problems(fig)
+
+
+@pytest.mark.parametrize("caption", ["", "   ", "Line one.\nLine two.", "x" * 201])
+def test_caption_rules(caption):
+    """Scenario: Caption rules."""
+    fig, _ = _fig()
+    assert _has(_problems(fig, caption), "caption")
+
+
+def test_caption_of_200_characters_accepted():
+    """The 200-character bound is inclusive."""
+    fig, _ = _fig()
+    assert not _has(_problems(fig, "x" * 200), "caption")
+
+
+def test_all_problems_at_once():
+    """Scenario: All problems at once."""
+    fig, _ = _fig(xlabel="", title="")
+    problems = _problems(fig)
+    assert _has(problems, "x-label") and _has(problems, "title"), problems
+
+
+def test_lint_works_on_a_non_agg_canvas():
+    """The lint draws without rendering, whatever canvas the figure has."""
+    from matplotlib.backends.backend_svg import FigureCanvasSVG
+
+    fig, ax = _fig()
+    FigureCanvasSVG(fig)
+    ax.tick_params(labelsize=8)
+    assert _has(_problems(fig), "size")
+
+
+# ---------------------------------------------------------------------------
+# save_report_figure
+# ---------------------------------------------------------------------------
+
+
+def test_failed_save_leaves_the_old_file(tmp_path):
+    """Scenario: Failed save leaves the old file."""
+    path = tmp_path / "fig.png"
+    path.write_bytes(b"old bytes")
+    fig, _ = _fig(title="")
+    with pytest.raises(ValueError, match="title"):
+        wr.save_report_figure(fig, path, GOOD_CAPTION)
+    assert path.read_bytes() == b"old bytes"
+
+
+def test_bad_target_path(tmp_path):
+    """Scenario: Bad target path."""
+    fig, _ = _fig()
+    with pytest.raises(ValueError, match=re.escape(".jpg")):
+        wr.save_report_figure(fig, tmp_path / "fig.jpg", GOOD_CAPTION)
+    with pytest.raises(FileNotFoundError, match="folder for the figure is missing"):
+        wr.save_report_figure(fig, tmp_path / "missing" / "fig.png", GOOD_CAPTION)
+
+
+def test_compliant_figure_saved(tmp_path):
+    """Scenario: Compliant figure saved (pHYs 200 dpi, no Software chunk)."""
+    from PIL import Image
+
+    path = tmp_path / "fig.png"
+    fig, _ = _fig()
+    assert wr.save_report_figure(fig, path, GOOD_CAPTION) == GOOD_CAPTION
+    with Image.open(path) as image:
+        assert [round(v) for v in image.info["dpi"]] == [200, 200]
+        assert "Software" not in image.info
+        assert image.size[0] == round(6.0 * 200)
+
+
+# ---------------------------------------------------------------------------
+# Reused Figure Policy
+# ---------------------------------------------------------------------------
+
+
+def _head(repo):
+    return git(repo, "rev-parse", "HEAD").decode().strip()
+
+
+@pytest.fixture
+def history(tmp_path, monkeypatch):
+    """A repo with a figure, then a fix commit; returns (repo, fix_sha)."""
+    repo = make_repo(tmp_path, monkeypatch, {"fig.png": b"old figure"})
+    write_file(repo, "fix.txt", b"convention fix\n")
+    fix = commit_all(repo, "fix")
+    return repo, fix
+
+
+def test_figure_older_than_a_fix_is_not_current(history):
+    """Scenario: Figure older than a fix is not current."""
+    repo, fix = history
+    assert (
+        wr.reused_figure_is_current(repo, "fig.png", _head(repo), fixes=(fix,)) is False
+    )
+
+
+def test_regenerated_figure_is_current(history):
+    """A figure regenerated after the fix is current."""
+    repo, fix = history
+    write_file(repo, "fig.png", b"new figure")
+    commit_all(repo, "regenerate")
+    assert (
+        wr.reused_figure_is_current(repo, "fig.png", _head(repo), fixes=(fix,)) is True
+    )
+
+
+def test_figure_changed_by_the_fix_commit_itself_is_current(tmp_path, monkeypatch):
+    """Scenario: Figure changed by the fix commit itself is current."""
+    repo = make_repo(tmp_path, monkeypatch, {"fig.png": b"old figure"})
+    write_file(repo, "fig.png", b"fixed figure")
+    fix = commit_all(repo, "fix with figure")
+    assert wr.reused_figure_is_current(repo, "fig.png", fix, fixes=(fix,)) is True
+
+
+def test_renamed_old_figure_is_not_current(tmp_path, monkeypatch):
+    """Scenario: Renamed old figure is not current."""
+    repo = make_repo(tmp_path, monkeypatch, {"old.png": b"old figure"})
+    write_file(repo, "fix.txt", b"fix\n")
+    fix = commit_all(repo, "fix")
+    git(repo, "mv", "old.png", "fig.png")
+    commit_all(repo, "rename")
+    assert (
+        wr.reused_figure_is_current(repo, "fig.png", _head(repo), fixes=(fix,)) is False
+    )
+
+
+def test_reverted_regeneration_is_not_current(history):
+    """Scenario: Reverted regeneration is not current."""
+    repo, fix = history
+    write_file(repo, "fig.png", b"new figure")
+    commit_all(repo, "regenerate")
+    git(repo, "revert", "--no-edit", "HEAD")
+    assert (
+        wr.reused_figure_is_current(repo, "fig.png", _head(repo), fixes=(fix,)) is False
+    )
+
+
+def test_byte_mismatch_is_not_current(history):
+    """Scenario: Byte mismatch is not current."""
+    repo, fix = history
+    write_file(repo, "fig.png", b"new figure")
+    commit_all(repo, "regenerate")
+    write_file(repo, "fig.png", b"edited locally")
+    assert (
+        wr.reused_figure_is_current(repo, "fig.png", _head(repo), fixes=(fix,)) is False
+    )
+
+
+def test_figure_absent_at_commit_is_not_current(history):
+    """A path that does not exist at the commit is not current."""
+    repo, fix = history
+    assert (
+        wr.reused_figure_is_current(repo, "nope.png", _head(repo), fixes=(fix,))
+        is False
+    )
+
+
+def test_missing_fix_commit_fails_closed(history):
+    """Scenario: Missing fix commit fails closed."""
+    repo, _ = history
+    missing = "0123456789abcdef0123456789abcdef01234567"
+    with pytest.raises(ValueError, match=missing):
+        wr.reused_figure_is_current(repo, "fig.png", _head(repo), fixes=(missing,))
+
+
+def test_convention_fix_list_is_pinned():
+    """Scenario: Convention-fix list is pinned (first-parent subjects of this repo's HEAD)."""
+    assert len(wr.CONVENTION_FIXES) == 4
+    assert len(set(wr.CONVENTION_FIXES)) == 4
+    assert all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in wr.CONVENTION_FIXES)
+
+    in_ci = os.environ.get("GITHUB_ACTIONS") == "true"
+    git_dir = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "rev-parse", "--git-dir"],
+        capture_output=True,
+        text=True,
+    )
+    shallow = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "rev-parse", "--is-shallow-repository"],
+        capture_output=True,
+        text=True,
+    )
+    if git_dir.returncode != 0 or shallow.stdout.strip() == "true":
+        reason = "no git directory" if git_dir.returncode != 0 else "shallow clone"
+        if in_ci:
+            pytest.fail(
+                f"{reason}: the ci.yml test job needs `fetch-depth: 0` for this pin"
+            )
+        pytest.skip(reason)
+
+    log = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(REPO_ROOT),
+            "log",
+            "--first-parent",
+            "--format=%H %s",
+            "HEAD",
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert log.returncode == 0, (
+        f"git log failed (shallow clone or lazy blob fetch?): {log.stderr}"
+    )
+    found = set()
+    for line in log.stdout.splitlines():
+        sha, _, subject = line.partition(" ")
+        if re.search(r"\(#(126|147|168|209)\)$", subject):
+            found.add(sha)
+    assert found == set(wr.CONVENTION_FIXES)
