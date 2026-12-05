@@ -26,6 +26,8 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
+import shlex
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -138,6 +140,27 @@ def _write_run_metadata(
     return path
 
 
+# The Argo template passes solver-args through this variable rather than the argv: an image built
+# before --solver-args existed rejects an unknown flag, but ignores an unknown variable.
+SOLVER_ARGS_ENV = "MOSQUITO_CFD_SOLVER_ARGS"
+
+
+def _solver_args(value: str) -> str:
+    """Argparse type for ``--solver-args``: refuse a string ``shlex`` cannot split."""
+    try:
+        shlex.split(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"cannot split solver args {value!r}: {exc}"
+        ) from exc
+    return value
+
+
+def solver_arg_tokens(solver_args: str | None) -> list[str]:
+    """Split a ``--solver-args`` string into ``mpirun`` tokens (``shlex.split``; empty → none)."""
+    return shlex.split(solver_args) if solver_args else []
+
+
 def run_config(
     *,
     name: str,
@@ -154,6 +177,7 @@ def run_config(
     csv_name: str = IB_PARTICLE_CSV,
     threshold: float = DEFAULT_COMPLETION_THRESHOLD,
     extra_provenance: dict[str, Any] | None = None,
+    solver_args: str | None = None,
 ) -> RunOutcome:
     """Run one sweep configuration to completion in this pod (CC-2 via the injected runner).
 
@@ -189,6 +213,9 @@ def run_config(
         threshold: Completion row-count fraction (default 0.99).
         extra_provenance: Optional Argo provenance (``workflow_uid``/``pod``/``node``/``retry``),
             recorded under ``orchestration``.
+        solver_args: Optional solver overrides (``key=value`` tokens, split with
+            :func:`shlex.split`), appended to the ``mpirun`` argv after the deck path and so to
+            the recorded ``command``. Empty or ``None`` (the default) leaves both unchanged.
 
     Returns:
         A :class:`RunOutcome` (``status`` is ``"completed"`` iff the runner returned 0 *and* the
@@ -247,6 +274,7 @@ def run_config(
         "1",
         iamrex_binary,
         deck_container,
+        *solver_arg_tokens(solver_args),
     ]
 
     # Staging the geometry and the run are guarded together: a missing `wing.vertex` source (a
@@ -338,7 +366,15 @@ def main(argv: list[str] | None = None, *, mpi_runner: MpiRunner | None = None) 
     parser.add_argument("--pod", default=None)
     parser.add_argument("--node", default=None)
     parser.add_argument("--retry", default=None)
+    # Solver overrides appended after the deck (e.g. a probe's "max_step=400"); empty by default,
+    # so every corpus workflow runs exactly as before (decide-boundary-model, force-surrogate).
+    parser.add_argument("--solver-args", type=_solver_args, default=None)
     args = parser.parse_args(argv)
+    if args.solver_args is None:  # no flag: the Argo template's environment variable
+        try:
+            args.solver_args = _solver_args(os.environ.get(SOLVER_ARGS_ENV, ""))
+        except argparse.ArgumentTypeError as exc:
+            parser.error(f"{SOLVER_ARGS_ENV}: {exc}")
 
     if mpi_runner is None:
         mpi_runner = _subprocess_mpi_runner
@@ -369,6 +405,7 @@ def main(argv: list[str] | None = None, *, mpi_runner: MpiRunner | None = None) 
         csv_name=args.csv_name,
         threshold=args.threshold,
         extra_provenance=extra_provenance or None,
+        solver_args=args.solver_args,
     )
     return 0 if outcome.status == STATUS_COMPLETED else 1
 

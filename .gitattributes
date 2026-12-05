@@ -26,6 +26,9 @@
 # only) missed both base decks AND this fixtures directory, letting Windows autocrlf silently
 # bake a platform-dependent sha256 into committed sweep_provenance.json / test fixture hashes.
 **/*inputs.3d.* text eol=lf
+# IB marker files (wing.vertex): the boundary pilot's manifest pins their sha256, so they must
+# hash the same on Windows and Linux (they were text=auto, i.e. CRLF under Windows autocrlf).
+*.vertex text eol=lf
 
 # Documentation
 *.rst text eol=lf
@@ -50,6 +53,10 @@ README text eol=lf
 *.pth binary
 *.ckpt binary
 *.csv text eol=lf
+# Boundary pilot (decide-boundary-model): decks and manifest regenerate byte for byte, so every
+# text file there is LF. Placed after the binary rules: parquet and png keep `text` unset, and
+# eol has no effect on a path whose text attribute is unset.
+examples/boundary_pilot/** eol=lf
 
 # T3b synthetic boxlib plotfile fixture (extension-less AMReX files). The Cell_D FAB is raw binary
 # float64 — autocrlf / `* text=auto` would corrupt it and desync the Cell_H byte-offsets, so treat the

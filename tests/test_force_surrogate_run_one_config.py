@@ -196,6 +196,84 @@ def test_completed_run_writes_checked_output_and_provenance(tmp_path):
     assert fake.calls[0][0] == meta["command"]
 
 
+PRE_CHANGE_ARGV = [
+    "mpirun", "--allow-run-as-root", "-np", "1",
+    "/opt/cfd/IAMReX/Tutorials/FlowPastSphere/amr3d.gnu.MPI.CUDA.ex",
+    "/workspace/inputs/inputs.3d.cfg_a",
+]  # fmt: skip
+
+
+def test_solver_args_default_is_unchanged(tmp_path):
+    """Scenario: Default is unchanged (no --solver-args, or an empty one)."""
+    for extra in ({}, {"solver_args": ""}):
+        fake = FakeRunner(rows=5)
+        root = tmp_path / f"r{len(extra)}"
+        argv = _main_argv(root, **extra)
+        assert main(argv, mpi_runner=fake) == 0
+        assert fake.calls[0][0] == PRE_CHANGE_ARGV
+        meta = _read_meta(root / "runs", "cfg_a")
+        assert meta["command"] == PRE_CHANGE_ARGV
+        assert "solver_args" not in meta
+
+
+def test_solver_args_are_passed_and_recorded(tmp_path):
+    """Scenario: Overrides are passed and recorded."""
+    fake = FakeRunner(rows=5)
+    argv = _main_argv(
+        tmp_path, solver_args="max_step=400 amrex.the_arena_init_size=34359738368"
+    )
+    assert main(argv, mpi_runner=fake) == 0
+    tokens = ["max_step=400", "amrex.the_arena_init_size=34359738368"]
+    assert fake.calls[0][0] == PRE_CHANGE_ARGV + tokens
+    meta = _read_meta(tmp_path / "runs", "cfg_a")
+    assert meta["command"] == PRE_CHANGE_ARGV + tokens
+
+
+def test_solver_args_default_from_the_environment(tmp_path, monkeypatch):
+    """The Argo template passes solver-args through MOSQUITO_CFD_SOLVER_ARGS (an image built
+    before --solver-args ignores the variable); an explicit flag wins."""
+    monkeypatch.setenv(roc_mod.SOLVER_ARGS_ENV, "max_step=400")
+    fake = FakeRunner(rows=5)
+    assert main(_main_argv(tmp_path / "a"), mpi_runner=fake) == 0
+    assert fake.calls[0][0] == PRE_CHANGE_ARGV + ["max_step=400"]
+    fake = FakeRunner(rows=5)
+    assert (
+        main(_main_argv(tmp_path / "b", solver_args="max_step=7"), mpi_runner=fake) == 0
+    )
+    assert fake.calls[0][0] == PRE_CHANGE_ARGV + ["max_step=7"]
+    monkeypatch.setenv(roc_mod.SOLVER_ARGS_ENV, "")
+    fake = FakeRunner(rows=5)
+    assert main(_main_argv(tmp_path / "c"), mpi_runner=fake) == 0
+    assert fake.calls[0][0] == PRE_CHANGE_ARGV
+
+
+def test_an_unbalanced_environment_value_is_a_clean_usage_error(tmp_path, monkeypatch):
+    monkeypatch.setenv(roc_mod.SOLVER_ARGS_ENV, "it's")
+    fake = FakeRunner(rows=5)
+    with pytest.raises(SystemExit) as exited:
+        main(_main_argv(tmp_path / "a"), mpi_runner=fake)
+    assert exited.value.code == 2 and fake.calls == []
+    fake = FakeRunner(rows=5)  # an explicit flag still wins over a bad variable
+    assert (
+        main(_main_argv(tmp_path / "b", solver_args="max_step=7"), mpi_runner=fake) == 0
+    )
+    assert fake.calls[0][0] == PRE_CHANGE_ARGV + ["max_step=7"]
+
+
+def test_unbalanced_solver_args_fail_before_any_run(tmp_path):
+    fake = FakeRunner(rows=5)
+    with pytest.raises(SystemExit) as exited:
+        main(_main_argv(tmp_path, solver_args="it's"), mpi_runner=fake)
+    assert exited.value.code == 2 and fake.calls == []
+
+
+def test_solver_args_are_split_like_a_shell():
+    kw_tokens = roc_mod.solver_arg_tokens("a=1  'b=two words' c=3")
+    assert kw_tokens == ["a=1", "b=two words", "c=3"]
+    assert roc_mod.solver_arg_tokens("") == []
+    assert roc_mod.solver_arg_tokens(None) == []
+
+
 def test_wing_geometry_is_staged_into_run_dir(tmp_path):
     """Scenario: Wing geometry is staged into the run directory."""
     kw = _setup(tmp_path, name="cfg_a")

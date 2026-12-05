@@ -81,9 +81,11 @@ commit. Each launch needs the user's go-ahead.
   - `src/mosquito_cfd/benchmarks/boundary_pilot_report.py` (not gated: records, table, report,
     figure);
   - `scripts/boundary_pilot.py`;
-  - `examples/boundary_pilot/`;
+  - `examples/boundary_pilot/`, including `context/yz_slice_247.*` (a y–z slice of the current
+    y-periodic box from #192's run; context for #247, added in PR 1a at the user's request);
   - `tests/test_boundary_pilot.py`, `tests/test_boundary_pilot_report.py`,
-    `tests/test_boundary_docs.py`.
+    `tests/test_boundary_docs.py`, and the fixture helper `tests/_boundary_pilot_fixture.py`
+    (the reconciliation in `tasks.md` explains why the fixture table is built from a spec).
 - **Code, changed:**
   - `tests/_spec_claims.py`, so that `effective_spec` handles a capability added by an active
     change;
