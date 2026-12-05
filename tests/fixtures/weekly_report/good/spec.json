@@ -1,0 +1,58 @@
+{
+  "report_date": "2026-12-07",
+  "references": [
+    {
+      "kind": "merged_pr",
+      "item_title": "Mosquito-anchor claims corrected ([#242](https://github.com/talmolab/mosquito-cfd/pull/242))",
+      "ref": "#242",
+      "url": "https://github.com/talmolab/mosquito-cfd/pull/242",
+      "sources": [
+        {
+          "repo": "mosquito-cfd",
+          "path": "docs/mosquito-flight-scale.md",
+          "commit": "9005f62d74ef76333df8570ac0e8f5021e86f476"
+        }
+      ]
+    },
+    {
+      "kind": "merged_pr",
+      "item_title": "Lift over one beat ([#231](https://github.com/talmolab/mosquito-cfd/pull/231))",
+      "ref": "#231",
+      "url": "https://github.com/talmolab/mosquito-cfd/pull/231",
+      "sources": [
+        {
+          "repo": "mosquito-cfd",
+          "path": "docs/mosquito-flight-scale.md",
+          "commit": "11fd7456f7098f4249db3093ec6e8f9ef0fa5204"
+        }
+      ]
+    }
+  ],
+  "excluded_prs": [
+    {
+      "number": 250,
+      "title": "chore(openspec): archive fix-mosquito-anchor-claims",
+      "url": "https://github.com/talmolab/mosquito-cfd/pull/250",
+      "reason": "archive"
+    },
+    {
+      "number": 243,
+      "title": "docs(future-work): add section 6",
+      "url": "https://github.com/talmolab/mosquito-cfd/pull/243",
+      "reason": "docs-only"
+    }
+  ],
+  "figures": [
+    {
+      "file": "figures/lift.png",
+      "sha256": "d2f6355fafc950022c966d78bed9fad96e9997218dab5eb30d43ef1af8093c95",
+      "caption": "Lab-frame lift over one beat, normalized by F_ref.",
+      "dpi": 200,
+      "origin": "generated",
+      "label_check": "automated",
+      "script": "scripts/lift.py",
+      "script_sha256": "31ac9b5e1461e6fc9b31fe155e6ff844bdaa888029f2b9aa0e60e8d32377a10a",
+      "inputs": []
+    }
+  ]
+}

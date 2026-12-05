@@ -19,13 +19,21 @@ only inside the functions that need them. Every git call runs with ``LC_ALL=C`` 
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import html
+import json
 import os
 import re
+import struct
 import subprocess
-from collections.abc import Iterable, Sequence
-from datetime import date, datetime, time, timedelta
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
+from urllib.parse import unquote
+
+from mosquito_cfd._provenance import is_full_commit_sha
 
 PACIFIC = "America/Los_Angeles"
 FALLBACK_DAYS = 7
@@ -666,3 +674,587 @@ def reused_figure_is_current(
     if not local.is_file():
         return False
     return local.read_bytes() == committed.stdout
+
+
+# ---------------------------------------------------------------------------
+# PNG facts, images and the paste-ready HTML
+# ---------------------------------------------------------------------------
+
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+_IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+_SRC_ATTR = re.compile(r"""\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
+_CSS_PX_PER_IN = 96
+
+
+def _png_width_and_dpi(data: bytes, ref: str) -> tuple[int, int]:
+    """IHDR width and ``pHYs`` dpi of a PNG; ``ValueError`` naming ``ref`` otherwise."""
+    if not data.startswith(_PNG_MAGIC):
+        raise ValueError(f"image {ref!r} is not a PNG")
+    width = struct.unpack(">I", data[16:20])[0]
+    offset = len(_PNG_MAGIC)
+    while offset + 8 <= len(data):
+        length, kind = struct.unpack(">I4s", data[offset : offset + 8])
+        if kind == b"pHYs" and length == 9:
+            ppu_x, _, unit = struct.unpack(">IIB", data[offset + 8 : offset + 17])
+            if unit != 1:
+                raise ValueError(f"image {ref!r} has a pHYs chunk without metre units")
+            return width, round(ppu_x * 0.0254)
+        if kind == b"IDAT" or kind == b"IEND":
+            break
+        offset += 12 + length
+    raise ValueError(f"image {ref!r} has no pHYs chunk, so its print size is unknown")
+
+
+def _resolve_image(folder: Path, ref: str) -> Path:
+    """The file inside ``folder`` that ``ref`` names; raises for anything else."""
+    if _SCHEME.match(ref) or ref.startswith(("/", "\\", "//")):
+        raise ValueError(
+            f"image {ref!r} is not a relative path inside the report folder"
+        )
+    target = (folder / unquote(ref)).resolve()
+    root = folder.resolve()
+    if target != root and root not in target.parents:
+        raise ValueError(f"image {ref!r} points outside the report folder")
+    if not target.is_file():
+        raise FileNotFoundError(f"image {ref!r} not found at {target}")
+    return target
+
+
+def _markdown_module():
+    try:
+        import markdown
+    except ImportError as exc:
+        raise ImportError(
+            "rendering the report needs the 'markdown' package from the dev dependency "
+            "group: run `uv sync` (dev group)"
+        ) from exc
+    return markdown
+
+
+def _markdown_to_html(text: str) -> str:
+    return _markdown_module().markdown(
+        text, extensions=["fenced_code"], output_format="html"
+    )
+
+
+def _read_report(path: Path) -> str:
+    return (
+        path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+    )
+
+
+def _image_sources(report_md: str) -> list[str]:
+    """Image references as written, from Markdown images and raw ``<img>`` (not code)."""
+    body = _markdown_to_html(report_md.lstrip("\ufeff").replace("\r\n", "\n"))
+    sources = []
+    for tag in _IMG_TAG.findall(body):
+        match = _SRC_ATTR.search(tag)
+        if match:
+            sources.append(html.unescape(match.group(1) or match.group(2) or ""))
+    return sources
+
+
+def render_html(report_md_path: Path | str) -> str:
+    """The paste-ready HTML for ``report.md``, with every figure embedded.
+
+    Each local PNG becomes a ``data:image/png;base64`` image whose ``width`` (CSS px) is its
+    design width (IHDR pixels / pHYs dpi * 96) and whose ``alt`` is its file name.
+
+    Args:
+        report_md_path: The report's Markdown file; images resolve relative to its folder.
+
+    Returns:
+        HTML text starting with ``<meta charset="utf-8">``, with LF line endings.
+
+    Raises:
+        ValueError: an image is remote, outside the folder, not a PNG, or has no pHYs.
+        FileNotFoundError: an image file is missing.
+        ImportError: the ``markdown`` package (dev group) is not installed.
+    """
+    path = Path(report_md_path)
+    folder = path.parent
+    body = _markdown_to_html(_read_report(path))
+
+    def embed(match: re.Match[str]) -> str:
+        tag = match.group(0)
+        src = _SRC_ATTR.search(tag)
+        if src is None:
+            return tag
+        ref = html.unescape(src.group(1) or src.group(2) or "")
+        target = _resolve_image(folder, ref)
+        data = target.read_bytes()
+        px, dpi = _png_width_and_dpi(data, ref)
+        width = round(px / dpi * _CSS_PX_PER_IN)
+        encoded = base64.b64encode(data).decode("ascii")
+        alt = html.escape(target.name, quote=True)
+        return (
+            f'<img alt="{alt}" src="data:image/png;base64,{encoded}" width="{width}">'
+        )
+
+    body = _IMG_TAG.sub(embed, body)
+    return '<meta charset="utf-8">\n' + body.rstrip("\n") + "\n"
+
+
+# ---------------------------------------------------------------------------
+# Report lint
+# ---------------------------------------------------------------------------
+
+_LABELS = ("Why", "Result", "Conclusion", "In plain terms")
+_LABEL_LINE = re.compile(r"^\*\*([^*\n]+?):\*\*")
+_IMAGE_LINE = re.compile(r"^\s*!\[[^\]]*\]\((?:<[^>]*>|[^)\s]*)\)\s*$")
+_GLOSSARY = re.compile(r"(?<![A-Za-z0-9])(R²|GCI|CFL|RMSE|Re)(?![A-Za-z0-9])")
+_METRIC = re.compile(r"(?<![A-Za-z0-9])(?:R²|R2|R\^2|RMSE|skill)(?![A-Za-z0-9])", re.I)
+_SEEDS = re.compile(r"(?<!\w)(\d+)[- ]seeds?(?!\w)")
+_SEEDS_IN_PARENS = re.compile(r"\((\d+)[- ]seeds?\)")
+_URL = re.compile(r"https?://[^\s<>()\[\]]+")
+_MAX_ITEMS = 5
+_MAX_NEXT = 3
+
+
+def _seed_ok(text: str) -> bool:
+    for match in _SEEDS.finditer(text):
+        if int(match.group(1)) >= 5:
+            return True
+    return any(_SEEDS_IN_PARENS.finditer(text))
+
+
+def _link_targets(text: str) -> set[str]:
+    targets = set()
+    for match in re.finditer(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)", text):
+        targets.add(match.group(1))
+    return targets
+
+
+def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
+    """Every way ``report_md`` breaks the report grammar and the mechanical content rules.
+
+    Args:
+        report_md: The report Markdown text.
+        spec: The SPEC dict (``references``, ``excluded_prs``, ``figures``).
+
+    Returns:
+        One message per problem; empty when the report passes. Items are named by their
+        ``###`` text.
+    """
+    text = report_md.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.split("\n")
+    problems: list[str] = []
+
+    first = next((i for i, line in enumerate(lines) if line.strip()), None)
+    titles = [
+        i
+        for i, line in enumerate(lines)
+        if line.startswith("## ") and line.strip() != "## Next"
+    ]
+    if first is None or first not in titles:
+        problems.append("grammar: the report must start with one '## ' title line")
+    if len(titles) != 1:
+        problems.append(
+            f"grammar: {len(titles)} '## ' title lines; exactly one is allowed"
+        )
+    next_rows = [i for i, line in enumerate(lines) if line.strip() == "## Next"]
+    if not next_rows:
+        problems.append("grammar: the '## Next' section is missing")
+    end = next_rows[-1] if next_rows else len(lines)
+
+    items: list[tuple[str, list[str]]] = []
+    also_seen = False
+    start = (titles[0] + 1) if titles else 0
+    for line in lines[start:end]:
+        if line.startswith("### "):
+            if also_seen:
+                problems.append(
+                    f"grammar: item {line[4:].strip()!r} comes after the Also line"
+                )
+            items.append((line[4:].strip(), []))
+        elif line.startswith("**Also:**"):
+            if also_seen:
+                problems.append("grammar: only one '**Also:**' line is allowed")
+            also_seen = True
+        elif not line.strip():
+            continue
+        elif also_seen or not items:
+            problems.append(
+                f"grammar: unexpected line outside an item: {line.strip()!r}"
+            )
+        else:
+            items[-1][1].append(line)
+
+    if not items:
+        problems.append("grammar: the report has no items")
+    if len(items) > _MAX_ITEMS:
+        problems.append(f"limit: {len(items)} items; at most {_MAX_ITEMS}")
+
+    bullets = 0
+    for line in lines[end + 1 :] if next_rows else []:
+        if line.startswith("- "):
+            bullets += 1
+        elif line.strip():
+            problems.append(
+                f"grammar: '## Next' holds a non-bullet line: {line.strip()!r}"
+            )
+    if bullets > _MAX_NEXT:
+        problems.append(f"limit: {bullets} '## Next' bullets; at most {_MAX_NEXT}")
+
+    item_text: dict[str, str] = {}
+    for title, body in items:
+        name = f"item {title!r}"
+        item_text[title] = "\n".join([f"### {title}", *body])
+        labels: list[str] = []
+        texts: dict[str, str] = {}
+        for line in body:
+            match = _LABEL_LINE.match(line)
+            if match:
+                label = match.group(1).strip()
+                if label not in _LABELS:
+                    problems.append(
+                        f"grammar: {name} has an unknown label '**{label}:**'"
+                    )
+                    continue
+                if label in labels:
+                    problems.append(f"grammar: {name} has a duplicate '**{label}:**'")
+                labels.append(label)
+                texts[label] = line[match.end() :]
+            elif not _IMAGE_LINE.match(line):
+                problems.append(
+                    f"grammar: {name} has a line that is not a label, blank or image line "
+                    f"(a wrapped label?): {line.strip()!r}"
+                )
+        for required in _LABELS[:3]:
+            if required not in labels:
+                problems.append(f"grammar: {name} is missing '**{required}:**'")
+        known = [label for label in labels if label in _LABELS]
+        if len(set(known)) == len(known) and all(r in known for r in _LABELS[:3]):
+            if known not in (list(_LABELS[:3]), list(_LABELS)):
+                problems.append(
+                    f"grammar: {name} labels are out of order; use Why, Result, Conclusion, "
+                    "then In plain terms"
+                )
+        result = texts.get("Result", "")
+        if _GLOSSARY.search(result) and "In plain terms" not in texts:
+            problems.append(
+                f"content: {name} uses {_GLOSSARY.search(result).group(1)} in its Result "
+                "without an '**In plain terms:**' line"
+            )
+        for label in ("Result", "Conclusion", "In plain terms"):
+            value = texts.get(label, "")
+            if _METRIC.search(value) and not _seed_ok(value):
+                problems.append(
+                    f"content: {name} {label} quotes a surrogate metric without 'N seeds' "
+                    "(N >= 5) or '(n seeds)'"
+                )
+
+    for ref in spec.get("references", []):
+        url = ref.get("url")
+        if not url:
+            continue
+        title = ref.get("item_title")
+        if title not in item_text:
+            problems.append(f"reference: item {title!r} for {url} is not in the report")
+        elif url not in _link_targets(item_text[title]):
+            problems.append(f"reference: item {title!r} does not link {url}")
+
+    for pr in spec.get("excluded_prs", []):
+        number = pr.get("number")
+        if re.search(rf"/pull/{number}(?!\d)", text):
+            problems.append(
+                f"excluded: PR {number} ({pr.get('reason')}) is linked in the report"
+            )
+
+    scrubbed = re.sub(r"\]\([^)]*\)", "]()", text)
+    scrubbed = re.sub(r"<https?://[^>]*>", "", scrubbed)
+    for url in _URL.findall(scrubbed):
+        problems.append(f"link: bare URL {url}; write it as [text](url) or <url>")
+
+    referenced = {unquote(src) for src in _image_sources(text)}
+    known_files = {fig.get("file") for fig in spec.get("figures", [])}
+    for src in sorted(referenced - known_files):
+        problems.append(f"figure: image {src} is not in the SPEC figures")
+    for file in sorted(f for f in known_files - referenced if f):
+        problems.append(f"figure: {file} is never shown in the report")
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# Provenance metadata
+# ---------------------------------------------------------------------------
+
+_KINDS = ("merged_pr", "open_pr", "issue", "vault_commit", "run")
+_URL_OPTIONAL = ("vault_commit", "run")
+_SOURCE_REPOS = ("mosquito-cfd", "vault")
+_REASONS = ("archive", "docs-only", "proposal")
+_ORIGINS = {"reused": "visual", "generated": "automated"}
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def _need(mapping: Mapping[str, Any], key: str, where: str) -> Any:
+    if not isinstance(mapping, Mapping) or key not in mapping:
+        raise ValueError(f"{where}.{key}: missing")
+    return mapping[key]
+
+
+def _need_text(mapping: Mapping[str, Any], key: str, where: str) -> str:
+    value = _need(mapping, key, where)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{where}.{key}: must be non-blank text, got {value!r}")
+    return value
+
+
+def _need_sha(mapping: Mapping[str, Any], key: str, where: str) -> str:
+    value = _need(mapping, key, where)
+    if not is_full_commit_sha(value):
+        raise ValueError(f"{where}.{key}: not a full 40-hex commit: {value!r}")
+    return value
+
+
+def _inside(folder: Path, rel: object, where: str) -> Path:
+    if not isinstance(rel, str) or not rel.strip():
+        raise ValueError(f"{where}: must be a relative path, got {rel!r}")
+    if (
+        Path(rel).is_absolute()
+        or rel.startswith(("/", "\\"))
+        or re.match(r"^[A-Za-z]:", rel)
+    ):
+        raise ValueError(
+            f"{where}: {rel!r} is absolute; give a path inside the report folder"
+        )
+    target = (folder / rel).resolve()
+    if folder not in target.parents:
+        raise ValueError(f"{where}: {rel!r} points outside the report folder")
+    return target
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _tool_versions() -> dict[str, str]:
+    import platform
+
+    import matplotlib
+    import PIL
+    from matplotlib import ft2font
+
+    return {
+        "python": platform.python_version(),
+        "matplotlib": matplotlib.__version__,
+        "freetype": ft2font.__freetype_version__,
+        "pillow": PIL.__version__,
+        "markdown": _markdown_module().__version__,
+        "platform": platform.platform(),
+    }
+
+
+def _check_repos(repos: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    checked = {}
+    for name in ("mosquito_cfd", "vault"):
+        entry = _need(repos, name, "repos")
+        commit = _need_sha(entry, "commit", f"repos.{name}")
+        dirty = _need(entry, "dirty", f"repos.{name}")
+        if not isinstance(dirty, bool):
+            raise ValueError(f"repos.{name}.dirty: must be a bool, got {dirty!r}")
+        checked[name] = {"commit": commit, "dirty": dirty}
+    return checked
+
+
+def _check_reference(ref: Any, index: int) -> dict[str, Any]:
+    where = f"references[{index}]"
+    title = _need_text(ref, "item_title", where)
+    where = f"references[{index}] ({title!r})"
+    kind = _need(ref, "kind", where)
+    if kind not in _KINDS:
+        raise ValueError(f"{where}.kind: {kind!r} is not one of {_KINDS}")
+    _need_text(ref, "ref", where)
+    if kind not in _URL_OPTIONAL:
+        _need_text(ref, "url", where)
+    sources = _need(ref, "sources", where)
+    if not isinstance(sources, list) or not sources:
+        raise ValueError(f"{where}.sources: must be a non-empty list")
+    for j, source in enumerate(sources):
+        at = f"{where}.sources[{j}]"
+        repo = _need(source, "repo", at)
+        if repo not in _SOURCE_REPOS:
+            raise ValueError(f"{at}.repo: {repo!r} is not one of {_SOURCE_REPOS}")
+        _need_text(source, "path", at)
+        _need_sha(source, "commit", at)
+    return dict(ref)
+
+
+def _check_excluded(pr: Any, index: int) -> dict[str, Any]:
+    where = f"excluded_prs[{index}]"
+    number = _need(pr, "number", where)
+    if not isinstance(number, int) or isinstance(number, bool):
+        raise ValueError(f"{where}.number: must be an int, got {number!r}")
+    _need_text(pr, "title", where)
+    _need_text(pr, "url", where)
+    reason = _need(pr, "reason", where)
+    if reason not in _REASONS:
+        raise ValueError(f"{where}.reason: {reason!r} is not one of {_REASONS}")
+    return dict(pr)
+
+
+def _check_figure(
+    fig: Any, index: int, folder: Path, repos: dict[str, Any], main_commit: str
+) -> dict[str, Any]:
+    where = f"figures[{index}]"
+    file = _need(fig, "file", where)
+    where = f"figures[{index}] ({file})"
+    target = _inside(folder, file, f"{where}.file")
+    if not target.is_file():
+        raise ValueError(f"{where}.file: {file} does not exist in the report folder")
+    caption = _need(fig, "caption", where)
+    if not isinstance(caption, str) or not caption.strip():
+        raise ValueError(f"{where}.caption: blank caption for {file}")
+    if _need(fig, "sha256", where) != _sha256(target):
+        raise ValueError(f"{where}.sha256: does not match {file}")
+    dpi = _need(fig, "dpi", where)
+    _, real_dpi = _png_width_and_dpi(target.read_bytes(), file)
+    if dpi != real_dpi:
+        raise ValueError(f"{where}.dpi: {dpi!r} but the PNG's pHYs says {real_dpi}")
+    origin = _need(fig, "origin", where)
+    if origin not in _ORIGINS:
+        raise ValueError(f"{where}.origin: {origin!r} is not one of {tuple(_ORIGINS)}")
+    label_check = _need(fig, "label_check", where)
+    if label_check != _ORIGINS[origin]:
+        raise ValueError(
+            f"{where}.label_check: {label_check!r}; a {origin} figure is {_ORIGINS[origin]!r}"
+        )
+    provisional = fig.get("provisional_pr")
+    if provisional is not None:
+        if not isinstance(provisional, int) or isinstance(provisional, bool):
+            raise ValueError(
+                f"{where}.provisional_pr: must be an int, got {provisional!r}"
+            )
+        prefix = f"Provisional (unmerged PR #{provisional}):"
+        if not caption.startswith(prefix):
+            raise ValueError(
+                f"{where}.caption: a provisional figure must start {prefix!r}"
+            )
+    if origin == "reused":
+        source_repo = _need(fig, "source_repo", where)
+        if source_repo != "mosquito-cfd":
+            raise ValueError(
+                f"{where}.source_repo: {source_repo!r}; only 'mosquito-cfd'"
+            )
+        _need_text(fig, "source_path", where)
+        source_commit = _need_sha(fig, "source_commit", where)
+        if provisional is None:
+            ours = repos["mosquito_cfd"]["commit"]
+            if source_commit != ours:
+                raise ValueError(
+                    f"{where}.source_commit: {file} is not from the mosquito-cfd commit {ours}"
+                )
+            if ours != main_commit:
+                raise ValueError(
+                    f"{where}: {file} is reused from {ours}, which is not origin/main "
+                    f"({main_commit}); regenerate it or mark it provisional"
+                )
+    else:
+        script = _need(fig, "script", where)
+        script_path = _inside(folder, script, f"{where}.script")
+        if not script_path.is_file():
+            raise ValueError(
+                f"{where}.script: {script} does not exist in the report folder"
+            )
+        if _need(fig, "script_sha256", where) != _sha256(script_path):
+            raise ValueError(f"{where}.script_sha256: does not match {script}")
+        inputs = _need(fig, "inputs", where)
+        if not isinstance(inputs, list):
+            raise ValueError(f"{where}.inputs: must be a list")
+        for j, item in enumerate(inputs):
+            path = _need_text(item, "path", f"{where}.inputs[{j}]")
+            commit, digest = item.get("commit"), item.get("sha256")
+            if commit is not None and not is_full_commit_sha(commit):
+                raise ValueError(
+                    f"{where}.inputs[{j}] ({path}).commit: not a full commit"
+                )
+            if digest is not None and not (
+                isinstance(digest, str) and _SHA256.fullmatch(digest)
+            ):
+                raise ValueError(f"{where}.inputs[{j}] ({path}).sha256: not a sha256")
+            if commit is None and digest is None:
+                raise ValueError(
+                    f"{where}.inputs[{j}]: {file} input {path} has neither a commit nor a sha256"
+                )
+    return dict(fig)
+
+
+def build_metadata(
+    folder: Path | str,
+    spec: Mapping[str, Any],
+    *,
+    now: datetime,
+    repos: Mapping[str, Any],
+    main_commit: str,
+) -> dict[str, Any]:
+    """Validate ``spec`` against the report folder and write ``metadata.json``.
+
+    Args:
+        folder: The report folder, named for the meeting day.
+        spec: The SPEC dict (``report_date``, ``references``, ``excluded_prs``, ``figures``).
+        now: The aware generation time.
+        repos: ``{"mosquito_cfd": {...}, "vault": {...}}`` with ``commit`` and ``dirty``.
+        main_commit: The full commit of mosquito-cfd ``origin/main``.
+
+    Returns:
+        The metadata written (sorted keys, LF, trailing newline, UTF-8).
+
+    Raises:
+        ValueError: any missing or malformed field, naming the field and figure or reference.
+    """
+    root = Path(folder).resolve()
+    report_date = _need(spec, "report_date", "spec")
+    if not isinstance(report_date, str) or not _ISO_DATE.fullmatch(report_date):
+        raise ValueError(f"spec.report_date: {report_date!r} is not YYYY-MM-DD")
+    day = date.fromisoformat(report_date)
+    if root.name != report_date:
+        raise ValueError(
+            f"spec.report_date: {report_date} but the report folder is named {root.name}"
+        )
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now: must be an aware datetime")
+    if not is_full_commit_sha(main_commit):
+        raise ValueError(f"main_commit: not a full commit: {main_commit!r}")
+    checked_repos = _check_repos(repos)
+    window = report_window(root.parent, day)
+    references = [
+        _check_reference(r, i) for i, r in enumerate(_need(spec, "references", "spec"))
+    ]
+    excluded = [
+        _check_excluded(p, i) for i, p in enumerate(_need(spec, "excluded_prs", "spec"))
+    ]
+    figures = [
+        _check_figure(f, i, root, checked_repos, main_commit)
+        for i, f in enumerate(_need(spec, "figures", "spec"))
+    ]
+    meta = {
+        "schema_version": 1,
+        "report_date": report_date,
+        "window": {
+            "start": window.start.isoformat(),
+            "end": window.end.isoformat(),
+            "start_source": window.start_source,
+        },
+        "generated_at": now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "repos": checked_repos,
+        "tool_versions": _tool_versions(),
+        "references": references,
+        "excluded_prs": excluded,
+        "figures": figures,
+    }
+    text = json.dumps(meta, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+    _write_atomic(root / "metadata.json", text)
+    return json.loads(text)
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    """Write ``text`` (UTF-8, LF) to ``path`` via a temporary file and ``os.replace``."""
+    tmp = path.with_name(f".{path.name}.tmp")
+    try:
+        tmp.write_bytes(text.encode("utf-8"))
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
