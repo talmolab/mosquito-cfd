@@ -488,7 +488,8 @@ runbook directly. Before submitting at all, also cluster-freely check wing geome
 `scripts/make_wing_phase_diagnostic.py` (no cluster run needed) as an even earlier, zero-cost gate.
 
 **Weekly subgroup report:** `/weekly-report` (`.claude/commands/weekly-report.md`) drafts the
-Monday report into the vault, with its tested helpers in `src/mosquito_cfd/weekly_report.py` and
+Monday report and builds its PowerPoint deck in the vault, with tested helpers in
+`src/mosquito_cfd/weekly_report.py`, `src/mosquito_cfd/weekly_report_deck.py` and
 `scripts/weekly_report.py`. The procedure lives in the command file only.
 
 ## References

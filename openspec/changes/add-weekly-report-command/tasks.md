@@ -384,7 +384,7 @@ Commit 9c: `feat(weekly-report): deck subcommand and deck outputs in metadata`.
 
 Commit 10: `feat(weekly-report): deck check in /weekly-report`.
 
-- [ ] 7.8 Command. First update `tests/test_weekly_report_command.py`:
+- [x] 7.8 Command. First update `tests/test_weekly_report_command.py`:
   - the Step 6 heading and every new anchor (CI-Enforced Command Structure);
   - the new self-tests: Deleted deck-check anchor fails; Retired output or Google tool fails;
   - "Deck check comes before the commit OK", which replaces the paste self-test;
