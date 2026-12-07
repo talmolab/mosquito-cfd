@@ -10,14 +10,16 @@ The work spans three systems:
 - **This repo** holds the command and the tested helpers.
 - **The vault** is a separate git repo. Its root is wider than the reports folder and holds
   unrelated untracked notes.
-- **Google Docs** is where the report is read, at a glance, in a meeting.
+- **The meeting.** The user presents the deck at subgroup, and its Drive link sits in the
+  subgroup Google Doc. The user drags the file into Drive by hand, because the Drive connector
+  refuses binary uploads.
 
 ## D1. Judgment in the prompt, mechanics in the module
 
 What to say is judgment, so it stays in the prompt (Report Content Rules). Anything that must
 not drift between weeks is tested code: Report Lint covers most content rules, and the gates
 stay prompt-only, checked by the acceptance run (task 6.1). The heavy imports (matplotlib,
-markdown, the time zone) are lazy, so importing the module stays cheap.
+python-pptx, the time zone) are lazy, so importing the module stays cheap.
 
 ## D2. PR filter
 
@@ -27,16 +29,89 @@ markdown, the time zone) are lazy, so importing the module stays cheap.
   `docs/` is real work.
 - **File lists at gh's limit are refused.** gh truncates file lists at 100.
 
-## D3. HTML with inline images
+## D3. The deck (Report Deck and the Deck requirements)
 
-Markdown pasted into Google Docs drops its images, and `file://` images are not uploaded. Data
-URIs pasted from a browser are expected to arrive with the text. This is checked by hand (task
-6.1). If it fails, paste the text and drag in each PNG, named by its `alt` text.
+`report.md` stays the checked source, and the deck is derived from it. That keeps one wording,
+and the lint runs before anything is drawn. The reasons for each part:
 
-- **Width.** The width comes from each PNG's own `pHYs` dpi. Repo figures use 110–150 dpi, so
-  dividing by a fixed 200 would shrink them.
-- **Converter.** Python-Markdown is used rather than a custom converter. `markdown-it-py` is in
-  the lock only off Windows.
+- **Verbatim bullets with word caps.**
+  - A separate "slide version" of each label would be a second wording to keep in sync.
+  - The caps keep an item to one uncrowded slide, and they push the prose to be tight. They live
+    in `lint_report`, so a long item fails before a deck exists.
+  - The caps bind: 3 of the 4 items in the 2026-12-07 hand draft exceed them. Trimming could
+    silently drop a scientific qualifier, which the lint cannot see. The never-drop rule (split
+    the item, or drop the number) is the user's choice over not counting numbers toward the caps.
+- **Definitions stay in the notes.**
+  - The `**Defined:**` line and In plain terms are said aloud, not shown, so the slides stay
+    uncrowded. This is the user's choice.
+  - The Result still names the measure (for example Re_P), so the slide never shows an anonymous
+    number.
+- **The `**Defined:**` trigger is broad.**
+  - It covers error metrics, comparison words, percentages, ratios and `Re`, because an undefined
+    number is one the presenter cannot defend. `Re_P` and `Re_L` look alike on a slide.
+  - It runs on rendered text with URLs removed, so `%20` in a link or an autolink cannot fire
+    it. It ignores `Re-ran` and the required phrase "grid uncertainty unknown", but not a
+    hyphenated metric such as `RMSE-based`.
+  - It is separate from the seed rule's `_METRIC`, which asks a different question: does this
+    claim need a seed count?
+- **Figures on their own slides, after their item.** The figure is the thing presented. Sizing is
+  by aspect ratio into a fixed area, so the PNG's `pHYs` no longer matters for display.
+- **Click builds.**
+  - The animation copies what PowerPoint itself writes for "by paragraph" builds.
+  - Appear is the simplest entrance; a fade would add XML without changing what can be tested.
+  - CI checks the XML (`check_deck`). Task 7.6 and every deck check confirm through COM that
+    PowerPoint opens the deck and registers one on-click effect per bullet. The user confirms
+    playback in Slide Show.
+- **Notes in labelled blocks.**
+  - The blocks follow the user's talk-deck layout: what to say, then the definition, then
+    details if asked.
+  - Every block is built from `report.md` and SPEC.json, so nothing in the notes goes unchecked.
+  - The deck is shared by link, so the notes name no vault path.
+- **Inline Markdown is a fixed subset.** With `markdown` removed, the subset is small enough to
+  test exhaustively, and `Re_P` cannot turn italic.
+- **The window is an argument.** `build_deck` takes the window rather than computing it.
+  - Deck tests then never run git.
+  - The commit gate can detect a window that changed between the deck build and the commit (Vault
+    Commit Gate step 4).
+- **Deterministic bytes.**
+  - Fixed zip metadata and core properties make a rerun give the same file on any platform.
+  - python-pptx's defaults would otherwise carry the library author's name and a 2013 date.
+  - Byte equality is promised only for matching python-pptx, lxml, libxml2 and zlib versions,
+    which are recorded.
+  - The golden test compares `describe_deck` structure rather than bytes, because deflate output
+    may differ across zlib builds.
+- **Self-check before replace.** `write_report_deck` runs `check_deck` on the new file before it
+  replaces the old one, so a deck that would not animate or open never reaches the folder.
+
+## D3a. Fonts
+
+- **Deck: STIX Two Text.**
+  - It is the current STIX design and OFL-licensed. The user installs it once, from the
+    stipub/stixfonts release that the charmap fixture names.
+  - Every run names it explicitly, so a viewer without it sees a substitute font, not Calibri by
+    accident of the theme.
+- **Glyphs are checked against the font's own charmap.**
+  - STIXGeneral, the obvious stand-in that ships with matplotlib, lacks `₀`, so it would reject
+    φ₀.
+  - STIX Two Text lacks `≈`, `≤`, `≥` and a few other math symbols (the committed charmap
+    fixture shows which), so the content rules ask for words instead.
+  - CI uses a committed list of STIX Two Text code points.
+  - The CLI reads the installed files through a live `findSystemFonts()` scan, because
+    matplotlib's font cache does not see a newly installed font. It takes the intersection over
+    styles, because an italic run must also have the glyph.
+  - `tool_versions.deck_font` records which font version the check ran against.
+- **Figures: STIXGeneral via `report_style()`.**
+  - A stale shared matplotlib font cache can omit the bundled STIX fonts, as it did on the
+    maintainer's machine, while a fresh cache finds them. STIXGeneral then silently becomes
+    DejaVu Sans, and mathtext symbols become DejaVu glyphs or dummy boxes.
+  - So `report_style()` registers the bundled STIX files, and the lint checks the resolved file
+    rather than the requested family, because matplotlib falls back to DejaVu Sans without a
+    warning. The file name is checked, not its folder, so a system copy of STIXGeneral (for
+    example `fonts-stix` on Linux) also passes.
+- **Missing glyphs fail.** matplotlib reports a missing glyph through two channels (a warning
+  for text, a log record for mathtext), so `lint_figure` captures both; a missing glyph would
+  otherwise render as a box. `build_deck` refuses a slide character that is not in the deck
+  font. No bundled STIX font has `⁴`, which is why the unit is written `mm$^4$`.
 
 ## D4. Figure standard
 
@@ -113,11 +188,20 @@ is visible.
 
 ## Risks / Trade-offs
 
-- **Data-URI images may be dropped on paste** (see D3).
-- **Existing repo plotting code does not pass the lint as written.** Many labels lack a unit
-  from the allowlist, and some text is 8 pt. Report figures are therefore written as small
-  scripts in the report folder rather than by calling repo figure builders unchanged.
+- **Injected animation XML is checked structurally in CI, not by PowerPoint.** Task 7.6 and every
+  deck check confirm through COM that PowerPoint opens the deck and registers one on-click
+  effect per bullet; the user confirms playback in Slide Show.
+- **Viewers without STIX Two Text** see a substitute font, which may wrap differently. Overflow
+  is checked only in the deck-check preview. The font is free to install.
+- **The deck's structure and bytes depend on the python-pptx version and its template.** The
+  Office template's theme is overridden by explicit run fonts on slides. The notes keep the
+  template font, which only the presenter sees. An upgrade that changes `describe_deck` output
+  means regenerating `good/deck.json` with the command in the test docstring.
+- **Existing repo plotting code does not pass the lint as written.** Many labels lack a unit from
+  the allowlist, some text is 8 pt, and none of it uses `report_style()`. Report figures are
+  therefore written as small scripts in the report folder rather than by calling repo figure
+  builders unchanged.
 - **The allowlists may need new entries.** Each is a one-line change plus a test.
 - **The reuse rule regenerates more figures than strictly needed.** This is accepted.
-- **The golden HTML depends on the `markdown` version.** An upgrade means regenerating it with
-  the command in the test docstring.
+- **CI's uv is unpinned and the lock is unchecked** (#259). This change edits the dependencies
+  twice, so each dependency commit runs `uv lock --check` locally until #259 lands.

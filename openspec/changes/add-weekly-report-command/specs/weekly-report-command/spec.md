@@ -18,7 +18,8 @@ The acceptance run checks the rest by hand.
   - It comes from a linked PR, an issue, or a file in the item's `sources`. It is never
     recomputed in prose.
   - The text states what it holds for: configurations, grid, and training or held-out split.
-  - A claim over several configurations gives the worst case next to the mean.
+  - A claim over several configurations gives the worst case next to the mean. When the
+    source gives only a range, the min–max range counts.
   - A surrogate metric (R², RMSE, skill) gives its baseline and its seed count. Write
     `N seeds` (or `N-seed`) when N ≥ 5. When n < 5, write the real n in parentheses:
     `(n seed)` or `(n seeds)`.
@@ -33,9 +34,25 @@ The acceptance run checks the rest by hand.
 - **Mosquito claims.** No line of an item says anything about real mosquito flight unless the
   values are mapped like-for-like through `docs/mosquito-flight-scale.md`. A claim made at a
   matched Re states that the reduced frequency k is not matched. Real-flight lines name the
-  species as *Anopheles coluzzii*.
+  species measured. The target species is *Anopheles coluzzii*; a value from another species
+  (for example male *Culex quinquefasciatus* in Bomphrey et al. 2017) says so.
 - **Notation.** τ for phase, φ₀, f*, α₀, ν*, λN for the penalty. Never φ for phase, never α for
-  the penalty.
+  the penalty. The deck font has no `≈`, `≤`, `≥`, `→`, `≠`, `∝` or `∼`, and no subscript
+  letters such as `ₚ`: write "about", "at most", "at least", "to", "differs from",
+  "proportional to", and `Re_P`.
+- **Slide length.** Each item becomes one item slide (plus one slide per figure), and its Why,
+  Result and Conclusion appear on it verbatim. Each of these labels is at most 30 words, and
+  the three together at most 70. An item title is at most 12 words, and a Next bullet at most
+  15. The Also line has at most 4 parts, separated by `; `, of at most 20 words each. Cutting to
+  these caps never drops a qualifier the Numbers rules require: the unit or `(–)` with its
+  normalization, the baseline, the configurations, grid and split, the worst case, the seed
+  count, and the GCI and convergence status, each where it applies, stay in the Result. If they
+  do not fit, split the item (within the 5-item limit) or drop the number; never drop the
+  qualifier. In plain terms and `**Defined:**` reach only the
+  notes, so they never carry a qualifier.
+- **Defined.** Every error or metric is defined in the item's `**Defined:**` line: what two things
+  are compared, over what, divided by what, and how the result is summarised. When two numbers
+  on nearby items are different measures, the line says so.
 
 The section SHALL contain one worked example item built from PR #231, written in the Report Lint
 grammar.
@@ -53,7 +70,12 @@ grammar.
   - the overclaim ban;
   - the k-not-matched rule;
   - *Anopheles coluzzii*;
-  - the notation list.
+  - the notation list;
+  - the slide-length rule (`30 words` and `70`);
+  - the never-drop rule ("never drop the qualifier");
+  - the species rule ("name the species measured");
+  - the `≈` rule (`write "about", "at most", "at least"`);
+  - the `**Defined:**` rule ("defined in the item's `**Defined:**` line").
 
 #### Scenario: Worked example passes the lint
 
@@ -68,6 +90,12 @@ grammar.
 
 - **WHEN** the same test removes the example's In plain terms line
 - **THEN** `lint_report` returns a problem
+
+#### Scenario: Example without its definition fails
+
+- **WHEN** the same test removes the example's `**Defined:**` line
+- **THEN** `lint_report` returns a definition problem (the worked example states Re_P, so it
+  carries one)
 
 ### Requirement: Report Sources
 
@@ -384,13 +412,29 @@ The grammar, in order:
 
 1. Exactly one `## ` title line, first.
 2. One or more items, each a `### <title>` heading. Within an item, lines start exactly with
-   `**Why:**`, `**Result:**` and `**Conclusion:**`, in that order, optionally followed by
-   `**In plain terms:**`. Each label occurs once per item, and no other `**…:**` label is
-   allowed. A label's text is its single physical line. Besides the label lines, an item may
-   contain only blank lines and lines consisting solely of one Markdown image. Any other
+   `**Why:**`, `**Result:**` and `**Conclusion:**`, in that order. They may be followed by
+   `**In plain terms:**`, by `**Defined:**`, or by both in that order; each of the two is
+   optional on its own. Each label occurs once per item, and no other `**…:**` label is
+   allowed. A label's text is its single physical line. Besides the label
+   lines, an item may contain only blank lines and image lines. An image line consists solely of
+   one Markdown image, `![alt](path)` or `![alt](<path>)`; the path is percent-decoded. Any other
    non-blank line is a problem.
 3. Optionally, one `**Also:**` line after the last item.
 4. Last, a `## Next` heading followed by `- ` bullets.
+
+**Rendered text and words.** The rendered text of a line is what the deck shows (Report Deck):
+- a Markdown link `[text](url)` renders as its text, and an autolink `<https://…>` as its URL;
+- the `*` of `*italic*` and the backticks of `` `code` `` are dropped.
+
+`count_words(text) -> int` counts the whitespace-separated tokens of the rendered text, not
+counting the `**Label:**` prefix. Every token counts, so `φ₀ = 19.5 deg` is 4 words.
+
+**Image references.** `report_image_refs(report_md) -> list[str]` returns the path of every image
+line, in order, as written and percent-decoded. `build_deck` uses the same function.
+
+**Trigger text.** The `**Defined:**` trigger below is matched on the rendered text of Result,
+Conclusion and In plain terms, with every link and autolink URL removed. So `%20` in a URL never
+triggers it.
 
 Items are named in problems by their `###` text. `lint_report` SHALL report each of these:
 
@@ -398,19 +442,38 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
   out-of-order or unknown label);
 - more than 5 items;
 - more than 3 Next bullets;
+- a label, title, bullet or part over its Slide length cap (Report Content Rules), naming the item
+  (or the bullet) and the count. Also parts are split at each `; ` outside a Markdown link or
+  autolink, and an empty Also line is a problem;
+- an item without a `**Defined:**` line whose trigger text contains an error, metric or
+  definition-dependent quantity. This means any of:
+  - case-sensitive
+    `(?<![A-Za-z0-9])(?:(?:R²|R2|R\^2|r²|N?RMSE|nRMSE|MAE|MSE|MAPE|GCI)s?(?![A-Za-z0-9])|Re(?![A-Za-z0-9-]))`;
+  - `\d\s?%` or `\d\s?×`;
+  - case-insensitive
+    `\b(?:skill|errors?(?![ -]bars?\b)|bias|deviations?|uncertaint(?:y|ies)(?! unknown)|correlations?|relative (?:difference|error))\b`;
+- `![` anywhere except on an image line, and raw HTML: a match of
+  `<(?:[A-Za-z][A-Za-z0-9-]*(?=[\s/>])|/|!)`. A match inside a code span, inside an image path in
+  `<…>` on an image line, or opening an autolink `<http://…>` or `<https://…>` is not raw HTML.
+  A `<` directly followed by ASCII letters and then whitespace, `/` or `>` reads as a tag, so
+  `k<n and m` is written `k < n and m`;
+- a figure referenced by more than one image line, comparing the resolved paths, so that
+  `figures/a%20b.png`, `<figures/a b.png>` and `./figures/a b.png` are the same figure;
 - a `references` URL that is not the target of a Markdown link inside the item whose `###` text
   equals its `item_title`;
 - an `excluded_prs` PR, matched as `/pull/<n>` followed by a non-digit or the end of the text,
   anywhere in the report;
 - a bare `http(s)://` URL that is neither a Markdown link target nor inside `<…>`;
-- an item whose Result contains a glossary term without an In plain terms line. Terms match
-  case-sensitively on `(?<![A-Za-z0-9])(R²|GCI|CFL|RMSE|Re)(?![A-Za-z0-9])`, so `Re_P`
-  matches;
+- an item whose Result's trigger text (rendered, URLs removed) contains a glossary term, without
+  an In plain terms line. Terms match case-sensitively on
+  `(?<![A-Za-z0-9])(?:(R²|R2|R\^2|r²|GCI|CFL|RMSE)(?![A-Za-z0-9])|(Re)(?![A-Za-z0-9-]))`, so
+  `Re_P` and `RMSE-based` match and `Re-ran` does not;
 - a Result, Conclusion or In plain terms line containing `R²`, `R2`, `R^2`, `RMSE` or `skill`
   without `(?<!\w)(\d+)[- ]seeds?(?!\w)` on that line. A count N < 5 is accepted only inside
   parentheses, as `(N seed)` or `(N seeds)`;
 - an image reference with no matching `figures[].file`, or a figure that is never referenced.
-  Image references are collected with the same resolver as `render_html`.
+  Image references are collected from image lines only, by the same function `build_deck` uses
+  (`report_image_refs`).
 
 #### Scenario: Excluded PR leaked into the report
 
@@ -470,8 +533,88 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
 
 #### Scenario: Reynolds subscript is a glossary term
 
-- **WHEN** a Result contains `Re_P = 120` and the item has no In plain terms line
+- **WHEN** a Result contains `Re_P = 120`, or `RMSE-based`, and the item has no In plain terms
+  line
 - **THEN** a glossary problem is returned
+
+#### Scenario: Word caps
+
+- **WHEN** a Result has 31 words, or Why + Result + Conclusion total 71 words, or an item title
+  has 13 words, or a Next bullet has 16 words
+- **THEN** a length problem naming the item (or the bullet) and the count is returned
+
+#### Scenario: Word caps at the boundary
+
+- **WHEN** a Result has exactly 30 words, the three labels total exactly 70 words, a title has 12
+  words and a Next bullet has 15
+- **THEN** no length problem is returned
+
+#### Scenario: Link URLs are not words
+
+- **WHEN** a Result of 30 rendered words also contains `[#231](https://github.com/x/y/pull/231)`
+  in place of one of its words
+- **THEN** no length problem is returned
+
+#### Scenario: Also parts
+
+- **WHEN** an Also line has 5 parts, a part of 21 words, or no text
+- **THEN** a length problem is returned. A `; ` inside a link's text or an autolink does not split
+  a part, and 4 parts of 20 words each pass
+
+#### Scenario: Metric needs a definition
+
+- **WHEN** a Result contains any of `RMSE`, `RMSEs`, `RMSE-based`, `GCI-limited`, `NRMSE`,
+  `MAE`, `R²`, `GCI`, `Re_P`, `12%`, `12 %`, `1.31×`, `skill`, `error` or `relative difference`; or a Conclusion contains
+  `error stays below 5 %`; or an In plain terms line contains `RMSE`; and the item has no
+  `**Defined:**` line
+- **THEN** a problem naming the item is returned. The same terms in the Why line only raise
+  nothing (Why is not scanned)
+
+#### Scenario: Not a metric
+
+- **WHEN** a Result's only candidates are `error bars`, `error-bar`, `R2D2`, `Retrained`,
+  `Re-ran`, `grid uncertainty unknown`, `[x](https://a.org/v2%20c)` and
+  `<https://a.org/v2%20c>`
+- **THEN** no definition problem is returned. With URL removal disabled, the autolink returns
+  one; with the trigger run on raw Markdown, the link returns one (each URL holds `2%`)
+
+#### Scenario: Definition present
+
+- **WHEN** the same item has a `**Defined:**` line, with or without an In plain terms line
+- **THEN** no definition problem is returned; a `**Defined:**` line before `**In plain terms:**`
+  is an order problem
+
+#### Scenario: Stray image syntax and raw HTML
+
+- **WHEN** a Result line contains `![](figures/a.png)`, or the report contains
+  `<img src="figures/a.png">`, `<br>`, `<!-- note -->`, or `<figures/a.png>` outside an image line
+- **THEN** a problem is returned. These are not problems: `![](<figures/a b.png>)` on an image
+  line, `<https://example.org>`, `<br>` inside a code span, `k < n and m` and `φ₀<α₀`;
+  `k<n and m` is a problem
+
+#### Scenario: Image line inside a fence
+
+- **WHEN** an item holds a fenced code block whose content is `![](figures/a.png)`
+- **THEN** `report_image_refs` does not return that path, and `lint_report` returns a grammar
+  problem naming the item
+
+#### Scenario: Figure referenced twice
+
+- **WHEN** two image lines reference `figures/a b.png` as `figures/a%20b.png` and
+  `<figures/a b.png>`
+- **THEN** a problem naming `figures/a b.png` is returned
+
+#### Scenario: Image references
+
+- **WHEN** `report_image_refs` reads image lines `![a](figures/a.png)`, `![](<figures/a b.png>)`
+  and `![](figures/c%20d.png)`
+- **THEN** it returns `["figures/a.png", "figures/a b.png", "figures/c d.png"]`
+
+#### Scenario: Word counting
+
+- **WHEN** `count_words` reads `φ₀ = 19.5 deg`, and then a text holding an italic species name,
+  the word `uses` and a code span `ns.cfl`
+- **THEN** it returns 4 for each
 
 #### Scenario: Clean report passes
 
@@ -502,7 +645,7 @@ The rules:
 - **Units.** The label SHALL end with a parenthesized unit (after stripping trailing whitespace).
   - The unit SHALL be an exact member of `REPORT_UNITS`: `–` (U+2013), `wingbeats`, `chords`,
     `deg`, `deg/s`, `rad`, `rad/s`, `%`, `s`, `ms`, `Hz`, `1/s`, `m/s`, `mm/s`, `mm`, `mm²`,
-    `mm⁴`, `m²/s`, `mg`, `N`, `mN`, `μN`, `N·m`, `Pa`, `°C`, `GPU-h`, `h`, `cells` and `steps`.
+    `mm$^4$`, `m²/s`, `mg`, `N`, `mN`, `μN`, `N·m`, `Pa`, `°C`, `GPU-h`, `h`, `cells` and `steps`.
   - `(-)`, `(−)` and `(—)` are rejected with the hint `use (–)`. Likewise, `(µN)` with the
     micro sign U+00B5 is rejected with `use μN (U+03BC)`, and `(N⋅m)` with U+22C5 is rejected
     with `use N·m`.
@@ -558,15 +701,113 @@ The rules:
     labels, legend text, titles, annotations) ≥ 9 pt.
   - Both bounds are inclusive.
 - **Caption.** Non-blank, a single line, at most 200 characters.
+- **Font.**
+  - Every visible, non-empty text artist SHALL resolve, through
+    `matplotlib.font_manager.findfont(artist.get_fontproperties(), fallback_to_default=False)`,
+    to a file whose name starts with `STIXGeneral`, wherever it is installed.
+  - A `ValueError` from `findfont` (an unknown family) is caught and reported as a problem naming
+    the family.
+  - The problem names the text and the file it resolved to.
+  - When any text contains mathtext (`$…$`), `rcParams["mathtext.fontset"]` SHALL be `stix` at
+    draw time.
+- **Missing glyphs.** While the figure is drawn, `lint_figure` records warnings with
+  `simplefilter("always")` and captures log records from the `matplotlib.mathtext` logger. Each
+  of these is a problem that names the glyph, as `U+XXXX`:
+  - a warning matching `Glyph \d+ .* missing from font`;
+  - a mathtext record matching `does not have a glyph`.
+
+  For example, `cmr10` has no en dash, STIXGeneral has no `₀` (write `$\phi_0$`), and no
+  bundled STIX font has `⁴` (write `$^4$`).
+
+The figure style is `REPORT_RC`:
+
+- `font.family` = `["STIXGeneral"]`, `mathtext.fontset` = `stix`;
+- `axes.formatter.use_mathtext` = `True` (tick labels are drawn through mathtext, so the minus
+  sign is U+2212 from STIX), and `axes.unicode_minus` = `False`;
+- `font.size` = 10.
+
+`report_style()` is a context manager:
+
+1. It registers every bundled `fonts/ttf/STIX*.ttf` file (STIXGeneral, STIXNonUnicode and the
+   STIXSize sets) whose path is not already in `fontManager.ttflist`, with
+   `font_manager.fontManager.addfont`.
+2. It enters `matplotlib.rc_context(REPORT_RC)`, and restores `rcParams` on exit, including on an
+   exception.
+
+A report script creates its figure inside `with report_style():`.
 
 `save_report_figure(fig, path, caption)` SHALL behave as follows:
 
+- It lints and saves inside `report_style()`, so mathtext is drawn with the STIX set even when it
+  is called outside the block (the figure itself must have been built inside it).
 - It raises a `ValueError` listing every lint problem, and any existing file at `path` stays
   byte-identical.
 - It raises a `ValueError` for a non-`.png` suffix.
 - It raises a `FileNotFoundError` when the parent directory is missing.
 - On success it saves with the Agg canvas at `REPORT_DPI = 200`, with
   `metadata={"Software": None}` and without `bbox_inches`, and returns the caption.
+
+#### Scenario: Default font rejected
+
+- **WHEN** a figure is created outside `report_style()`, so its labels use DejaVu Sans
+- **THEN** a font problem naming the label and `DejaVuSans.ttf` is returned
+
+#### Scenario: Unknown family is rejected
+
+- **WHEN** a label's family is set to `NoSuchFont`
+- **THEN** `lint_figure` returns a font problem naming `NoSuchFont`, and raises nothing
+
+#### Scenario: Report style accepted
+
+- **WHEN** a figure built inside `report_style()` uses `$\phi_0$`, an en dash,
+  `$\mathcal{L}$` and `$\left(\frac{a}{b}\right)$` in its labels
+- **THEN** no font or glyph problem is returned
+
+#### Scenario: Stale font cache
+
+- **WHEN** `fontManager.ttflist` is monkeypatched to drop every STIX entry and
+  `fontManager._findfont_cached.cache_clear()` is called (and again at teardown), and then a
+  figure is built inside `report_style()` with `$\mathcal{L}$ (–)` as a label
+- **THEN** every text resolves to a `STIXGeneral` file, and no glyph problem or DejaVu file is
+  reported
+
+#### Scenario: System copy accepted
+
+- **WHEN** the bundled STIX entries are dropped as above, and a copy of `STIXGeneral.ttf` under
+  `tmp_path` is registered with `addfont` before `report_style()` is entered
+- **THEN** a figure built inside the style returns no font problem, and its labels resolve to
+  the `tmp_path` copy
+
+#### Scenario: Registration does not grow
+
+- **WHEN** `report_style()` is entered twice
+- **THEN** `len(fontManager.ttflist)` after the second entry equals its length after the first
+
+#### Scenario: Every unit draws
+
+- **WHEN** each `REPORT_UNITS` member is drawn as a y-label unit inside `report_style()`
+- **THEN** no glyph problem is returned
+
+#### Scenario: Mathtext set enforced
+
+- **WHEN** a figure built inside `report_style()` has a mathtext label, and `lint_figure` runs
+  with `mathtext.fontset` set to `cm`
+- **THEN** a font problem naming `mathtext.fontset` is returned
+
+#### Scenario: Missing glyph fails
+
+- **WHEN** a label inside `report_style()` contains `φ₀` as Unicode text; or a mathtext label
+  `$x₀$ (–)`, which matplotlib reports only through the `matplotlib.mathtext` log; or a label
+  with `FontProperties(fname=<bundled cmr10.ttf>)` contains `–`
+- **THEN** a missing-glyph problem naming the glyph (`U+2080`, or the en dash) is returned, also
+  when the caller has set `warnings.simplefilter("ignore")`; `lint_figure` returns it again on
+  a second call with the same figure; the cmr10 case also returns a font problem naming
+  `cmr10.ttf`; and `save_report_figure` writes no file
+
+#### Scenario: Style restored
+
+- **WHEN** an exception is raised inside `with report_style():`
+- **THEN** `rcParams` equal their values from before the block
 
 #### Scenario: Unitless and unknown-unit labels rejected
 
@@ -627,7 +868,7 @@ The rules:
 
 #### Scenario: Non-force labels are not frame-checked
 
-- **WHEN** labels are `CFL (–)`, `c_max (chords)` and `Second moment of area (mm⁴)`, and legend
+- **WHEN** labels are `CFL (–)`, `c_max (chords)` and `Second moment of area (mm$^4$)`, and legend
   entries are `my run` and `cf. van Veen`
 - **THEN** no frame problem is reported
 
@@ -836,87 +1077,336 @@ Other rules:
 - **WHEN** the command file is read
 - **THEN** Step 4 names #202, #203, #207 and #208
 
-### Requirement: Paste-Ready HTML
+### Requirement: Report Deck
 
-The weekly-report module SHALL render `report.md` with `render_html(report_md_path)`, using
-`markdown` with the `fenced_code` extension only.
+The module `mosquito_cfd.weekly_report_deck` SHALL build the meeting deck from `report.md` with
+`build_deck(folder, spec, *, glyphs, window) -> bytes`, using python-pptx (dev group, imported
+lazily; a missing package raises an `ImportError` naming the `dev` group).
 
-- **Determinism.** The output is deterministic for a fixed `markdown` version, with no
-  timestamp. CRLF input gives the same bytes as LF. The output starts with
-  `<meta charset="utf-8">`.
-- **Embedding.** Every Markdown image (including the `<…>` and `%20` forms) and every raw-HTML
-  `<img>` SHALL be embedded as `data:image/png;base64,…`, when its path resolves, relative to
-  the folder holding `report.md`, to a file inside that folder.
-- **Image attributes.**
-  - `width` = `round(px / dpi * 96)` as an integer. `px` is the IHDR width; `dpi` is
-    `round(pixels_per_metre × 0.0254)` from the `pHYs` chunk.
-  - `alt` = the file name.
-- **Failures.** Each raises with a message containing the reference as written:
-  - not PNG by magic bytes → `ValueError`;
-  - no `pHYs` chunk → `ValueError`;
-  - remote URL → `ValueError`;
-  - escaping the folder → `ValueError`;
-  - missing file → `FileNotFoundError`.
-- Image syntax inside code spans or fenced code blocks stays text.
-- A missing `markdown` package raises an `ImportError` naming the `dev` dependency group.
+- `folder` holds `report.md` and `figures/`; `report.md` is read as `utf-8-sig`, and CRLF or CR
+  line endings are normalised to LF.
+- `spec` is the SPEC dict.
+- `glyphs` is the set of code points the deck font has (Deck Font and Checks).
+- `window` is a `ReportWindow`. The CLI passes `report_window(folder.resolve().parent,
+  report_date)`, the same call `build_metadata` makes, so the builder itself never runs git.
 
-#### Scenario: Images embedded
+`write_report_deck(folder, spec, *, glyphs, window) -> Path`:
 
-- **GIVEN** `report.md` references `figures/a b.png` through `<…>`
-- **WHEN** `render_html` runs from another working directory
-- **THEN** the HTML has `src="data:image/png;base64,` plus the file's base64, `alt="a b.png"`,
-  and no local `src`
+1. writes the bytes to a temporary file in `folder`;
+2. runs `check_deck` on it, and raises a `ValueError` listing the problems if there are any;
+3. moves it to `folder/report.pptx` with `os.replace`.
 
-#### Scenario: Raw img embedded
+On any failure, including a `PermissionError` from `os.replace` while the deck is open in
+PowerPoint, the temporary file is removed and an existing `report.pptx` stays byte-unchanged.
 
-- **WHEN** `report.md` contains `<img src="figures/a.png">`
-- **THEN** it is embedded
+**Before building.** `build_deck` runs `lint_report` and raises a `ValueError` listing every
+problem when the list is non-empty.
 
-#### Scenario: Width from pHYs
+**Slides, in order:**
 
-- **WHEN** a 1301-px-wide PNG has a `pHYs` of 200 dpi
-- **THEN** the output has `width="624"`
+1. **Title.** The report's `## ` text, and below it
+   `Window: <start> to <end>, Pacific time, end day excluded`.
+2. **For each item, in order:**
+   - an **item slide**. Its title is the rendered `###` text. Its one body shape holds three
+     bullet paragraphs, `Why: …`, `Result: …` and `Conclusion: …`. Each starts with its label in
+     bold, followed by the label's rendered text verbatim;
+   - then one **figure slide** per image line of the item, in the order of the image lines,
+     wherever they sit in the item. Each holds the rendered `###` text as its title, the PNG as
+     the slide's only picture, and `figures[].caption` in a caption box with no bullet.
+3. **Also this week**, only when there is an `**Also:**` line. One bullet per Also part.
+4. **Next.** One bullet per `## Next` bullet.
 
-#### Scenario: Reused 150-dpi figure sized correctly
+**Inline Markdown.** Only these forms are rendered:
+- `[text](url)` and `<https://…>` become hyperlinked runs;
+- `*text*` becomes an italic run;
+- `` `code` `` becomes an upright run without the backticks.
 
-- **WHEN** a 975-px-wide PNG has a `pHYs` of 150 dpi
-- **THEN** the output has `width="624"`
+Every other character is literal. For example, `_` never makes italics, so `Re_P` stays `Re_P`.
 
-#### Scenario: Missing image
+**Layout.**
+- The slide is 13.333 in × 7.5 in (12192000 × 6858000 EMU).
+- The title box sits at (0.5 in, 0.3 in), 12.33 in × 1.2 in, at 32 pt, which holds two lines
+  (a 12-word title).
+- The body box sits at (0.5 in, 1.6 in), 12.33 in × 5.4 in, with bullets at 24 pt.
+- On figure slides, the picture keeps the PNG's aspect ratio (IHDR width and height). It is as
+  large as fits the area at (0.5 in, 1.5 in), 12.33 in × 4.9 in, and centred in it. The caption
+  box sits at (0.5 in, 6.5 in), 12.33 in × 0.6 in, at 16 pt.
+- The window line is 16 pt.
+- Every offset and extent is an integer EMU.
+- Text overflow cannot be measured without rendering. It is checked by the Deck Check preview,
+  not in CI.
 
-- **WHEN** a referenced PNG is missing
-- **THEN** it raises a `FileNotFoundError` containing the reference
+**Images.** An image line's path resolves relative to `folder` after percent-decoding, and SHALL
+name a file inside `folder` whose first bytes are the PNG signature. Each failure raises with a
+message containing the reference as written:
+- a remote URL, an absolute path, or a path escaping the folder raises a `ValueError`;
+- a non-PNG raises a `ValueError`;
+- a missing file raises a `FileNotFoundError`.
 
-#### Scenario: Rejected references
+#### Scenario: Slide order
 
-- **WHEN** the reference is a `.jpg` file, a PNG-named non-PNG, an `https://` URL, `../x.png`,
-  or a PNG without `pHYs`
-- **THEN** it raises a `ValueError` containing the reference
+- **WHEN** `build_deck` runs on a copy of `good/`
+- **THEN** the slide kinds are title, item, item, figure, also, next. The figure slide follows the
+  item whose image line references it
 
-#### Scenario: Code stays text
+#### Scenario: Figures follow their item in order
 
-- **WHEN** `![](x.png)` appears in a code span or a fenced code block
-- **THEN** it is not embedded and nothing is raised
+- **WHEN** an item has two image lines, the first placed before `**Why:**`, and another report
+  has `figures: []`
+- **THEN** the first deck has two figure slides after that item slide, in image-line order, and
+  the second deck has no figure slide
 
-#### Scenario: Golden output
+#### Scenario: No Also line, no Also slide
 
-- **WHEN** `render_html` runs on `tests/fixtures/weekly_report/good/`
-- **THEN** its bytes equal the committed `good/report.html`
+- **WHEN** the report has no `**Also:**` line
+- **THEN** the deck has no Also slide
 
-#### Scenario: Line endings
+#### Scenario: Figure slides hold one picture and no bullets
 
-- **WHEN** the same report is written with LF and with CRLF at test time
-- **THEN** the two outputs are byte-identical
+- **WHEN** a figure slide is read
+- **THEN** it has exactly one picture, no bulleted paragraph, no `p:timing`, and caption text equal
+  to `figures[].caption`
 
-#### Scenario: Non-ASCII survives
+#### Scenario: Picture fit
 
-- **WHEN** `report.md` contains `–`, `R²` and `ν*`
-- **THEN** they appear unchanged in the UTF-8 output
+- **WHEN** a figure slide is built from a 3000 × 500 px PNG, and another from a 500 × 3000 px PNG
+- **THEN** each picture lies inside the figure area, its aspect ratio matches the PNG's within
+  1 EMU per side, and it is centred within 1 EMU
 
-#### Scenario: Markdown missing
+#### Scenario: Line endings and BOM
 
-- **WHEN** `sys.modules["markdown"]` is set to `None` via `monkeypatch.setitem`
-- **THEN** `render_html` raises an `ImportError` containing `dev`
+- **WHEN** the same report is written with LF, with CRLF, and with a leading BOM
+- **THEN** `describe_deck` of the three decks is equal
+
+#### Scenario: Inline Markdown
+
+- **WHEN** a Result contains `[#231](https://github.com/x/y/pull/231)`, `*Anopheles coluzzii*`,
+  `` `ns.cfl` `` and `Re_P`, and an item title contains `([#242](https://github.com/x/y/pull/242))`
+- **THEN** the slide has a run `#231` hyperlinked to its URL, an italic run `Anopheles coluzzii`,
+  an upright run `ns.cfl`, the literal text `Re_P`, and a title run `#242` hyperlinked to its URL
+
+#### Scenario: Lint failure blocks the build
+
+- **WHEN** `report.md` has a Result of 31 words
+- **THEN** `build_deck` raises a `ValueError` containing the lint problem
+
+#### Scenario: Image references rejected
+
+- **WHEN** an image line references a missing PNG, `../x.png`, an `https://` URL, or a PNG-named
+  non-PNG
+- **THEN** `build_deck` raises the matching error containing the reference
+
+#### Scenario: Failed write keeps the old deck
+
+- **WHEN** `write_report_deck` fails on a build error, a `check_deck` problem, or an `os.replace`
+  monkeypatched to raise `PermissionError`
+- **THEN** an existing `report.pptx` is byte-unchanged and no temporary file is left in `folder`
+
+#### Scenario: python-pptx missing
+
+- **WHEN** `sys.modules["pptx"]` is set to `None` via `monkeypatch.setitem`
+- **THEN** `build_deck` raises an `ImportError` containing `dev`
+
+### Requirement: Deck Animation
+
+On item, Also and Next slides, every bullet paragraph SHALL appear on its own click, in order:
+
+- The slide's `p:timing` main sequence holds one click-triggered entrance per paragraph:
+  `nodeType="clickEffect"`, `presetClass="entr"`, `presetID="1"` (Appear).
+- Each entrance targets `p:spTgt spid` = the body shape's id, and `p:txEl/p:pRg` with `st` and
+  `end` = the paragraph index.
+- A `p:bldLst` holds one `p:bldP` with that `spid` and `build="p"`.
+- Title and figure slides have no `p:timing`.
+
+Animation is checked by `check_deck` (Deck Font and Checks).
+
+#### Scenario: Every bullet is click-animated
+
+- **WHEN** a maximal deck is built: 5 items, an Also line with 4 parts and 3 Next bullets
+- **THEN** every item slide has 3 click entrances, the Also slide 4 and the Next slide 3, each in
+  paragraph order on its body shape, plus a matching `bldP build="p"`
+
+#### Scenario: Missing animation detected
+
+- **WHEN** one `p:par` is removed from a built slide's `p:timing` XML, the file is re-saved, and
+  `check_deck` runs on it
+- **THEN** `check_deck` returns a problem naming that slide and paragraph
+
+### Requirement: Deck Speaker Notes
+
+Every slide of the deck SHALL have non-empty notes, laid out as plain-text blocks. Each block is a
+heading line followed by its lines, and blocks are separated by one blank line. Markdown is
+rendered to plain text, and a link is written as `text (url)`.
+
+| Slide | Blocks, in order |
+|---|---|
+| Title | `WHAT TO SAY` (the window sentence, then the item titles numbered); `EXCLUDED PRS` (one line per `excluded_prs` entry, `#<n> <title>: <reason>, <url>`, or `None.`) |
+| Item | `WHAT TO SAY` (`1. Why: …`, `2. Result: …`, `3. Conclusion: …`); `IN PLAIN TERMS`, only when that label is present; `THE ERROR, DEFINED`, only when `**Defined:**` is present; `SOURCES` (one line per `references` entry whose `item_title` is this item: `<kind> <ref>: <url>`, or, without a URL, each `sources` entry as `mosquito-cfd <path> @ <commit>`, or `vault @ <commit>` with no path) |
+| Figure | `WHAT TO SAY` (the caption); `DETAILS IF ASKED` (`file`, `origin`, `sha256`; for a generated figure `script` and each input by file name and `commit` or `sha256`; for a reused figure `source_path` at `source_commit`, and `provisional_pr` when set) |
+| Also | `WHAT TO SAY` (the parts numbered); `SOURCES` (each link or autolink in the Also line as `text: url`) |
+| Next | `WHAT TO SAY` (the bullets numbered) |
+
+The notes name no vault path: vault entries give only their commit, and figure inputs only
+their file name.
+
+#### Scenario: Notes on every slide
+
+- **WHEN** the `good/` deck is read
+- **THEN** every slide's notes are non-empty, and every reference URL of an item appears in that
+  item slide's notes
+
+#### Scenario: Optional blocks
+
+- **WHEN** one item has In plain terms and `**Defined:**`, and another has neither
+- **THEN** the first item's notes have `IN PLAIN TERMS` and `THE ERROR, DEFINED`, in that order,
+  and the second's have neither heading
+
+#### Scenario: Title notes
+
+- **WHEN** SPEC.json has two `excluded_prs`, and another has none
+- **THEN** the first title slide's notes list both under `EXCLUDED PRS`, and the second's read
+  `None.`
+
+#### Scenario: Sources without a URL
+
+- **WHEN** an item's reference is a `run` with no `url`
+- **THEN** its `SOURCES` line names each `sources` entry's repo, path and commit
+
+#### Scenario: Figure details
+
+- **WHEN** the deck has a generated figure, a reused figure, and a reused figure with
+  `provisional_pr` 260
+- **THEN** each figure slide's `DETAILS IF ASKED` names, respectively, the script and its inputs;
+  `source_path` and `source_commit`; and those plus `provisional_pr 260`
+
+### Requirement: Deck Determinism
+
+`build_deck` SHALL return bytes that depend only on its inputs (`report.md`, the figures, `spec`
+and `window`) and on the python-pptx, lxml, libxml2 and zlib versions:
+
+- The core properties are set as follows:
+  - `title` is the `## ` text;
+  - `author`, `last_modified_by`, `comments`, `subject`, `keywords` and `category` are empty;
+  - `revision` is 1;
+  - `created` and `modified` are `report_date` at 00:00 UTC.
+- The package is re-zipped in python-pptx's member order. Every member is a `ZipInfo` with
+  `date_time` (1980, 1, 1, 0, 0, 0), `compress_type` `ZIP_DEFLATED`, `create_system` 0 and
+  `external_attr` `0o600 << 16`, so the bytes do not depend on the clock or the platform.
+
+#### Scenario: Deterministic bytes
+
+- **WHEN** `build_deck` runs on the same inputs in two subprocesses with different
+  `PYTHONHASHSEED` values
+- **THEN** the two results are byte-identical
+
+#### Scenario: Zip members and core properties
+
+- **WHEN** a built deck is opened with `zipfile` and python-pptx
+- **THEN** every member has the `date_time`, `compress_type`, `create_system` and `external_attr`
+  above, and every listed core property has its listed value
+
+### Requirement: Deck Font and Checks
+
+The deck SHALL name `DECK_FONT = "STIX Two Text"` as the `a:latin` typeface of every run on every
+slide. Notes keep the template font, because only the presenter sees them.
+
+- **Glyph check.** Every character of slide text, including titles, the window line, bullets,
+  captions, and Also and Next text, SHALL be in `glyphs`. Notes are not checked. Otherwise
+  `build_deck` raises a `ValueError` naming the character, its code point and the slide. For
+  `≈`, `≤` and `≥`, which STIX Two Text lacks, the message adds "write about, at most or at
+  least".
+- **`deck_font_glyphs(paths=None) -> frozenset[int]`.**
+  - With `paths`, it reads those files.
+  - Without `paths`, it scans `matplotlib.font_manager.findSystemFonts()` (a live scan, not the
+    font cache) for files whose `FT2Font(path).family_name` is `STIX Two Text`. A file FreeType
+    cannot read is skipped.
+  - It returns the intersection of the files' charmaps, so a character must be in every style.
+  - It raises a `LookupError` naming `STIX Two Text` and its install source, the stipub/stixfonts
+    GitHub release named in the charmap fixture, when no file is found.
+- **The charmap fixture.** `tests/fixtures/weekly_report/stix_two_text_charmap.json` holds:
+  - `release` (the stipub/stixfonts tag) and `source_url`;
+  - `files`: each file's `name` and `sha256`;
+  - `freetype`: the FreeType version that read them;
+  - `codepoints`: the sorted, unique intersection.
+
+  `regenerate_charmap.py` beside it checks each downloaded file's sha256 before reading it with
+  FT2Font, then writes the JSON with sorted keys, LF line endings and a trailing newline. CI
+  never runs it.
+- **`check_deck(path) -> list[str]`.** It reads a deck and returns every problem:
+  - a bullet paragraph without exactly one click entrance (Deck Animation);
+  - a missing `bldP`;
+  - a slide with empty notes;
+  - a run whose `a:latin` is not `DECK_FONT`;
+  - an `a:off` or `a:ext` attribute that is not a non-negative integer;
+  - a figure slide that does not have exactly one picture and no bullet.
+
+  The integer check reads the XML, not python-pptx's parsed values.
+- **`describe_deck(path) -> dict`.** For each slide it returns:
+  - `kind`: `title` for the first slide, `next` for the last, `figure` for a slide with a
+    picture, `also` for a slide titled `Also this week`, and `item` otherwise;
+  - `title`, the bullet texts and the notes;
+  - the animated paragraph indices in click order;
+  - the picture count and each picture's sha256;
+  - the set of `a:latin` typefaces and the set of font sizes.
+
+  The golden fixture `good/deck.json` holds `describe_deck` of the `good/` deck.
+
+#### Scenario: Golden structure
+
+- **WHEN** `describe_deck` reads the deck built from a copy of `good/`, with the fixture
+  charmap and a fixed `window`
+- **THEN** it equals the committed `good/deck.json`, and `check_deck` returns `[]`
+
+#### Scenario: Font on every run
+
+- **WHEN** the `good/` deck is read
+- **THEN** every slide run's `a:latin` typeface is `STIX Two Text`, and the sizes used are 32, 24
+  and 16 pt
+
+#### Scenario: Float coordinate detected
+
+- **WHEN** one `a:off` attribute in a built slide's XML is changed to `x="1.5"` and the file is
+  re-saved
+- **THEN** `check_deck` returns a problem naming that slide
+
+#### Scenario: Each check_deck rule detects
+
+- **WHEN** a built deck is altered, one change per copy: its `bldLst` removed; its `bldP` given
+  a wrong `spid`; one slide's notes emptied; one run's `a:latin` set to `Calibri`; a second
+  picture added to a figure slide
+- **THEN** `check_deck` returns a problem naming the slide for each copy, and `[]` for the
+  unaltered deck
+
+#### Scenario: Missing glyph fails the build
+
+- **WHEN** `glyphs` lacks `₀` and the character appears in a Result, in an item title, in a
+  caption, or in an Also part
+- **THEN** `build_deck` raises a `ValueError` naming `₀`, `U+2080` and the slide; the same
+  character only in In plain terms (notes) raises nothing
+
+#### Scenario: Unsupported math symbol gets a hint
+
+- **WHEN** a Result contains `≈` and `glyphs` is the fixture charmap
+- **THEN** the `ValueError` contains `U+2248` and `about`
+
+#### Scenario: STIX Two Text has the house notation
+
+- **WHEN** the committed charmap fixture is loaded
+- **THEN** it contains τ, φ, ₀, α, ν, *, λ, N, R, ², –, ×, μ, · and °; and its keys, sort order
+  and sha256 entries are as listed
+
+#### Scenario: Glyph intersection
+
+- **WHEN** `deck_font_glyphs(paths=[STIXGeneral.ttf, STIXGeneralBol.ttf])` runs on matplotlib's
+  bundled files
+- **THEN** it returns exactly the intersection of the two charmaps, which differs from their union
+
+#### Scenario: Deck font not installed
+
+- **WHEN** `findSystemFonts` is monkeypatched to return only matplotlib's bundled
+  `STIXGeneral.ttf` and a zero-byte `bad.ttf`, while `fontManager.ttflist` holds an entry
+  named `STIX Two Text`
+- **THEN** `deck_font_glyphs` raises a `LookupError` naming `STIX Two Text`, and nothing else
 
 ### Requirement: Report Provenance Metadata
 
@@ -935,10 +1425,18 @@ endings and a trailing newline. It contains:
   - mosquito-cfd `dirty` follows `get_git_info`, which counts untracked files (#187).
   - vault `dirty` counts tracked changes outside the report folder only.
   - The vault `commit` is HEAD when the metadata was written.
-- `tool_versions`: `python`, `matplotlib`, `freetype`, `pillow`, `markdown`, `platform`.
+- `tool_versions`: `python`, `matplotlib`, `freetype`, `pillow`, `python_pptx`, `lxml`,
+  `libxml2` (`lxml.etree.LIBXML_VERSION` joined with `.`), `zlib` (`zlib.ZLIB_RUNTIME_VERSION`),
+  `deck_font` and `platform`. `deck_font` is the sorted, distinct name-ID-5 version strings of
+  the `STIX Two Text` files the scan finds, joined with `; `, read from the (3, 1, 0x409, 5)
+  record as UTF-16BE, or else the (1, 0, 0, 5) record as Latin-1; or `not installed`.
+- `outputs`: `{"report.md": {"sha256"}, "report.pptx": {"sha256"}}`, hashed from the files in
+  the folder. A deck hash match is promised only when `python_pptx`, `lxml`, `libxml2` and
+  `zlib` match.
 - `references`: each has
   - `kind` (`merged_pr` | `open_pr` | `issue` | `vault_commit` | `run`);
-  - `item_title`, matching a report `###` text;
+  - `item_title`, equal to the raw text of a report `###` line after `### ` (links included);
+    the title line counts as inside its item;
   - `ref`;
   - `url`, required except for `vault_commit` and `run`;
   - `sources`, a non-empty list of `{repo: "mosquito-cfd" | "vault", path, commit}` entries with
@@ -967,7 +1465,7 @@ reference, and fill in no default, for each of:
 - a naive `now`;
 - a blank caption;
 - an absolute or escaping `file` or `script` path;
-- a missing figure or script file;
+- a missing figure or script file, or a missing `report.md` or `report.pptx`;
 - a `sha256` or `script_sha256` mismatch, or a `dpi` that differs from the PNG's `pHYs` dpi;
 - a `folder.name` that differs from `report_date`;
 - an input with neither `commit` nor `sha256`;
@@ -986,6 +1484,18 @@ reference, and fill in no default, for each of:
   directory and `MPLBACKEND=Agg`
 - **THEN** the second PNG's sha256 equals the recorded one, and the recorded `tool_versions`
   equal the running interpreter's. A matching hash is promised only when `tool_versions` match.
+
+#### Scenario: Outputs hashed
+
+- **WHEN** `build_metadata` runs on a folder holding `report.md` and `report.pptx`
+- **THEN** `outputs` holds each file's sha256. With `report.pptx` removed it raises a
+  `ValueError` containing `report.pptx`, and with `report.md` removed one containing `report.md`
+
+#### Scenario: Tool versions
+
+- **WHEN** `build_metadata` runs with `findSystemFonts` monkeypatched to return no STIX Two Text
+  file
+- **THEN** `tool_versions` has exactly the keys listed above, and `deck_font` is `not installed`
 
 #### Scenario: Short SHA rejected
 
@@ -1044,7 +1554,16 @@ stderr message and no traceback.
     nonzero.
 - `lint FOLDER SPEC.json` runs `lint_report` on `FOLDER/report.md`, read as `utf-8-sig`. It
   never reads or writes `metadata.json`.
-- `render FOLDER` writes `FOLDER/report.html` as UTF-8 with `newline="\n"`.
+- `deck FOLDER SPEC.json [--glyph-font PATH ...]` writes `FOLDER/report.pptx` with
+  `write_report_deck`:
+  - `FOLDER`'s name SHALL equal `report_date`, as for `metadata`;
+  - `window` is `report_window(FOLDER.resolve().parent, report_date)`;
+  - `glyphs` is `deck_font_glyphs()`, or `deck_font_glyphs(paths=…)` when `--glyph-font` is
+    given. The given files are read as they are, with no family check, as an intersection;
+  - it prints `{"deck": <absolute path>, "uri": <file:/// link>}`;
+  - it exits nonzero, naming the cause, when the lint fails (listing the problems), the deck font
+    is not installed (naming `STIX Two Text`), a glyph is missing, `check_deck` finds a problem,
+    or the file cannot be replaced (for example while it is open in PowerPoint).
 - `metadata FOLDER SPEC.json [--repo PATH]` writes `FOLDER/metadata.json`:
   - the mosquito-cfd state comes from `get_git_info(PATH)`, where `PATH` defaults to the repo
     containing `scripts/`;
@@ -1065,7 +1584,7 @@ stderr message and no traceback.
   - a missing `origin/main` (the message names `origin/main` and the repo);
   - a FOLDER outside any git repo (the message names the folder);
   - a vault repo whose HEAD is unborn (the message names the vault).
-- A failing `render` or `metadata` leaves no partial output file, and leaves any existing
+- A failing `deck` or `metadata` leaves no partial output file, and leaves any existing
   output file byte-unchanged. Each output is written to a temporary file in the same folder and
   moved into place with `os.replace`. On failure the temporary file is removed.
 
@@ -1105,14 +1624,35 @@ stderr message and no traceback.
 
 - **GIVEN** a `PATH` that starts with a directory holding a `gh` shim (`gh.cmd` on Windows),
   which writes a sentinel file when run
-- **WHEN** every subcommand runs
+- **WHEN** every subcommand runs; `deck` runs in-process with `deck_font_glyphs`
+  monkeypatched to the fixture charmap, so it reaches the build
 - **THEN** the sentinel file does not exist
 
-#### Scenario: Failed render leaves no file
+#### Scenario: Failed deck leaves no file
 
-- **WHEN** `render` runs on a report that references a missing PNG
-- **THEN** it exits nonzero, and `FOLDER/report.html` is absent, or byte-unchanged if it
-  already existed
+- **WHEN** `main()` runs `deck` in-process, with `deck_font_glyphs` monkeypatched to return the
+  fixture charmap, on a report that references a missing PNG, on a report with lint problems,
+  or with `os.replace` monkeypatched to raise `PermissionError`; or without the monkeypatch,
+  with `--glyph-font` set to matplotlib's bundled `STIXGeneral.ttf`, which lacks the `₀` that
+  `good/report.md` uses
+- **THEN** it exits nonzero with a one-line stderr message and no `Traceback` that names the
+  cause: the PNG reference, the lint problems, `report.pptx`, or `U+2080`; and
+  `FOLDER/report.pptx` is absent, or byte-unchanged if it already existed
+
+#### Scenario: Deck exits when the font is not installed
+
+- **WHEN** `deck` runs in-process with `deck_font_glyphs` monkeypatched to raise its
+  `LookupError`
+- **THEN** it exits nonzero with a message naming `STIX Two Text`
+
+#### Scenario: Deck written
+
+- **WHEN** `main()` runs `deck` in-process on a copy of `good/` under `tmp_path` (with
+  `GIT_CEILING_DIRECTORIES` set), with `deck_font_glyphs` monkeypatched, on the module object
+  the CLI calls, to return the fixture charmap. CI has no STIX Two Text, so the subprocess smoke
+  run does not include `deck`
+- **THEN** it exits 0, prints the path and a percent-encoded `file:///` link for a folder whose
+  path has a space, and `check_deck` of the file returns `[]`
 
 #### Scenario: Failed metadata leaves no file
 
@@ -1134,9 +1674,9 @@ stderr message and no traceback.
 
 Each report SHALL be written to `<reports_dir>/<YYYY-MM-DD>/`, named for the meeting day.
 
-- **Contents:** `report.md`, `report.html`, `figures/`, `scripts/` (one script per generated
+- **Contents:** `report.md`, `report.pptx`, `figures/`, `scripts/` (one script per generated
   figure) and `metadata.json`.
-- **Write order:** `lint`, then `render`, then `metadata`. This order is set by the command
+- **Write order:** `lint`, then `deck`, then `metadata`. This order is set by the command
   (prompt-level). The CLI does not enforce it. `metadata.json` is written last, after the lint
   passes.
 - **Earlier folders.** Report folders without a committed `metadata.json` (including any made
@@ -1161,9 +1701,10 @@ Each report SHALL be written to `<reports_dir>/<YYYY-MM-DD>/`, named for the mee
   so it counts as a draft. `init` SHALL refuse, exiting nonzero, when the date folder is
   tracked.
 - **An untracked folder (a draft).** `init` refuses unless `--overwrite-draft` is given.
-  - That flag deletes only the draft's `report.md`, `report.html` and `metadata.json`, and the
+  - That flag deletes only the draft's `report.md`, `report.pptx` and `metadata.json`, and the
     contents of `figures/` and `scripts/`, then recreates the empty directories.
-  - It prints any other file it found there and leaves it unchanged.
+  - It prints any other file it found there, for example a `report.html`, and leaves it
+    unchanged.
   - The command passes the flag only after the user confirms.
 - `init --overwrite-draft` deletes nothing else. The command deletes files only by passing that
   flag after the user confirms, and never runs `rm` itself.
@@ -1182,11 +1723,11 @@ Each report SHALL be written to `<reports_dir>/<YYYY-MM-DD>/`, named for the mee
 
 #### Scenario: Draft cleared with the flag
 
-- **GIVEN** an untracked `2026-12-07/` draft holding `metadata.json`, `figures/a.png` and an
-  unlisted `notes.txt`
+- **GIVEN** an untracked `2026-12-07/` draft holding `metadata.json`, `report.pptx`,
+  `figures/a.png`, an unlisted `notes.txt` and a leftover `report.html`
 - **WHEN** `init --overwrite-draft` runs
-- **THEN** `figures/` and `scripts/` are empty, `metadata.json` is gone, and `notes.txt` is
-  byte-unchanged and named in the output
+- **THEN** `figures/` and `scripts/` are empty, `metadata.json` and `report.pptx` are gone, and
+  `notes.txt` and `report.html` are byte-unchanged and named in the output
 
 #### Scenario: Committed folder removed from the index is still tracked
 
@@ -1207,38 +1748,50 @@ Each report SHALL be written to `<reports_dir>/<YYYY-MM-DD>/`, named for the mee
 - **WHEN** `init` runs for that date
 - **THEN** it exits nonzero
 
-### Requirement: Paste Check Before Approval
+### Requirement: Deck Check Before Approval
 
-In Step 7 (Review gate), the `/weekly-report` command SHALL ask the user to check the paste
-before asking for approval to commit:
+The `/weekly-report` command SHALL check the deck in Step 7 (Review gate), before asking for
+approval to commit:
 
-1. Open `report.html` in a browser. The command prints its absolute path, together with a
-   `file:///` link built with `Path.resolve().as_uri()`, so spaces are percent-encoded.
-2. Press Ctrl+A, then Ctrl+C.
-3. Paste into the subgroup Google Doc, or a scratch doc.
-4. Confirm that the headings, PR links and every figure arrived, at a readable size.
+1. **Preview, on Windows with PowerPoint.**
+   - Open the deck through PowerPoint COM: `Presentations.Open(path, $true, $false, $false)`.
+     A repair prompt, or a failure to open, is a problem.
+   - For each slide, check that `Slides(i).TimeLine.MainSequence.Count` equals its bullet count,
+     and that each effect j has `Timing.TriggerType` 1 (on click) and `Paragraph` j.
+   - Export each slide with `Slides(i).Export(png, "PNG", 1920, 1080)` into a scratch folder,
+     never the report folder.
+   - Look at every image for text overflow, overlap and unreadable figures.
+   - Fix any problem by revising `report.md` or the figure, then rerun Step 6.
+   - Without PowerPoint, say that the preview was skipped.
+2. **Ask the user to check the deck.**
+   - Print the absolute path of `report.pptx` and its `file:///` link, built with
+     `Path.resolve().as_uri()` so that spaces are percent-encoded.
+   - Ask the user to open it, run Slide Show from the first slide, and confirm that:
+     - each bullet appears on its own click;
+     - every slide has speaker notes;
+     - every figure is readable on its own slide;
+     - the text shows in STIX Two Text, not a substitute font.
 
-The command SHALL record the user's answer in its summary. If the paste fails, the command
-offers the fallback: paste the text, then drag in each PNG from `figures/`, named by its `alt`
-text. It does not commit until the user has either confirmed the paste or chosen the fallback.
+The command SHALL record the user's answer in its summary. If the check fails, the command revises
+and rebuilds. It does not commit until the user has confirmed the deck check.
 
-#### Scenario: Paste check comes before the commit OK
+#### Scenario: Deck check comes before the commit OK
 
 - **WHEN** the command file is read
-- **THEN** Step 7 contains every paste-check anchor, and the "only after the user's explicit
-  OK" commit anchor appears only in a later section
+- **THEN** Step 7 contains every deck-check anchor, and the "only after the user's explicit OK"
+  commit anchor appears only in a later section
 
-#### Scenario: Failed paste offers the fallback
+#### Scenario: Failed deck check is revised, not committed
 
-- **WHEN** the user reports that the images did not arrive
-- **THEN** the command gives the drag-in-each-PNG fallback, with the file names, and does not
-  commit until the user has chosen it. This is runtime behaviour, covered only by the Step 7
-  text pin.
+- **WHEN** the user reports a bullet that does not animate, or a missing note
+- **THEN** the command revises and reruns Step 6, and does not commit. This is runtime
+  behaviour, covered only by the Step 7 text pin
 
 ### Requirement: Vault Commit Gate
 
 The `/weekly-report` command SHALL commit the report only after the user's explicit OK on the
-shown report. Paths are absolute and each is passed as a separate quoted argument. The steps, in
+shown report and deck, given after the user has confirmed the deck check (Deck Check Before
+Approval). Paths are absolute and each is passed as a separate quoted argument. The steps, in
 order:
 
 1. Resolve `<root>` with `git -C <reports_dir> rev-parse --show-toplevel`. If that fails, stop
@@ -1249,16 +1802,18 @@ order:
 4. Before any `git add`, compare `git rev-parse HEAD` with `repos.vault.commit`.
    - If they differ, rerun `metadata` with the same SPEC.json, and tell the user "metadata
      refreshed, HEAD was <old>".
-   - `report.md`, `report.html` and the figures are never changed after the OK. Only
+   - `report.md`, `report.pptx` and the figures are never changed after the OK. Only
      `metadata.json` is regenerated.
    - If the rerun fails, stop and commit nothing.
+   - If the rerun's `window` differs from the window in the `metadata.json` being replaced, stop
+     and commit nothing. The deck shows the old window, so it must be rebuilt and checked again.
 5. Run `git add -- <folder>`.
    - **Add failure.** If the add fails, unstage with `git rm -r --cached --quiet -- <folder>`
      (this works with an unborn HEAD), report, and stop.
    - **Expected set.** It is expressed relative to `<root>`: each entry is `<prefix><date>/`
      plus a folder-relative path, where `<prefix>` is
      `git -C <reports_dir> rev-parse --show-prefix`. The entries are:
-     - `report.md`, `report.html` and `metadata.json`;
+     - `report.md`, `report.pptx` and `metadata.json`;
      - every `figures[].file`;
      - every `figures[].script` present in the metadata.
    - **Check.** `git diff --cached --name-only -z` (root-relative and NUL-terminated; drop the
@@ -1287,7 +1842,8 @@ verified by CI text pins and by the acceptance run.
 #### Scenario: Commit waits for OK
 
 - **WHEN** the draft is complete
-- **THEN** the command shows the report, its figures and the excluded-PR list, and stops
+- **THEN** the command shows the report, its figures, the excluded-PR list and the deck's path
+  and `file:///` link, and stops until the deck check is confirmed and the OK given
 
 #### Scenario: Staged user work blocks the commit
 
@@ -1306,18 +1862,28 @@ verified by CI text pins and by the acceptance run.
   `git update-ref -d HEAD` for a parentless commit), then `git rm -r --cached`, running them only
   after an explicit OK
 
-### Requirement: Port Issue Gate and Google Docs Prohibition
+### Requirement: Port Issue Gate and No Google Writes
 
 When a generated figure seems worth keeping in mosquito-cfd, the `/weekly-report` command SHALL
 draft an issue. The draft names the vault script path, the `metadata.json` path and the figure,
 and says the port follows the usual `/new-feature` TDD workflow. Its references use
 `advances #N`, never a closing keyword. The command SHALL file the issue only after the user's
-explicit OK. It SHALL NOT write to Google Docs.
+explicit OK.
+
+The command SHALL NOT write to Google Docs or Google Drive. After the commit it tells the user to
+drag `report.pptx` into their Drive talk folder and paste the deck's link into the subgroup
+Google Doc.
 
 #### Scenario: Port issue drafted, not filed
 
 - **WHEN** a figure is proposed for porting
 - **THEN** the issue body is shown, and `gh issue create` runs only after an explicit OK
+
+#### Scenario: Deck handed to the user, not uploaded
+
+- **WHEN** the vault commit succeeds
+- **THEN** the command tells the user to drag `report.pptx` into Drive and paste its link, and
+  calls no Google Docs or Drive tool
 
 ### Requirement: CI-Enforced Command Structure
 
@@ -1332,7 +1898,7 @@ explicit OK. It SHALL NOT write to Google Docs.
 - `## Step 3: Classify PRs`;
 - `## Step 4: Figures`;
 - `## Step 5: Draft the report`;
-- `## Step 6: Lint, render and metadata`;
+- `## Step 6: Lint, deck and metadata`;
 - `## Step 7: Review gate`;
 - `## Step 8: Vault commit gate`;
 - `## Step 9: Port-issue gate`.
@@ -1345,8 +1911,8 @@ explicit OK. It SHALL NOT write to Google Docs.
   so file names such as `report.md` stay whole. Sentence splitting is used only for gate anchors
   and the never-rule.
 - **Gate anchors** are the "only after the user's explicit OK" sentences. A gate anchor matches
-  only when its sentence has no `not`, `never` or `don't` before the anchor. The never-rule and
-  Google-Docs anchors are exempt from this negation rule.
+  only when its sentence has no `not`, `never` or `don't` before the anchor. The never-rule,
+  Google-Docs and deck-check anchors are exempt from this negation rule.
 
 **Anchors:**
 
@@ -1355,9 +1921,21 @@ explicit OK. It SHALL NOT write to Google Docs.
 - `in_window`, `mergedAt`, `updatedAt`, `createdAt`, `closedAt` and `committer date`, in
   Step 2;
 - `gh api --paginate`, in Step 3;
-- the paste-check anchors `file:///`, `Ctrl+A`, `Ctrl+C`, "headings, PR links and every figure"
-  and "drag in each PNG from `figures/`", in Step 7. Because the commit-OK anchor is pinned in
-  Step 8, section order puts the paste check before the commit OK;
+- the deck-check anchors, in Step 7:
+  - `file:///`, `Slides(i).Export`, `MainSequence.Count`, `TriggerType`, "scratch folder",
+    "preview was skipped";
+  - "Slide Show", "each bullet appears on its own click", "speaker notes", "readable on its own
+    slide", "STIX Two Text";
+  - "until the user has confirmed the deck check".
+
+  Because the commit-OK anchor is pinned in Step 8, section order puts the deck check before the
+  commit OK;
+- `scripts/weekly_report.py deck`, in Step 6;
+- `report.pptx` in the expected set, and "deck check", in Step 8; and the step-4 window check
+  ("rebuilt and checked again"), in Step 8;
+- `STIX Two Text`, `python-pptx`, in Prerequisites;
+- `report_style()`, in Step 4;
+- `**Defined:**`, in Step 5;
 - `advances #N`, in Step 9;
 - `git reset --soft HEAD~1`, `git update-ref -d HEAD` and `git rm -r --cached`, in Step 8;
 - the Figure Lint rule names, the open convention issues, and the `origin/main` requirement, in
@@ -1367,10 +1945,13 @@ explicit OK. It SHALL NOT write to Google Docs.
 - the never-rule sentence, in Step 8. It begins with `Never`, names `git add -A`, `git push`,
   `--amend` and `--no-verify`, and is written on one line in the command file, so the sentence
   splitter keeps it whole;
-- "never write to Google Docs", in Step 9.
+- "never write to Google Docs or Google Drive" and "drag `report.pptx`", in Step 9.
 
 `git add -A`, `git push`, `--amend` and `--no-verify` SHALL appear nowhere outside the never-rule
-sentence. Step 1 SHALL contain a `--reports-dir` example.
+sentence. Step 1 SHALL contain a `--reports-dir` example. The patterns `report.html`,
+`weekly_report.py render`, `import markdown` and `markdown>=` SHALL appear nowhere in the
+command file, and it SHALL name no Google Docs or Google Drive tool (an `mcp__` name containing
+`Google`).
 
 #### Scenario: Deleted gate fails
 
@@ -1401,6 +1982,18 @@ sentence. Step 1 SHALL contain a `--reports-dir` example.
 
 - **WHEN** a synthetic document lacks `## Step 4: Figures`
 - **THEN** the checker raises an `AssertionError` naming that heading, not a `KeyError`
+
+#### Scenario: Deleted deck-check anchor fails
+
+- **WHEN** a synthetic document's Step 7 lacks "until the user has confirmed the deck check", or
+  its Step 8 expected set lacks `report.pptx`
+- **THEN** the checker raises an `AssertionError` naming that anchor
+
+#### Scenario: Retired output or Google tool fails
+
+- **WHEN** a synthetic document mentions `report.html`, runs `weekly_report.py render`, or names
+  `mcp__claude_ai_Google_Drive__create_file`
+- **THEN** the checker raises an `AssertionError`
 
 ### Requirement: Maintainer Path Stays Out of Code
 

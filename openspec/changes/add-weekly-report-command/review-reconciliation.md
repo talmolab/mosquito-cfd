@@ -510,3 +510,358 @@ It verified the behaviour by experiment. **No BLOCKING findings.** It confirmed 
 - S-6: the link uses `Path.resolve().as_uri()`.
 
 **Not taken:** having `window` raise on a missing `reports_dir`. A first run legitimately has no reports folder yet, and the command always passes the path from its Step 1 example. A typo would surface at `init`, which prints the folder it creates.
+
+## Round 6: the deck revision (2026-12-07)
+
+This round reviewed the uncommitted revision that replaces the paste-ready HTML with a deck. Six
+reviewers took part: 1 sonnet, 2 opus, 3 opus, 4 sonnet, 5 sonnet, 6 opus. Verdict: **BLOCKED**,
+with 8 blocking findings, deduplicated below.
+
+Locations are file:line in the revised change:
+- S = `specs/weekly-report-command/spec.md`;
+- T = `tasks.md`;
+- P = `proposal.md`;
+- D = `design.md`.
+
+The user decided three questions raised by this round (2026-12-07):
+- keep the 30/70 caps and add a never-drop rule;
+- keep `**Defined:**` in the notes only;
+- file the CI uv and lock gap as #259 rather than fix it here.
+
+### BLOCKING
+
+#### R6-B1: the `%` trigger cannot match `12%` (Spec B1, TDD B1, Physics B1)
+- **Finding:** "The lookbehind sits in front of the whole alternation, so `%` is only matched when
+  the preceding character is not alphanumeric." (Spec)
+  - "I ran it: `12%`, `(12%)` and `50% less` return False. Only `12 %` matches." (Spec)
+  - "Then run the trigger on the rendered text with autolink URLs removed, so `%20` in a link
+    does not fire." (Physics)
+- **Addressed:**
+  - `%` and `×` now have their own branches, `\d\s?%` and `\d\s?×` (S:447).
+  - The trigger runs on rendered text with every link and autolink URL removed (S:431–433).
+  - Scenarios "Metric needs a definition" lists `12%` and `12 %` (S:558), and "Not a metric"
+    lists `[x](https://a.org/b%20c)` (S:565).
+
+#### R6-B2: `mm⁴` has no glyph in STIXGeneral (Physics B2)
+- **Finding:** "`mm⁴` in `REPORT_UNITS` has no glyph in STIXGeneral … So the new Missing-glyph
+  rule rejects a unit the Units rule requires."
+- **Addressed:**
+  - The `REPORT_UNITS` member is now `mm$^4$` (S:631).
+  - The example label changes to match (S:842).
+  - Scenario "Every unit draws" is the reviewer's "draws every `REPORT_UNITS` member inside
+    `report_style()` with no glyph warning" (S:760).
+  - Reason in D D3a; task in T 7.1.
+
+#### R6-B3: STIX Two Text has no `≈` (Physics B3)
+- **Finding:** "STIX Two Text has no `≈` (U+2248), so the scenario "STIX Two Text has the house
+  notation" cannot pass." and "Add a lint hint: write "about", "at most" or "at least" instead
+  of ≈, ≤ and ≥."
+- **Addressed:**
+  - `≈` is removed from the house-notation scenario (S, Deck Font and Checks).
+  - Content rule: "write "about", "at most" or "at least"" (S:39), pinned as an anchor (S:73).
+  - `build_deck`'s glyph error adds the same hint (S:1285–1287), with scenario "Unsupported math
+    symbol gets a hint".
+  - T 7.4 confirms that `≈` is absent from the generated fixture.
+
+#### R6-B4: the CLI deck tests have no glyph source in CI (TDD B2, CI I4)
+- **Finding:** "Deck written … with the STIX Two Text charmap fixture" cannot run through the
+  CLI: `--glyph-font` takes font files, the fixture is JSON, and CI has no STIX Two Text."
+  - "in 7.7, say these tests call `main()` in-process with `deck_font_glyphs` monkeypatched on
+    the object the CLI actually references" (TDD)
+  - "The failing `--glyph-font` case can use matplotlib's bundled `STIXGeneral.ttf`, which lacks
+    `₀`, offline." (CI)
+- **Addressed:**
+  - Scenario "Deck written" runs `main()` in-process, with `deck_font_glyphs` monkeypatched "on
+    the module object the CLI calls", and states that the subprocess smoke run does not include
+    `deck` (S:1601–1607).
+  - "Failed deck leaves no file" uses the bundled `STIXGeneral.ttf`.
+  - `--glyph-font` files are read "with no family check" (S, Report CLI `deck` bullet).
+
+#### R6-B5: the registration mutant is equivalent, and the rationale is wrong (TDD B3, Physics I3)
+- **Finding:** "Because the bundled STIXGeneral is found without `addfont`, deleting
+  `report_style()`'s registration changes nothing, so the 7.9 mutant … will survive." (TDD)
+  - "The cause on this machine is a stale `<home>\.matplotlib\fontlist-v390.json` [path redacted]
+    that holds no STIX entries at all … register all 17 bundled `STIX*.ttf`; turn
+    `matplotlib.mathtext` "does not have a glyph" … log records … into problems." (Physics)
+- **Reproduced:**
+  - The default cache lists 341 fonts and no STIX; `findfont('STIXGeneral')` fails.
+  - A fresh `MPLCONFIGDIR` lists 377 fonts and resolves STIXGeneral.
+  - So both reviewers and the author were right, about different caches.
+- **Addressed:**
+  - `report_style()` registers every bundled `STIX*.ttf`, and the spec states the stale-cache
+    reason (S:717–720).
+  - Mathtext and font-manager log records are captured (S:698–704).
+  - Scenario "Stale font cache" drops the STIX entries from `ttflist` first, so it kills the
+    registration mutant (S:753).
+  - `$\mathcal{L}$` and `\left(\frac{a}{b}\right)` are added to "Report style accepted".
+  - D D3a is corrected.
+  - The font rule checks the file name wherever the file is installed (S:690), so a system
+    `fonts-stix` copy passes.
+
+#### R6-B6: `tool_versions` is changed in the wrong commit (Git B1)
+- **Finding:** "It makes the metadata `tool_versions` change in the wrong commit … make commit 8
+  explicitly set the interim 5-key set. Do not leave it implicit."
+- **Addressed:**
+  - T:267: commit 8 sets "the interim five keys" and names the tests to update (the key set,
+    the `_tool_versions` helper, `test_import_is_lazy`).
+  - Commit 9c sets the ten keys (T 7.7).
+
+#### R6-B7: `report.pptx` is introduced twice (Git B2)
+- **Finding:** "move the `_DRAFT_FILES` change to commit 9, with the `deck` CLI that produces the
+  file. In commit 8, keep `_DRAFT_FILES = ("report.md", "metadata.json")`." Also: "The plan
+  does not say where that pptx comes from (a committed binary fixture, or `write_report_deck` in
+  a helper). State it explicitly."
+- **Addressed:**
+  - T:265 uses exactly that tuple in commit 8, and 7.7 adds `report.pptx`.
+  - T 7.7 states that the metadata test fixtures get "a `report.pptx` built by
+    `write_report_deck` with the fixture charmap".
+
+#### R6-B8: the command file goes stale across commits 8–9 (Git B3, CI S7)
+- **Finding:** "Either (a) accept it and say so in the commit 8 body ("command file updated in
+  the commit 10; do not use /weekly-report between these commits"), or (b) minimally patch the
+  command's Step 6 in commit 9."
+- **Addressed:** option (a), the reviewer's recommendation for a draft PR that is squash-merged.
+  T:281–282 says the commit 8 body records that "the command file still names `render` until
+  commit 10, so `/weekly-report` is not used between these commits".
+
+### IMPORTANT
+
+| ID | Finding (verbatim) | Where addressed |
+|---|---|---|
+| R6-I1 (Spec I1, TDD I12–I16) | "Behaviours tasks.md tests but the spec does not define … Fix: add a scenario for each, or drop the claim from tasks." | Added as scenarios. **Report Deck:** Figures follow their item in order; No Also line, no Also slide; Picture fit; Line endings and BOM; Inline Markdown (title link); Failed write keeps the old deck. **Deck Speaker Notes:** Optional blocks; Title notes; Sources without a URL; Figure details. **Deck Font and Checks:** Glyph intersection; Float coordinate detected; Missing glyph fails the build (titles, captions and Also; notes exempt). **Figure Lint:** Style restored. **Report Lint:** Image references; Word counting. **Report CLI:** Deck font not installed; lint, PermissionError and glyph cases in Failed deck leaves no file. **Provenance:** Tool versions, and `report.md` in Outputs hashed. |
+| R6-I2 (Spec I2) | "Mutation targets in 7.9 that no spec scenario can kill." | Scenarios Glyph intersection (S:1359) and Zip members and core properties (every listed property); the notes scenarios above; Every bullet is click-animated, rewritten as a maximal deck (3/4/3). T 7.9 lists each target. |
+| R6-I3 (Spec I3, Docs) | "Images are resolved as before" … "The spec must stand alone." | S:1109–1115 restates the rules: percent-decoded, inside the folder, PNG signature, one error type per failure. |
+| R6-I4 (Spec I4) | "Report Deck is too big for one requirement." | Split into Report Deck (S:1051), Deck Animation (S:1180), Deck Speaker Notes (S:1205), Deck Determinism (S:1252), and Deck Font and Checks (S:1278). |
+| R6-I5 (Spec I5) | "Unmeasurable layout claims … State the body and title shape extents … or admit it is checked only by the COM preview." | S, Report Deck "Layout" gives the title, body, figure area and caption boxes in inches, and "Text overflow cannot be measured without rendering. It is checked by the Deck Check preview, not in CI" (S:1106). |
+| R6-I6 (Spec I6, TDD I19) | "Dangling reference in "Missing animation detected" … name the check" | `check_deck(path) -> list[str]` (S:1305). The scenario edits the `p:timing` XML, re-saves, and runs `check_deck` (S:1199). `write_report_deck` runs it before replacing the file. |
+| R6-I7 (Spec I7) | "Mathtext fontset rule has no scenario." | Scenario "Mathtext set enforced" (S:765). |
+| R6-I8 (Spec I8, Physics) | "Say that a `ValueError` from `findfont` is reported as a font problem, and retitle the scenario to "Unknown family is rejected"." | S:691, and scenario "Unknown family is rejected" ("raises nothing"). |
+| R6-I9 (Spec I9) | "add the deck path and the deck-check confirmation to the commit-gate preconditions, and add an anchor for "until the user has confirmed the deck check"." | S:1744–1746 (Vault Commit Gate), and the "Commit waits for OK" scenario. Anchors "until the user has confirmed the deck check", "preview was skipped" and "scratch folder" (S:1877–1880). Scenario "Deleted deck-check anchor fails" (S:1936). |
+| R6-I10 (Spec I10, TDD map) | "Add `report.pptx` in Step 8's expected set as an anchor." | S:1885. Scenario "Deleted deck-check anchor fails" covers its deletion. |
+| R6-I11 (Spec I11, CI I6, TDD I8) | "take the window as an explicit argument (as in `build_metadata`), or state the dependency and require that the rerun uses the deck's window." / "copy `good/` to `tmp_path` with `GIT_CEILING_DIRECTORIES` set before building" | `build_deck(folder, spec, *, glyphs, window)` (S:1054). The CLI computes the window (S, `deck` bullet). The golden test builds from a copy with a fixed window (S:1323). Vault Commit Gate step 4 stops when the rerun's window differs: "rebuilt and checked again" (S:1760–1761), pinned as an anchor (S:1886). T 7.5: "no deck test runs git". |
+| R6-I12 (Spec I12, Docs) | "Stale and misplaced task references." | T 5.2 marked superseded. T 4.2 notes `report.html` removed. D now cites task 7.6, not 7.8. The note at the top of section 7 says it runs before section 6. Commit 9 is split into 9a, 9b and 9c. |
+| R6-I13 (Spec I13) | "Say that each of the two is independently optional, in that order." | S:411–413. Scenario "Definition present", "with or without an In plain terms line". |
+| R6-I14 (TDD I4) | "Specify an **autouse fixture** that wraps each test body in `with wr.report_style():`." | T:227–230, with a marker for the three opt-out tests. |
+| R6-I15 (TDD I5) | "Add to 7.9: re-run the task 3.1 and 4.2 mutation sets after 7.1 and 7.2." | T:235 and T:282–283. T 7.9's last bullet. |
+| R6-I16 (TDD I6, Docs) | "`test_weekly_report_report.py` breaks in ways 7.2 and 7.6 do not list" | T 7.2 names each one: the `markdown` import and `_tool_versions`, `test_jargon_without_explanation`, the CLI render tests, the `render` entries in `test_never_calls_gh` and `test_no_traceback_on_errors`, the `report.html` unlinks, the renamed resolver test. T 7.1 covers the inline reproducibility `SCRIPT`. T 7.7 covers the `folder`, `metadata_setup` and `_report_folder` fixtures. |
+| R6-I17 (TDD I7, CI S11) | "Instead, assert every `ZipInfo.date_time == (1980,1,1,0,0,0)` … Compare two builds made in **two subprocesses with different `PYTHONHASHSEED`**." | S, Deck Determinism scenarios (S:1266–1276). T 7.5: "there is no `sleep`". |
+| R6-I18 (TDD I9) | "Add a test with `os.replace` monkeypatched to raise `PermissionError`." | Scenario "Failed write keeps the old deck", and the CLI "Failed deck leaves no file". T 6.2 reruns `deck` with the file open in PowerPoint. |
+| R6-I19 (TDD I10) | "Add to 7.5, via COM: for each slide, `Slides(i).TimeLine.MainSequence.Count` equals the bullet count … confirm, in one interactive open, that PowerPoint shows no "repair" prompt." | T 7.6 (before committing 9b). Deck Check step 1 (S:1710–1712), pinned as anchor `MainSequence.Count`. |
+| R6-I20 (TDD I11) | "Add a negative control: inject `x="1.5"` into a built slide and assert the checker flags it." | Scenario "Float coordinate detected" (Deck Font and Checks). |
+| R6-I21 (TDD I17) | "Add: `init --overwrite-draft` deletes a draft's `report.pptx`, and keeps and prints a leftover `report.html`." | S, Folder Layout, scenario "Draft cleared with the flag" (S:1677). T 7.7. |
+| R6-I22 (TDD I18) | "Some 7.1 tests are underspecified" | T 7.1 records `mathtext.fontset` inside a wrapped `Figure.savefig` for a figure built inside the style. Scenarios: "Style restored" (on an exception), "Unknown family is rejected" ("raises nothing"), and "Missing glyph fails" ("returns it again on a second call"). |
+| R6-I23 (CI I1) | "set `zi.create_system = 0` and `zi.external_attr = 0o600 << 16` explicitly on every member" and "Optionally also record `lxml.etree.LIBXML_VERSION`" | S:1262–1264. `libxml2` is in `tool_versions` (S:1388). |
+| R6-I24 (CI I2, I3) | "CI does not run the pinned uv 0.8.11." / "No CI job checks that `uv.lock` matches `pyproject.toml`." | User decision: filed as #259. P (CI bullet), D (Risks), T 1.1 note. T 7.2 and 7.3 run `uv lock --check` locally on each dependency commit. |
+| R6-I25 (CI I5) | "name one install source (the same release tag as the fixture); have `deck` or the metadata record the installed files' sha256 or version" | The install source is the stipub/stixfonts release named in the fixture (S:1294–1296, P Impact). `tool_versions.deck_font` records the installed version (S:1389). The regeneration script checks sha256 before reading and runs under `-I`, and CI never runs it (S:1302–1304, T 7.4). |
+| R6-I26 (Docs) | "Worked example in the command breaks the new caps" | T:370: rewrite to fit the caps, with a `**Defined:**` line. Scenario "Example without its definition fails" (S:90). |
+| R6-I27 (Docs) | "Module docstring of `src/mosquito_cfd/weekly_report.py` lines 12 and 15" and "Docstring of `scripts/weekly_report.py`" | T 7.1, 7.2 and 7.7. |
+| R6-I28 (Docs) | "Task 7.8 omits parts of the command that must change." | T 7.8 now lists Prerequisites, the grammar block without the blank-line note, Step 4 (`report_style()`, `$\phi_0$`, `mm$^4$`), and Steps 5–9. Anchors for Prerequisites, Step 4 and Step 5 (S:1887–1889). |
+| R6-I29 (Docs) | "`openspec/project.md:490-492` will read half-true." | T:380, and P Impact. |
+| R6-I30 (Docs) | "The charmap fixture's provenance is not documented where a reader would look." | Fixture schema in the spec (S:1295–1304). Provenance lives in the fixture JSON, not only in the PR (T 7.4). |
+| R6-I31 (Docs, DRY) | "Proposal lines 77-89 (table of requirement changes) duplicates the spec." / "Charmap reasoning is stated twice." / "Design D3 repeats spec constants." | The P table is replaced by two lines naming the requirements. The P charmap section is one line that points to D D3a. D D3 gives reasons only. The P Output bullet points to the spec for the Drive hand-off. |
+| R6-I32 (Physics I1) | "The hazard is silent dropping … Add a Content rule, pinned as an anchor" | User decision: keep the caps, with the never-drop rule (S:43–48), pinned "never drop the qualifier" (S:71). Not taken, by user decision: numbers not counting toward the caps, and a `**Defined:**` footnote on the slide. |
+| R6-I33 (Physics I2) | "False negatives in the `**Defined:**` trigger that matter scientifically" | S:444–452: N?RMSE, nRMSE, MAE, MSE, MAPE, r², `Re`, ratios (`\d\s?×`), bias, deviation, uncertainty, correlation, relative difference or error. `error bars` is excluded. In plain terms is scanned. Not taken: one shared constant with the seeds regex `_METRIC` (reason in D D3). |
+| R6-I34 (Physics I4) | "The acceptance figure `re_k.py` overstates the corpus … plot the 9 points" | T:446–447. |
+| R6-I35 (Physics I5) | "The acceptance draft's item 2 omits the species … Reword it as "name the species measured; only *A. coluzzii* is the target", and pin it." | S:36–38, pinned "name the species measured" (S:72). T:449–451. |
+| R6-I36 (Git 5) | "commit 9 is too big … Split it into three CI-green commits" | Commits 9a, 9b and 9c (T:285, 292, 331). |
+| R6-I37 (Git 7, 8, 9, PR) | "put the spec revision in its own commit first" / squash body / "How to review" / "Push after each commit" | Commit 0 (T:210). Each commit body is factual (T 7.2). Per-commit push (T:207). The "How to review" section with 5ddd053 named as the last HTML version (T 6.5). |
+| R6-I38 (Git 6) | "Make sure there is no test that needs the real font on Linux CI." | Every deck test uses the fixture charmap or a monkeypatched scan (T 7.5, S "Deck written"). T 6.3 records `fonts-stix` under WSL. |
+| R6-I39 (Git 4) | "Check that no test regenerates `lift.png` and compares bytes." | No test compares a regenerated `lift.png` with the committed one. The reproducibility test compares two runs in one environment, and `spec.json` is regenerated in the same commit (T 7.1). |
+
+### SUGGESTIONS taken
+- **Content and wording.**
+  - Gates wording in the proposal intro.
+  - A one-line CLI bullet.
+  - A dependency list that matches the lock experiment: `typing-extensions` is already locked.
+  - "every pinned anchor", without the count.
+  - The rationale sentences ("as before", "stranger's name") moved out of the spec.
+  - "Port Issue Gate and No Google Writes" (renamed).
+- **Scenarios added.**
+  - The command-file guard against `report.html`, `render`, `markdown` and Google tool names
+    (S:1902–1904), with scenario "Retired output or Google tool fails".
+  - The notes privacy sentence (Deck Speaker Notes).
+- **Tests, runs and checks.**
+  - The `deck` lazy-import assertions for `lxml` and `matplotlib`.
+  - Extreme-aspect pictures ("Picture fit").
+  - A hand review of `good/deck.json`.
+  - The rg check for `markdown`.
+  - `validate.py` run inside the project env.
+  - The PermissionError CLI case.
+  - `simplefilter("always")`.
+  - A `cmr10` test through `FontProperties(fname=…)`.
+
+### SUGGESTIONS not taken
+- **`*.pptx binary` in `.gitattributes`.** No `.pptx` is committed to this repo; the golden is
+  `deck.json`.
+- **A local superset check of the installed font against the fixture** (CI I5). The runtime
+  glyph check against the installed files is authoritative, and `deck_font` records the version.
+- **Splitting commit 8 into 8a and 8b** (Git S10). The revised `good/report.md` would break the
+  golden HTML between them, so the reviewer's own note keeps the `report.md` revision with the
+  removal. Commit 8 stays one commit with an explicit body.
+- **A `--glyph-charmap` CLI option** (CI I4, option a). The in-process monkeypatch covers CI
+  without adding a way to build a deck whose font is not installed.
+
+## Round 7: re-review of the round-6 fixes (2026-12-07)
+
+Six reviewers, the same lenses as round 6, checked each round-6 entry at its cited line and then
+looked for problems the fixes introduced.
+
+| Lens | Model | Verdict |
+|---|---|---|
+| 1 | sonnet | APPROVE with suggestions |
+| 2 (TDD) | opus | NEEDS REVISION, 2 blocking |
+| 3 (CI) | opus | APPROVE |
+| 4 (docs) | sonnet | NEEDS REVISION (minor) |
+| 5 (git) | sonnet | NEEDS REVISION, 1 blocking (the same as TDD B-2) |
+| 6 (physics) | opus | NEEDS REVISION |
+
+Combined verdict: **BLOCKED**, by two task-ordering bugs. Every round-6 citation the reviewers
+checked was correct, give or take a line or two.
+
+Round 6 quoted the user's home path verbatim from a reviewer, and that quote is now redacted. The
+locations below use the same S, T, P and D legend as round 6.
+
+### BLOCKING
+
+#### R7-B1: commit 7 breaks the golden HTML (TDD B-1)
+- **Finding:** "Commit 7 is red: regenerating `lift.png` breaks two golden-HTML tests …
+  Add to 7.1: "Regenerate `good/report.html` with the command in `test_weekly_report_report.py`'s
+  module docstring, in this same commit; commit 8 deletes it.""
+- **Addressed:** T:236–237, verbatim in substance.
+
+#### R7-B2: commit 8 fails the command's worked example (TDD B-2, Git N1)
+- **Finding:** "Rewrite the #231 worked example in `.claude/commands/weekly-report.md` to fit
+  the caps, with a `**Defined:**` line for Re_P, in this commit. The rest of the command revision
+  stays in 7.8." Remove that bullet from 7.8.
+- **Addressed:**
+  - T:294–298 moves the rewrite into commit 8, for Re_P and k.
+  - T:404 records that 7.8 no longer does it.
+  - The commit 8 body lists the command steps still stale (T:305–310, Git N2), and commit 7's
+    body says the same for Step 4 (T:240–242, Git N3).
+
+### IMPORTANT
+
+| ID | Finding (verbatim) | Where addressed |
+|---|---|---|
+| R7-I1 (TDD I-1, Physics N1) | "after monkeypatching `ttflist`, call `font_manager.fontManager._findfont_cached.cache_clear()`, and again at teardown" | S, scenario "Stale font cache"; T:220 |
+| R7-I2 (TDD I-2) | "Add to "Missing glyph fails": "…also when the caller has installed `warnings.simplefilter("ignore")`."" and "`$x₀$ (–)` … produce that record only" | S, scenario "Missing glyph fails": the `simplefilter("ignore")` case, `$x₀$ (–)`, and naming `U+2080`. The font-manager record capture is dropped as redundant (S:711). T 7.9 names which case kills which mutant. |
+| R7-I3 (TDD I-3) | "Add scenario "System copy accepted"" | S:770 |
+| R7-I4 (TDD I-4) | "`findSystemFonts` returns only matplotlib's bundled `STIXGeneral.ttf` and a zero-byte `bad.ttf`, and `fontManager.ttflist` holds an entry named `STIX Two Text`" | S:1400–1403, verbatim in substance |
+| R7-I5 (TDD I-5) | "Add a negative test and a mutant for each of: a missing `bldP`, empty notes, a non-`DECK_FONT` run, and a figure slide with two pictures." | S:1367 (scenario "Each check_deck rule detects"); T 7.9 |
+| R7-I6 (TDD I-6) | "…300–437 except `_png`; remove `import base64`" | T:267–269 |
+| R7-I7 (TDD I-7) | "run the determinism mutants under WSL (6.3 recipe) or record `create_system` as killed by Linux CI only" | T:464–467. 9c fixtures need a lintable `report.md`, and the test-side `_tool_versions` helper becomes the ten keys (T:375–377). |
+| R7-I8 (TDD I-8) | "for each j, `MainSequence.Item(j).Timing.TriggerType` = 1 (`msoAnimTriggerOnPageClick`) and `.Paragraph` = j" | S:1752–1753 (Deck Check); T:350; anchor `TriggerType` (S, CI-Enforced Command Structure) |
+| R7-I9 (Spec I-1, Physics N2) | "pin `about", "at most" or "at least` (the full triple), and pin `defined in the item's **Defined:** line`" | S:76–77 |
+| R7-I10 (Spec I-2) | "drop vault `sources` from the notes ("vault entries are written as `vault @ <commit>` with no path")" | S:1239 (the SOURCES cell) and S:1244. Figure inputs are shown by file name. D D3 now matches. |
+| R7-I11 (Spec I-3) | "Add a scenario: "an image line inside a fenced block: `report_image_refs` returns it not; `lint_report` returns a grammar problem."" | S:591 (scenario "Image line inside a fence"), moved out of the tasks-only list |
+| R7-I12 (Spec I-4) | "Add a Conclusion example, for example `Conclusion: error stays below 5 %`" | S:565–567, plus the Why-not-scanned case |
+| R7-I13 (Physics N3) | "use `…/v2%20c` or `…/error-log`, and assert that each fires when stripping is removed" | S:573–575 |
+| R7-I14 (Physics N4) | "`uncertaint(?:y|ies)(?! unknown)`, plus a "Not a metric" scenario" | S:453; S:573 |
+| R7-I15 (Physics N5) | "`(?:…)s?(?![A-Za-z0-9])` for the case-sensitive branch, and a scenario" | S:450; `RMSEs` added to "Metric needs a definition" |
+| R7-I16 (Physics N6) | "`tests/fixtures/weekly_report/good/report.md` is scientifically false … T 7.2 should require correct, or plainly synthetic, content." | T:285–293 |
+| R7-I17 (CI N1) | "state that these three cases (and the `deck` entry in "Never calls gh") run in-process with `deck_font_glyphs` monkeypatched to the fixture charmap. Each should also assert that stderr names its specific cause" | S:1625–1633; T:363–366 |
+| R7-I18 (CI N2) | "sort the matched paths, and record the sorted distinct name-ID-5 strings. Also specify the record and decoding" | S:1424–1426; T:368 |
+| R7-I19 (Docs I1, I2, I3, I8) | "Rationale and history still sit in the normative spec." / "A machine-specific path is in the normative spec, and a personal home path is in the reconciliation." | These spec sentences are removed: "deliberately broad", "the package is removed", the resolved-file rationale, the box sentence, the stale-cache path, the float-coordinate rationale and the Drive-connector sentence. D D3 and D3a are rewritten path-free, with reasons only and no quoted patterns; the definition-breadth reason moves to D D3a. The round-6 quote is redacted. |
+| R7-I20 (Docs I4, Spec S-7) | "Rewrite: "…only when `python_pptx`, `lxml`, `libxml2` and `zlib` match."" | S:1428 |
+| R7-I21 (Docs I5) | "Rewrite tasks.md:150-151: "(Revised by 7.5: the check imports both modules and asserts that `pptx`, `lxml` and `matplotlib` are not loaded …"" | T 4.4 note |
+| R7-I22 (Docs I6) | "Rename the CLI one, for example "Deck exits when the font is not installed"" | S:1635; T:367 |
+| R7-I23 (Docs I7, Spec S-4) | "`markdown` is matched as `import markdown`, `markdown>=` …" | S:1945–1947 pins the concrete patterns `report.html`, `weekly_report.py render`, `import markdown` and `markdown>=` |
+| R7-I24 (Docs I9) | "Name them by content … Add `count_words` and `report_image_refs` to the module docstring's function list." | T:267–275, T:299–303 |
+| R7-I25 (Git N2, N3) | "the command's Step 6 and Step 7 … and its Step 4 figure code are stale until commit 10" | T:240–242 (commit 7) and T:305–310 (commit 8) |
+
+### SUGGESTIONS taken
+
+- **Spec quality.**
+  - S-2: `item_title` is the raw `###` text (S:1432).
+  - S-3: the title box is 1.2 in, which holds two lines (S:1123).
+  - S-5: slide kinds are defined (S:1340).
+  - S-6: the step-4 window wording (S:1801).
+  - S-8: the history sentences are removed.
+  - S-9: `deck` checks the folder name (S:1553).
+  - S-10: deck-check anchors are exempt from the negation rule (S:1909).
+  - S-11: `₀` is required in `good/report.md`.
+  - S-1: the raw-HTML ASCII rule is documented (S:457–458).
+- **Physics.**
+  - S1: `Re-ran` is no longer a trigger or glossary term.
+  - S3: the glossary gains `R2`, `R^2` and `r²`.
+  - S4: a min–max range counts as the worst case (S:22), and qualifiers apply "where it applies"
+    (S:49).
+  - S5 and S6: the T 6.1 wording.
+  - S7: the hint lists `→ ≠ ∝ ∼` and `Reₚ` (S:40–42).
+- **Docs.**
+  - S1: "one item slide (plus one slide per figure)".
+  - S3, S4, S5: tasks wording.
+  - S6: the validate.py location.
+  - S7: no personal name in D.
+  - S9: the COM check confirms one on-click effect per bullet, not playback.
+  - S11: D no longer restates the animation XML.
+- **TDD.**
+  - Registration skips paths already in `ttflist` (S:728), with scenario "Registration does not
+    grow".
+  - The marker is registered in `pyproject.toml`.
+  - `mm$^4$` in the old frame test.
+  - The cmr10 case asserts a font problem.
+  - `U+2080` is asserted in the CLI glyph case.
+  - The `<…/pull/240>` autolink is kept in `good/report.md`.
+  - The percent-decoding deck mutant.
+  - The extra 7.9 targets.
+- **CI.**
+  - N3: `libxml2` is written as a dotted string.
+
+### SUGGESTIONS not taken
+
+- **The trigger additions `percent`, `-fold`, `σ`, `std`, `residuals` and `Nx` (Physics S2).** The
+  trigger is already broad, and a "Not a metric" row can extend it later.
+- **Writing grid sizes as 256³ (Physics S8).** It is a style choice outside this revision.
+- **Naming the requirement in every design section (Docs S8).** That is older text, outside this
+  revision.
+- **Reconciling `create_system` 0 with Unix mode bits (CI N4).** It is harmless and deterministic.
+
+### Re-review
+
+A narrow round-8 check of the round-7 edits follows before user approval.
+
+## Round 8: narrow re-review of the round-7 fixes (2026-12-07)
+
+One opus reviewer re-checked every round-7 entry at its cited line and tested the round-7 edits
+by experiment.
+
+- **Verdict: NEEDS REVISION.** No blocking findings.
+- **Round 7's two blockers are verified fixed:** R7-B1 (T:236–237) and R7-B2 (T:294–297, T:404).
+- **The remaining round-7 entries:** all verified except R7-I2 and R7-I13, which were partial.
+  The fixes for those two introduced I-B and I-C below.
+
+Confirmed by experiment:
+- **Regexes.** Every regex example in the Report Lint scenarios holds.
+- **Glossary change.** It breaks no existing test: with only `_GLOSSARY` patched, 209 passed.
+- **The three registration scenarios can be implemented together.** Each kills its mutant:
+  - "Stale font cache" kills the no-registration mutant;
+  - "Registration does not grow" kills the no-skip mutant;
+  - "System copy accepted" kills the reinstated bundled-folder check.
+- **Glyph capture.**
+  - `$x₀$ (–)` yields only a `matplotlib.mathtext` record.
+  - A caller's `simplefilter("ignore")` does not hide the text warning, while the
+    `"always"`-dropped mutant is killed.
+
+### IMPORTANT
+
+| ID | Finding (verbatim) | Where addressed |
+|---|---|---|
+| R8-I1 (I-A) | "The `(?![A-Za-z0-9-])` lookahead covers every branch, not just `Re` … So `R²-based`, `GCI-limited`, `RMSE-weighted`, `CFL-limited` and `R2-score` now fire neither the Defined trigger nor the glossary rule." | The hyphen exclusion now applies to `Re` only, in the trigger and in the glossary regex (S, Report Lint). `RMSE-based` and `GCI-limited` are added to "Metric needs a definition"; `RMSE-based` is added to "Reynolds subscript is a glossary term". |
+| R8-I2 (I-B) | "Only an autolink, `<https://a.org/v2%20c>`, makes the URL-removal step matter … Reword the THEN to: "with URL removal disabled, the autolink returns one; with the trigger run on raw Markdown, the link returns one."" | S, scenario "Not a metric", verbatim in substance, with the autolink added. D D3 now says "in a link or an autolink". Re-checked: the autolink fires only with URL removal disabled, and the link only on raw Markdown. |
+| R8-I3 (I-C) | "S:710-711 reads "from the `matplotlib.mathtext` and `matplotlib.mathtext` logger"." | S, Figure Lint: "captures log records from the `matplotlib.mathtext` logger". It also names the glyph as `U+XXXX`, because the warning gives a decimal code. |
+
+### SUGGESTIONS taken
+
+- **S1.** "System copy accepted" also requires that the labels resolve to the `tmp_path` copy.
+- **S2.** The `error bars` exclusion becomes `errors?(?![ -]bars?\b)`, and `error-bar` is added to
+  "Not a metric".
+- **S3.** The `deck` entry in "Never calls gh" runs with `deck_font_glyphs` monkeypatched.
+- **S4.** The duplicate "Definition breadth" bullet is removed from D D3a. D D3 keeps the reason.
+- **S5.** The glossary rule runs on the Result's trigger text (rendered, URLs removed). T 7.2
+  names this.
+- **S6.** The broken reflows in Slide length and Vault Commit Gate step 4 are fixed.
+- **S7.** "Each check_deck rule detects" adds a `bldP` with the wrong `spid`.
+
+`openspec validate add-weekly-report-command --strict` passes. The revision now goes to the user
+for approval.
