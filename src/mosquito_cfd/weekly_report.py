@@ -815,7 +815,6 @@ def reused_figure_is_current(
 # ---------------------------------------------------------------------------
 
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
-_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 
 
 def _png_width_and_dpi(data: bytes, ref: str) -> tuple[int, int]:
@@ -837,22 +836,8 @@ def _png_width_and_dpi(data: bytes, ref: str) -> tuple[int, int]:
     raise ValueError(f"image {ref!r} has no pHYs chunk, so its print size is unknown")
 
 
-def _resolve_image(folder: Path, ref: str) -> Path:
-    """The file inside ``folder`` that ``ref`` names; raises for anything else."""
-    if _SCHEME.match(ref) or ref.startswith(("/", "\\", "//")):
-        raise ValueError(
-            f"image {ref!r} is not a relative path inside the report folder"
-        )
-    target = (folder / unquote(ref)).resolve()
-    root = folder.resolve()
-    if target != root and root not in target.parents:
-        raise ValueError(f"image {ref!r} points outside the report folder")
-    if not target.is_file():
-        raise FileNotFoundError(f"image {ref!r} not found at {target}")
-    return target
-
-
 def _read_report(path: Path) -> str:
+    """``report.md`` as text: BOM dropped, CRLF and CR normalized to LF (the deck reads it so)."""
     return (
         path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
     )

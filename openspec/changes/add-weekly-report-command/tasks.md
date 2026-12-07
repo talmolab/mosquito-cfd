@@ -322,14 +322,14 @@ Commit 9a: `build(deps): add python-pptx to the dev group`.
 Commit 9b: `feat(weekly-report): meeting deck module`. New files only, plus the revised
 lazy-import test.
 
-- [ ] 7.4 Charmap fixture. Write first: the "STIX Two Text has the house notation" test. Then:
+- [x] 7.4 Charmap fixture. Write first: the "STIX Two Text has the house notation" test. Then:
   - download the STIX Two Text release files from stipub/stixfonts into a scratch folder;
   - write `tests/fixtures/weekly_report/regenerate_charmap.py`. Its docstring gives the release
     URL and the command. It checks each file's sha256 before reading it with FT2Font, runs under
     `python -I`, and writes the fixture deterministically (Deck Font and Checks);
   - commit the JSON and the script; the script passes ruff;
   - confirm that `≈` is absent and every house-notation character is present.
-- [ ] 7.5 Deck. Write first, in `tests/test_weekly_report_deck.py`, one test per scenario of
+- [x] 7.5 Deck. Write first, in `tests/test_weekly_report_deck.py`, one test per scenario of
   Report Deck, Deck Animation, Deck Speaker Notes, Deck Determinism, and Deck Font and Checks, and
   watch each fail on the missing module. Every test builds from a copy of `good/` (or a
   synthetic report) under `tmp_path`, with a fixed `ReportWindow` and the fixture charmap, so no
@@ -345,7 +345,7 @@ lazy-import test.
   Write `good/deck.json` with `describe_deck`, review it field by field against the spec by hand,
   record that review in the PR, and give the regeneration command in the golden test's
   docstring.
-- [ ] 7.6 PowerPoint check, before committing 9b, on Windows. Open the `good/` deck through
+- [x] 7.6 PowerPoint check, before committing 9b, on Windows. Open the `good/` deck through
   PowerPoint COM and confirm that:
   - it opens with no repair prompt;
   - `Slides(i).TimeLine.MainSequence.Count` equals the bullet count on every slide;
