@@ -6,7 +6,6 @@ Subcommands (all print JSON on success; every error is one line on stderr and a 
     init     --reports-dir DIR --date YYYY-MM-DD [--overwrite-draft]
     classify FILE|- [--start YYYY-MM-DD --end YYYY-MM-DD]
     lint     FOLDER SPEC.json
-    render   FOLDER
     metadata FOLDER SPEC.json [--repo PATH]
 
 ``classify`` reads the JSON that ``gh pr list/view --json number,title,url,mergedAt,files``
@@ -156,13 +155,6 @@ def cmd_lint(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_render(args: argparse.Namespace) -> int:
-    """Write report.html with every figure embedded."""
-    target = Path(wr.write_report_html(args.folder)).resolve()
-    _emit({"html": str(target), "uri": target.as_uri()})
-    return 0
-
-
 def cmd_metadata(args: argparse.Namespace) -> int:
     """Validate SPEC.json and write metadata.json with both repos' state."""
     spec = _read_json(args.spec)
@@ -210,10 +202,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("folder")
     p.add_argument("spec")
     p.set_defaults(handler=cmd_lint)
-
-    p = sub.add_parser("render")
-    p.add_argument("folder")
-    p.set_defaults(handler=cmd_render)
 
     p = sub.add_parser("metadata")
     p.add_argument("folder")

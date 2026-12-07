@@ -10,22 +10,22 @@ module does the parts that must not drift between weeks, each tested against the
 - :func:`lint_figure` / :func:`save_report_figure`: the figure standard, drawn in the STIX
   style that :func:`report_style` (``REPORT_RC``) applies;
 - :func:`reused_figure_is_current`: the reused-figure policy;
-- :func:`render_html`: the paste-ready page;
+- :func:`report_image_refs` / :func:`count_words`: the image lines and word counts the
+  lint and the deck share;
 - :func:`build_metadata`: provenance.
 
-Importing this module is cheap: matplotlib, ``markdown`` and the Pacific time zone are loaded
-only inside the functions that need them. Every git call runs with ``LC_ALL=C`` and
+Importing this module is cheap: matplotlib and the Pacific time zone are loaded only inside
+the functions that need them. Every git call runs with ``LC_ALL=C`` and
 ``LANGUAGE=C`` so the stderr text it is classified by is never translated.
 """
 
 from __future__ import annotations
 
-import base64
 import contextlib
 import hashlib
-import html
 import json
 import os
+import posixpath
 import re
 import struct
 import subprocess
@@ -811,14 +811,11 @@ def reused_figure_is_current(
 
 
 # ---------------------------------------------------------------------------
-# PNG facts, images and the paste-ready HTML
+# PNG facts and image paths
 # ---------------------------------------------------------------------------
 
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
-_IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
-_SRC_ATTR = re.compile(r"""\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
-_CSS_PX_PER_IN = 96
 
 
 def _png_width_and_dpi(data: bytes, ref: str) -> tuple[int, int]:
@@ -855,95 +852,142 @@ def _resolve_image(folder: Path, ref: str) -> Path:
     return target
 
 
-def _markdown_module():
-    try:
-        import markdown
-    except ImportError as exc:
-        raise ImportError(
-            "rendering the report needs the 'markdown' package from the dev dependency "
-            "group: run `uv sync` (dev group)"
-        ) from exc
-    return markdown
-
-
-def _markdown_to_html(text: str) -> str:
-    return _markdown_module().markdown(
-        text, extensions=["fenced_code"], output_format="html"
-    )
-
-
 def _read_report(path: Path) -> str:
     return (
         path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
     )
 
 
-def _image_sources(report_md: str) -> list[str]:
-    """Image references as written, from Markdown images and raw ``<img>`` (not code)."""
-    body = _markdown_to_html(report_md.lstrip("\ufeff").replace("\r\n", "\n"))
-    sources = []
-    for tag in _IMG_TAG.findall(body):
-        match = _SRC_ATTR.search(tag)
-        if match:
-            sources.append(html.unescape(match.group(1) or match.group(2) or ""))
-    return sources
+# ---------------------------------------------------------------------------
+# Inline Markdown (the subset the deck renders) and image lines
+# ---------------------------------------------------------------------------
+
+_INLINE = re.compile(
+    r"`(?P<code>[^`\n]*)`"
+    r"|\[(?P<ltext>[^\]\n]*)\]\((?P<lurl><[^>\n]*>|[^)\s]*)(?:\s+\"[^\"]*\")?\)"
+    r"|<(?P<auto>https?://[^>\s]+)>"
+    r"|\*(?P<em>[^*\n]+)\*"
+)
+_IMAGE_LINE = re.compile(r"^\s*!\[[^\]]*\]\((<[^>]*>|[^)\s]*)\)\s*$")
+_FENCE = re.compile(r"^\s*(?:```|~~~)")
 
 
-def render_html(report_md_path: Path | str) -> str:
-    """The paste-ready HTML for ``report.md``, with every figure embedded.
+class InlineRun(NamedTuple):
+    """One run of rendered inline Markdown: its text, style and link target."""
 
-    Each local PNG becomes a ``data:image/png;base64`` image whose ``width`` (CSS px) is its
-    design width (IHDR pixels / pHYs dpi * 96) and whose ``alt`` is its file name.
+    text: str
+    italic: bool = False
+    code: bool = False
+    url: str | None = None
 
-    Args:
-        report_md_path: The report's Markdown file; images resolve relative to its folder.
 
-    Returns:
-        HTML text starting with ``<meta charset="utf-8">``, with LF line endings.
+def inline_runs(text: str) -> list[InlineRun]:
+    """Render the inline subset: links, autolinks, ``*italic*`` and code spans.
 
-    Raises:
-        ValueError: an image is remote, outside the folder, not a PNG, or has no pHYs.
-        FileNotFoundError: an image file is missing.
-        ImportError: the ``markdown`` package (dev group) is not installed.
+    Every other character is literal; in particular ``_`` never makes italics.
     """
-    path = Path(report_md_path)
-    folder = path.parent
-    body = _markdown_to_html(_read_report(path))
+    runs: list[InlineRun] = []
+    pos = 0
+    for match in _INLINE.finditer(text):
+        if match.start() > pos:
+            runs.append(InlineRun(text[pos : match.start()]))
+        if match.group("code") is not None:
+            runs.append(InlineRun(match.group("code"), code=True))
+        elif match.group("ltext") is not None:
+            url = match.group("lurl")
+            if url.startswith("<") and url.endswith(">"):
+                url = url[1:-1]
+            runs.append(InlineRun(match.group("ltext"), url=url))
+        elif match.group("auto") is not None:
+            runs.append(InlineRun(match.group("auto"), url=match.group("auto")))
+        else:
+            runs.append(InlineRun(match.group("em"), italic=True))
+        pos = match.end()
+    if pos < len(text):
+        runs.append(InlineRun(text[pos:]))
+    return [run for run in runs if run.text]
 
-    def embed(match: re.Match[str]) -> str:
-        tag = match.group(0)
-        src = _SRC_ATTR.search(tag)
-        if src is None:
-            return tag
-        ref = html.unescape(src.group(1) or src.group(2) or "")
-        target = _resolve_image(folder, ref)
-        data = target.read_bytes()
-        px, dpi = _png_width_and_dpi(data, ref)
-        width = round(px / dpi * _CSS_PX_PER_IN)
-        encoded = base64.b64encode(data).decode("ascii")
-        alt = html.escape(target.name, quote=True)
-        return (
-            f'<img alt="{alt}" src="data:image/png;base64,{encoded}" width="{width}">'
-        )
 
-    body = _IMG_TAG.sub(embed, body)
-    return '<meta charset="utf-8">\n' + body.rstrip("\n") + "\n"
+def render_inline(text: str) -> str:
+    """The text the deck shows: a link as its text, an autolink as its URL, no markup."""
+    return "".join(run.text for run in inline_runs(text))
+
+
+def trigger_text(text: str) -> str:
+    """Rendered text with every link and autolink URL removed (the trigger and glossary text)."""
+    return "".join(
+        run.text for run in inline_runs(text) if not (run.url and run.text == run.url)
+    )
+
+
+def count_words(text: str) -> int:
+    """Whitespace-separated tokens of the rendered text; every token counts."""
+    return len(render_inline(text).split())
+
+
+def report_image_refs(report_md: str) -> list[str]:
+    """The path of every image line, in order, as written and percent-decoded.
+
+    Lines inside fenced blocks are skipped. ``build_deck`` uses the same function.
+    """
+    text = report_md.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    refs: list[str] = []
+    fenced = False
+    for line in text.split("\n"):
+        if _FENCE.match(line):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        match = _IMAGE_LINE.match(line)
+        if match:
+            ref = match.group(1)
+            if ref.startswith("<") and ref.endswith(">"):
+                ref = ref[1:-1]
+            refs.append(unquote(ref))
+    return refs
+
+
+def _figure_key(ref: str) -> str:
+    return posixpath.normpath(ref.replace("\\", "/"))
 
 
 # ---------------------------------------------------------------------------
 # Report lint
 # ---------------------------------------------------------------------------
 
-_LABELS = ("Why", "Result", "Conclusion", "In plain terms")
+_LABELS = ("Why", "Result", "Conclusion", "In plain terms", "Defined")
+_REQUIRED = _LABELS[:3]
+_OPTIONAL_ORDERS = ([], ["In plain terms"], ["Defined"], ["In plain terms", "Defined"])
 _LABEL_LINE = re.compile(r"^\*\*([^*\n]+?):\*\*")
-_IMAGE_LINE = re.compile(r"^\s*!\[[^\]]*\]\((?:<[^>]*>|[^)\s]*)\)\s*$")
-_GLOSSARY = re.compile(r"(?<![A-Za-z0-9])(R²|GCI|CFL|RMSE|Re)(?![A-Za-z0-9])")
+_GLOSSARY = re.compile(
+    r"(?<![A-Za-z0-9])(?:(R²|R2|R\^2|r²|GCI|CFL|RMSE)(?![A-Za-z0-9])|(Re)(?![A-Za-z0-9-]))"
+)
+_DEFINED_TERMS = re.compile(
+    r"(?<![A-Za-z0-9])(?:(?:R²|R2|R\^2|r²|N?RMSE|nRMSE|MAE|MSE|MAPE|GCI)s?(?![A-Za-z0-9])"
+    r"|Re(?![A-Za-z0-9-]))"
+)
+_DEFINED_NUMBERS = re.compile(r"\d\s?%|\d\s?×")
+_DEFINED_WORDS = re.compile(
+    r"\b(?:skill|errors?(?![ -]bars?\b)|bias|deviations?|uncertaint(?:y|ies)(?! unknown)"
+    r"|correlations?|relative (?:difference|error))\b",
+    re.IGNORECASE,
+)
+_RAW_HTML = re.compile(r"<(?:[A-Za-z][A-Za-z0-9-]*(?=[\s/>])|/|!)")
+_CODE_SPAN = re.compile(r"`[^`\n]*`")
+_AUTOLINK = re.compile(r"<https?://[^>\s]*>")
 _METRIC = re.compile(r"(?<![A-Za-z0-9])(?:R²|R2|R\^2|RMSE|skill)(?![A-Za-z0-9])", re.I)
 _SEEDS = re.compile(r"(?<!\w)(\d+)[- ]seeds?(?!\w)")
 _SEEDS_IN_PARENS = re.compile(r"\((\d+)[- ]seeds?\)")
 _URL = re.compile(r"https?://[^\s<>()\[\]]+")
 _MAX_ITEMS = 5
 _MAX_NEXT = 3
+_MAX_LABEL_WORDS = 30
+_MAX_SLIDE_WORDS = 70
+_MAX_TITLE_WORDS = 12
+_MAX_NEXT_WORDS = 15
+_MAX_ALSO_PARTS = 4
+_MAX_ALSO_WORDS = 20
 
 
 def _seed_ok(text: str) -> bool:
@@ -958,6 +1002,48 @@ def _link_targets(text: str) -> set[str]:
     for match in re.finditer(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)", text):
         targets.add(match.group(1))
     return targets
+
+
+def _defined_trigger(text: str) -> str | None:
+    """The first error or metric term in ``text`` (already trigger text), or ``None``."""
+    for pattern in (_DEFINED_TERMS, _DEFINED_NUMBERS, _DEFINED_WORDS):
+        match = pattern.search(text)
+        if match:
+            return match.group(0)
+    return None
+
+
+def split_also(text: str) -> list[str]:
+    """The Also line's parts: split at each ``; `` outside a link or an autolink."""
+    protected = [
+        (m.start(), m.end())
+        for m in _INLINE.finditer(text)
+        if m.group("ltext") is not None or m.group("auto") is not None
+    ]
+    parts: list[str] = []
+    start = 0
+    for match in re.finditer(r"; ", text):
+        if any(a <= match.start() < b for a, b in protected):
+            continue
+        parts.append(text[start : match.start()])
+        start = match.end()
+    parts.append(text[start:])
+    return [part.strip() for part in parts]
+
+
+def _raw_html_problems(lines: Sequence[str]) -> list[str]:
+    problems: list[str] = []
+    for line in lines:
+        if _IMAGE_LINE.match(line):
+            continue
+        if "![" in line:
+            problems.append(f"image: '![' outside an image line: {line.strip()!r}")
+        scrubbed = _AUTOLINK.sub("", _CODE_SPAN.sub("", line))
+        if _RAW_HTML.search(scrubbed):
+            problems.append(
+                f"HTML: raw HTML in {line.strip()!r}; no tags, and write k < n with spaces"
+            )
+    return problems
 
 
 def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
@@ -993,22 +1079,22 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
     end = next_rows[-1] if next_rows else len(lines)
 
     items: list[tuple[str, list[str]]] = []
-    also_seen = False
+    also_text: str | None = None
     start = (titles[0] + 1) if titles else 0
     for line in lines[start:end]:
         if line.startswith("### "):
-            if also_seen:
+            if also_text is not None:
                 problems.append(
                     f"grammar: item {line[4:].strip()!r} comes after the Also line"
                 )
             items.append((line[4:].strip(), []))
         elif line.startswith("**Also:**"):
-            if also_seen:
+            if also_text is not None:
                 problems.append("grammar: only one '**Also:**' line is allowed")
-            also_seen = True
+            also_text = line[len("**Also:**") :].strip()
         elif not line.strip():
             continue
-        elif also_seen or not items:
+        elif also_text is not None or not items:
             problems.append(
                 f"grammar: unexpected line outside an item: {line.strip()!r}"
             )
@@ -1020,21 +1106,50 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
     if len(items) > _MAX_ITEMS:
         problems.append(f"limit: {len(items)} items; at most {_MAX_ITEMS}")
 
-    bullets = 0
+    bullets: list[str] = []
     for line in lines[end + 1 :] if next_rows else []:
         if line.startswith("- "):
-            bullets += 1
+            bullets.append(line[2:])
         elif line.strip():
             problems.append(
                 f"grammar: '## Next' holds a non-bullet line: {line.strip()!r}"
             )
-    if bullets > _MAX_NEXT:
-        problems.append(f"limit: {bullets} '## Next' bullets; at most {_MAX_NEXT}")
+    if len(bullets) > _MAX_NEXT:
+        problems.append(f"limit: {len(bullets)} '## Next' bullets; at most {_MAX_NEXT}")
+    for index, bullet in enumerate(bullets, start=1):
+        words = count_words(bullet)
+        if words > _MAX_NEXT_WORDS:
+            problems.append(
+                f"length: Next bullet {index} has {words} words; at most {_MAX_NEXT_WORDS}"
+            )
+
+    if also_text is not None:
+        if not also_text:
+            problems.append("length: the Also line is empty")
+        else:
+            parts = split_also(also_text)
+            if len(parts) > _MAX_ALSO_PARTS:
+                problems.append(
+                    f"length: the Also line has {len(parts)} parts; "
+                    f"at most {_MAX_ALSO_PARTS}"
+                )
+            for index, part in enumerate(parts, start=1):
+                words = count_words(part)
+                if words > _MAX_ALSO_WORDS:
+                    problems.append(
+                        f"length: Also part {index} has {words} words; "
+                        f"at most {_MAX_ALSO_WORDS}"
+                    )
 
     item_text: dict[str, str] = {}
     for title, body in items:
         name = f"item {title!r}"
         item_text[title] = "\n".join([f"### {title}", *body])
+        title_words = count_words(title)
+        if title_words > _MAX_TITLE_WORDS:
+            problems.append(
+                f"length: {name} title has {title_words} words; at most {_MAX_TITLE_WORDS}"
+            )
         labels: list[str] = []
         texts: dict[str, str] = {}
         for line in body:
@@ -1055,22 +1170,46 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
                     f"grammar: {name} has a line that is not a label, blank or image line "
                     f"(a wrapped label?): {line.strip()!r}"
                 )
-        for required in _LABELS[:3]:
+        for required in _REQUIRED:
             if required not in labels:
                 problems.append(f"grammar: {name} is missing '**{required}:**'")
-        known = [label for label in labels if label in _LABELS]
-        if len(set(known)) == len(known) and all(r in known for r in _LABELS[:3]):
-            if known not in (list(_LABELS[:3]), list(_LABELS)):
+        if len(set(labels)) == len(labels) and all(r in labels for r in _REQUIRED):
+            if labels[:3] != list(_REQUIRED) or labels[3:] not in _OPTIONAL_ORDERS:
                 problems.append(
                     f"grammar: {name} labels are out of order; use Why, Result, Conclusion, "
-                    "then In plain terms"
+                    "then In plain terms, then Defined"
                 )
-        result = texts.get("Result", "")
-        if _GLOSSARY.search(result) and "In plain terms" not in texts:
+
+        total = 0
+        for label in _REQUIRED:
+            words = count_words(texts.get(label, ""))
+            total += words
+            if words > _MAX_LABEL_WORDS:
+                problems.append(
+                    f"length: {name} {label} has {words} words; at most {_MAX_LABEL_WORDS}"
+                )
+        if total > _MAX_SLIDE_WORDS:
             problems.append(
-                f"content: {name} uses {_GLOSSARY.search(result).group(1)} in its Result "
-                "without an '**In plain terms:**' line"
+                f"length: {name} Why, Result and Conclusion have {total} words; "
+                f"at most {_MAX_SLIDE_WORDS}"
             )
+
+        result = trigger_text(texts.get("Result", ""))
+        glossary = _GLOSSARY.search(result)
+        if glossary and "In plain terms" not in texts:
+            problems.append(
+                f"content: {name} uses {glossary.group(1) or glossary.group(2)} in its "
+                "Result without an '**In plain terms:**' line"
+            )
+        if "Defined" not in texts:
+            for label in ("Result", "Conclusion", "In plain terms"):
+                term = _defined_trigger(trigger_text(texts.get(label, "")))
+                if term:
+                    problems.append(
+                        f"content: {name} {label} quotes an error or metric ({term!r}) "
+                        "without a '**Defined:**' line"
+                    )
+                    break
         for label in ("Result", "Conclusion", "In plain terms"):
             value = texts.get(label, "")
             if _METRIC.search(value) and not _seed_ok(value):
@@ -1078,6 +1217,8 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
                     f"content: {name} {label} quotes a surrogate metric without 'N seeds' "
                     "(N >= 5) or '(n seeds)'"
                 )
+
+    problems += _raw_html_problems(lines)
 
     for ref in spec.get("references", []):
         url = ref.get("url")
@@ -1101,11 +1242,18 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
     for url in _URL.findall(scrubbed):
         problems.append(f"link: bare URL {url}; write it as [text](url) or <url>")
 
-    referenced = {unquote(src) for src in _image_sources(text)}
-    known_files = {fig.get("file") for fig in spec.get("figures", [])}
+    keys = [_figure_key(ref) for ref in report_image_refs(text)]
+    for key in sorted({k for k in keys if keys.count(k) > 1}):
+        problems.append(f"figure: {key} is shown more than once")
+    referenced = set(keys)
+    known_files = {
+        _figure_key(fig.get("file"))
+        for fig in spec.get("figures", [])
+        if fig.get("file")
+    }
     for src in sorted(referenced - known_files):
         problems.append(f"figure: image {src} is not in the SPEC figures")
-    for file in sorted(f for f in known_files - referenced if f):
+    for file in sorted(known_files - referenced):
         problems.append(f"figure: {file} is never shown in the report")
     return problems
 
@@ -1176,7 +1324,6 @@ def _tool_versions() -> dict[str, str]:
         "matplotlib": matplotlib.__version__,
         "freetype": ft2font.__freetype_version__,
         "pillow": PIL.__version__,
-        "markdown": _markdown_module().__version__,
         "platform": platform.platform(),
     }
 
@@ -1394,20 +1541,11 @@ def _write_atomic(path: Path, text: str) -> None:
             tmp.unlink()
 
 
-def write_report_html(folder: Path | str) -> Path:
-    """Render ``folder/report.md`` and write ``folder/report.html`` atomically (UTF-8, LF)."""
-    root = Path(folder)
-    text = render_html(root / "report.md")
-    target = root / "report.html"
-    _write_atomic(target, text)
-    return target
-
-
 # ---------------------------------------------------------------------------
 # Report folders and repository state (used by scripts/weekly_report.py)
 # ---------------------------------------------------------------------------
 
-_DRAFT_FILES = ("report.md", "report.html", "metadata.json")
+_DRAFT_FILES = ("report.md", "metadata.json")
 _DRAFT_DIRS = ("figures", "scripts")
 
 

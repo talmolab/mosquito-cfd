@@ -165,6 +165,7 @@ def test_draft_cleared_with_the_flag(tmp_path, monkeypatch, capsys):
     write_file(folder, "figures/a.png", b"png")
     write_file(folder, "scripts/a.py", b"print()\n")
     write_file(folder, "notes.txt", b"keep me\n")
+    write_file(folder, "report.html", b"<p>old</p>\n")
     code, out, _ = _init(reports, capsys, "--overwrite-draft")
     assert code == 0
     assert (
@@ -173,7 +174,9 @@ def test_draft_cleared_with_the_flag(tmp_path, monkeypatch, capsys):
     assert list((folder / "figures").iterdir()) == []
     assert list((folder / "scripts").iterdir()) == []
     assert (folder / "notes.txt").read_bytes() == b"keep me\n"
-    assert "notes.txt" in _json(out)["kept"]
+    assert (folder / "report.html").read_bytes() == b"<p>old</p>\n"
+    kept = _json(out)["kept"]
+    assert "notes.txt" in kept and "report.html" in kept
 
 
 def test_committed_folder_removed_from_the_index_is_still_tracked(
@@ -338,14 +341,13 @@ def test_non_ascii_titles(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# lint / render
+# lint
 # ---------------------------------------------------------------------------
 
 
 def _report_folder(tmp_path):
     folder = tmp_path / "reports" / DATE
     shutil.copytree(FIXTURES / "good", folder)
-    (folder / "report.html").unlink()
     return folder
 
 
@@ -370,32 +372,6 @@ def test_lint_does_not_create_metadata(isolated, capsys):
     assert not (folder / "metadata.json").exists()
 
 
-def test_render_writes_html(isolated, capsys):
-    """``render`` writes report.html (UTF-8, LF), matching the golden output."""
-    folder = _report_folder(isolated)
-    code, out, _ = _run(["render", str(folder)], capsys)
-    assert code == 0
-    assert (folder / "report.html").read_bytes() == (
-        FIXTURES / "good" / "report.html"
-    ).read_bytes()
-    # The Step 7 paste check opens this link (spaces percent-encoded).
-    assert _json(out)["uri"] == (folder / "report.html").resolve().as_uri()
-
-
-def test_failed_render_leaves_no_file(isolated, capsys):
-    """Scenario: Failed render leaves no file (absent, or byte-unchanged)."""
-    folder = _report_folder(isolated)
-    (folder / "figures" / "lift.png").unlink()
-    code, _, err = _run(["render", str(folder)], capsys)
-    assert code != 0 and "figures/lift.png" in err
-    assert not (folder / "report.html").exists()
-    (folder / "report.html").write_bytes(b"old")
-    code, _, _ = _run(["render", str(folder)], capsys)
-    assert code != 0
-    assert (folder / "report.html").read_bytes() == b"old"
-    assert [p.name for p in folder.iterdir() if p.name.startswith(".")] == []
-
-
 # ---------------------------------------------------------------------------
 # metadata
 # ---------------------------------------------------------------------------
@@ -407,7 +383,6 @@ def metadata_setup(tmp_path, monkeypatch):
     vault, reports = _vault(tmp_path, monkeypatch)
     folder = reports / DATE
     shutil.copytree(FIXTURES / "good", folder)
-    (folder / "report.html").unlink()
     mosquito = make_repo(tmp_path, monkeypatch, {"x.py": b"x\n"}, name="mosquito")
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
     git(mosquito, "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -534,7 +509,6 @@ def test_never_calls_gh(metadata_setup, capsys, monkeypatch, tmp_path):
         ["window", "--reports-dir", str(reports), "--date", DATE],
         ["classify", str(FIXTURES / "merged_prs.json")],
         ["lint", str(folder), str(folder / "spec.json")],
-        ["render", str(folder)],
         ["metadata", str(folder), str(folder / "spec.json"), "--repo", str(mosquito)],
         ["init", "--reports-dir", str(tmp_path / "fresh"), "--date", DATE],
     ]
@@ -547,7 +521,6 @@ def test_never_calls_gh(metadata_setup, capsys, monkeypatch, tmp_path):
 def test_no_traceback_on_errors(isolated, capsys):
     """Errors are one line on stderr, never a traceback."""
     for argv in (
-        ["render", str(isolated / "nope")],
         ["lint", str(isolated / "nope"), str(isolated / "nope.json")],
         ["classify", str(isolated / "nope.json")],
     ):

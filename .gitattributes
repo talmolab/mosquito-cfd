@@ -12,8 +12,6 @@
 *.cfg text eol=lf
 *.ini text eol=lf
 *.sh text eol=lf
-# Golden HTML fixtures are compared byte-for-byte (weekly-report-command, Paste-Ready HTML).
-*.html text eol=lf
 *.gitignore text eol=lf
 *.gitattributes text eol=lf
 

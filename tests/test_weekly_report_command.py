@@ -264,6 +264,17 @@ def test_example_without_its_plain_terms_line_fails():
     assert wr.lint_report(_wrap(stripped), _example_spec(block)) != []
 
 
+def test_example_without_its_definition_fails():
+    """Scenario: Example without its definition fails (the example states Re_P)."""
+    block = _worked_example(_doc())
+    assert "**Defined:**" in block
+    stripped = "\n".join(
+        line for line in block.splitlines() if not line.startswith("**Defined:**")
+    )
+    problems = wr.lint_report(_wrap(stripped), _example_spec(block))
+    assert any("Defined" in p for p in problems), problems
+
+
 def _maintainer_path(doc: str) -> str:
     step1 = _section(sections(doc), "## Step 1: Window and folder")
     match = re.search(r'--reports-dir\s+"([^"]+)"', step1)

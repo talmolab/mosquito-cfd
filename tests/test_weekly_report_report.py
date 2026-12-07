@@ -1,16 +1,10 @@
-"""Report Lint, Paste-Ready HTML and Report Provenance Metadata tests (add-weekly-report-command).
+"""Report Lint and Report Provenance Metadata tests (add-weekly-report-command).
 
-The golden fixture lives in ``tests/fixtures/weekly_report/good/``. To regenerate its HTML after
-a deliberate change (for example a ``markdown`` upgrade), run from the repository root::
-
-    uv run python -c "from pathlib import Path; from mosquito_cfd.weekly_report import \
-render_html; p = Path('tests/fixtures/weekly_report/good'); \
-(p / 'report.html').write_text(render_html(p / 'report.md'), encoding='utf-8', newline='\\n')"
+The clean-report fixture lives in ``tests/fixtures/weekly_report/good/``.
 """
 
 from __future__ import annotations
 
-import base64
 import copy
 import hashlib
 import json
@@ -55,12 +49,19 @@ def _item(
     result="A result.",
     conclusion="A conclusion.",
     plain=None,
+    defined=None,
 ):
     lines = [f"### {title}", f"**Why:** {why}", f"**Result:** {result}"]
     lines.append(f"**Conclusion:** {conclusion}")
     if plain is not None:
         lines.append(f"**In plain terms:** {plain}")
+    if defined is not None:
+        lines.append(f"**Defined:** {defined}")
     return "\n".join(lines)
+
+
+def _words(n, word="word"):
+    return " ".join([word] * n)
 
 
 def _report(items, bullets=("Next step.",), also=None, title="## Weekly report"):
@@ -241,7 +242,7 @@ def test_unreferenced_figure_and_unknown_image():
     assert _has(wr.lint_report(_report([item]), EMPTY_SPEC), "figures/b.png")
 
 
-def test_image_reference_forms_resolve_like_render_html():
+def test_image_reference_forms_resolve_like_report_image_refs():
     """``<…>`` and ``%20`` image paths match the figure file."""
     spec = {**EMPTY_SPEC, "figures": [{"file": "figures/a b.png"}]}
     for ref in ("<figures/a b.png>", "figures/a%20b.png"):
@@ -254,7 +255,10 @@ def test_jargon_without_explanation():
     item = _item("Grid", result="GCI is 3.7 % for CF_normal.")
     assert _has(wr.lint_report(_report([item]), EMPTY_SPEC), "Grid", "plain")
     explained = _item(
-        "Grid", result="GCI is 3.7 %.", plain="That is the grid error bar."
+        "Grid",
+        result="GCI is 3.7 %.",
+        plain="That is the grid error bar.",
+        defined="GCI compares the medium and fine grids, divided by the fine value.",
     )
     assert wr.lint_report(_report([explained]), EMPTY_SPEC) == []
 
@@ -297,7 +301,275 @@ def test_seed_rule_applies_to_conclusion_and_plain_terms():
 
 
 # ---------------------------------------------------------------------------
-# Paste-Ready HTML
+# Report Lint: deck revision (caps, Defined, images, raw HTML)
+# ---------------------------------------------------------------------------
+
+
+def _length(problems):
+    return [p for p in problems if p.startswith("length:")]
+
+
+def test_word_caps():
+    """Scenario: Word caps (31-word Result, 71 in total, 13-word title, 16-word bullet)."""
+    long_result = _item("Caps", result=_words(31))
+    problems = wr.lint_report(_report([long_result]), EMPTY_SPEC)
+    assert _has(problems, "length", "Caps", "Result", "31")
+
+    total = _item("Total", why=_words(20), result=_words(26), conclusion=_words(25))
+    assert _has(wr.lint_report(_report([total]), EMPTY_SPEC), "length", "Total", "71")
+
+    title = " ".join(f"t{i}" for i in range(13))
+    assert _has(wr.lint_report(_report([_item(title)]), EMPTY_SPEC), "length", "13")
+
+    bullet = _words(16)
+    problems = wr.lint_report(_report([_item("A")], bullets=(bullet,)), EMPTY_SPEC)
+    assert _has(problems, "length", "Next", "16")
+
+
+def test_word_caps_at_the_boundary():
+    """Scenario: Word caps at the boundary (30, 70, 12 and 15 words pass)."""
+    title = " ".join(f"t{i}" for i in range(12))
+    item = _item(title, why=_words(10), result=_words(30), conclusion=_words(30))
+    md = _report([item], bullets=(_words(15),))
+    assert _length(wr.lint_report(md, EMPTY_SPEC)) == []
+
+
+def test_link_urls_are_not_words():
+    """Scenario: Link URLs are not words (a link counts as its text)."""
+    result = _words(29) + " [#231](https://github.com/x/y/pull/231)"
+    item = _item("Link", result=result)
+    assert _length(wr.lint_report(_report([item]), EMPTY_SPEC)) == []
+
+
+def test_also_parts():
+    """Scenario: Also parts (5 parts, a 21-word part, an empty line; 4 x 20 words pass)."""
+    five = "; ".join(f"part {i}" for i in range(5))
+    assert _has(wr.lint_report(_report([_item("A")], also=five), EMPTY_SPEC), "Also")
+    long_part = _words(21) + "; short"
+    assert _has(wr.lint_report(_report([_item("A")], also=long_part), EMPTY_SPEC), "21")
+    empty = _report([_item("A")], also="")
+    assert _has(wr.lint_report(empty, EMPTY_SPEC), "Also")
+    four = "; ".join([_words(20)] * 4)
+    assert _length(wr.lint_report(_report([_item("A")], also=four), EMPTY_SPEC)) == []
+    in_link = "[a; b; c; d; e](https://x.org/1); two"
+    assert (
+        _length(wr.lint_report(_report([_item("A")], also=in_link), EMPTY_SPEC)) == []
+    )
+    in_autolink = "see <https://x.org/a;%20b>; two; three; four"
+    assert (
+        _length(wr.lint_report(_report([_item("A")], also=in_autolink), EMPTY_SPEC))
+        == []
+    )
+
+
+def _defined_problems(**kwargs):
+    item = _item("Metric", plain="Plain.", **kwargs)
+    return [
+        p
+        for p in wr.lint_report(_report([item]), EMPTY_SPEC)
+        if "Defined" in p and "Metric" in p
+    ]
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        "RMSE 0.1 over 5 seeds.",
+        "RMSEs 0.1 over 5 seeds.",
+        "RMSE-based gap.",
+        "GCI-limited.",
+        "NRMSE 0.1 over 5 seeds.",
+        "MAE 0.1.",
+        "R² 0.9 over 5 seeds.",
+        "GCI 3.7.",
+        "Re_P 120.",
+        "12% lower.",
+        "12 % lower.",
+        "1.31× higher.",
+        "Skill holds over 5 seeds.",
+        "The error grows.",
+        "A relative difference of half.",
+    ],
+)
+def test_metric_needs_a_definition(result):
+    """Scenario: Metric needs a definition (Result)."""
+    assert _defined_problems(result=result), result
+
+
+def test_metric_needs_a_definition_in_conclusion_and_plain_terms():
+    """Scenario: Metric needs a definition (Conclusion; In plain terms; Why is not scanned)."""
+    assert _defined_problems(conclusion="The error stays below 5 %.")
+    item = _item("Metric", plain="RMSE is the typical gap.")
+    assert _has(wr.lint_report(_report([item]), EMPTY_SPEC), "Defined", "Metric")
+    assert not _defined_problems(why="RMSE and 12% and error.")
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        "With error bars shown.",
+        "With an error-bar band.",
+        "R2D2 ran.",
+        "Retrained it.",
+        "Re-ran it.",
+        "The grid uncertainty unknown here.",
+        "See [x](https://a.org/v2%20c).",
+        "See <https://a.org/v2%20c>.",
+    ],
+)
+def test_not_a_metric(result):
+    """Scenario: Not a metric."""
+    assert not _defined_problems(result=result), result
+
+
+def test_url_removal_matters_for_autolinks():
+    """Scenario: Not a metric (the autolink would fire if its URL were kept)."""
+    rendered = wr.render_inline("See <https://a.org/v2%20c>.")
+    assert "v2%20c" in rendered  # an autolink renders as its URL
+    assert "v2%20c" not in wr.trigger_text("See <https://a.org/v2%20c>.")
+    assert "v2%20c" not in wr.render_inline("See [x](https://a.org/v2%20c).")
+
+
+def test_definition_present():
+    """Scenario: Definition present (with or without In plain terms; order enforced)."""
+    with_plain = _item("D", result="RMSE 0.1 over 5 seeds.", plain="P.", defined="D.")
+    assert wr.lint_report(_report([with_plain]), EMPTY_SPEC) == []
+    no_plain = _item("D", result="12% lower.", defined="D.")
+    assert wr.lint_report(_report([no_plain]), EMPTY_SPEC) == []
+    swapped = (
+        "### D\n**Why:** a.\n**Result:** 12% lower.\n**Conclusion:** c.\n"
+        "**Defined:** d.\n**In plain terms:** p."
+    )
+    assert _has(wr.lint_report(_report([swapped]), EMPTY_SPEC), "order")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "**Result:** See ![](figures/a.png) here.",
+        '**Result:** A <img src="figures/a.png"> here.',
+        "**Result:** A<br>break.",
+        "**Result:** A <!-- note --> here.",
+        "**Result:** See <figures/a.png> here.",
+        "**Result:** If k<n and m holds.",
+    ],
+)
+def test_stray_image_syntax_and_raw_html(line):
+    """Scenario: Stray image syntax and raw HTML."""
+    item = _item("Raw").replace("**Result:** A result.", line)
+    problems = wr.lint_report(_report([item]), EMPTY_SPEC)
+    assert _has(problems, "Raw") or _has(problems, "image") or _has(problems, "HTML")
+    assert any(("HTML" in p) or ("![" in p) for p in problems), problems
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "**Result:** See <https://example.org>.",
+        "**Result:** Use `<br>` in code.",
+        "**Result:** If k < n and m holds.",
+        "**Result:** φ₀<α₀ holds.",
+    ],
+)
+def test_not_raw_html(line):
+    """Scenario: Stray image syntax and raw HTML (the exemptions)."""
+    item = _item("Ok").replace("**Result:** A result.", line)
+    assert wr.lint_report(_report([item]), EMPTY_SPEC) == []
+
+
+def test_image_path_in_angle_brackets_is_not_raw_html():
+    """An image line's ``<…>`` path is not raw HTML."""
+    item = _item("A").replace(
+        "**Conclusion:**", "![](<figures/a b.png>)\n**Conclusion:**"
+    )
+    spec = {**EMPTY_SPEC, "figures": [{"file": "figures/a b.png"}]}
+    assert wr.lint_report(_report([item]), spec) == []
+
+
+def test_image_line_inside_a_fence():
+    """Scenario: Image line inside a fence."""
+    fenced = _item("Fenced").replace(
+        "**Conclusion:**", "```\n![](figures/a.png)\n```\n**Conclusion:**"
+    )
+    md = _report([fenced])
+    assert "figures/a.png" not in wr.report_image_refs(md)
+    assert _has(wr.lint_report(md, EMPTY_SPEC), "grammar", "Fenced")
+
+
+def test_figure_referenced_twice():
+    """Scenario: Figure referenced twice (paths compared after resolving)."""
+    item = _item("Twice").replace(
+        "**Conclusion:**",
+        "![](figures/a%20b.png)\n![](<figures/a b.png>)\n**Conclusion:**",
+    )
+    spec = {**EMPTY_SPEC, "figures": [{"file": "figures/a b.png"}]}
+    assert _has(
+        wr.lint_report(_report([item]), spec), "figures/a b.png", "more than once"
+    )
+    dotted = _item("Dot").replace(
+        "**Conclusion:**", "![](figures/a.png)\n![](./figures/a.png)\n**Conclusion:**"
+    )
+    spec = {**EMPTY_SPEC, "figures": [{"file": "figures/a.png"}]}
+    assert _has(wr.lint_report(_report([dotted]), spec), "more than once")
+
+
+def test_image_references():
+    """Scenario: Image references."""
+    md = _report(
+        [
+            _item("A").replace(
+                "**Conclusion:**",
+                "![a](figures/a.png)\n![](<figures/a b.png>)\n![](figures/c%20d.png)\n"
+                "**Conclusion:**",
+            )
+        ]
+    )
+    assert wr.report_image_refs(md) == [
+        "figures/a.png",
+        "figures/a b.png",
+        "figures/c d.png",
+    ]
+
+
+def test_word_counting():
+    """Scenario: Word counting (every token counts; markup is rendered first)."""
+    assert wr.count_words("φ₀ = 19.5 deg") == 4
+    assert wr.count_words("*Anopheles coluzzii* uses `ns.cfl`") == 4
+    assert (
+        wr.count_words("[#231](https://github.com/x/y/pull/231) and <https://a.org>")
+        == 3
+    )
+
+
+def test_image_line_in_next_or_after_also_is_a_grammar_problem():
+    """Images belong inside items."""
+    md = _report([_item("A")], bullets=("x",)).replace("- x", "![](figures/a.png)")
+    assert _has(wr.lint_report(md, EMPTY_SPEC), "grammar")
+    md = _report([_item("A")], also="y").replace(
+        "## Next", "![](figures/a.png)\n\n## Next"
+    )
+    assert _has(wr.lint_report(md, EMPTY_SPEC), "grammar")
+
+
+def test_glossary_runs_on_trigger_text():
+    """The glossary rule reads the rendered Result with URLs removed, and sees hyphenated terms."""
+    url_only = _item("Url", result="See [the PR](https://x.org/RMSE/Re/1).")
+    assert not _has(wr.lint_report(_report([url_only]), EMPTY_SPEC), "plain")
+    hyphen = _item("Hyphen", result="An RMSE-based gap.", defined="D.")
+    assert _has(wr.lint_report(_report([hyphen]), EMPTY_SPEC), "Hyphen", "plain")
+
+
+def test_title_with_link_counts_rendered_words():
+    """A ``([#242](url))`` title counts its link text, not the URL."""
+    link = "([#242](https://github.com/x/y/pull/242))"
+    eleven = " ".join(f"t{i}" for i in range(11)) + " " + link
+    assert _length(wr.lint_report(_report([_item(eleven)]), EMPTY_SPEC)) == []
+    twelve = " ".join(f"t{i}" for i in range(12)) + " " + link
+    assert _has(wr.lint_report(_report([_item(twelve)]), EMPTY_SPEC), "length", "13")
+
+
+# ---------------------------------------------------------------------------
+# PNG helper (metadata fixtures)
 # ---------------------------------------------------------------------------
 
 
@@ -311,131 +583,6 @@ def _png(path: Path, width: int, dpi: int | None = 200):
     else:
         image.save(path, format="PNG", dpi=(dpi, dpi))
     return path
-
-
-def _render(tmp_path, body, *, newline="\n"):
-    md = tmp_path / "report.md"
-    md.write_bytes(body.replace("\n", newline).encode("utf-8"))
-    return wr.render_html(md)
-
-
-def test_output_starts_with_charset():
-    """The output declares UTF-8 first."""
-    assert wr.render_html(GOOD / "report.md").startswith('<meta charset="utf-8">')
-
-
-def test_images_embedded(tmp_path, monkeypatch):
-    """Scenario: Images embedded (``<…>`` form, from another working directory)."""
-    png = _png(tmp_path / "figures" / "a b.png", 400)
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    monkeypatch.chdir(elsewhere)
-    html = _render(tmp_path, "Text\n\n![Lift](<figures/a b.png>)\n")
-    encoded = base64.b64encode(png.read_bytes()).decode()
-    assert f'src="data:image/png;base64,{encoded}"' in html
-    assert 'alt="a b.png"' in html
-    assert 'src="figures' not in html
-
-
-def test_percent_encoded_image_embedded(tmp_path):
-    """The ``%20`` form resolves to the same file."""
-    _png(tmp_path / "figures" / "a b.png", 400)
-    assert "data:image/png;base64," in _render(tmp_path, "![x](figures/a%20b.png)\n")
-
-
-def test_raw_img_embedded(tmp_path):
-    """Scenario: Raw img embedded."""
-    _png(tmp_path / "figures" / "a.png", 400)
-    html = _render(tmp_path, '<img src="figures/a.png">\n')
-    assert "data:image/png;base64," in html and 'src="figures' not in html
-
-
-def test_same_image_twice(tmp_path):
-    """An image referenced twice is embedded twice."""
-    _png(tmp_path / "figures" / "a.png", 400)
-    html = _render(tmp_path, "![a](figures/a.png)\n\n![b](figures/a.png)\n")
-    assert html.count("data:image/png;base64,") == 2
-
-
-@pytest.mark.parametrize(("px", "dpi"), [(1301, 200), (975, 150)])
-def test_width_from_phys(tmp_path, px, dpi):
-    """Scenarios: Width from pHYs; Reused 150-dpi figure sized correctly."""
-    _png(tmp_path / "figures" / "a.png", px, dpi)
-    assert 'width="624"' in _render(tmp_path, "![a](figures/a.png)\n")
-
-
-def test_missing_image(tmp_path):
-    """Scenario: Missing image."""
-    with pytest.raises(FileNotFoundError, match=re.escape("figures/nope.png")):
-        _render(tmp_path, "![a](figures/nope.png)\n")
-
-
-def test_rejected_references(tmp_path):
-    """Scenario: Rejected references."""
-    from PIL import Image
-
-    (tmp_path / "figures").mkdir()
-    Image.new("RGB", (4, 2)).save(tmp_path / "figures" / "a.jpg", format="JPEG")
-    (tmp_path / "figures" / "fake.png").write_bytes(b"not a png at all")
-    _png(tmp_path / "figures" / "nodpi.png", 40, dpi=None)
-    _png(tmp_path / "x.png", 40)
-    inner = tmp_path / "inner"
-    inner.mkdir()
-    for folder, ref in [
-        (tmp_path, "figures/a.jpg"),
-        (tmp_path, "figures/fake.png"),
-        (tmp_path, "https://example.invalid/a.png"),
-        (inner, "../x.png"),
-        (tmp_path, "figures/nodpi.png"),
-    ]:
-        with pytest.raises(ValueError, match=re.escape(ref)):
-            _render(folder, f"![a]({ref})\n")
-
-
-def test_code_stays_text(tmp_path):
-    """Scenario: Code stays text."""
-    html = _render(tmp_path, "Inline `![](x.png)` here.\n\n```\n![](x.png)\n```\n")
-    assert "<img" not in html
-    # A fenced block with blank lines inside needs the fenced_code extension to stay code.
-    html = _render(tmp_path, "```text\n\n![](x.png)\n\n```\n")
-    assert "<img" not in html
-
-
-def test_links_stay_links(tmp_path):
-    """Markdown links render as anchors."""
-    html = _render(tmp_path, "[#7](https://github.com/talmolab/mosquito-cfd/pull/7)\n")
-    assert '<a href="https://github.com/talmolab/mosquito-cfd/pull/7">#7</a>' in html
-
-
-def test_golden_output():
-    """Scenario: Golden output (regenerate with the command in this module's docstring)."""
-    import markdown
-
-    expected = (GOOD / "report.html").read_bytes()
-    got = wr.render_html(GOOD / "report.md").encode("utf-8")
-    assert got == expected, f"golden HTML differs (markdown {markdown.__version__})"
-
-
-def test_line_endings(tmp_path):
-    """Scenario: Line endings."""
-    _png(tmp_path / "figures" / "a.png", 400)
-    body = _good_md().replace("figures/lift.png", "figures/a.png")
-    lf = _render(tmp_path, body)
-    crlf = _render(tmp_path, body, newline="\r\n")
-    assert lf == crlf
-
-
-def test_non_ascii_survives(tmp_path):
-    """Scenario: Non-ASCII survives."""
-    html = _render(tmp_path, "Range – R² at ν* = 1.\n")
-    assert "–" in html and "R²" in html and "ν*" in html
-
-
-def test_markdown_missing(tmp_path, monkeypatch):
-    """Scenario: Markdown missing."""
-    monkeypatch.setitem(sys.modules, "markdown", None)
-    with pytest.raises(ImportError, match="dev"):
-        _render(tmp_path, "Text.\n")
 
 
 # ---------------------------------------------------------------------------
@@ -551,7 +698,6 @@ def test_metadata_round_trip(folder):
         "matplotlib",
         "freetype",
         "pillow",
-        "markdown",
         "platform",
     }
     assert meta["figures"] == _spec(folder)["figures"]
@@ -725,10 +871,23 @@ def test_folder_name_must_match_report_date(folder):
         _build(folder, spec)
 
 
+def test_non_png_figure_rejected(folder):
+    """A figure file that is not a PNG (by magic bytes) fails the dpi check."""
+    (folder / "figures" / "gen.png").write_bytes(b"not a png at all")
+    with pytest.raises(ValueError, match=re.escape("not a PNG")):
+        _build(folder)
+
+
+def test_figure_without_phys_rejected(folder):
+    """A PNG without a pHYs chunk has no print size, so its dpi cannot be checked."""
+    _png(folder / "figures" / "gen.png", 600, None)
+    with pytest.raises(ValueError, match=re.escape("has no pHYs chunk")):
+        _build(folder)
+
+
 def _tool_versions():
     import platform
 
-    import markdown
     import matplotlib
     import PIL
     from matplotlib import ft2font
@@ -738,7 +897,6 @@ def _tool_versions():
         "matplotlib": matplotlib.__version__,
         "freetype": ft2font.__freetype_version__,
         "pillow": PIL.__version__,
-        "markdown": markdown.__version__,
         "platform": platform.platform(),
     }
 
@@ -816,14 +974,14 @@ def test_generated_figure_is_reproducible_from_the_folder(folder, tmp_path):
 
 
 def test_import_is_lazy():
-    """Importing the module loads neither matplotlib nor markdown, nor a time zone (task 4.4)."""
+    """Importing the module loads no matplotlib and no time zone (task 4.4)."""
     code = (
         "import sys, zoneinfo\n"
         "def boom(*a, **k):\n"
         "    raise RuntimeError('ZoneInfo built at import')\n"
         "zoneinfo.ZoneInfo = boom\n"
         "import mosquito_cfd.weekly_report\n"
-        "bad = [m for m in ('matplotlib', 'matplotlib.pyplot', 'markdown') if m in sys.modules]\n"
+        "bad = [m for m in ('matplotlib', 'matplotlib.pyplot') if m in sys.modules]\n"
         "print(','.join(bad))\n"
     )
     proc = subprocess.run(

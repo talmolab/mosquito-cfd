@@ -247,7 +247,7 @@ Commit 7: `feat(weekly-report): figure style and glyph rules`.
 
 Commit 8: `refactor(weekly-report): lint without markdown; remove render_html`.
 
-- [ ] 7.2 Lint. Write first, and watch fail: one test per new or revised Report Lint scenario:
+- [x] 7.2 Lint. Write first, and watch fail: one test per new or revised Report Lint scenario:
   - Word caps; Word caps at the boundary; Link URLs are not words; Also parts;
   - Metric needs a definition; Not a metric; Definition present;
   - Stray image syntax and raw HTML; Image line inside a fence; Figure referenced twice; Image

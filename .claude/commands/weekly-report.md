@@ -67,15 +67,17 @@ You are drafting a report for CFD scientists. Follow every rule below.
 Worked example (from PR #231):
 
 ```markdown
-### Mosquito Reynolds number and reduced frequency, like for like ([#231](https://github.com/talmolab/mosquito-cfd/pull/231))
+### Mosquito Re_P and k against our training corpus ([#231](https://github.com/talmolab/mosquito-cfd/pull/231))
 
-**Why:** To say how far our training runs are from a real *Anopheles coluzzii* in the two numbers that set the flow regime.
+**Why:** Where our training runs sit relative to real *Anopheles coluzzii* flight.
 
-**Result:** The mosquito's Re_P is 118.6 and its reduced frequency k is 0.988; the 27 training configurations span Re_P 42.6–90.5 and k 0.383–0.602, so the mosquito is 1.31–2.79× higher in Re_P and 1.64–2.58× higher in k.
+**Result:** Re_P and k (–): mosquito 118.6 and 0.988; our 27 training configurations at ν* 0.115 span 42.6–90.5 and 0.383–0.602; values from kinematics, no CFD.
 
-**Conclusion:** The training corpus sits below the mosquito in both numbers; matching Re by lowering ν* alone would leave k unmatched, because k depends only on the stroke amplitude and the planform.
+**Conclusion:** The mosquito is 1.31–2.79× higher in Re_P and 1.64–2.58× higher in k; lowering ν* can match Re, but only a smaller stroke raises k.
 
-**In plain terms:** Re weighs inertia against viscosity and k measures how unsteady each stroke is; the corpus would count as mosquito-like only if both ratios were near 1, and closing k needs a smaller stroke amplitude.
+**In plain terms:** Re weighs inertia against viscosity and k measures how unsteady each stroke is; the corpus would count as mosquito-like only if both ratios were near 1.
+
+**Defined:** Re_P (Definition P) is the peak stroke speed at mid-span times the maximum chord, over ν; k (Definition L) is π c̄ / (2Φ r₂); both come from docs/mosquito-flight-scale.md; Re_P differs from the mean-speed Re_L (mosquito 70.7); each ratio is mosquito over corpus.
 ```
 
 ## Step 0: Confirm the meeting date and unrecorded runs
