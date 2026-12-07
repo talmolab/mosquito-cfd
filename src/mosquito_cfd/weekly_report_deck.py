@@ -800,6 +800,24 @@ def deck_font_glyphs(paths: Iterable[Path | str] | None = None) -> frozenset[int
     return frozenset(set.intersection(*charmaps)) if charmaps else frozenset()
 
 
+def _font_version(path: Path) -> str | None:
+    """The name-ID-5 version string: the Windows (3, 1, 0x409) record, else the Mac one."""
+    from matplotlib.ft2font import FT2Font
+
+    names = FT2Font(str(path)).get_sfnt()
+    record = names.get((3, 1, 0x409, 5))
+    if record is not None:
+        return record.decode("utf-16-be")
+    record = names.get((1, 0, 0, 5))
+    return record.decode("latin-1") if record is not None else None
+
+
+def deck_font_version() -> str:
+    """``tool_versions.deck_font``: the installed versions, sorted and distinct, or not installed."""
+    versions = {v for v in (_font_version(p) for p in deck_font_files()) if v}
+    return "; ".join(sorted(versions)) if versions else "not installed"
+
+
 def deck_font_files() -> list[Path]:
     """Installed files whose family is STIX Two Text, sorted (a live scan, not the cache)."""
     from matplotlib import font_manager

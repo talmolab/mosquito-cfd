@@ -166,11 +166,13 @@ def test_draft_cleared_with_the_flag(tmp_path, monkeypatch, capsys):
     write_file(folder, "scripts/a.py", b"print()\n")
     write_file(folder, "notes.txt", b"keep me\n")
     write_file(folder, "report.html", b"<p>old</p>\n")
+    write_file(folder, "report.pptx", b"PK draft deck")
     code, out, _ = _init(reports, capsys, "--overwrite-draft")
     assert code == 0
     assert (
         not (folder / "metadata.json").exists() and not (folder / "report.md").exists()
     )
+    assert not (folder / "report.pptx").exists()
     assert list((folder / "figures").iterdir()) == []
     assert list((folder / "scripts").iterdir()) == []
     assert (folder / "notes.txt").read_bytes() == b"keep me\n"
@@ -351,6 +353,132 @@ def _report_folder(tmp_path):
     return folder
 
 
+def _glyphs():
+    charmap = FIXTURES / "stix_two_text_charmap.json"
+    return frozenset(json.loads(charmap.read_text(encoding="utf-8"))["codepoints"])
+
+
+def _write_deck(folder):
+    """Build report.pptx for the metadata tests with the committed charmap."""
+    from datetime import date
+
+    from mosquito_cfd.weekly_report_deck import write_report_deck
+
+    spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
+    window = wr.ReportWindow(date(2026, 11, 30), date(2026, 12, 7), "fallback_7d")
+    return write_report_deck(folder, spec, glyphs=_glyphs(), window=window)
+
+
+@pytest.fixture
+def fixture_glyphs(monkeypatch):
+    """The CLI's deck_font_glyphs returns the committed charmap (CI has no STIX Two Text)."""
+    from mosquito_cfd import weekly_report_deck
+
+    monkeypatch.setattr(
+        weekly_report_deck, "deck_font_glyphs", lambda paths=None: _glyphs()
+    )
+
+
+def _deck_argv(folder, *extra):
+    return ["deck", str(folder), str(folder / "spec.json"), *extra]
+
+
+def test_failed_deck_leaves_no_file(isolated, capsys, fixture_glyphs, monkeypatch):
+    """Scenario: Failed deck leaves no file (missing PNG; lint problems; PermissionError)."""
+    from mosquito_cfd import weekly_report_deck
+
+    folder = _report_folder(isolated)
+    target = folder / "report.pptx"
+    lift = folder / "figures" / "lift.png"
+    lift.rename(folder / "figures" / "gone.png")
+    code, _, err = _run(_deck_argv(folder), capsys)
+    assert code != 0 and "figures/lift.png" in err and "Traceback" not in err
+    assert len(err.strip().splitlines()) == 1 and not target.exists()
+    target.write_bytes(b"old")
+    code, _, _ = _run(_deck_argv(folder), capsys)
+    assert code != 0 and target.read_bytes() == b"old"
+    (folder / "figures" / "gone.png").rename(lift)
+
+    md = folder / "report.md"
+    original = md.read_text(encoding="utf-8")
+    md.write_text(
+        original.replace(
+            "**Conclusion:** The curve is synthetic",
+            "**Conclusion:** " + "word " * 31 + "The curve is synthetic",
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    code, _, err = _run(_deck_argv(folder), capsys)
+    assert code != 0 and "words" in err and len(err.strip().splitlines()) == 1
+    assert target.read_bytes() == b"old"
+    md.write_text(original, encoding="utf-8", newline="\n")
+
+    def denied(src, dst):
+        raise PermissionError(13, "The process cannot access the file", str(dst))
+
+    monkeypatch.setattr(weekly_report_deck.os, "replace", denied)
+    code, _, err = _run(_deck_argv(folder), capsys)
+    assert code != 0 and "report.pptx" in err and "Traceback" not in err
+    assert target.read_bytes() == b"old"
+    assert [p.name for p in folder.iterdir() if p.name.startswith(".")] == []
+
+
+def test_failed_deck_with_a_glyph_font_lacking_a_character(isolated, capsys):
+    """Scenario: Failed deck leaves no file (--glyph-font without ₀; read as given)."""
+    import matplotlib
+
+    folder = _report_folder(isolated)
+    general = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "STIXGeneral.ttf"
+    code, _, err = _run(_deck_argv(folder, "--glyph-font", str(general)), capsys)
+    assert code != 0 and "U+2080" in err and "Traceback" not in err
+    assert not (folder / "report.pptx").exists()
+
+
+def test_deck_exits_when_the_font_is_not_installed(isolated, capsys, monkeypatch):
+    """Scenario: Deck exits when the font is not installed."""
+    from mosquito_cfd import weekly_report_deck
+
+    def missing(paths=None):
+        raise LookupError("STIX Two Text is not installed; install it from x")
+
+    monkeypatch.setattr(weekly_report_deck, "deck_font_glyphs", missing)
+    folder = _report_folder(isolated)
+    code, _, err = _run(_deck_argv(folder), capsys)
+    assert code != 0 and "STIX Two Text" in err and "Traceback" not in err
+
+
+def test_deck_written(isolated, capsys, fixture_glyphs):
+    """Scenario: Deck written (path with a space; percent-encoded link; check_deck passes)."""
+    from mosquito_cfd.weekly_report_deck import check_deck
+
+    folder = isolated / "my reports" / DATE
+    shutil.copytree(FIXTURES / "good", folder)
+    code, out, err = _run(_deck_argv(folder), capsys)
+    assert code == 0, err
+    printed = _json(out)
+    target = (folder / "report.pptx").resolve()
+    assert printed == {"deck": str(target), "uri": target.as_uri()}
+    assert "%20" in printed["uri"]
+    assert check_deck(target) == []
+
+
+def test_deck_folder_name_must_match_report_date(isolated, capsys, fixture_glyphs):
+    """``deck`` refuses a folder whose name is not report_date, as ``metadata`` does."""
+    folder = isolated / "reports" / "2026-12-08"
+    shutil.copytree(FIXTURES / "good", folder)
+    code, _, err = _run(_deck_argv(folder), capsys)
+    assert code != 0 and "2026-12-07" in err
+    assert not (folder / "report.pptx").exists()
+
+
+def test_render_is_gone(isolated, capsys):
+    """The HTML-era ``render`` subcommand no longer exists."""
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["render", str(isolated)])
+    assert exc.value.code != 0
+
+
 def test_lint_clean(isolated, capsys):
     """``lint`` passes the golden report."""
     folder = _report_folder(isolated)
@@ -383,6 +511,7 @@ def metadata_setup(tmp_path, monkeypatch):
     vault, reports = _vault(tmp_path, monkeypatch)
     folder = reports / DATE
     shutil.copytree(FIXTURES / "good", folder)
+    _write_deck(folder)
     mosquito = make_repo(tmp_path, monkeypatch, {"x.py": b"x\n"}, name="mosquito")
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
     git(mosquito, "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -488,7 +617,7 @@ def test_bad_git_info_refused(metadata_setup, capsys, monkeypatch, info):
 # ---------------------------------------------------------------------------
 
 
-def test_never_calls_gh(metadata_setup, capsys, monkeypatch, tmp_path):
+def test_never_calls_gh(metadata_setup, capsys, monkeypatch, tmp_path, fixture_glyphs):
     """Scenario: Never calls gh (PATH shim plus a recording subprocess fake)."""
     _, folder, mosquito = metadata_setup
     shim = tmp_path / "shim"
@@ -509,11 +638,12 @@ def test_never_calls_gh(metadata_setup, capsys, monkeypatch, tmp_path):
         ["window", "--reports-dir", str(reports), "--date", DATE],
         ["classify", str(FIXTURES / "merged_prs.json")],
         ["lint", str(folder), str(folder / "spec.json")],
+        ["deck", str(folder), str(folder / "spec.json")],
         ["metadata", str(folder), str(folder / "spec.json"), "--repo", str(mosquito)],
         ["init", "--reports-dir", str(tmp_path / "fresh"), "--date", DATE],
     ]
-    for argv in runs:
-        _run(argv, capsys)
+    codes = [_run(argv, capsys)[0] for argv in runs]
+    assert codes[3] == 0  # the deck ran through the build, not an early exit
     assert not sentinel.exists()
     assert all(Path(c["argv"][0]).stem.lower() != "gh" for c in calls), calls
 
@@ -522,6 +652,7 @@ def test_no_traceback_on_errors(isolated, capsys):
     """Errors are one line on stderr, never a traceback."""
     for argv in (
         ["lint", str(isolated / "nope"), str(isolated / "nope.json")],
+        ["deck", str(isolated / "nope"), str(isolated / "nope.json")],
         ["classify", str(isolated / "nope.json")],
     ):
         code, _, err = _run(argv, capsys)

@@ -361,7 +361,7 @@ lazy-import test.
 
 Commit 9c: `feat(weekly-report): deck subcommand and deck outputs in metadata`.
 
-- [ ] 7.7 Metadata and CLI. Write first:
+- [x] 7.7 Metadata and CLI. Write first:
   - Report Provenance: Outputs hashed (both files) and Tool versions;
   - Report CLI: Failed deck leaves no file (all four cases, the first three with
     `deck_font_glyphs` monkeypatched to the fixture charmap, each asserting its own cause in

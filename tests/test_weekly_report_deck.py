@@ -821,6 +821,42 @@ def test_deck_font_found_by_a_live_scan(monkeypatch):
     assert _deck().deck_font_files() == [Path("C:/fonts/FakeTwo.ttf")]
 
 
+def test_deck_font_version_is_sorted(monkeypatch):
+    """tool_versions.deck_font: sorted, distinct name-ID-5 strings, whatever the scan order."""
+    import matplotlib.ft2font
+    from matplotlib import font_manager
+
+    versions = {
+        "A.ttf": {(3, 1, 0x409, 5): "Version 2.13".encode("utf-16-be")},
+        "B.ttf": {(1, 0, 0, 5): b"Version 2.12"},
+        "C.ttf": {(3, 1, 0x409, 5): "Version 2.13".encode("utf-16-be")},
+        "D.ttf": {(1, 0, 0, 5): b"Version 2.10"},
+        "E.ttf": {(3, 1, 0x409, 5): "Version 2.15".encode("utf-16-be")},
+        "F.ttf": {(1, 0, 0, 5): b"Version 2.11"},
+        "G.ttf": {(3, 1, 0x409, 5): "Version 2.14".encode("utf-16-be")},
+    }
+    expected = "; ".join(f"Version 2.1{i}" for i in range(6))
+
+    class FakeFont:
+        def __init__(self, path):
+            self.name = Path(path).name
+            self.family_name = "STIX Two Text"
+
+        def get_sfnt(self):
+            return versions[self.name]
+
+        def get_charmap(self):
+            return {65: 1}
+
+    monkeypatch.setattr(matplotlib.ft2font, "FT2Font", FakeFont)
+    paths = [f"C:/f/{name}" for name in versions]
+    for order in (paths, list(reversed(paths))):
+        monkeypatch.setattr(font_manager, "findSystemFonts", lambda *a, o=order, **k: o)
+        assert _deck().deck_font_version() == expected
+    monkeypatch.setattr(font_manager, "findSystemFonts", lambda *a, **k: [])
+    assert _deck().deck_font_version() == "not installed"
+
+
 def test_import_is_lazy():
     """Importing the deck module loads neither pptx, lxml nor matplotlib (task 4.4, revised)."""
     code = (

@@ -6,6 +6,7 @@ Subcommands (all print JSON on success; every error is one line on stderr and a 
     init     --reports-dir DIR --date YYYY-MM-DD [--overwrite-draft]
     classify FILE|- [--start YYYY-MM-DD --end YYYY-MM-DD]
     lint     FOLDER SPEC.json
+    deck     FOLDER SPEC.json [--glyph-font PATH ...]
     metadata FOLDER SPEC.json [--repo PATH]
 
 ``classify`` reads the JSON that ``gh pr list/view --json number,title,url,mergedAt,files``
@@ -155,6 +156,27 @@ def cmd_lint(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_deck(args: argparse.Namespace) -> int:
+    """Build report.pptx from report.md (lint first, glyph check, check_deck, atomic write)."""
+    from mosquito_cfd import weekly_report_deck as deck
+
+    spec = _read_json(args.spec)
+    folder = Path(args.folder)
+    report_date = spec.get("report_date") if isinstance(spec, dict) else None
+    day = _iso_date(report_date if isinstance(report_date, str) else "")
+    if folder.resolve().name != report_date:
+        raise CliError(
+            f"spec.report_date is {report_date} but the report folder is named "
+            f"{folder.resolve().name}"
+        )
+    window = wr.report_window(folder.resolve().parent, day)
+    glyphs = deck.deck_font_glyphs(args.glyph_font or None)
+    target = deck.write_report_deck(folder, spec, glyphs=glyphs, window=window)
+    target = target.resolve()
+    _emit({"deck": str(target), "uri": target.as_uri()})
+    return 0
+
+
 def cmd_metadata(args: argparse.Namespace) -> int:
     """Validate SPEC.json and write metadata.json with both repos' state."""
     spec = _read_json(args.spec)
@@ -203,6 +225,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("spec")
     p.set_defaults(handler=cmd_lint)
 
+    p = sub.add_parser("deck")
+    p.add_argument("folder")
+    p.add_argument("spec")
+    p.add_argument(
+        "--glyph-font",
+        action="append",
+        type=Path,
+        help="read these font files (intersection of their charmaps) instead of scanning",
+    )
+    p.set_defaults(handler=cmd_deck)
+
     p = sub.add_parser("metadata")
     p.add_argument("folder")
     p.add_argument("spec")
@@ -224,7 +257,15 @@ def main(argv: list[str] | None = None) -> int:
             if hasattr(args, key):
                 setattr(args, key, _iso_date(getattr(args, key)))
         return args.handler(args)
-    except (CliError, ValueError, RuntimeError, OSError, TypeError, ImportError) as exc:
+    except (
+        CliError,
+        ValueError,
+        RuntimeError,
+        OSError,
+        TypeError,
+        ImportError,
+        LookupError,
+    ) as exc:
         print(f"weekly_report: error: {_one_line(exc)}", file=sys.stderr)
         return 1
 

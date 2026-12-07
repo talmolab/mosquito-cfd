@@ -1298,19 +1298,41 @@ def _sha256(path: Path) -> str:
 
 
 def _tool_versions() -> dict[str, str]:
+    """The versions the figure and deck bytes depend on (Report Provenance Metadata)."""
     import platform
+    import zlib
 
+    import lxml.etree
     import matplotlib
     import PIL
+    import pptx
     from matplotlib import ft2font
+
+    from mosquito_cfd.weekly_report_deck import deck_font_version
 
     return {
         "python": platform.python_version(),
         "matplotlib": matplotlib.__version__,
         "freetype": ft2font.__freetype_version__,
         "pillow": PIL.__version__,
+        "python_pptx": pptx.__version__,
+        "lxml": lxml.etree.__version__,
+        "libxml2": ".".join(str(n) for n in lxml.etree.LIBXML_VERSION),
+        "zlib": zlib.ZLIB_RUNTIME_VERSION,
+        "deck_font": deck_font_version(),
         "platform": platform.platform(),
     }
+
+
+def _outputs(root: Path) -> dict[str, dict[str, str]]:
+    """The sha256 of ``report.md`` and ``report.pptx``; both must exist."""
+    outputs = {}
+    for name in ("report.md", "report.pptx"):
+        path = root / name
+        if not path.is_file():
+            raise ValueError(f"outputs: {name} is missing from {root}")
+        outputs[name] = {"sha256": _sha256(path)}
+    return outputs
 
 
 def _check_repos(repos: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
@@ -1465,10 +1487,13 @@ def build_metadata(
         main_commit: The full commit of mosquito-cfd ``origin/main``.
 
     Returns:
-        The metadata written (sorted keys, LF, trailing newline, UTF-8).
+        The metadata written (sorted keys, LF, trailing newline, UTF-8). It records the
+        sha256 of ``report.md`` and ``report.pptx`` under ``outputs``, and under
+        ``tool_versions`` the versions the figure and deck bytes depend on.
 
     Raises:
-        ValueError: any missing or malformed field, naming the field and figure or reference.
+        ValueError: any missing or malformed field, naming the field and figure or reference,
+            or a missing ``report.md`` or ``report.pptx``.
     """
     root = Path(folder).resolve()
     report_date = _need(spec, "report_date", "spec")
@@ -1506,6 +1531,7 @@ def build_metadata(
         "generated_at": now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "repos": checked_repos,
         "tool_versions": _tool_versions(),
+        "outputs": _outputs(root),
         "references": references,
         "excluded_prs": excluded,
         "figures": figures,
@@ -1530,7 +1556,7 @@ def _write_atomic(path: Path, text: str) -> None:
 # Report folders and repository state (used by scripts/weekly_report.py)
 # ---------------------------------------------------------------------------
 
-_DRAFT_FILES = ("report.md", "metadata.json")
+_DRAFT_FILES = ("report.md", "report.pptx", "metadata.json")
 _DRAFT_DIRS = ("figures", "scripts")
 
 

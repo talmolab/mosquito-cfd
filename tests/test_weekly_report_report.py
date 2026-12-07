@@ -605,7 +605,42 @@ def folder(tmp_path, monkeypatch):
     script = folder / "scripts" / "gen.py"
     script.parent.mkdir(parents=True)
     script.write_text("print('figure')\n", encoding="utf-8", newline="\n")
+    (folder / "report.md").write_text(FOLDER_REPORT, encoding="utf-8", newline="\n")
+    _write_deck(folder, _spec(folder))
     return folder
+
+
+FOLDER_REPORT = """\
+## Weekly report, 2026-12-07
+
+### Lift
+
+**Why:** See [#231](https://github.com/talmolab/mosquito-cfd/pull/231).
+
+**Result:** A result.
+
+![gen](figures/gen.png)
+
+![reused](figures/reused.png)
+
+**Conclusion:** A conclusion.
+
+## Next
+
+- Next step.
+"""
+
+
+def _write_deck(folder: Path, spec: dict) -> Path:
+    """Build ``report.pptx`` with the committed STIX Two Text charmap (no font install needed)."""
+    from mosquito_cfd.weekly_report_deck import write_report_deck
+
+    charmap = GOOD.parent / "stix_two_text_charmap.json"
+    glyphs = frozenset(json.loads(charmap.read_text(encoding="utf-8"))["codepoints"])
+    window = wr.ReportWindow(
+        datetime(2026, 11, 30).date(), datetime(2026, 12, 7).date(), "fallback_7d"
+    )
+    return write_report_deck(folder, spec, glyphs=glyphs, window=window)
 
 
 def _spec(folder: Path) -> dict:
@@ -698,9 +733,51 @@ def test_metadata_round_trip(folder):
         "matplotlib",
         "freetype",
         "pillow",
+        "python_pptx",
+        "lxml",
+        "libxml2",
+        "zlib",
+        "deck_font",
         "platform",
     }
     assert meta["figures"] == _spec(folder)["figures"]
+
+
+def test_outputs_hashed(folder):
+    """Scenario: Outputs hashed (report.md and report.pptx; each is required)."""
+    meta = _build(folder)
+    assert meta["outputs"] == {
+        "report.md": {"sha256": _sha(folder / "report.md")},
+        "report.pptx": {"sha256": _sha(folder / "report.pptx")},
+    }
+    (folder / "report.pptx").unlink()
+    with pytest.raises(ValueError, match=re.escape("report.pptx")):
+        _build(folder)
+    (folder / "report.md").unlink()
+    with pytest.raises(ValueError, match=re.escape("report.md")):
+        _build(folder)
+
+
+def test_tool_versions(folder, monkeypatch):
+    """Scenario: Tool versions (ten keys; no STIX Two Text installed reads 'not installed')."""
+    from matplotlib import font_manager
+
+    monkeypatch.setattr(font_manager, "findSystemFonts", lambda *a, **k: [])
+    versions = _build(folder)["tool_versions"]
+    assert set(versions) == {
+        "python",
+        "matplotlib",
+        "freetype",
+        "pillow",
+        "python_pptx",
+        "lxml",
+        "libxml2",
+        "zlib",
+        "deck_font",
+        "platform",
+    }
+    assert versions["deck_font"] == "not installed"
+    assert re.fullmatch(r"\d+(\.\d+)+", versions["libxml2"]), versions["libxml2"]
 
 
 def test_metadata_relative_folder(folder, monkeypatch):
@@ -887,16 +964,26 @@ def test_figure_without_phys_rejected(folder):
 
 def _tool_versions():
     import platform
+    import zlib
 
+    import lxml.etree
     import matplotlib
     import PIL
+    import pptx
     from matplotlib import ft2font
+
+    from mosquito_cfd.weekly_report_deck import deck_font_version
 
     return {
         "python": platform.python_version(),
         "matplotlib": matplotlib.__version__,
         "freetype": ft2font.__freetype_version__,
         "pillow": PIL.__version__,
+        "python_pptx": pptx.__version__,
+        "lxml": lxml.etree.__version__,
+        "libxml2": ".".join(str(n) for n in lxml.etree.LIBXML_VERSION),
+        "zlib": zlib.ZLIB_RUNTIME_VERSION,
+        "deck_font": deck_font_version(),
         "platform": platform.platform(),
     }
 
