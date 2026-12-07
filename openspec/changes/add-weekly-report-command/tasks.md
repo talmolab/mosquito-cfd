@@ -314,7 +314,7 @@ Commit 8: `refactor(weekly-report): lint without markdown; remove render_html`.
 
 Commit 9a: `build(deps): add python-pptx to the dev group`.
 
-- [ ] 7.3 Run `uv add --group dev python-pptx` with uv 0.8.11, without `--upgrade`. The expected
+- [x] 7.3 Run `uv add --group dev python-pptx` with uv 0.8.11, without `--upgrade`. The expected
   lock diff adds `python-pptx`, `lxml` and `xlsxwriter`; `pillow` and `typing-extensions` are
   already locked. Run `uv lock --check` and `uv sync --frozen --group viz`, and record the diff in
   the commit body.
