@@ -215,7 +215,7 @@ code still has the HTML until the later commits.
 
 Commit 7: `feat(weekly-report): figure style and glyph rules`.
 
-- [ ] 7.1 Figure style. Write first, and watch fail:
+- [x] 7.1 Figure style. Write first, and watch fail:
   - one test per new Figure Lint scenario: Default font rejected; Unknown family is rejected;
     Report style accepted; Stale font cache (calling `fontManager._findfont_cached.cache_clear()`
     after the patch and at teardown); System copy accepted; Registration does not grow; Every

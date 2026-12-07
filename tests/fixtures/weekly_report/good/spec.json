@@ -45,13 +45,13 @@
   "figures": [
     {
       "file": "figures/lift.png",
-      "sha256": "d2f6355fafc950022c966d78bed9fad96e9997218dab5eb30d43ef1af8093c95",
+      "sha256": "a4bfbb5a1b3a63a163dacbf40e17431bfe958d77c09f9c5d27b510d24756368d",
       "caption": "Lab-frame lift over one beat, normalized by F_ref.",
       "dpi": 200,
       "origin": "generated",
       "label_check": "automated",
       "script": "scripts/lift.py",
-      "script_sha256": "31ac9b5e1461e6fc9b31fe155e6ff844bdaa888029f2b9aa0e60e8d32377a10a",
+      "script_sha256": "c6019c33c05ee69eac2e7244093f50aa621f9506e67cd9a374c54bac7f919570",
       "inputs": []
     }
   ]

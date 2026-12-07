@@ -7,7 +7,8 @@ module does the parts that must not drift between weeks, each tested against the
 - :func:`report_window` / :func:`in_window`: which week a report covers;
 - :func:`classify_pr`: which merged PRs are linked;
 - :func:`lint_report`: the mechanical report rules;
-- :func:`lint_figure` / :func:`save_report_figure`: the figure standard;
+- :func:`lint_figure` / :func:`save_report_figure`: the figure standard, drawn in the STIX
+  style that :func:`report_style` (``REPORT_RC``) applies;
 - :func:`reused_figure_is_current`: the reused-figure policy;
 - :func:`render_html`: the paste-ready page;
 - :func:`build_metadata`: provenance.
@@ -20,6 +21,7 @@ only inside the functions that need them. Every git call runs with ``LC_ALL=C`` 
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import html
 import json
@@ -66,7 +68,7 @@ REPORT_UNITS = frozenset(
         "mm/s",
         "mm",
         "mm²",
-        "mm⁴",
+        "mm$^4$",
         "m²/s",
         "mg",
         "N",
@@ -81,6 +83,19 @@ REPORT_UNITS = frozenset(
         "steps",
     }
 )
+# The report figure style (Figure Lint): STIX text and mathtext, so figures match the deck's
+# STIX Two Text. Applied by report_style().
+REPORT_RC = {
+    "font.family": ["STIXGeneral"],
+    "mathtext.fontset": "stix",
+    "axes.formatter.use_mathtext": True,
+    "axes.unicode_minus": False,
+    "font.size": 10,
+}
+_REPORT_FONT_PREFIX = "STIXGeneral"
+_MISSING_GLYPH_WARNING = re.compile(r"Glyph (\d+) .*missing from font")
+_MATHTEXT_NO_GLYPH = re.compile(r"does not have a glyph for .*?\[U\+([0-9A-Fa-f]+)\]")
+
 _UNIT_HINTS = {
     "-": "use (–)",
     "−": "use (–)",
@@ -467,10 +482,128 @@ def _is_twin(ax, earlier) -> bool:
     return False
 
 
+@contextlib.contextmanager
+def report_style():
+    """Enter the report figure style (``REPORT_RC``), with the bundled STIX fonts registered.
+
+    A stale shared matplotlib font cache can omit matplotlib's own STIX fonts, and an unknown
+    family silently becomes DejaVu Sans. So every bundled ``fonts/ttf/STIX*.ttf`` not already in
+    ``fontManager.ttflist`` is registered first. ``rcParams`` are restored on exit, including
+    on an exception. Build report figures inside ``with report_style():``.
+    """
+    import matplotlib
+    from matplotlib import font_manager
+
+    manager = font_manager.fontManager
+    known = {os.path.normcase(os.path.abspath(f.fname)) for f in manager.ttflist}
+    ttf = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+    for path in sorted(ttf.glob("STIX*.ttf")):
+        if os.path.normcase(os.path.abspath(path)) not in known:
+            manager.addfont(str(path))
+    with matplotlib.rc_context(REPORT_RC):
+        yield
+
+
+def _has_mathtext(text: str) -> bool:
+    return text.replace(r"\$", "").count("$") >= 2
+
+
+def _font_problems(fig) -> list[str]:
+    """Texts that do not resolve to a STIXGeneral file, and a non-STIX mathtext set."""
+    import matplotlib
+    from matplotlib import font_manager
+    from matplotlib.text import Text
+
+    problems: list[str] = []
+    mathtext = False
+    seen: set[tuple[str, str]] = set()
+    for artist in fig.findobj(Text):
+        text = artist.get_text()
+        if not artist.get_visible() or not text.strip():
+            continue
+        mathtext = mathtext or _has_mathtext(text)
+        props = artist.get_fontproperties()
+        try:
+            resolved = Path(
+                font_manager.findfont(props, fallback_to_default=False)
+            ).name
+        except ValueError:
+            families = ", ".join(props.get_family())
+            key = (text, families)
+            if key not in seen:
+                seen.add(key)
+                problems.append(
+                    f"font: {text!r} asks for font family {families!r}, which is not installed"
+                )
+            continue
+        if not resolved.startswith(_REPORT_FONT_PREFIX):
+            key = (text, resolved)
+            if key not in seen:
+                seen.add(key)
+                problems.append(
+                    f"font: {text!r} is drawn in {resolved}, not {_REPORT_FONT_PREFIX} "
+                    "(build the figure inside report_style())"
+                )
+    fontset = matplotlib.rcParams["mathtext.fontset"]
+    if mathtext and fontset != "stix":
+        problems.append(
+            f"font: mathtext.fontset is {fontset!r}, not 'stix' (lint inside report_style())"
+        )
+    return problems
+
+
+def _glyph_problem(codepoint: int, detail: str) -> str:
+    return (
+        f"figure: missing glyph U+{codepoint:04X} ({chr(codepoint)!r}) would render as a box: "
+        f"{detail}"
+    )
+
+
+def _draw_and_collect_glyphs(fig) -> list[str]:
+    """Draw ``fig`` and turn every missing-glyph warning or mathtext log record into a problem."""
+    import logging
+    import warnings
+
+    records: list[logging.LogRecord] = []
+
+    class _Collect(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    logger = logging.getLogger("matplotlib.mathtext")
+    handler = _Collect(level=logging.WARNING)
+    old_level = logger.level
+    logger.addHandler(handler)
+    if logger.getEffectiveLevel() > logging.WARNING:
+        logger.setLevel(logging.WARNING)
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            fig.draw_without_rendering()
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(old_level)
+
+    problems: list[str] = []
+    for warning in caught:
+        message = str(warning.message)
+        match = _MISSING_GLYPH_WARNING.search(message)
+        if match:
+            problems.append(_glyph_problem(int(match.group(1)), message))
+    for record in records:
+        message = record.getMessage()
+        match = _MATHTEXT_NO_GLYPH.search(message)
+        if match:
+            problems.append(_glyph_problem(int(match.group(1), 16), message))
+    return list(dict.fromkeys(problems))
+
+
 def lint_figure(fig, caption: str) -> list[str]:
     """Every way ``fig`` and ``caption`` break the report figure standard.
 
     The figure is drawn without rendering first, so tick labels and sizes are the real ones.
+    Missing glyphs reported while drawing (a ``warnings`` warning for text, a
+    ``matplotlib.mathtext`` log record for mathtext) are problems.
 
     Args:
         fig: A matplotlib ``Figure``.
@@ -482,8 +615,8 @@ def lint_figure(fig, caption: str) -> list[str]:
     """
     from matplotlib.text import Text
 
-    fig.draw_without_rendering()
-    problems: list[str] = []
+    problems: list[str] = _draw_and_collect_glyphs(fig)
+    problems += _font_problems(fig)
     all_axes = list(fig.axes)
     counted = 0
 
@@ -597,18 +730,19 @@ def save_report_figure(fig, path: Path | str, caption: str) -> str:
         raise ValueError(f"report figures are PNG: {target} does not end in .png")
     if not target.parent.is_dir():
         raise FileNotFoundError(f"folder for the figure is missing: {target.parent}")
-    problems = lint_figure(fig, caption)
-    if problems:
-        raise ValueError(
-            "figure fails the report standard:\n- " + "\n- ".join(problems)
+    with report_style():
+        problems = lint_figure(fig, caption)
+        if problems:
+            raise ValueError(
+                "figure fails the report standard:\n- " + "\n- ".join(problems)
+            )
+        fig.savefig(
+            target,
+            format="png",
+            dpi=REPORT_DPI,
+            metadata={"Software": None},
+            backend="agg",
         )
-    fig.savefig(
-        target,
-        format="png",
-        dpi=REPORT_DPI,
-        metadata={"Software": None},
-        backend="agg",
-    )
     return caption
 
 

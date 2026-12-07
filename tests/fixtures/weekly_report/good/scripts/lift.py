@@ -14,20 +14,21 @@ matplotlib.use("Agg")
 import numpy as np  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 
-from mosquito_cfd.weekly_report import save_report_figure  # noqa: E402
+from mosquito_cfd.weekly_report import report_style, save_report_figure  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 
 phase = np.linspace(0.0, 1.0, 101)
 lift = 1.2 * np.sin(2 * np.pi * phase) ** 2
 
-fig = Figure(figsize=(3.0, 2.0))
-ax = fig.add_subplot()
-ax.plot(phase, lift)
-ax.set_xlabel("Time (wingbeats)")
-ax.set_ylabel("lab-frame C_L (–)")
-ax.set_title("Lift over one beat")
-fig.tight_layout()
+with report_style():
+    fig = Figure(figsize=(3.0, 2.0))
+    ax = fig.add_subplot()
+    ax.plot(phase, lift)
+    ax.set_xlabel("Time (wingbeats)")
+    ax.set_ylabel("lab-frame C_L (–)")
+    ax.set_title("Lift over one beat")
+    fig.tight_layout()
 save_report_figure(
     fig,
     HERE.parent / "figures" / "lift.png",

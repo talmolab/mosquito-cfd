@@ -25,6 +25,19 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 GOOD_CAPTION = "Lift over one beat, normalized by F_ref."
 
 
+@pytest.fixture(autouse=True)
+def _report_style(request):
+    """Run each test inside the report figure style, as report scripts do (Figure Lint).
+
+    Tests marked ``no_report_style`` opt out: they check what happens outside the style.
+    """
+    if request.node.get_closest_marker("no_report_style"):
+        yield
+        return
+    with wr.report_style():
+        yield
+
+
 def _fig(
     ylabel="Speed (m/s)",
     xlabel="Time (wingbeats)",
@@ -90,7 +103,7 @@ def test_report_units_pinned():
             "mm/s",
             "mm",
             "mm²",
-            "mm⁴",
+            "mm$^4$",
             "m²/s",
             "mg",
             "N",
@@ -251,7 +264,7 @@ def test_non_force_labels_are_not_frame_checked():
     ax.set_title("Stability")
     ax.legend()
     assert not _has(_problems(fig, "CFL against chord."), "frame")
-    assert not _has(_label_problems("Second moment of area (mm⁴)"), "frame")
+    assert not _has(_label_problems("Second moment of area (mm$^4$)"), "frame")
     assert not _has(_label_problems("Moment arm (mm)"), "frame")
     assert not _has(_label_problems("moment-arm length (mm)"), "frame")
 
@@ -581,6 +594,194 @@ def test_compliant_figure_saved(tmp_path):
         assert [round(v) for v in image.info["dpi"]] == [200, 200]
         assert "Software" not in image.info
         assert image.size[0] == round(6.0 * 200)
+
+
+# ---------------------------------------------------------------------------
+# font and glyphs (deck revision)
+# ---------------------------------------------------------------------------
+
+_BUNDLED_TTF = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+
+
+def _drop_stix(monkeypatch):
+    """Simulate a stale shared font cache that lists no STIX font (Stale font cache)."""
+    from matplotlib import font_manager
+
+    manager = font_manager.fontManager
+    monkeypatch.setattr(
+        manager,
+        "ttflist",
+        [f for f in manager.ttflist if not f.name.startswith("STIX")],
+    )
+    manager._findfont_cached.cache_clear()
+    return manager
+
+
+@pytest.fixture
+def _clear_font_cache_after():
+    from matplotlib import font_manager
+
+    yield
+    font_manager.fontManager._findfont_cached.cache_clear()
+
+
+def test_report_rc_pinned():
+    """REPORT_RC is the spec's figure style."""
+    assert wr.REPORT_RC == {
+        "font.family": ["STIXGeneral"],
+        "mathtext.fontset": "stix",
+        "axes.formatter.use_mathtext": True,
+        "axes.unicode_minus": False,
+        "font.size": 10,
+    }
+
+
+@pytest.mark.no_report_style
+def test_default_font_rejected():
+    """Scenario: Default font rejected."""
+    fig, _ = _fig(ylabel="Speed (m/s)")
+    problems = _problems(fig)
+    assert _has(problems, "font") and _has(problems, "DejaVuSans.ttf")
+    assert _has(problems, "'Speed (m/s)'")
+
+
+def test_unknown_family_is_rejected():
+    """Scenario: Unknown family is rejected (reported, not raised)."""
+    fig, ax = _fig()
+    ax.yaxis.label.set_family("NoSuchFont")
+    problems = _problems(fig)
+    assert _has(problems, "NoSuchFont")
+
+
+def test_report_style_accepted():
+    """Scenario: Report style accepted (mathtext φ₀, en dash, calligraphic, delimiters)."""
+    fig, ax = _fig(ylabel=r"Stroke $\phi_0$ (deg)", xlabel="Time (wingbeats)")
+    ax.plot([0, 1], [1, 0])
+    fig2, _ = _fig(ylabel=r"$\mathcal{L}$ (–)")
+    fig3, _ = _fig(ylabel=r"$\left(\frac{a}{b}\right)$ (–)")
+    for f in (fig, fig2, fig3):
+        problems = _problems(f)
+        assert not _has(problems, "font"), problems
+        assert not _has(problems, "glyph"), problems
+
+
+def test_stale_font_cache(monkeypatch, _clear_font_cache_after):
+    """Scenario: Stale font cache (a cache listing no STIX font still gives STIXGeneral)."""
+    from matplotlib import font_manager
+
+    _drop_stix(monkeypatch)
+    with wr.report_style():
+        fig, _ = _fig(ylabel=r"$\mathcal{L}$ (–)")
+        problems = _problems(fig)
+        resolved = font_manager.findfont(
+            fig.axes[0].yaxis.label.get_fontproperties(), fallback_to_default=False
+        )
+    assert Path(resolved).name.startswith("STIXGeneral")
+    assert not _has(problems, "font") and not _has(problems, "glyph"), problems
+    assert not _has(problems, "DejaVu"), problems
+
+
+def test_system_copy_accepted(tmp_path, monkeypatch, _clear_font_cache_after):
+    """Scenario: System copy accepted (the file name is checked, not its folder)."""
+    import shutil
+
+    from matplotlib import font_manager
+
+    manager = _drop_stix(monkeypatch)
+    copy = tmp_path / "STIXGeneral.ttf"
+    shutil.copyfile(_BUNDLED_TTF / "STIXGeneral.ttf", copy)
+    manager.addfont(str(copy))
+    with wr.report_style():
+        fig, _ = _fig()
+        problems = _problems(fig)
+        resolved = font_manager.findfont(
+            fig.axes[0].yaxis.label.get_fontproperties(), fallback_to_default=False
+        )
+    assert not _has(problems, "font"), problems
+    assert Path(resolved) == copy
+
+
+def test_registration_does_not_grow():
+    """Scenario: Registration does not grow (paths already registered are skipped)."""
+    from matplotlib import font_manager
+
+    with wr.report_style():
+        first = len(font_manager.fontManager.ttflist)
+    with wr.report_style():
+        second = len(font_manager.fontManager.ttflist)
+    assert second == first
+
+
+def test_every_unit_draws():
+    """Scenario: Every unit draws (no REPORT_UNITS member lacks a glyph)."""
+    for unit in sorted(wr.REPORT_UNITS):
+        problems = _label_problems(f"Speed ({unit})")
+        assert not _has(problems, "glyph"), (unit, problems)
+
+
+def test_mathtext_set_enforced():
+    """Scenario: Mathtext set enforced."""
+    fig, _ = _fig(ylabel=r"$x$ (–)")
+    with matplotlib.rc_context({"mathtext.fontset": "cm"}):
+        problems = _problems(fig)
+    assert _has(problems, "mathtext.fontset")
+
+
+def test_missing_glyph_fails(tmp_path):
+    """Scenario: Missing glyph fails (text warning, mathtext log, cmr10; never a box)."""
+    import warnings
+
+    from matplotlib.font_manager import FontProperties
+
+    fig, _ = _fig(ylabel="Stroke φ₀ (deg)")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        first = _problems(fig)
+    assert _has(first, "missing glyph") and _has(first, "U+2080"), first
+    assert _has(_problems(fig), "U+2080")  # again on a second call
+
+    fig2, _ = _fig(ylabel=r"$x₀$ (–)")
+    assert _has(_problems(fig2), "U+2080")
+
+    fig3, ax3 = _fig()
+    ax3.set_ylabel(
+        "Speed (–)", fontproperties=FontProperties(fname=_BUNDLED_TTF / "cmr10.ttf")
+    )
+    problems3 = _problems(fig3)
+    assert _has(problems3, "U+2013"), problems3
+    assert _has(problems3, "cmr10.ttf"), problems3
+
+    path = tmp_path / "fig.png"
+    with pytest.raises(ValueError, match=re.escape("U+2080")):
+        wr.save_report_figure(fig, path, GOOD_CAPTION)
+    assert not path.exists()
+
+
+def test_style_restored():
+    """Scenario: Style restored (rcParams come back, even after an exception)."""
+    before = dict(matplotlib.rcParams)
+    with pytest.raises(RuntimeError):
+        with wr.report_style():
+            matplotlib.rcParams["font.size"] = 33
+            raise RuntimeError("boom")
+    assert dict(matplotlib.rcParams) == before
+
+
+@pytest.mark.no_report_style
+def test_save_draws_mathtext_with_stix(tmp_path, monkeypatch):
+    """save_report_figure lints and saves inside report_style(), even when called outside it."""
+    with wr.report_style():
+        fig, _ = _fig(ylabel=r"$v$ (m/s)")
+    seen = []
+    original = Figure.savefig
+
+    def spy(self, *args, **kwargs):
+        seen.append(matplotlib.rcParams["mathtext.fontset"])
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Figure, "savefig", spy)
+    wr.save_report_figure(fig, tmp_path / "fig.png", GOOD_CAPTION)
+    assert seen == ["stix"]
 
 
 # ---------------------------------------------------------------------------

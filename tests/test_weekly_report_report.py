@@ -750,19 +750,20 @@ from pathlib import Path
 
 from matplotlib.figure import Figure
 
-from mosquito_cfd.weekly_report import save_report_figure
+from mosquito_cfd.weekly_report import report_style, save_report_figure
 
 here = Path(__file__).resolve().parent
 out = Path(sys.argv[1])
 rows = list(csv.reader((here.parent / "data.csv").open()))
 x = [float(r[0]) for r in rows]
 y = [float(r[1]) for r in rows]
-fig = Figure(figsize=(3.0, 2.0))
-ax = fig.add_subplot()
-ax.plot(x, y)
-ax.set_xlabel("Time (wingbeats)")
-ax.set_ylabel("Speed (m/s)")
-ax.set_title("Speed")
+with report_style():
+    fig = Figure(figsize=(3.0, 2.0))
+    ax = fig.add_subplot()
+    ax.plot(x, y)
+    ax.set_xlabel("Time (wingbeats)")
+    ax.set_ylabel("Speed (m/s)")
+    ax.set_title("Speed")
 save_report_figure(fig, out, "Speed over one beat.")
 """
 
