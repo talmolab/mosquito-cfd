@@ -166,6 +166,10 @@ mosquito-cfd/
   scaling-benchmark scope originally written for APEX still applies, just against H100 hardware
 - [ ] Multi-GPU / multi-node validation
 
+## Flapping-wing boundary model
+
+Undecided (#247/#248, change `decide-boundary-model`); the current boundaries of every flapping-wing deck are in the [boundary model](../docs/coordinate-convention.md#boundary-model).
+
 ## Conventions
 
 ### Verification Principles

@@ -1,7 +1,7 @@
 """Guard the new-convention deck + the coordinate-convention doc (Tier T2a).
 
 Cluster-free string/key checks: the validation deck must encode the van Veen convention
-(infinite-span periodic in y, z wall->outflow, span-along-y hinge, ns.init_iter=2), and the
+(y-periodic span, z wall->outflow, span-along-y hinge, ns.init_iter=2), and the
 canonical convention doc must state the axes + normalization. Nothing here runs the solver.
 """
 
@@ -67,8 +67,8 @@ def _kv(text: str, key: str) -> str:
 
 
 @pytest.mark.skipif(not _DECK.exists(), reason="validation deck not present")
-def test_deck_infinite_span_periodic():
-    """Deck: periodic in y (span, retained), outflow x AND z (z wall->outflow), init_iter=2, hinge on y."""
+def test_deck_y_periodic_span():
+    """Deck: y-periodic span (retained), outflow x AND z (z wall->outflow), init_iter=2, hinge on y."""
     text = _DECK.read_text()
     assert _kv(text, "geometry.is_periodic") == "0 1 0"  # periodic in y (span)
     assert (
