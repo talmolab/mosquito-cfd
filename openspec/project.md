@@ -78,9 +78,9 @@ mosquito-cfd/
   - Two optional dependency groups exist beyond the base set above: `train` (documented only in
     `pyproject.toml`'s own comment, no dedicated section here) and `viz` (`scipy`,
     `scikit-image`, `imageio-ffmpeg`; installed in CI — see "Visualization Tooling" below)
-- **Dev Dependencies**:
-  - `pytest>=9.0.2` - Testing
-  - `ruff>=0.15.1` - Linting and formatting
+- **Dev Dependencies**: the `dev` group under `[dependency-groups]` in `pyproject.toml`
+  is the list (`uv sync` installs it). It is not copied here so it cannot go stale.
+  Opt-in groups such as `train` are documented next to their definitions there.
 
 ### Build & Runtime
 - **Build System**: GNU Make with CUDA 12.x
