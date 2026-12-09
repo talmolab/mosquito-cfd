@@ -1113,3 +1113,25 @@ def test_production_box_label():
     assert rep.production_box_label(uneven).endswith(
         "64 × 48 × 64 cells at dx, dy, dz = 0.125, 0.25, 0.125"
     )
+
+
+def test_decision_block_renders_a_box_without_distances_as_n_a():
+    """An inadmissible box has no D: its cells say n/a instead of a number or a crash."""
+    report = copy.deepcopy(_pilot_report())
+    section = report["boxes"]["Y_PER"]["s55"]
+    section.update(worst=None, D={})
+    report["y_half_minus_r"]["s55"]["D"] = {"1": {c: None for c in bp.COEFFICIENTS}}
+    report["boxes"]["Y_PER"]["val"]["D"] = {
+        b: {c: None for c in row}
+        for b, row in report["boxes"]["Y_PER"]["val"]["D"].items()
+    }
+    block = rep.decision_block(report)
+    (s55_row,) = [
+        r for r in block.splitlines() if r.startswith("| `Y_PER` |") and "| s55 |" in r
+    ]
+    assert s55_row.split(" | ")[4:6] == ["n/a", "n/a"]
+    (val_row,) = [
+        r for r in block.splitlines() if r.startswith("| `Y_PER` |") and "| val |" in r
+    ]
+    assert val_row.split(" | ")[5] == "n/a"
+    assert "s55 inconclusive, worst n/a" in block

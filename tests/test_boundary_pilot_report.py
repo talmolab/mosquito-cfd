@@ -1242,6 +1242,26 @@ def test_a_slice_on_another_box_grid_is_refused(tmp_path, report, monkeypatch):
             rep.read_hinge_slice("R_s55", [root], report, repo_root=REPO)
 
 
+def test_run_box_refuses_an_unknown_box(report):
+    with pytest.raises(rep.SliceRefused, match="NOPE_s55.*no box named 'NOPE'"):
+        rep.run_box("NOPE_s55", report)
+
+
+def test_a_kinematics_without_a_run_leaves_its_panel_empty(report):
+    """A box run for one kinematics only gets a blank panel for the other, not an error."""
+    rpt = _with_confirm(report)
+    slices = {run: _synthetic_slice(run, rpt) for run in rep.slice_runs(rpt)}
+    del slices["CONFIRM_val"]
+    rpt["runs"] = {r: e for r, e in rpt["runs"].items() if r != "CONFIRM_val"}
+    figure = rep.render_slice_figure(slices, rpt)
+    assert [a.get_label() for a in figure.axes if a.get_gid() == "slice"].count(
+        "CONFIRM_val"
+    ) == 0
+    assert "CONFIRM_s55" in {
+        a.get_label() for a in figure.axes if a.get_gid() == "slice"
+    }
+
+
 def test_a_confirm_run_needs_the_production_box(report):
     rpt = _with_confirm(report)
     good = rpt["production_box"]
