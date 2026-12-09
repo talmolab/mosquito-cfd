@@ -986,6 +986,9 @@ def _plot_tree(root: Path, run: str, steps=(0, 870, 6957)) -> Path:
 def test_find_plotfile_takes_the_last_plotfile(tmp_path):
     root = _plot_tree(tmp_path / "a", "R_s55")
     assert rep.find_plotfile("R_s55", [root]) == root / "R_s55" / "plt06957"
+    # Past step 99999 the name grows a digit: the step number orders, not the name.
+    wide = _plot_tree(tmp_path / "b", "R_val", steps=(99999, 100000))
+    assert rep.find_plotfile("R_val", [wide]) == wide / "R_val" / "plt100000"
 
 
 def test_slice_refusals(tmp_path):
@@ -1046,6 +1049,10 @@ def test_read_hinge_slice(tmp_path, report, monkeypatch):
     assert s["step"] == 6957 and s["omega_x"].shape == (32, 64)
     assert s["header_sha256"] == hashlib.sha256(b"h\n").hexdigest()
     assert np.allclose(s["omega_x"][1:-1], 2.0)
+    # CUR_WALL is y-periodic: the seam cells difference across it (w = 2 y jumps there).
+    y = np.arange(box.prob_lo[1] + box.spacing(1) / 2, box.prob_hi[1], box.spacing(1))
+    seam = (2 * y[1] - 2 * y[-1]) / (2 * box.spacing(1))
+    assert np.allclose(s["omega_x"][0], seam)
 
     def wrong_time(path, **kw):
         return _Snap(box, 1.0)

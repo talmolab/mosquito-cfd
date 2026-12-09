@@ -947,6 +947,16 @@ def test_decision_block_names_every_factor_box_and_statement():
         assert report["statements"][key]["data"] in block
 
 
+def test_decision_block_marks_a_withheld_statement():
+    report = _pilot_report()
+    changed = copy.deepcopy(report)
+    changed["statements"]["validation"]["withheld"] = True
+    st = changed["statements"]["validation"]
+    block = rep.decision_block(changed)
+    assert f"for {st['data']}: withheld." in block
+    assert f"for {st['data']}: {st['verdict']}." not in block
+
+
 def test_a_hand_edit_of_the_decision_block_is_caught():
     report = _pilot_report()
     text = _read(DECISION)
