@@ -26,14 +26,19 @@ GOOD_CAPTION = "Lift over one beat, normalized by F_ref."
 
 
 @pytest.fixture(autouse=True)
-def _report_style(request):
-    """Run each test inside the report figure style, as report scripts do (Figure Lint).
+def _report_style(request, monkeypatch):
+    """Run each test inside the report figure style with the stand-in text font (Figure Lint).
 
-    Tests marked ``no_report_style`` opt out: they check what happens outside the style.
+    Calibri is hidden in every weekly-report test (``tests/conftest.py``), so the bundled DejaVu
+    Serif stands in for it. Tests marked ``no_report_style`` opt out of both: they check what
+    happens outside the style.
     """
     if request.node.get_closest_marker("no_report_style"):
         yield
         return
+    from _weekly_report_fonts import apply_stand_in
+
+    apply_stand_in(monkeypatch)
     with wr.report_style():
         yield
 
@@ -60,6 +65,8 @@ def _fig(
 
 
 def _problems(fig, caption=GOOD_CAPTION):
+    """Lint as ``save_report_figure`` does: tick formatters first, then the lint."""
+    wr.apply_report_ticks(fig)
     return wr.lint_figure(fig, caption)
 
 
@@ -597,21 +604,25 @@ def test_compliant_figure_saved(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# font and glyphs (deck revision)
+# font, ticks and glyphs (house-style revision)
 # ---------------------------------------------------------------------------
 
 _BUNDLED_TTF = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
 
 
-def _drop_stix(monkeypatch):
-    """Simulate a stale shared font cache that lists no STIX font (Stale font cache)."""
+def _drop_math_fonts(monkeypatch):
+    """Simulate a stale shared font cache that lists no ``cm*`` or STIX font (Stale font cache)."""
     from matplotlib import font_manager
 
     manager = font_manager.fontManager
     monkeypatch.setattr(
         manager,
         "ttflist",
-        [f for f in manager.ttflist if not f.name.startswith("STIX")],
+        [
+            f
+            for f in manager.ttflist
+            if not Path(f.fname).name.startswith(("cm", "STIX"))
+        ],
     )
     manager._findfont_cached.cache_clear()
     return manager
@@ -625,24 +636,117 @@ def _clear_font_cache_after():
     font_manager.fontManager._findfont_cached.cache_clear()
 
 
-def test_report_rc_pinned():
-    """REPORT_RC is the spec's figure style."""
-    assert wr.REPORT_RC == {
-        "font.family": ["STIXGeneral"],
-        "mathtext.fontset": "stix",
-        "axes.formatter.use_mathtext": True,
-        "axes.unicode_minus": False,
-        "font.size": 10,
-    }
+@pytest.fixture
+def math_fonts_used(monkeypatch):
+    """Record the font file of every mathtext glyph drawn (a spy on ``_get_font``)."""
+    import matplotlib._mathtext as mathtext_internals
+    from matplotlib.mathtext import MathTextParser
+
+    seen: list[str] = []
+    original = mathtext_internals.TruetypeFonts._get_font
+
+    def spy(self, font):
+        result = original(self, font)
+        seen.append(Path(result.fname).name)
+        return result
+
+    monkeypatch.setattr(mathtext_internals.TruetypeFonts, "_get_font", spy)
+    # A parse cached by an earlier test would draw without asking for any font.
+    cached = getattr(MathTextParser, "_parse_cached", None)
+    if cached is not None and hasattr(cached, "cache_clear"):
+        cached.cache_clear()
+    return seen
 
 
 @pytest.mark.no_report_style
-def test_default_font_rejected():
-    """Scenario: Default font rejected."""
+def test_report_rc_pinned():
+    """report_rc() is the spec's figure style, built from the module constants."""
+    rc = wr.report_rc()
+    assert wr.REPORT_TEXT_FONT == "Calibri"
+    assert wr.REPORT_TEXT_FONT_FILE == "calibri"
+    assert rc["font.family"] == ["Calibri"]
+    assert rc["mathtext.fontset"] == "cm"
+    assert rc["axes.formatter.use_mathtext"] is True
+    assert rc["axes.unicode_minus"] is False
+    assert rc["font.size"] == 10
+    assert rc["axes.spines.top"] is False and rc["axes.spines.right"] is False
+    assert rc["axes.grid"] is True and rc["axes.axisbelow"] is True
+    assert rc["grid.color"] == "#E2E8F0" and rc["grid.linewidth"] == 0.8
+    assert rc["axes.edgecolor"] == "#64748B"
+    assert rc["text.color"] == rc["axes.labelcolor"] == "#1E293B"
+    assert rc["xtick.color"] == rc["ytick.color"] == "#1E293B"
+    assert rc["legend.frameon"] is False
+    assert rc["axes.titleweight"] == "bold" and rc["axes.titlelocation"] == "left"
+    assert rc["figure.facecolor"] == rc["axes.facecolor"] == "white"
+    assert [c.upper() for c in rc["axes.prop_cycle"].by_key()["color"]] == [
+        "#0E7490",
+        "#334155",
+        "#B45309",
+        "#C53030",
+        "#38BDF8",
+        "#7C2D12",
+    ]
+
+
+def test_report_rc_reads_the_constants_when_entered():
+    """report_rc() follows a monkeypatched REPORT_TEXT_FONT (the stand-in is applied here)."""
+    assert wr.report_rc()["font.family"] == ["DejaVu Serif"]
+    assert matplotlib.rcParams["font.family"] == ["DejaVu Serif"]
+
+
+def test_stand_in_resolves_on_a_stale_cache(monkeypatch, _clear_font_cache_after):
+    """Scenario: Stand-in resolves on a stale cache."""
+    from _weekly_report_fonts import apply_stand_in
+    from matplotlib import font_manager
+
+    manager = font_manager.fontManager
+    monkeypatch.setattr(
+        manager,
+        "ttflist",
+        [
+            f
+            for f in manager.ttflist
+            if not Path(f.fname).name.startswith("DejaVuSerif")
+        ],
+    )
+    manager._findfont_cached.cache_clear()
+    apply_stand_in(monkeypatch)
+    resolved = font_manager.findfont(
+        font_manager.FontProperties(family="DejaVu Serif"), fallback_to_default=False
+    )
+    assert Path(resolved).name.lower().startswith("dejavuserif"), resolved
+
+
+@pytest.mark.no_report_style
+@pytest.mark.parametrize("use_stand_in", [False, True])
+def test_default_font_rejected(use_stand_in, monkeypatch):
+    """Scenario: Default font rejected (outside report_style(), with and without the stand-in)."""
+    if use_stand_in:
+        from _weekly_report_fonts import apply_stand_in
+
+        apply_stand_in(monkeypatch)
     fig, _ = _fig(ylabel="Speed (m/s)")
-    problems = _problems(fig)
-    assert _has(problems, "font") and _has(problems, "DejaVuSans.ttf")
+    problems = wr.lint_figure(fig, GOOD_CAPTION)
+    assert _has(problems, "font") and _has(problems, "DejaVuSans.ttf"), problems
     assert _has(problems, "'Speed (m/s)'")
+
+
+def test_resolved_file_not_family_name(monkeypatch, _clear_font_cache_after):
+    """Scenario: Resolved file, not family name (a 'Calibri' entry that is really DejaVu Sans)."""
+    from matplotlib import font_manager
+
+    monkeypatch.setattr(wr, "REPORT_TEXT_FONT", "Calibri")
+    monkeypatch.setattr(wr, "REPORT_TEXT_FONT_FILE", "calibri")
+    manager = font_manager.fontManager
+    impostor = font_manager.FontEntry(
+        fname=str(_BUNDLED_TTF / "DejaVuSans.ttf"), name="Calibri"
+    )
+    monkeypatch.setattr(manager, "ttflist", [*manager.ttflist, impostor])
+    manager._findfont_cached.cache_clear()
+    with wr.report_style():
+        fig, _ = _fig()
+        problems = _problems(fig)
+    assert _has(problems, "font") and _has(problems, "DejaVuSans.ttf"), problems
 
 
 def test_unknown_family_is_rejected():
@@ -665,40 +769,50 @@ def test_report_style_accepted():
         assert not _has(problems, "glyph"), problems
 
 
-def test_stale_font_cache(monkeypatch, _clear_font_cache_after):
-    """Scenario: Stale font cache (a cache listing no STIX font still gives STIXGeneral)."""
+@pytest.mark.keep_calibri
+@pytest.mark.no_report_style
+def test_calibri_accepted_where_installed():
+    """Scenario: Calibri accepted where installed (skipped where Calibri does not resolve)."""
     from matplotlib import font_manager
 
-    _drop_stix(monkeypatch)
+    try:
+        font_manager.findfont(
+            font_manager.FontProperties(family="Calibri"), fallback_to_default=False
+        )
+    except ValueError:
+        pytest.skip("Calibri is not installed here")
+    with wr.report_style():
+        figures = [_fig()[0]]
+        for unit in sorted(wr.REPORT_UNITS):
+            figures.append(_fig(ylabel=f"Speed ({unit})")[0])
+        for fig in figures:
+            problems = _problems(fig)
+            assert not _has(problems, "font") and not _has(problems, "glyph"), problems
+        resolved = font_manager.findfont(
+            figures[0].axes[0].yaxis.label.get_fontproperties(),
+            fallback_to_default=False,
+        )
+    assert Path(resolved).name.lower().startswith("calibri")
+
+
+def test_stale_font_cache(monkeypatch, _clear_font_cache_after, math_fonts_used):
+    """Scenario: Stale font cache (no cm or STIX listed; math still drawn from the bundled files)."""
+    _drop_math_fonts(monkeypatch)
     with wr.report_style():
         fig, _ = _fig(ylabel=r"$\mathcal{L}$ (–)")
         problems = _problems(fig)
-        resolved = font_manager.findfont(
-            fig.axes[0].yaxis.label.get_fontproperties(), fallback_to_default=False
-        )
-    assert Path(resolved).name.startswith("STIXGeneral")
+        fig2, _ = _fig(ylabel=r"$\nexists$ (–)")
+        problems2 = _problems(fig2)
     assert not _has(problems, "font") and not _has(problems, "glyph"), problems
-    assert not _has(problems, "DejaVu"), problems
-
-
-def test_system_copy_accepted(tmp_path, monkeypatch, _clear_font_cache_after):
-    """Scenario: System copy accepted (the file name is checked, not its folder)."""
-    import shutil
-
-    from matplotlib import font_manager
-
-    manager = _drop_stix(monkeypatch)
-    copy = tmp_path / "STIXGeneral.ttf"
-    shutil.copyfile(_BUNDLED_TTF / "STIXGeneral.ttf", copy)
-    manager.addfont(str(copy))
-    with wr.report_style():
-        fig, _ = _fig()
-        problems = _problems(fig)
-        resolved = font_manager.findfont(
-            fig.axes[0].yaxis.label.get_fontproperties(), fallback_to_default=False
-        )
-    assert not _has(problems, "font"), problems
-    assert Path(resolved) == copy
+    assert not _has(problems2, "glyph"), problems2
+    assert math_fonts_used, "the spy saw no mathtext glyph"
+    # The words outside $...$ in a mixed label are drawn in the text font (the DejaVu Serif
+    # stand-in); the silent fallback this guards against is DejaVu Sans.
+    assert not [f for f in math_fonts_used if f.startswith("DejaVuSans")], (
+        math_fonts_used
+    )
+    assert any(f.startswith("cm") for f in math_fonts_used), math_fonts_used
+    assert "STIXGeneral.ttf" in math_fonts_used, math_fonts_used
 
 
 def test_registration_does_not_grow():
@@ -722,26 +836,24 @@ def test_every_unit_draws():
 def test_mathtext_set_enforced():
     """Scenario: Mathtext set enforced."""
     fig, _ = _fig(ylabel=r"$x$ (–)")
-    with matplotlib.rc_context({"mathtext.fontset": "cm"}):
+    with matplotlib.rc_context({"mathtext.fontset": "stix"}):
         problems = _problems(fig)
     assert _has(problems, "mathtext.fontset")
 
 
 def test_missing_glyph_fails(tmp_path):
-    """Scenario: Missing glyph fails (text warning, mathtext log, cmr10; never a box)."""
+    """Scenario: Missing glyph fails (mathtext log, cmr10 en dash; never a box)."""
     import warnings
 
     from matplotlib.font_manager import FontProperties
 
-    fig, _ = _fig(ylabel="Stroke φ₀ (deg)")
+    fig, _ = _fig(ylabel=r"$x₀$ (–)")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         first = _problems(fig)
     assert _has(first, "missing glyph") and _has(first, "U+2080"), first
-    assert _has(_problems(fig), "U+2080")  # again on a second call
-
-    fig2, _ = _fig(ylabel=r"$x₀$ (–)")
-    assert _has(_problems(fig2), "U+2080")
+    again = _problems(fig)
+    assert _has(again, "missing glyph") and _has(again, "U+2080"), again
 
     fig3, ax3 = _fig()
     ax3.set_ylabel(
@@ -757,6 +869,124 @@ def test_missing_glyph_fails(tmp_path):
     assert not path.exists()
 
 
+@pytest.mark.parametrize(
+    ("label", "codepoint", "hint"),
+    [
+        (r"$\theta = 45°$ (deg)", "U+00B0", r"^\circ"),
+        (r"$x²$ (mm)", "U+00B2", "^2"),
+    ],
+)
+def test_non_ascii_inside_figure_math(label, codepoint, hint):
+    """Scenario: Non-ASCII inside figure math (drawn as a wrong glyph with no warning)."""
+    problems = _label_problems(label)
+    assert _has(problems, codepoint) and _has(problems, hint), problems
+
+
+def test_ascii_math_and_unicode_text_accepted():
+    """Non-ASCII outside math (the unit, an en dash) is not an ASCII-in-math problem."""
+    problems = _label_problems(r"Stroke $\phi_0 = 45^\circ$ (deg)")
+    assert not _has(problems, "inside math"), problems
+    problems = _label_problems("Temperature (°C)")
+    assert not _has(problems, "inside math"), problems
+
+
+def _tick_figure():
+    from matplotlib.ticker import PercentFormatter
+
+    fig = Figure(figsize=(6.0, 6.0))
+    linear, log, percent = fig.subplots(3, 1)
+    linear.plot([0, 1], [1.00001, 1.00003])
+    linear.set_xlabel("Time (wingbeats)")
+    linear.set_ylabel("Speed (m/s)")
+    log.plot([1e-4, 1e-1], [1, 2])
+    log.set_xscale("log")
+    log.set_xlabel("Speed (m/s)")
+    log.set_ylabel("Height (mm)")
+    image = percent.imshow([[0, 1], [1, 0]], aspect="auto")
+    percent.yaxis.set_major_formatter(PercentFormatter(xmax=1))
+    percent.set_xlabel("x (chords)")
+    percent.set_ylabel("Share (%)")
+    fig.colorbar(image, ax=percent).set_label("Vorticity (1/s)")
+    fig.suptitle("Ticks")
+    return fig
+
+
+def _numeric_tick_texts(fig):
+    from matplotlib.text import Text
+
+    texts = []
+    for ax in fig.axes:
+        axes = [ax.xaxis, ax.yaxis] + ([ax.zaxis] if ax.name == "3d" else [])
+        for axis in axes:
+            for label in axis.get_ticklabels(which="both"):
+                if label.get_visible() and label.get_text().strip():
+                    texts.append(label.get_text())
+            offset = axis.get_offset_text()
+            if isinstance(offset, Text) and offset.get_visible() and offset.get_text():
+                texts.append(offset.get_text())
+    return texts
+
+
+def test_tick_numbers_in_computer_modern(tmp_path, math_fonts_used):
+    """Scenario: Tick numbers in Computer Modern (linear with offset, log, percent, colorbar)."""
+    fig = _tick_figure()
+    power_limits = (
+        fig.axes[0].yaxis.get_major_formatter().get_powerlimits()
+        if hasattr(fig.axes[0].yaxis.get_major_formatter(), "get_powerlimits")
+        else None
+    )
+    wr.save_report_figure(fig, tmp_path / "ticks.png", GOOD_CAPTION)
+    texts = _numeric_tick_texts(fig)
+    assert texts, "no tick text was drawn"
+    for text in texts:
+        assert text.startswith("$") and text.endswith("$"), text
+        assert r"\mathdefault" not in text, text
+    assert any(r"\times" in t or "10^" in t for t in texts), (
+        texts
+    )  # offset or log ticks
+    assert math_fonts_used and all(f.startswith("cm") for f in math_fonts_used), (
+        math_fonts_used
+    )
+    if power_limits is not None:
+        assert fig.axes[0].yaxis.get_major_formatter().get_powerlimits() == power_limits
+
+
+def test_tick_rule_rejects_other_number_formatters():
+    """Scenario: Tick numbers in Computer Modern (FuncFormatter and LogitFormatter fail)."""
+    from matplotlib.ticker import FuncFormatter, LogitFormatter
+
+    fig, ax = _fig()
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: "0.5"))
+    problems = _problems(fig)
+    assert _has(problems, "'0.5'") and _has(problems, r"$\mathrm{…}$"), problems
+
+    fig, ax = _fig()
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: r"$10^{-2}$"))
+    assert not _has(_problems(fig), "tick"), _problems(fig)
+
+    fig = Figure(figsize=(6.0, 3.0))
+    ax = fig.add_subplot()
+    ax.plot([0.01, 0.99], [0.01, 0.99])
+    ax.set_yscale("logit")
+    ax.yaxis.set_major_formatter(LogitFormatter())
+    ax.set_xlabel("x (chords)")
+    ax.set_ylabel("Share (–)")
+    ax.set_title("Logit")
+    problems = _problems(fig)
+    assert _has(problems, "tick") and _has(problems, r"$\mathrm{…}$"), problems
+
+
+def test_category_tick_labels_are_not_numbers():
+    """Scenario: Tick numbers in Computer Modern (category labels stay in the text font)."""
+    fig = Figure(figsize=(6.0, 3.0))
+    ax = fig.add_subplot()
+    ax.bar(["lab", "wing", "beat 3"], [1, 2, 3])
+    ax.set_xlabel("Frame (–)")
+    ax.set_ylabel("Count (cells)")
+    ax.set_title("Categories")
+    assert not _has(_problems(fig), "tick"), _problems(fig)
+
+
 def test_style_restored():
     """Scenario: Style restored (rcParams come back, even after an exception)."""
     before = dict(matplotlib.rcParams)
@@ -768,7 +998,7 @@ def test_style_restored():
 
 
 @pytest.mark.no_report_style
-def test_save_draws_mathtext_with_stix(tmp_path, monkeypatch):
+def test_save_draws_mathtext_with_cm(tmp_path, monkeypatch, stand_in):
     """save_report_figure lints and saves inside report_style(), even when called outside it."""
     with wr.report_style():
         fig, _ = _fig(ylabel=r"$v$ (m/s)")
@@ -781,7 +1011,7 @@ def test_save_draws_mathtext_with_stix(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Figure, "savefig", spy)
     wr.save_report_figure(fig, tmp_path / "fig.png", GOOD_CAPTION)
-    assert seen == ["stix"]
+    assert seen == ["cm"]
 
 
 # ---------------------------------------------------------------------------

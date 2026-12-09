@@ -107,7 +107,8 @@ testpaths = ["tests"]
 # tests/ here keeps that working under any --import-mode, not only the default "prepend".
 pythonpath = ["tests"]
 markers = [
-    "no_report_style: a weekly-report figure test that runs outside report_style() (see tests/test_weekly_report_figures.py)",
+    "no_report_style: a weekly-report figure test that runs outside report_style() and without the stand-in font (see tests/test_weekly_report_figures.py)",
+    "keep_calibri: a weekly-report test that sees the installed Calibri (the autouse fixture in tests/conftest.py hides it otherwise)",
     "gpu: requires a CUDA device and the optional 'train' group (PhysicsNeMo/torch); auto-skipped when unavailable and deselected in CI via `-m \"not gpu\"`",
     "requires_plotfile: requires an AMReX plotfile under $MOSQUITO_CFD_PLOTFILE_ROOT (cluster/Z: data); auto-skipped when that path is absent (so CI, which lacks it, skips these without needing an `-m` filter)",
 ]

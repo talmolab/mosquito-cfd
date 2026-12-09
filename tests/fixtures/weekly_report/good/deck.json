@@ -75,9 +75,9 @@
     "STIX Two Text"
    ],
    "kind": "figure",
-   "notes": "WHAT TO SAY\nLab-frame lift over one beat, normalized by F_ref.\n\nDETAILS IF ASKED\nfile: figures/lift.png\norigin: generated\nsha256: a4bfbb5a1b3a63a163dacbf40e17431bfe958d77c09f9c5d27b510d24756368d\nscript: scripts/lift.py",
+   "notes": "WHAT TO SAY\nLab-frame lift over one beat, normalized by F_ref.\n\nDETAILS IF ASKED\nfile: figures/lift.png\norigin: generated\nsha256: 49a86117e791b7cdc065026f6b5c7e051d20052834c7874bbcb9fa8d665a9a3d\nscript: scripts/lift.py",
    "picture_sha256": [
-    "a4bfbb5a1b3a63a163dacbf40e17431bfe958d77c09f9c5d27b510d24756368d"
+    "49a86117e791b7cdc065026f6b5c7e051d20052834c7874bbcb9fa8d665a9a3d"
    ],
    "pictures": 1,
    "sizes": [

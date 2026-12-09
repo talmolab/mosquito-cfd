@@ -86,6 +86,36 @@ def pytest_collection_modifyitems(
             item.add_marker(skip_plotfile)
 
 
+@pytest.fixture(autouse=True)
+def _weekly_report_hide_calibri(request: pytest.FixtureRequest, monkeypatch):
+    """In the weekly-report tests, Calibri never resolves unless a test opts out.
+
+    Calibri is installed on the maintainer's machine and absent in CI, so hiding it makes each
+    test behave the same in both (OpenSpec ``add-weekly-report-command``, Figure Lint "Test
+    fonts"). Opt out with the ``keep_calibri`` marker.
+    """
+    if not request.module.__name__.startswith("test_weekly_report"):
+        yield
+        return
+    if request.node.get_closest_marker("keep_calibri"):
+        yield
+        return
+    from _weekly_report_fonts import _clear_findfont_cache, hide_calibri
+
+    hide_calibri(monkeypatch)
+    yield
+    monkeypatch.undo()
+    _clear_findfont_cache()
+
+
+@pytest.fixture
+def stand_in(monkeypatch):
+    """Use the bundled DejaVu Serif as the weekly report's text font (Figure Lint stand-in)."""
+    from _weekly_report_fonts import apply_stand_in
+
+    apply_stand_in(monkeypatch)
+
+
 @pytest.fixture
 def no_repo_above(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Remove every ``GIT_*`` variable and require no ``.git`` at or above ``tmp_path``.

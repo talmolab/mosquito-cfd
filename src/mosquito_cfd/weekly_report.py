@@ -7,8 +7,9 @@ module does the parts that must not drift between weeks, each tested against the
 - :func:`report_window` / :func:`in_window`: which week a report covers;
 - :func:`classify_pr`: which merged PRs are linked;
 - :func:`lint_report`: the mechanical report rules;
-- :func:`lint_figure` / :func:`save_report_figure`: the figure standard, drawn in the STIX
-  style that :func:`report_style` (``REPORT_RC``) applies;
+- :func:`lint_figure` / :func:`save_report_figure`: the figure standard, drawn in the house
+  style that :func:`report_style` (:func:`report_rc`) applies: Calibri words, Computer Modern
+  math and tick numbers (:func:`apply_report_ticks`);
 - :func:`reused_figure_is_current`: the reused-figure policy;
 - :func:`report_image_refs` / :func:`count_words`: the image lines and word counts the
   lint and the deck share;
@@ -83,18 +84,31 @@ REPORT_UNITS = frozenset(
         "steps",
     }
 )
-# The report figure style (Figure Lint): STIX text and mathtext, so figures match the deck's
-# STIX Two Text. Applied by report_style().
-REPORT_RC = {
-    "font.family": ["STIXGeneral"],
-    "mathtext.fontset": "stix",
-    "axes.formatter.use_mathtext": True,
-    "axes.unicode_minus": False,
-    "font.size": 10,
-}
-_REPORT_FONT_PREFIX = "STIXGeneral"
+# The report text font (Figure Lint): Calibri, as in the user's lab-meeting figures and slides.
+# Code reads both names from this module at call time, so a test can swap in a stand-in.
+REPORT_TEXT_FONT = "Calibri"
+REPORT_TEXT_FONT_FILE = "calibri"
+# The house colour cycle (accent, primary, amber, red, sky, brown), from the lab-meeting figures.
+_HOUSE_CYCLE = ("#0E7490", "#334155", "#B45309", "#C53030", "#38BDF8", "#7C2D12")
 _MISSING_GLYPH_WARNING = re.compile(r"Glyph (\d+) .*missing from font")
 _MATHTEXT_NO_GLYPH = re.compile(r"does not have a glyph for .*?\[U\+([0-9A-Fa-f]+)\]")
+# Hints for non-ASCII characters inside math (Math Lines): Computer Modern draws some of them
+# as other glyphs without any warning ($45°$ comes out as "45γ").
+_MATH_ASCII_HINTS = {
+    "°": r"^\circ",
+    "±": r"\pm",
+    "²": "^2",
+    "³": "^3",
+    "μ": r"\mu",
+    "µ": r"\mu",
+    "×": r"\times",
+    "·": r"\cdot",
+    "≈": r"\approx",
+    "≤": r"\leq",
+    "≥": r"\geq",
+    "−": "-",
+    "–": "move the en dash outside the math",
+}
 
 _UNIT_HINTS = {
     "-": "use (–)",
@@ -454,8 +468,17 @@ def _force_problems(
     return problems
 
 
+def _axes_title(ax) -> str:
+    """The axes title, wherever it sits (the house style puts it on the left)."""
+    for loc in ("center", "left", "right"):
+        title = ax.get_title(loc=loc).strip()
+        if title:
+            return title
+    return ""
+
+
 def _axes_name(index: int, ax) -> str:
-    title = ax.get_title().strip()
+    title = _axes_title(ax)
     return f"axes {index} ({title!r})" if title else f"axes {index}"
 
 
@@ -482,25 +505,76 @@ def _is_twin(ax, earlier) -> bool:
     return False
 
 
-@contextlib.contextmanager
-def report_style():
-    """Enter the report figure style (``REPORT_RC``), with the bundled STIX fonts registered.
+def report_rc() -> dict[str, Any]:
+    """The report figure style (Figure Lint), built from the module constants when called.
 
-    A stale shared matplotlib font cache can omit matplotlib's own STIX fonts, and an unknown
-    family silently becomes DejaVu Sans. So every bundled ``fonts/ttf/STIX*.ttf`` not already in
-    ``fontManager.ttflist`` is registered first. ``rcParams`` are restored on exit, including
-    on an exception. Build report figures inside ``with report_style():``.
+    Modelled on the user's lab-meeting figures: Calibri words, Computer Modern math, the house
+    palette and grid. Deviations: 10 pt text (report figures are at most 6.5 in wide), tick
+    numbers in Computer Modern (with :func:`apply_report_ticks`) and an explicit colour cycle.
     """
+    from cycler import cycler
+
+    text = "#1E293B"
+    return {
+        "font.family": [REPORT_TEXT_FONT],
+        "mathtext.fontset": "cm",
+        "axes.formatter.use_mathtext": True,
+        "axes.unicode_minus": False,
+        "font.size": 10,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "savefig.facecolor": "white",
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.grid": True,
+        "axes.axisbelow": True,
+        "grid.color": "#E2E8F0",
+        "grid.linewidth": 0.8,
+        "axes.edgecolor": "#64748B",
+        "axes.labelcolor": text,
+        "text.color": text,
+        "xtick.color": text,
+        "ytick.color": text,
+        "legend.frameon": False,
+        "axes.titleweight": "bold",
+        "axes.titlelocation": "left",
+        "axes.prop_cycle": cycler(color=list(_HOUSE_CYCLE)),
+    }
+
+
+def _register_bundled_fonts(*patterns: str) -> None:
+    """Register matplotlib's bundled ``fonts/ttf/<pattern>`` files missing from ``ttflist``."""
     import matplotlib
     from matplotlib import font_manager
 
     manager = font_manager.fontManager
     known = {os.path.normcase(os.path.abspath(f.fname)) for f in manager.ttflist}
     ttf = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
-    for path in sorted(ttf.glob("STIX*.ttf")):
-        if os.path.normcase(os.path.abspath(path)) not in known:
-            manager.addfont(str(path))
-    with matplotlib.rc_context(REPORT_RC):
+    added = False
+    for pattern in patterns:
+        for path in sorted(ttf.glob(pattern)):
+            if os.path.normcase(os.path.abspath(path)) not in known:
+                manager.addfont(str(path))
+                added = True
+    if added:
+        manager._findfont_cached.cache_clear()
+
+
+@contextlib.contextmanager
+def report_style():
+    """Enter the report figure style (:func:`report_rc`), with the math fonts registered.
+
+    A stale shared matplotlib font cache can omit matplotlib's own Computer Modern and STIX
+    fonts (the maintainer's does), and mathtext then falls back to DejaVu Sans without a word.
+    So every bundled ``fonts/ttf/cm*.ttf`` and ``STIX*.ttf`` not already in
+    ``fontManager.ttflist`` is registered first; STIX is the ``cm`` set's fallback for symbols
+    Computer Modern lacks. ``rcParams`` are restored on exit, including on an exception. Build
+    report figures inside ``with report_style():``.
+    """
+    import matplotlib
+
+    _register_bundled_fonts("cm*.ttf", "STIX*.ttf")
+    with matplotlib.rc_context(report_rc()):
         yield
 
 
@@ -508,8 +582,58 @@ def _has_mathtext(text: str) -> bool:
     return text.replace(r"\$", "").count("$") >= 2
 
 
+def math_spans(text: str) -> list[str]:
+    r"""The math spans of ``text``: from an unescaped ``$`` to the next, dollars included.
+
+    ``\$`` is a literal dollar. An unpaired final ``$`` starts no span.
+    """
+    spans: list[str] = []
+    start: int | None = None
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and index + 1 < len(text):
+            index += 2
+            continue
+        if char == "$":
+            if start is None:
+                start = index
+            else:
+                spans.append(text[start : index + 1])
+                start = None
+        index += 1
+    return spans
+
+
+def _ascii_hint(char: str) -> str:
+    import unicodedata
+
+    if char in _MATH_ASCII_HINTS:
+        hint = _MATH_ASCII_HINTS[char]
+        return hint if " " in hint else f"write {hint}"
+    name = unicodedata.name(char, "")
+    if name.startswith("GREEK "):
+        letter = name.rsplit(" ", 1)[-1].lower()
+        if "CAPITAL" in name:
+            letter = letter.capitalize()
+        return f"write \\{letter}"
+    return "write it as a LaTeX command"
+
+
+def math_ascii_problems(span: str) -> list[str]:
+    """One problem per distinct non-ASCII character inside a math span, with a hint."""
+    problems: list[str] = []
+    for char in dict.fromkeys(span):
+        if ord(char) > 127:
+            problems.append(
+                f"non-ASCII U+{ord(char):04X} ({char!r}) inside math {span!r}: "
+                f"{_ascii_hint(char)}"
+            )
+    return problems
+
+
 def _font_problems(fig) -> list[str]:
-    """Texts that do not resolve to a STIXGeneral file, and a non-STIX mathtext set."""
+    """Texts that do not resolve to the report text font, and a non-``cm`` mathtext set."""
     import matplotlib
     from matplotlib import font_manager
     from matplotlib.text import Text
@@ -536,20 +660,143 @@ def _font_problems(fig) -> list[str]:
                     f"font: {text!r} asks for font family {families!r}, which is not installed"
                 )
             continue
-        if not resolved.startswith(_REPORT_FONT_PREFIX):
+        if not resolved.lower().startswith(REPORT_TEXT_FONT_FILE):
             key = (text, resolved)
             if key not in seen:
                 seen.add(key)
                 problems.append(
-                    f"font: {text!r} is drawn in {resolved}, not {_REPORT_FONT_PREFIX} "
+                    f"font: {text!r} is drawn in {resolved}, not {REPORT_TEXT_FONT} "
                     "(build the figure inside report_style())"
                 )
     fontset = matplotlib.rcParams["mathtext.fontset"]
-    if mathtext and fontset != "stix":
+    if mathtext and fontset != "cm":
         problems.append(
-            f"font: mathtext.fontset is {fontset!r}, not 'stix' (lint inside report_style())"
+            f"font: mathtext.fontset is {fontset!r}, not 'cm' (lint inside report_style())"
         )
     return problems
+
+
+def _ascii_math_problems(fig) -> list[str]:
+    """Non-ASCII characters inside the mathtext of any visible text (Figure Lint)."""
+    from matplotlib.text import Text
+
+    problems: list[str] = []
+    for artist in fig.findobj(Text):
+        text = artist.get_text()
+        if not artist.get_visible() or not text.strip():
+            continue
+        for span in math_spans(text):
+            problems += [f"figure: {p}" for p in math_ascii_problems(span)]
+    return list(dict.fromkeys(problems))
+
+
+_TICK_STRIP = re.compile(r"\\[A-Za-z]+|[${}^%×−\-+.\s]")
+
+
+def _is_numeric_tick(text: str) -> bool:
+    """A tick or offset text that shows a number (Figure Lint, "numeric")."""
+    rest = _TICK_STRIP.sub("", text)
+    return bool(rest) and rest.isdigit()
+
+
+def _tick_texts(fig):
+    """(where, text) for every visible tick label and offset text of every axis."""
+    from matplotlib.text import Text
+
+    for index, ax in enumerate(fig.axes):
+        where = _axes_name(index, ax)
+        axes = [("x", ax.xaxis), ("y", ax.yaxis)]
+        if ax.name == "3d":
+            axes.append(("z", ax.zaxis))
+        for name, axis in axes:
+            for label in axis.get_ticklabels(which="both"):
+                if label.get_visible() and label.get_text().strip():
+                    yield f"{where} {name}-tick", label.get_text()
+            offset = axis.get_offset_text()
+            if (
+                isinstance(offset, Text)
+                and offset.get_visible()
+                and offset.get_text().strip()
+            ):
+                yield f"{where} {name}-offset", offset.get_text()
+
+
+def _tick_problems(fig) -> list[str]:
+    r"""Numeric tick and offset texts not written as one math span without ``\mathdefault``."""
+    problems: list[str] = []
+    for where, text in _tick_texts(fig):
+        if not _is_numeric_tick(text):
+            continue
+        spans = math_spans(text)
+        whole = len(spans) == 1 and spans[0] == text.strip()
+        if not whole or r"\mathdefault" in text:
+            problems.append(
+                f"{where}: tick number {text!r} is not set in Computer Modern: "
+                r"write $\mathrm{…}$ (save_report_figure applies apply_report_ticks)"
+            )
+    return list(dict.fromkeys(problems))
+
+
+def _roman(text: str) -> str:
+    return text.replace(r"\mathdefault{", r"\mathrm{")
+
+
+_ROMAN_CLASSES: dict[type, type] = {}
+
+
+def _roman_classes() -> dict[type, type]:
+    """Subclasses of the formatters :func:`apply_report_ticks` swaps, built on first use."""
+    if _ROMAN_CLASSES:
+        return _ROMAN_CLASSES
+    from matplotlib import ticker
+
+    class _RomanScalarFormatter(ticker.ScalarFormatter):
+        def __call__(self, x, pos=None):
+            return _roman(super().__call__(x, pos))
+
+        def get_offset(self):
+            return _roman(super().get_offset())
+
+    class _RomanLogFormatterSciNotation(ticker.LogFormatterSciNotation):
+        def __call__(self, x, pos=None):
+            return _roman(super().__call__(x, pos))
+
+    class _RomanPercentFormatter(ticker.PercentFormatter):
+        def __call__(self, x, pos=None):
+            label = super().__call__(x, pos)
+            if not label.strip() or label.startswith("$"):
+                return _roman(label)
+            body = label.replace("\\%", "%").replace("%", r"\%").replace("−", "-")
+            return f"$\\mathrm{{{body}}}$"
+
+    _ROMAN_CLASSES.update(
+        {
+            ticker.ScalarFormatter: _RomanScalarFormatter,
+            ticker.LogFormatterSciNotation: _RomanLogFormatterSciNotation,
+            ticker.PercentFormatter: _RomanPercentFormatter,
+        }
+    )
+    return _ROMAN_CLASSES
+
+
+def apply_report_ticks(fig) -> None:
+    r"""Set every tick number of ``fig`` in Computer Modern (the user's choice, 2026-12-08).
+
+    matplotlib's formatters write ``$\mathdefault{…}$``, which draws in the text font. On every
+    axis (colorbar, twin and 3-D z axes included), for the major and the minor formatter, a
+    formatter whose exact type is ``ScalarFormatter``, ``LogFormatterSciNotation`` or
+    ``PercentFormatter`` has its class changed to a subclass that writes ``\mathrm{…}``,
+    keeping its state. Other formatters are left alone (the tick rule then reports a number they
+    write).
+    """
+    classes = _roman_classes()
+    for ax in fig.axes:
+        axes = [ax.xaxis, ax.yaxis] + ([ax.zaxis] if ax.name == "3d" else [])
+        for axis in axes:
+            for formatter in (axis.get_major_formatter(), axis.get_minor_formatter()):
+                swap = classes.get(type(formatter))
+                if swap is not None:
+                    formatter.__class__ = swap
 
 
 def _glyph_problem(codepoint: int, detail: str) -> str:
@@ -617,6 +864,8 @@ def lint_figure(fig, caption: str) -> list[str]:
 
     problems: list[str] = _draw_and_collect_glyphs(fig)
     problems += _font_problems(fig)
+    problems += _ascii_math_problems(fig)
+    problems += _tick_problems(fig)
     all_axes = list(fig.axes)
     counted = 0
 
@@ -675,7 +924,7 @@ def lint_figure(fig, caption: str) -> list[str]:
             problems.append("figure: several axes need a suptitle")
         elif counted == 1:
             main = next(a for a in all_axes if getattr(a, "_colorbar", None) is None)
-            if not main.get_title().strip():
+            if not _axes_title(main):
                 problems.append("figure: title is missing (suptitle or axes title)")
         else:
             problems.append("figure: title is missing")
@@ -730,6 +979,7 @@ def save_report_figure(fig, path: Path | str, caption: str) -> str:
         raise ValueError(f"report figures are PNG: {target} does not end in .png")
     if not target.parent.is_dir():
         raise FileNotFoundError(f"folder for the figure is missing: {target.parent}")
+    apply_report_ticks(fig)
     with report_style():
         problems = lint_figure(fig, caption)
         if problems:

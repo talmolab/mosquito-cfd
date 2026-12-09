@@ -993,9 +993,23 @@ import csv
 import sys
 from pathlib import Path
 
+import matplotlib
+from matplotlib import font_manager
 from matplotlib.figure import Figure
 
+from mosquito_cfd import weekly_report
 from mosquito_cfd.weekly_report import report_style, save_report_figure
+
+# The Figure Lint stand-in, applied here because a monkeypatch does not reach a subprocess:
+# the bundled DejaVu Serif is the text font, registered in case the font cache lacks it.
+ttf = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+known = {f.fname for f in font_manager.fontManager.ttflist}
+for path in sorted(ttf.glob("DejaVuSerif*.ttf")):
+    if str(path) not in known:
+        font_manager.fontManager.addfont(str(path))
+font_manager.fontManager._findfont_cached.cache_clear()
+weekly_report.REPORT_TEXT_FONT = "DejaVu Serif"
+weekly_report.REPORT_TEXT_FONT_FILE = "dejavuserif"
 
 here = Path(__file__).resolve().parent
 out = Path(sys.argv[1])

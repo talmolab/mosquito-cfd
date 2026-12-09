@@ -510,7 +510,7 @@ deck while the code still has the python-pptx deck until the later commits.
 
 Commit 8a: `feat(weekly-report): house figure style (advances #257)`.
 
-- [ ] 8.1 Figure style. Write first, and watch fail:
+- [x] 8.1 Figure style. Write first, and watch fail:
   - test fixtures: an autouse `hide_calibri` for every weekly-report test file, and a
     `stand_in` fixture (`DejaVu Serif`, `dejavuserif`) that also registers the bundled
     `DejaVuSerif*.ttf` files missing from `ttflist` (this machine's stale cache lacks them) and
