@@ -109,7 +109,7 @@ pull request:
 | `examples/fly_data/inventory/<source_id>.json` | One generated inventory per source |
 | `examples/fly_data/second_reads/<source_id>.json` | Second-read prompts and raw answers |
 | `examples/fly_data/findings.json` | Answers to the design's open data questions, with evidence |
-| `tests/_fly_blocks.py` | Renders the generated blocks of the two pages; restatement scan |
+| `tests/_fly_blocks.py` | Renders the generated blocks of the two pages, including the review block; restatement scan |
 | `docs/fly/data-inventory.md`, `docs/fly/sourced-values.md` | The pages |
 | `tests/test_fly_*.py`, `tests/fixtures/fly/` | Tests per module; the golden inventory |
 | `openspec/changes/add-fly-data-inventory/` | Proposal, tasks, spec delta `fly-data-inventory` |
@@ -138,8 +138,8 @@ tests, mutations and commit, and its behaviour in the spec delta
 | 3. File identification and safe extraction | 3 | Files are identified by their content; Archives are extracted only when every member is safe |
 | 4. Describers | 4 | Untrusted content is never executed or followed; Files are described as node trees; Missing optional libraries fail loudly |
 | 5. Inventory build, query and CLI | 5 | Inventories are built only from verified files; Inventory text is canonical and deterministic; Committed inventories are consistent with the manifest; Inventories can be queried and regenerated; Nothing downloaded is committed |
-| 6. Registry of sourced values | 6 | Fly sourced values carry a source, a locator and their meaning; Sourced values are second-read independently and the reads are committed; Numbers are parsed from text as printed; Code-sourced values cite the line in effect; Units documented outside a file are recorded separately; Statements printed only in prose are recorded and second-read |
-| 7. Generated pages | 7 | Generated blocks equal their rendering; Fly documents do not restate registry values |
+| 6. Registry of sourced values | 6 | Fly sourced values carry a source, a locator and their meaning; Sourced values are second-read independently and the reads are committed; Numbers are parsed from text as printed; Code-sourced values cite the line in effect; Units documented outside a file are recorded separately; Statements printed only in prose are recorded and second-read; Heuristic checks list items for review and fail nothing |
+| 7. Generated pages | 7 | Generated blocks equal their rendering; Possible restatements of registry values are listed for review; Heuristic checks list items for review and fail nothing |
 | 8. Download and fill the manifest | 8 | (data) |
 | 9. Generate and commit the inventories | 9 | (data) |
 | 10. Enter and second-read the sourced values | 10 | (data; the entry names and where to look are listed there) |

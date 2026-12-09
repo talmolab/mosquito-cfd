@@ -891,7 +891,9 @@ its own fields only and SHALL raise `ValueError` for any breach of:
   `unit_quote` (verbatim, non-empty, at most 240 characters) SHALL say where the unit or the unit
   system is stated. An empty unit is allowed only with basis `printed` for a dimensionless
   quantity. A non-empty unit SHALL be one the alias table `UNIT_ALIASES` knows, and its
-  dimension SHALL be the quantity's;
+  dimension SHALL be the quantity's. An angle counts as dimensionless for this rule, so an
+  angular and a cyclic frequency unit have one dimension; angular and cyclic units still never
+  alias;
 - `convention`, required when the unit is an angle (`°`, `deg`, `rad` and their spellings), with
   a value in {`peak-to-peak`, `half-amplitude`, `absolute`, `error magnitude`, `mean`}, or a
   frequency or rate (`Hz`, `s^-1`, `rad/s`, `fps` and their spellings), with a value in
@@ -903,8 +905,8 @@ its own fields only and SHALL raise `ValueError` for any breach of:
 - `condition` in {`hovering`, `steady free flight`, `free flight, all`, `manoeuvre`,
   `tethered flight`, `robot experiment`, `simulation setting`, `simulation result`,
   `dataset description`, `morphology`, `assumption`};
-- `side` in {`robot`, `animal`, `not applicable`}, required to be `robot` or `animal` for
-  subject `robot`, since a robot study prints constants for both sides of its scaling;
+- `side`, which SHALL be `robot` or `animal` for subject `robot`, since a robot study prints
+  constants for both sides of its scaling, and `not applicable` for every other subject;
 - `kind` in {`primary`, `secondary`}; `secondary`, for a value seen only in a source quoting
   another (including a rounded citation), requires a non-empty note;
 - `source_id`, fully matching `[a-z0-9_]+`; one entry has one source, so a value printed in a
@@ -912,15 +914,19 @@ its own fields only and SHALL raise `ValueError` for any breach of:
 - `locator`, non-empty, identifying one printed number: a table cell, line, sentence, equation or
   `path:line`. A locator that names only a page is refused;
 - `effective` in {`in effect`, `overridden`, `default only`, `not applicable`}; `overridden`
-  requires `override_locator`;
+  requires `override_locator`, and any other value forbids it;
 - `element`, `list_start` and `of_length`, all set or all unset, for a value that is one member
   of a printed list: `element` is the 0-based index of the value in `numbers_in(quote)`,
   `list_start` the index there of the list's first number, and `of_length` (at least 2) the
-  printed list's length, with `list_start ≤ element < list_start + of_length`;
+  printed list's length, with `list_start ≤ element < list_start + of_length` and
+  `list_start + of_length ≤ len(numbers_in(quote))`;
 - `quote`, verbatim, at most 240 characters, required when `value` is not `None`. With `element`
   set, `numbers_in(quote)[element]` SHALL equal the value; otherwise the quote SHALL contain the
-  value as a number token and, for basis `printed` with a non-empty unit, the unit after it. A
-  range's quote SHALL contain both bounds;
+  value as a number token and, for basis `printed` with a non-empty unit, the unit directly
+  after it (with or without a space between) as a whole unit. A unit is whole where it is not
+  directly preceded by a letter and not directly followed by a letter or a digit; this is the
+  meaning of "whole" for a unit everywhere in this capability. A range's quote SHALL contain
+  both bounds;
 - `spread` and `spread_kind` in {`sd`, `sem`, `ci95`, `range`, `iqr`}, both set or both unset,
   the spread finite and non-negative; `n` and `n_of` in {`animals`, `sequences`, `wingbeats`,
   `runs`, `clips`}, both set or both unset, `n` a positive integer and not a bool;
@@ -946,15 +952,11 @@ For `SOURCED` it SHALL report:
 - through `CONFLICT_RESOLUTIONS`, which maps a conflict group to `{chosen, because}` (`chosen` one
   member of the group, `because` a finding id or an entry name that justifies the choice): a
   resolution for an unknown group, a `chosen` outside the group, or a `because` that names
-  neither a finding nor an entry;
-- ungrouped disagreements: two entries with one `quantity`, `subject`, `side`, `species` and
-  `condition`, both with a value, both with qualifier `=`, both of kind `primary`, both with
-  `effective` `in effect` or `not applicable`, with one unit after the alias table, not sharing
-  both `source_id` and `locator`, with different values and no shared `conflict_group`. A pair
-  that meets every condition but the unit is listed as "unit differs, not compared", not
-  reported. `UNGROUPED_ACKNOWLEDGED` maps a pair of names to a reason: an acknowledged pair is
-  not reported, and an acknowledged pair the check no longer finds is reported as stale. The
-  check is a heuristic; the acknowledgements are how a correct pair it flags is recorded.
+  neither a finding nor an entry.
+
+Two entries that may disagree without sharing a conflict group are not reported by the registry
+check; they are listed for review (see "Heuristic checks list items for review and fail
+nothing").
 
 `value(name)` SHALL raise `KeyError` for an unknown name and `ValueError` when the value is
 `None`, when the qualifier is not `=`, when `effective` is neither `in effect` nor
@@ -978,9 +980,12 @@ resolution chose another member.
   a frequency with convention `mean`; basis `implied by unit system` with no unit locator or no
   unit quote; an empty unit for a quantity that is not dimensionless; a unit whose dimension is
   not the quantity's (a length unit for a time quantity); a robot entry with species
-  `not applicable`; a robot entry with side `not applicable`; an `overridden` entry with no
-  override locator; `element` without `list_start` or `of_length`; `element` outside
-  `list_start` to `list_start + of_length - 1`; a spread with no kind; an `n` with no `n_of`; a
+  `not applicable`; a robot entry with side `not applicable`; an animal entry with side
+  `animal`; a model entry with side `robot`; an `overridden` entry with no override locator; an
+  `in effect` entry and a `default only` entry with an override locator; `element` without
+  `list_start` or `of_length`; `element` outside `list_start` to `list_start + of_length - 1`; a
+  list window that ends past the last number of the quote; a spread with no kind; an `n` with no
+  `n_of`; a
   `range` with no upper bound; an upper bound with qualifier `=`
 - **WHEN** it is constructed
 - **THEN** each case raises `ValueError` naming the fields involved
@@ -1001,10 +1006,10 @@ resolution chose another member.
 
 #### Scenario: The quote holds the value with its unit
 
-- **GIVEN** a printed unit `furlong`, a value `-0.7525`, and quotes `length -0.7525 furlong` and
-  `-0.7525 widgets, 3 furlong`
+- **GIVEN** a printed unit `furlong`, a value `-0.7525`, and quotes `length -0.7525 furlong`,
+  `-0.7525furlong`, `-0.7525 widgets, 3 furlong`, `-0.7525 furlongs` and `-0.7525 furlong2`
 - **WHEN** each entry is constructed
-- **THEN** the first is accepted and the second refused
+- **THEN** the first two are accepted and the other three refused
 
 #### Scenario: An unknown value with a note is allowed
 
@@ -1034,19 +1039,6 @@ resolution chose another member.
   group, and a resolution whose `because` names nothing
 - **WHEN** the registry check runs
 - **THEN** it reports each
-
-#### Scenario: An ungrouped disagreement is reported
-
-- **GIVEN** two primary entries with qualifier `=`, one quantity, subject, side, species,
-  condition and unit, both in effect, from different locators, with different values and no
-  conflict group; then the same pair with, in turn, different conditions, one locator and source
-  shared, different units, one of them `secondary`, one with qualifier `<`, one with
-  `value=None`, and the pair listed in `UNGROUPED_ACKNOWLEDGED`; then an acknowledged pair that
-  agrees
-- **WHEN** the registry check runs
-- **THEN** it reports the first pair; it reports nothing for each variant, listing the
-  different-unit pair as "unit differs, not compared"; and it reports the last acknowledgement as
-  stale
 
 #### Scenario: Printed parts sum to their printed total
 
@@ -1084,9 +1076,10 @@ look for (naming the list, for an entry that is one element of a list), the sour
 locator, never the value, unit, qualifier, convention, side, spread, count or quote. The answer
 SHALL be either `no number printed there` or a record with `value_text`, `unit`, `qualifier`,
 `convention`, `side`, `spread`, `spread_kind`, `n`, `n_of`, `quote` and, for a list element,
-`position`, the 0-based position of the value within the printed list. A `#unit` read is given
-the entry name, the unit's source file and the unit locator, and answers with `units_stated` (the
-units printed at the locator) and `quote`.
+`position`, the 0-based position of the value within the printed list, and `list_length`, the
+number of members the printed list has. A `#unit` read is given the entry name, the unit's
+source file and the unit locator, and answers with `units_stated` (a list of strings, the units
+printed at the locator) and `quote`.
 
 The checks SHALL be functions over an explicit registry and explicit reads, and SHALL report:
 - an entry with no recorded read, a missing `#unit` read, or a read for no entry;
@@ -1094,26 +1087,23 @@ The checks SHALL be functions over an explicit registry and explicit reads, and 
   range) equal to the value (and upper bound); for basis `printed`, a unit that differs after
   normalisation by an explicit alias table in which angular and cyclic units never alias; for
   another basis, a read unit that is not empty; a qualifier, convention, spread, spread kind, `n`
-  or `n_of` that differs, or, for an entry whose subject is `robot`, a side that differs; for a list element, a read quote whose numbers do not contain
-  the entry's printed list (`numbers_in(quote)[list_start:list_start + of_length]`) as a
-  contiguous run, or a `position` other than `element - list_start`; otherwise a read quote that
-  does not contain the value;
+  or `n_of` that differs, or, for an entry whose subject is `robot`, a side that differs; for a
+  list element, a read quote whose numbers do not contain the entry's printed list
+  (`numbers_in(quote)[list_start:list_start + of_length]`) as a contiguous run, a `position`
+  other than `element - list_start`, or a `list_length` other than `of_length`; otherwise a read
+  quote that does not contain the value;
 - for a `#unit` read: a quote that shares no run of eight words with `unit_quote` (or, for a
   `unit_quote` under eight words, is not equal to it) after whitespace and hyphenation are
-  normalised; for basis `implied by unit system`, a base unit of the entry's unit (the unit split
-  on `/`, `*`, `^` and digits, each part normalised by the alias table) missing from
-  `units_stated`; for basis `documented elsewhere`, `units_stated` that differs from the unit
-  after normalisation;
-- for an entry with `value=None`: any answer other than `no number printed there`;
-- a prompt that may leak the answer: in the description, a number equal to the value, any run of
-  five words of the quote, the unit (when not empty), or any value of the convention allowlists
-  or qualifier other than `=`, the words matched whole and case-insensitively; in the locator,
-  the value next to its unit (when the unit is not empty), any run of five words of the quote, or
-  the entry's own convention or qualifier other than `=` as a whole word. The file name is not
-  checked. The leak check is a heuristic: `LEAK_ACKNOWLEDGED` maps a read key to a reason (for a
-  locator that cannot be written without the word, such as a column header), an acknowledged
-  prompt is not reported, and an acknowledgement for a prompt that no longer matches is reported
-  as stale.
+  normalised; for basis `implied by unit system`, a base unit of the entry's unit missing from
+  `units_stated`, where the base units are the parts left when the unit is split on `/`, `*`,
+  `·`, spaces, `^`, signs and digits and the empty parts are dropped, and both those parts and
+  each string of `units_stated` are normalised by the alias table before they are compared; for
+  basis `documented elsewhere`, `units_stated` that is not one string equal to the unit after
+  normalisation;
+- for an entry with `value=None`: any answer other than `no number printed there`.
+
+A prompt that may give the reader the answer is not reported by these checks; it is listed for
+review (see "Heuristic checks list items for review and fail nothing").
 
 #### Scenario: A disagreeing value is reported
 
@@ -1139,21 +1129,25 @@ The checks SHALL be functions over an explicit registry and explicit reads, and 
 #### Scenario: A list element is read by its list and position
 
 - **GIVEN** an entry of `-12.125` from the quote `<x a="3" v="0 0 -12.125"/>` with element 3, list
-  start 1 and length 3, and reads whose quote is `v="0 0 -12.125"` with position 2; the same
-  quote with position 1; and the quote `v="0 -12.125"` with position 1
+  start 1 and length 3, and reads whose quote is `v="0 0 -12.125"` with position 2 and list
+  length 3; the same quote with position 1; the same quote with position 2 and list length 2;
+  and the quote `v="0 -12.125"` with position 1 and list length 2
 - **WHEN** the check runs on each
-- **THEN** it reports nothing for the first and the entry for the other two
+- **THEN** it reports nothing for the first and the entry for the other three
 
 #### Scenario: An implied unit is read at its own locator
 
 - **GIVEN** an entry with basis `implied by unit system`, unit `widget/furlong^3` and a unit quote,
-  with a main read whose unit is empty and a `#unit` read stating `widget, furlong` with the unit
-  quote; then the same with the `#unit` read stating only `widget`, with a `#unit` quote sharing
-  no eight-word run with the unit quote, with the `#unit` read missing, and with the main read
-  giving a unit; then an entry with basis `documented elsewhere` and unit `furlong` whose `#unit`
-  read states `widget`
+  with a main read whose unit is empty and a `#unit` read stating `widget` and `furlong` with the
+  unit quote; then the same entry with its unit written `widget·furlong^-3`, `widget furlong^-3`
+  and `1/furlong`, and with the `#unit` read stating `widgets` where the alias table gives
+  `widgets` for `widget`; then the first entry with the `#unit` read stating only `widget`, with
+  a `#unit` quote sharing no eight-word run with the unit quote, with the `#unit` read missing,
+  and with the main read giving a unit; then an entry with basis `documented elsewhere` and unit
+  `furlong` whose `#unit` read states `widget`
 - **WHEN** the check runs on each
-- **THEN** it reports nothing for the first and the entry for each of the others
+- **THEN** it reports nothing for the first and for each spelling variant, and the entry for
+  each of the others
 
 #### Scenario: An unknown value must be read as unknown
 
@@ -1166,17 +1160,6 @@ The checks SHALL be functions over an explicit registry and explicit reads, and 
 - **GIVEN** a registry entry with no recorded read, and a recorded read for a name no entry has
 - **WHEN** the check runs
 - **THEN** it reports both
-
-#### Scenario: A prompt that may leak the answer is reported
-
-- **GIVEN** prompts for an entry of `-317.25` `Hz` with convention `cycles per second`: (a) a
-  description holding `-317.25`; (b) a description holding five consecutive words of the quote;
-  (c) a description `peak-to-peak stroke amplitude`; (d) a locator
-  `the sentence 'f = -317.25 Hz'`; (e) a locator holding `cycles per second`; (f) a file name
-  `mean_x.mat`; (g) a locator `Table 3, row 2` for an entry of value `3`; (h) prompt (e) listed
-  in `LEAK_ACKNOWLEDGED`; and (i) an acknowledgement for prompt (g)
-- **WHEN** the check runs
-- **THEN** it reports (a) to (e), not (f), (g) or (h), and reports (i) as stale
 
 #### Scenario: The committed reads agree
 
@@ -1221,7 +1204,10 @@ read with `git show <commit>:<path>`; no code from it is run. A `FlyValue`, `Fie
 statement whose source (for a `FlyValue`'s unit, its `unit_source_id`; for a `FieldUnit`, its
 `doc_source_id`) is a git source SHALL have a `path:line` locator and a quote that is that line
 stripped of surrounding whitespace or, when the stripped line is longer than the 240-character
-quote cap, a contiguous substring of it; the registry check reports a locator of another form. A
+quote cap, a contiguous substring of it; the registry check reports a locator of another form,
+and a `path:line` locator whose path differs from a statement's `file` or a field unit's
+`doc_file`. A statement whose reading is `not stated` is the exception: its locator names the
+paths searched, and neither the `path:line` rule nor the code-quote check applies to it. A
 code `FlyValue` SHALL record in `effective` whether that line is the value the model or task
 actually uses, after any other file or code that overrides it, with `override_locator` naming
 the override; the overriding value is its own entry. The order and meaning of MuJoCo's ellipsoid
@@ -1229,8 +1215,8 @@ fluid coefficients SHALL be cited from a MuJoCo git source at the version the st
 its documentation file and its engine source.
 
 The code-quote check SHALL be a function over a repository, a commit and quotes with their
-`path:line` locators. Where `FLY_DATA_ROOT` is set, a test SHALL apply it to every quote and unit
-quote from a git source.
+`path:line` locators. Where `FLY_DATA_ROOT` is set, a test SHALL apply it to every non-empty
+quote and unit quote from a git source.
 
 #### Scenario: A code quote that is not its line fails
 
@@ -1258,7 +1244,8 @@ form of its own fields only and SHALL raise `ValueError` for any breach of:
 - `locator`, under the `FlyValue` locator rule (a page alone is refused);
 - `unit`, non-empty, and `convention`, empty or a value of the `FlyValue` convention allowlist
   for that unit;
-- `quote`, verbatim, non-empty, at most 240 characters, containing the unit as a whole word;
+- `quote`, verbatim, non-empty, at most 240 characters, containing the unit as a whole unit (the
+  `FlyValue` quote rule defines "whole");
 - `note`.
 
 The registry check SHALL report, over the explicit manifest and inventories: a `data_source_id`
@@ -1276,8 +1263,9 @@ quote (or, for a quote under eight words, is not equal to it) after whitespace a
 are normalised.
 
 `quote_at_line(text, n, quote)` SHALL report a quote that is not contained in line `n` of
-`text`. Where `FLY_DATA_ROOT` is set, a test SHALL apply it to every `FieldUnit` and statement
-whose doc file or member is `text`, reading a member from the archive extracted into scratch. A
+`text`. Where `FLY_DATA_ROOT` is set, a test SHALL apply it to every `FieldUnit` and every
+statement with a reading other than `not stated` whose doc file or member is `text`, reading a
+member from the archive extracted into scratch. A
 documented unit SHALL be rendered marked as documented and never merged with a unit the file
 states.
 
@@ -1285,17 +1273,20 @@ states.
 
 - **GIVEN** a valid `FieldUnit` changed in one field, each case parametrised: a name `Bad-Name`; a
   doc source id `Bad-Id`; an empty path; a locator `p. 12`; an empty quote; a quote not
-  containing the unit; unit `s` with a quote that holds it only inside `ms`; convention `peak-to-peak` for unit `Hz`
-- **WHEN** it is constructed
-- **THEN** each case raises `ValueError` naming its field
+  containing the unit; unit `s` with a quote that holds it only inside `ms`; unit `°` with a
+  quote that holds it only inside `°C`; convention `peak-to-peak` for unit `Hz`
+- **AND** a valid `FieldUnit` of unit `°` whose quote holds `°` directly after a digit
+- **WHEN** each is constructed
+- **THEN** each changed case raises `ValueError` naming its field, and the last is accepted
 
 #### Scenario: A field unit must point at what exists
 
 - **GIVEN** a synthetic manifest and inventory with a zip holding a data member and a text member
   `README.txt`, and field units with, in turn: a path the inventory does not hold; an unknown
   doc source; a doc file the source does not list; the zip as doc file with no doc member; a doc
-  member the zip does not hold; the `README.txt` member with locator `the second paragraph`; and
-  the `README.txt` member with locator `line 3`
+  member the zip does not hold; the `README.txt` member with locator `the second paragraph`; a
+  git doc source with doc file `a/readme.md` and locator `b/readme.md:3`; and the `README.txt`
+  member with locator `line 3`
 - **WHEN** the registry check runs on each
 - **THEN** it reports each case but the last
 
@@ -1341,21 +1332,23 @@ for any breach of:
 
 The registry check SHALL report, over the explicit manifest and inventories: a `source_id` that
 is not a manifest source; a `file` that is not one of its source's files (any repository path
-for a git source); a `member` not given exactly when the file is an archive, or not one of its
-members; for a reading other than `not stated`, a locator that is not `line <n>` when the file or
-member is `text`; and a `dataset` source with no statement named `<source_id>_species` whose
+for a git source); for a reading other than `not stated`, a `member` not given exactly when the
+file is an archive, and a locator that is not `line <n>` when the file or member is `text`; for
+a reading of `not stated`, a `member` given when the file is not an archive (for an archive it
+may be empty, the locator then naming the members searched); a `member` that is given and is
+not one of the archive's members; and a `dataset` source with no statement named `<source_id>_species` whose
 question asks which species the source's data comes from.
 
 The second reader SHALL be given the name, the question, the options, the file and member and the
 locator, never the reading or the quote, and SHALL answer with `reading` and `quote`. The check
 SHALL report a different reading; for a reading other than `not stated`, a read quote that
 shares no run of eight words with the entry's quote (or, for a quote under eight words, is not
-equal to it) after whitespace and hyphenation are normalised; a missing or orphan read; and a
-prompt that holds the reading outside its list of options, or any run of five words of the quote,
-under the same `LEAK_ACKNOWLEDGED` rule as sourced values.
+equal to it) after whitespace and hyphenation are normalised; and a missing or orphan read. A
+statement prompt that may give the reader the answer is listed for review, not reported (see
+"Heuristic checks list items for review and fail nothing").
 
-Quotes from text files and git sources are checked against the file where `FLY_DATA_ROOT` is set,
-by `quote_at_line` and the code-quote check. A quote from a PDF is not machine-checked; its
+Non-empty quotes from text files and git sources are checked against the file where
+`FLY_DATA_ROOT` is set, by `quote_at_line` and the code-quote check. A quote from a PDF is not machine-checked; its
 second read is the only control, and the inventory page says so.
 
 #### Scenario: A malformed statement is refused
@@ -1377,11 +1370,22 @@ second read is the only control, and the inventory page says so.
 - **THEN** no error is raised and nothing is reported; a read answering another option is
   reported
 
+#### Scenario: A statement not made in code or in an archive is recorded
+
+- **GIVEN** a synthetic manifest and inventory, a `not stated` statement from a git source with
+  an empty quote and a locator naming two repository paths searched, and a `not stated`
+  statement whose file is a zip, with an empty member and a locator naming the members searched
+- **WHEN** the registry check runs, and the code-quote check and the text-line test are applied
+  as they are to the committed registry
+- **THEN** nothing is reported for either statement, and neither check is applied to them
+
 #### Scenario: A statement must point at what exists
 
 - **GIVEN** a synthetic manifest and inventory, and statements with an unknown source, a file the
-  source does not list, an archive file with no member, and a text member with locator
-  `the second paragraph`
+  source does not list, an archive file with no member and a reading other than `not stated`, a
+  member the archive does not hold, a `not stated` statement with a member for a file that is
+  not an archive, a text member with locator `the second paragraph`, and a git-source statement
+  with file `a/model.xml` and locator `b/model.xml:3`
 - **WHEN** the registry check runs
 - **THEN** it reports each
 
@@ -1392,18 +1396,80 @@ second read is the only control, and the inventory page says so.
 - **WHEN** the check runs
 - **THEN** it reports each
 
-#### Scenario: A statement prompt that leaks the answer is reported
-
-- **GIVEN** a prompt whose question holds the reading, and one holding five consecutive words of
-  the quote
-- **WHEN** the check runs
-- **THEN** it reports both, while the reading inside the options list is not reported
-
 #### Scenario: Every dataset source states its species
 
 - **GIVEN** a synthetic manifest with two dataset sources and a statement `<id>_species` for one
 - **WHEN** the registry check runs
 - **THEN** it reports the other source
+
+### Requirement: Heuristic checks list items for review and fail nothing
+
+The three heuristic checks SHALL list items for a person to read and SHALL fail nothing. They
+are: entries that may disagree without a conflict group, second-read prompts that may give the
+reader the answer, and fly documents that may restate a registry value. Each SHALL be a function over explicit inputs that returns a list of review items. It
+SHALL raise nothing, and no test SHALL fail because the committed data gives an item; the tests
+of these functions assert which items synthetic input gives. There SHALL be no acknowledgement
+or exemption list for them. The registry check, the second-read checks and `value()` SHALL NOT
+depend on them.
+
+The items SHALL be rendered in the `review` block of `docs/fly/sourced-values.md`, so an item
+that appears or goes changes the committed page and shows in the pull request's diff. A pull
+request that changes the block SHALL list the block's items in its description, each with one
+line from the author saying what it is. A person reads the items and decides; the page says so.
+
+An item of the first kind SHALL be a pair of `SOURCED` entries with one `quantity`, `subject`,
+`side`, `species` and `condition`, both with a value, both with qualifier `=`, both of kind
+`primary`, both with `effective` `in effect` or `not applicable`, not sharing both `source_id`
+and `locator`, with no shared `conflict_group`, and either one unit after the alias table and
+different values, or different units. A different-unit pair is marked `units differ`, since
+nothing is converted. A pair is unordered and listed once, its names sorted.
+
+An item of the second kind SHALL name a read key, the part of the prompt that matched
+(`description`, `question` or `locator`) and the kind of match, never the matched text:
+- for a `FlyValue` prompt, in the description: a number equal to the value (`value`), any run of
+  five words of the quote (`quote words`), the unit when not empty (`unit`), or any value of the
+  convention allowlists or a qualifier other than `=` (`convention or qualifier`), the words
+  matched whole and case-insensitively; in the locator: the value directly before its unit when
+  the unit is not empty (`value`), any run of five words of the quote (`quote words`), or the
+  entry's own convention or qualifier other than `=` as a whole word
+  (`convention or qualifier`). The file name is not read;
+- for a statement prompt: the reading outside its list of options (`reading`), or any run of
+  five words of the quote (`quote words`).
+
+An item of the third kind is defined in "Possible restatements of registry values are listed
+for review".
+
+#### Scenario: Entries that may disagree are listed
+
+- **GIVEN** two primary entries with qualifier `=`, one quantity, subject, side, species,
+  condition and unit, both in effect, from different locators, with different values and no
+  conflict group; then the same pair with different units; then the first pair with, in turn,
+  equal values, different conditions, one locator and source shared, one conflict group shared,
+  one of them `secondary`, one with qualifier `<`, one with `value=None`, and one `overridden`
+- **WHEN** the review function runs on each
+- **THEN** it returns the first pair once with its names sorted, the second pair marked
+  `units differ`, and nothing for each of the other variants
+
+#### Scenario: Prompts that may give the answer are listed
+
+- **GIVEN** prompts for an entry of `-317.25` `Hz` with convention `cycles per second`: (a) a
+  description holding `-317.25`; (b) a description holding five consecutive words of the quote;
+  (c) a description `peak-to-peak stroke amplitude`; (d) a locator
+  `the sentence 'f = -317.25 Hz'`; (e) a locator holding `cycles per second`; (f) a file name
+  `mean_x.mat`; (g) a locator `Table 3, row 2` for an entry of value `3`; and statement prompts
+  (h) whose question holds the reading, (i) holding five consecutive words of the quote, and
+  (j) holding the reading only inside its list of options
+- **WHEN** the review function runs
+- **THEN** it returns one item each for (a) to (e), (h) and (i), each naming its read key, part
+  and kind of match and not holding the matched text, and nothing for (f), (g) and (j)
+
+#### Scenario: Review items fail no check
+
+- **GIVEN** a synthetic registry and reads for which the review functions return an item of each
+  kind
+- **WHEN** the registry check and the second-read checks run, and `value` is called for each
+  entry of the listed pair
+- **THEN** the checks report nothing and `value` returns each entry's value
 
 ### Requirement: Generated blocks equal their rendering
 
@@ -1417,7 +1483,11 @@ second read is the only control, and the inventory page says so.
 - `docs/fly/sourced-values.md`: `values` (name, quantity, qualifier with value and unit,
   convention, spread with its kind, `n` with `n_of`, subject, species, condition, side,
   retargeted, source, locator, kind, effective, note), with the members of each conflict group
-  shown together; and `statements` (name, question, reading, source, file, locator, kind, note).
+  shown together; `statements` (name, question, reading, source, file, locator, kind, note); and
+  `review`, the items of the three heuristic checks under one heading each: entries that may
+  disagree (both names, and `units differ` where marked), prompts that may give the answer (read
+  key, part, kind of match) and possible restatements (path or finding id, line number, entry
+  name). The block prints no registry value.
 
 Rendering SHALL follow these rules:
 - archive members that share a structure render once, headed "N files with this structure" with
@@ -1430,7 +1500,8 @@ Rendering SHALL follow these rules:
   is `documented elsewhere`; a range renders both bounds;
 - `|` and line breaks in any cell are escaped;
 - an empty registry, statement list, manifest or findings list renders the single line
-  `_None yet._`. The pages are committed with empty blocks in the tooling pull request and filled
+  `_None yet._`, and so does the `review` block when no check gives an item; otherwise each of
+  its three headings is rendered, with `_None._` under one that has no item. The pages are committed with empty blocks in the tooling pull request and filled
   in the data pull request.
 
 Each block SHALL have exactly one marker pair. `check` SHALL raise one `AssertionError` naming
@@ -1451,7 +1522,10 @@ prints it and in the printed unit, not converted to SI and not carried across sp
 robot to animal; `secondary` means seen only in a source quoting another and is not to be cited
 as primary; a second read is an independent re-read of the locator and shows the number was
 transcribed correctly, not that it suits a given use; `None` means the source does not print the
-value; robot and model entries are not animal measurements. Each page SHALL link to the other.
+value; robot and model entries are not animal measurements; the review block lists what three
+heuristic checks found for a person to read, an item there is neither an error nor cleared, no
+test fails on it, and the checks can miss cases (a value in another unit, a unit not directly
+after its number). Each page SHALL link to the other.
 
 #### Scenario: The committed pages equal their rendering
 
@@ -1510,6 +1584,21 @@ value; robot and model entries are not animal measurements. Each page SHALL link
 - **WHEN** the values block is rendered
 - **THEN** their rows are adjacent under the group's name
 
+#### Scenario: Review items are rendered without values
+
+- **GIVEN** a synthetic registry, reads and fly documents giving one item of each kind, then the
+  same with only a possible restatement, then with none
+- **WHEN** the review block is rendered
+- **THEN** the first shows each item under its heading and holds no registry value; the second
+  shows `_None._` under the other two headings; the third is the single line `_None yet._`
+
+#### Scenario: A new review item makes the committed page stale
+
+- **GIVEN** temporary copies of the pages and a fly document changed so that the restatement
+  scan gives one more item
+- **WHEN** `check` runs, then `rewrite`, then `check`
+- **THEN** the first `check` names the `review` block and the second passes
+
 #### Scenario: Every registry entry reaches its block
 
 - **GIVEN** the committed registry with, in turn, each entry's value increased by 1, each
@@ -1538,7 +1627,12 @@ value; robot and model entries are not animal measurements. Each page SHALL link
 - **THEN** each required statement is present outside the blocks and each page links to the
   other
 
-### Requirement: Fly documents do not restate registry values
+### Requirement: Possible restatements of registry values are listed for review
+
+The restatement scan SHALL list where a fly document may restate a registry value instead of
+pointing to the values page by entry name, since each number has one home there. It is one of
+the heuristic checks: its hits are review items, rendered in the `review` block, and fail no
+test.
 
 The restatement scan SHALL read the fly documents: `docs/fly/**/*.md`,
 `docs/superpowers/specs/*fly*.md` and `openspec/changes/add-fly-*/**/*.md`, plus the `answer`
@@ -1546,10 +1640,11 @@ and `note` of every finding in `examples/fly_data/findings.json`. Plans under
 `docs/superpowers/plans/` and the mosquito pages are not scanned. Outside the generated blocks, a
 scan line is a Markdown paragraph, list item or table row with its line breaks collapsed. Before
 matching, a list item SHALL drop its label (an ordered-list number such as `7.`, or the item
-number after a task checkbox, such as the `8.6` of `- [ ] 8.6`), and `numbers_in` SHALL NOT read
+number after a task checkbox, such as the `8.6` of `- [ ] 8.6`), and the scan SHALL NOT read
 numbers inside a backtick span whose content is an identifier (a letter or underscore followed by
-letters, digits, underscores and dots). Units and keywords SHALL still be matched inside such
-spans.
+letters, digits, underscores and dots): the scan masks those spans' digits before it calls
+`numbers_in`, whose own behaviour does not change. Units and keywords SHALL still be matched
+inside such spans.
 
 A scan line SHALL be a hit for a registry entry when `numbers_in` finds a number in it equal to
 the entry's value or upper bound and, in the same scan line:
@@ -1560,13 +1655,14 @@ the entry's value or upper bound and, in the same scan line:
   the first bullet, or one of its quantity's keywords appears.
 
 Keywords SHALL match as whole words, case-insensitively. The scan SHALL be a function over an
-explicit registry and explicit `{path: text}`. Files listed in `ALLOWED_RESTATEMENT` are exempt;
-it holds only the design doc until the data pull request's last group empties it. A value
-written in a different but equivalent unit (a scaled prefix) is not detected.
+explicit registry and explicit `{path: text}` and findings, returning one item for each hit: the
+path and the number of the file line where the scan line starts (or the finding id and field),
+and the entry name. No file is exempt. A value written in a different but equivalent unit (a
+scaled prefix) is not detected.
 
-From the data pull request's last commit, `ALLOWED_RESTATEMENT` SHALL be empty, and the design
-SHALL no longer hold its paragraph saying its literature values are not yet verified and SHALL
-have a heading `Corrections from stage 0`.
+From the data pull request's last commit, the design SHALL no longer hold its paragraph saying
+its literature values are not yet verified and SHALL have a heading `Corrections from stage 0`.
+Until then the design's own values appear as items in the `review` block.
 
 #### Scenario: Each printed form of a restated value is caught
 
@@ -1581,7 +1677,7 @@ have a heading `Corrections from stage 0`.
 
 - **GIVEN** the entry of `-317.25` `Hz` and a fly document holding `-2317.25 Hz`
 - **WHEN** the scan runs
-- **THEN** nothing is reported
+- **THEN** it returns no item
 
 #### Scenario: Unitless values are matched by whole-word keyword
 
@@ -1606,31 +1702,33 @@ have a heading `Corrections from stage 0`.
 - **WHEN** the scan runs
 - **THEN** none is a hit
 
-#### Scenario: Plans and allowlisted files are not hits
+#### Scenario: Plans and mosquito pages are not scanned
 
-- **GIVEN** the same restated value in a plan under `docs/superpowers/plans/`, in a mosquito page,
-  and in a file on `ALLOWED_RESTATEMENT`
-- **WHEN** the scan runs
-- **THEN** nothing is reported for them
+- **GIVEN** the same restated value in a plan under `docs/superpowers/plans/`, in a mosquito
+  page, in the design doc and inside a generated block of a fly page
+- **WHEN** the scan runs on the paths it selects from that tree
+- **THEN** it returns an item for the design doc only
 
 #### Scenario: Finding answers are scanned
 
 - **GIVEN** a finding whose answer restates a registry value with its unit
 - **WHEN** the scan runs
-- **THEN** it reports the finding
+- **THEN** it returns an item naming the finding id, the field `answer` and the entry
 
-#### Scenario: The committed fly documents restate nothing
+#### Scenario: An item names its file line
 
-- **GIVEN** the committed registry and fly documents
+- **GIVEN** a fly document whose paragraph starting on line 5 wraps over three lines and
+  restates a registry value on its last line
 - **WHEN** the scan runs
-- **THEN** it reports nothing
+- **THEN** it returns one item with that path, line 5 and the entry name, and the item does not
+  hold the value
 
-#### Scenario: The design is corrected and the allowlist ends empty
+#### Scenario: The design is corrected
 
 - **GIVEN** the data pull request's last commit
-- **WHEN** the allowlist and design tests run
-- **THEN** `ALLOWED_RESTATEMENT` is empty, the design has no paragraph saying its values are not
-  yet verified, and it has a heading `Corrections from stage 0`
+- **WHEN** the design tests run
+- **THEN** the design has no paragraph saying its values are not yet verified, and it has a
+  heading `Corrections from stage 0`
 
 ### Requirement: Findings cite inventory fields, registry entries or statements that exist
 

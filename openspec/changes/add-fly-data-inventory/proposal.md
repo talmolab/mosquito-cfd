@@ -41,8 +41,11 @@ A new capability, `fly-data-inventory`, in a new subpackage `mosquito_cfd.fly`:
 - **statements**: facts a paper states only in prose (which species, how a force was scaled),
   quoted with their locator and second-read the same way;
 - a record of **units documented outside a file**;
-- two **generated pages**, `docs/fly/data-inventory.md` and `docs/fly/sourced-values.md`, and a
-  scan that keeps other fly documents from restating registry values;
+- two **generated pages**, `docs/fly/data-inventory.md` and `docs/fly/sourced-values.md`;
+- a **review list** on the values page for three checks that are heuristics: entries that may
+  disagree without being grouped as a conflict, second-read prompts that may give the reader the
+  answer, and fly documents that may restate a registry value. They fail no test and have no
+  exemption list. A person reads the list on the page and in each pull request that changes it;
 - **findings**: answers to the design's open data questions, each citing inventory fields,
   registry entries or statements.
 

@@ -40,8 +40,12 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
 - **Numbers.** No literature or dataset value is typed into this file, the proposal, the spec,
   the plan or a page. Values enter the registry from the source and pages render them. Synthetic
   values that sit beside a unit or a quantity keyword in the change's files are ones no source
-  can print (negative frequencies and lengths, impossible masses, made-up units), because the
-  restatement scan reads these files.
+  can print (negative frequencies and lengths, impossible masses, made-up units), so that the
+  restatement scan, which reads these files, lists nothing for them in the review block.
+- **Review items.** The three heuristic checks (entries that may disagree, prompts that may give
+  the answer, possible restatements) fail no test. Their items are in the `review` block of
+  `docs/fly/sourced-values.md`; a pull request that changes the block lists its items in the
+  description, each with one line saying what it is.
 - **Do not edit** the mosquito files listed in the proposal ("Nothing of the mosquito's is
   edited").
 - **Commit messages** are short and neutral, carry no sizes, counts or values, and end with the
@@ -60,8 +64,13 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
 - [x] 0.4 Revise after the second re-review: construction checks form only and the registry
   check holds every cross-record rule; implied-unit reads by unit quote; `not stated`
   statements; acknowledgement lists for the heuristic checks; members for documents in archives.
-- [ ] 0.5 `openspec validate add-fly-data-inventory --strict`; the full suite with the files staged.
-- [ ] 0.6 `/review-openspec` passes; the user approves the proposal. Push and open PR 1 when told.
+- [x] 0.5 Revise after the third re-review, on the user's decision: the three heuristic checks
+  list review items on the values page and fail nothing; the acknowledgement lists and the
+  restatement allowlist are removed; `side`, `not stated` statements, base units of implied
+  units, list windows, whole units and override locators are tightened.
+- [x] 0.6 `openspec validate add-fly-data-inventory --strict`; the full suite with the files staged.
+- [ ] 0.7 The revision is checked once against the third re-review; the user approves the
+  proposal. Push and open PR 1 when told.
 
 ## PR 2: tooling (branch `add-fly-data-inventory-tooling`, from main after PR 1 merges)
 
@@ -194,7 +203,8 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
 - [ ] 6.2 Write `tests/test_fly_registry.py` (spec: "Fly sourced values carry a source, a locator
   and their meaning", "Sourced values are second-read independently and the reads are
   committed", "Code-sourced values cite the line in effect", "Units documented outside a file are
-  recorded separately", "Statements printed only in prose are recorded and second-read"): one test
+  recorded separately", "Statements printed only in prose are recorded and second-read", and the
+  first two kinds of "Heuristic checks list items for review and fail nothing"): one test
   per scenario on synthetic entries, the construction-refusal scenarios parametrised with each
   case asserting the field named, plus the committed-registry tests calling the same check
   functions. Construction tests cover the form of one record only; every manifest, inventory and
@@ -206,9 +216,10 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   its dimension and keywords), `UNIT_ALIASES` (each unit with its dimension; tests that use
   made-up units patch it), the allowlists, `FlyValue`, `FieldUnit`,
   `DocumentStatement`, `SOURCED = {}`, `FIELD_UNITS = {}`, `STATEMENTS = {}`, `TOTALS = {}`,
-  `CONFLICT_RESOLUTIONS = {}`, `UNGROUPED_ACKNOWLEDGED = {}`, `LEAK_ACKNOWLEDGED = {}`, `value`, the prompt templates, the second-read loader (a missing
-  `examples/fly_data/second_reads/` means no reads), `quote_at_line`, the code-quote check, and
-  the check functions.
+  `CONFLICT_RESOLUTIONS = {}`, `value`, the prompt templates, the second-read loader (a missing
+  `examples/fly_data/second_reads/` means no reads), `quote_at_line`, the code-quote check, the
+  check functions, and the two review functions (entries that may disagree, prompts that may
+  give the answer), which return items and raise nothing.
 - [ ] 6.4 Run; expect pass.
 - [ ] 6.5 Mutations, one at a time: unit comparison removed (the `ms`/`s` case fails); the element
   position check replaced by "any number" (the list-element test fails); the `list_start` bound
@@ -216,10 +227,13 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   fails); the thousands rule removed (its `numbers_in` cases fail); the hyphen-after-digit rule
   removed (the `0 0 -12` case fails); the statement reading comparison removed (its case fails);
   the base-unit comparison of `#unit` reads removed (the `widget` only case fails); the read
-  `position` comparison removed (the position case fails).
+  `position` comparison removed (the position case fails); the read `list_length` comparison
+  removed (its case fails); the side rule for subjects other than `robot` removed (the animal
+  entry with side `animal` is accepted and its case fails); the different-unit branch of the
+  disagreement review removed (the `units differ` case fails).
 - [ ] 6.6 Gate. Commit `feat(fly): add registry of sourced fly values with second-read check`.
 
-### 7. Pages, restatement scan, project docs and PR 2 wrap-up
+### 7. Pages, review block, restatement scan, project docs and PR 2 wrap-up
 
 Tree-scanning guards that see the new paths, read on the proposal branch.
 `tests/_repo_guard.py`, `tests/_stale_claims.py` and `tests/_readme_guards.py` scan no tree (they
@@ -233,23 +247,29 @@ take a path or text from their callers, who name files).
 | `tests/test_benchmarks_metadata.py` (baked-commit string) | `src/mosquito_cfd/**/*.py` | `src/mosquito_cfd/fly/` |
 | `tests/test_new_convention_deck_and_docs.py` (legacy rotation) | `src/`, `tests/`, `examples/` `**/*.py` | the new modules and tests |
 
-- [ ] 7.1 Write `tests/test_fly_blocks.py` (spec: "Generated blocks equal their rendering", "Fly
-  documents do not restate registry values"): one test per scenario, including the temp-copy hand
-  edit and double rewrite, each bad-marker form, the required statements of each page as
-  constants, the links, the statements block, and the restatement controls on synthetic
-  registries and texts (whole-word keywords, dropped list-item labels, dropped backticked
-  identifiers, implied units). The page skeletons are inputs to these tests and are written with
-  the implementation.
+- [ ] 7.1 Write `tests/test_fly_blocks.py` (spec: "Generated blocks equal their rendering",
+  "Possible restatements of registry values are listed for review", and the rendering and
+  "fail no check" scenarios of "Heuristic checks list items for review and fail nothing"): one
+  test per scenario, including the temp-copy hand edit and double rewrite, each bad-marker form,
+  the required statements of each page as constants, the links, the statements block, the
+  review block (items of each kind, no value printed, stale when an item appears), and the
+  restatement controls on synthetic registries and texts (whole-word keywords, dropped list-item
+  labels, masked backticked identifiers, implied units, the item's file line). No test asserts
+  that the committed documents give no item. The page skeletons are inputs to these tests and
+  are written with the implementation.
 - [ ] 7.2 Write both pages' fixed prose with the statements the spec requires, the links between
   them, and empty blocks. Create `examples/fly_data/findings.json` as
   `{"schema": 1, "findings": []}` (its tests come in group 11). Implement `tests/_fly_blocks.py`
-  with the surface of `tests/_flight_scale_blocks.py` and `ALLOWED_RESTATEMENT` holding only the
-  design doc; run `uv run --frozen --group viz --group fly python tests/_fly_blocks.py`.
+  with the surface of `tests/_flight_scale_blocks.py`, the restatement scan and the `review`
+  block; run `uv run --frozen --group viz --group fly python tests/_fly_blocks.py`.
 - [ ] 7.3 Run; expect pass.
 - [ ] 7.4 Mutations, one at a time: no-break-space handling removed from the scan (its control
   fails); keyword matching made a substring match (the `reruns` control fails); list-item labels
   kept (the label control fails); identifier spans dropped from keyword matching too (the
-  backticked `step_dt` control fails); the escaping of `|` removed (the table test fails).
+  backticked `step_dt` control fails); the identifier masking moved into `numbers_in` (a
+  `tests/test_fly_numbers.py` case on a backticked identifier fails); the escaping of `|`
+  removed (the table test fails); the review block left out of `check` (the stale-page test
+  fails).
 - [ ] 7.5 Gate. Commit `feat(fly): render fly data and value pages from committed inputs`.
 - [ ] 7.6 Project docs, each as a small hunk: `openspec/project.md` (the `fly` group beside `train`
   and `viz`, the local install line `uv sync --frozen --group viz --group fly`, the new
@@ -389,13 +409,14 @@ Units the files do not state but their documentation does go in `FIELD_UNITS`.
   misparses becomes a `tests/test_fly_numbers.py` case first.
 - [ ] 10.4 Add the entries to `SOURCED`, the documented units to `FIELD_UNITS` and the statements
   to `STATEMENTS`, and any `CONFLICT_RESOLUTIONS` with the finding or entry that justifies each.
-  A pair the ungrouped-disagreement check reports that is not a disagreement, and a prompt the
-  leak check reports that cannot be reworded, go in `UNGROUPED_ACKNOWLEDGED` or
-  `LEAK_ACKNOWLEDGED` with the reason; list them in the PR description.
 - [ ] 10.5 Run the registry tests with `FLY_DATA_ROOT` set; the code-quote and text-line tests run
   and pass. Mutation: change one committed statement read's `reading` to another option; the
-  statement-read test fails; restore. Run `tests/_fly_blocks.py`. The restatement test passes only
-  because the design doc is still on `ALLOWED_RESTATEMENT`; say so in the PR description.
+  statement-read test fails; restore. Run `tests/_fly_blocks.py` and read the `review` block.
+  A pair listed there that does disagree gets a conflict group. A prompt listed there is
+  reworded and its second read repeated where it can be; where it cannot (a locator that needs
+  the word, such as a column header), it stays listed. The design's values stay listed until
+  group 11. Copy the remaining items into the PR description, each with one line saying what it
+  is.
 - [ ] 10.6 Gate. Commit `chore(fly): enter sourced fly values with locators and second reads`.
 
 ### 11. Findings, design corrections and handover
@@ -413,19 +434,21 @@ Units the files do not state but their documentation does go in `FIELD_UNITS`.
 - [ ] 11.3 Expect the findings tests to pass. Mutation: change one evidence path by a character;
   the evidence test fails; restore.
 - [ ] 11.4 Gate. Commit `feat(fly): findings test and answers`.
-- [ ] 11.5 Write the tests for the spec scenario "The design is corrected and the allowlist ends
-  empty". Expect failure.
+- [ ] 11.5 Write the tests for the spec scenario "The design is corrected". Expect failure.
 - [ ] 11.6 Correct the design: replace each literature value with a pointer to
   `docs/fly/sourced-values.md` by entry name; delete the "not yet verified" paragraph; list every
   value that differed from the design under "Corrections from stage 0"; move each resolved item
-  out of "Not yet confirmed" with its finding id. Empty `ALLOWED_RESTATEMENT`. Extend the
-  `docs/CHANGELOG.md` entry. Render `tests/_fly_blocks.py`; expect pass.
+  out of "Not yet confirmed" with its finding id. Extend the `docs/CHANGELOG.md` entry. Render
+  `tests/_fly_blocks.py`; expect pass, and expect the `review` block to list no possible
+  restatement in the design. One that remains is either fixed in the design or named in the
+  handover.
 - [ ] 11.7 With `FLY_DATA_ROOT` set, the fly tests pass once under Linux (WSL) and once on Windows.
   `openspec validate add-fly-data-inventory --strict`. Tick the PR 3 groups here; the ticks go in
   this commit. Gate. Commit `docs(fly): correct the design from verified values`.
 - [ ] 11.8 Hand over to the user, in this order: the stage 0 gate (the five findings above; if one
   is refuted or unresolved, name the design's fallback and ask whether to take it); every value
-  that differed from the design; every unresolved finding and every source not obtained; a
+  that differed from the design; every unresolved finding and every source not obtained; every
+  item left in the `review` block; a
   proposed loader list for `add-fly-data-loaders`, each naming the inventory fields it reads and
   the published quantity that would confirm its conventions, including the recomputation of each
   robot's scaling from its registry entries. Ask before pushing; run `/review-pr` once the pull
