@@ -35,8 +35,11 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v4
 
+      - name: Check the lock file is current
+        run: uv lock --check
+
       - name: Install dependencies
-        run: uv sync --frozen --group viz
+        run: uv sync --frozen --group viz --group fly
 
       - name: Run tests
         # -m "not gpu" deselects the force-surrogate GPU tier (PhysicsNeMo/torch on the local
