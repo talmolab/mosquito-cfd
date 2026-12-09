@@ -34,25 +34,27 @@ A new capability, `fly-data-inventory`, in a new subpackage `mosquito_cfd.fly`:
   summary statistics, without running or following anything in it;
 - committed, generated **inventories**, one per source, with consistency checks that run in CI
   and a rebuild check that runs where the data is present;
-- a **registry of sourced values** that records what each number means (quantity, qualifier,
-  unit and its basis, convention, subject, species, side, whether a code value is in effect),
-  with **second reads** recorded and compared field by field;
+- a **registry of sourced values**: every number from a paper or from code, with where it is
+  printed (the locator) and what it means (what was measured, its unit, how an angle or a
+  frequency is defined, whether a code value is the one the model actually uses). A second person
+  re-reads each number without seeing it, and the two reads are compared;
+- **statements**: facts a paper states only in prose (which species, how a force was scaled),
+  quoted with their locator and second-read the same way;
 - a record of **units documented outside a file**;
 - two **generated pages**, `docs/fly/data-inventory.md` and `docs/fly/sourced-values.md`, and a
   scan that keeps other fly documents from restating registry values;
-- **findings**: answers to the design's open data questions, each citing inventory fields or
-  registry entries.
+- **findings**: answers to the design's open data questions, each citing inventory fields,
+  registry entries or statements.
 
 The spec delta owns the behaviour; `tasks.md` owns the steps, tests and commit boundaries.
 
 ### This is stage 0a, not all of stage 0
 
-The design's stage 0 also asks for a tested loader per source, with each convention confirmed by
-reproducing something published, and for frames and sampling read from the data. Loader
-signatures depend on what the files hold, so the loaders, unit conversion and any reading of
-array contents are a later change, `add-fly-data-loaders` (stage 0b), planned from this change's
-inventory and proposed to the user after this change's handover. Stage 0a records sampling only
-where a file shows it (a time vector's step statistics).
+Stage 0 of the design has two halves. This change does the first: it records what the downloaded
+files contain and what the papers say, without reading any array into the project. The second
+half is a separate change, `add-fly-data-loaders`: code that loads the data and converts units.
+It is planned after this one, because what the loaders look like depends on what the files turn
+out to hold.
 
 ### Delivered in three pull requests
 
@@ -76,9 +78,10 @@ The design is corrected in this change's first pull request to match.
 
 ### Where the data lives
 
-Downloads live on the lab network share in a folder beside `mosquito-cfd`, named by
-`FLY_DATA_ROOT`, outside every git work tree (the share's paths per machine are in "Cluster Path
-Mappings" in `openspec/project.md`, which this change extends by the folder name). A local copy
+Downloads live on the lab network share in the folder `fly-proving-ground`, beside
+`mosquito-cfd`, named by `FLY_DATA_ROOT`, outside every git work tree (the share's paths per
+machine are in "Cluster Path Mappings" in `openspec/project.md`, which this change extends by the
+folder name). A local copy
 is equivalent, since every file is checked against the manifest's SHA-256. Git sources are cloned
 there too. Downloaded files are untrusted: the spec's requirements on untrusted content apply, and
 no code from a cloned repository is run. Downloads are fetched with plain `curl -L --fail`,
@@ -99,6 +102,7 @@ carrying no name, email or project name.
   `examples/fly_data/second_reads/*.json`, `examples/fly_data/findings.json`
 - `docs/fly/data-inventory.md`, `docs/fly/sourced-values.md`
 - `openspec/changes/add-fly-data-inventory/`
+- PR 1 adds the design and the plan under `docs/superpowers/`.
 
 ### Modified files
 
@@ -107,12 +111,13 @@ carrying no name, email or project name.
 | `docs/superpowers/specs/2026-12-08-fly-surrogate-in-the-loop-design.md` | stage 0 split into 0a and 0b; own value class; unit as printed; evaluations per step. Later: values replaced by pointers to the values page, corrections listed | 1, 3 |
 | `pyproject.toml`, `uv.lock` | new dependency group `fly` (h5py, scipy) | 2 |
 | `.github/workflows/ci.yml` | a `uv lock --check` step, and the `uv sync` step installs `--group viz --group fly` | 2 |
-| `tests/conftest.py` | one fixture, `fly_data_root`, appended at the end | 2 |
+| `tests/conftest.py` | one hunk appended at the end: the fixture `fly_data_root` and the plain function behind it | 2 |
 | `.gitignore` | one hunk appended: `.superpowers/` and downloaded-data extensions under `examples/fly_data/` | 2 |
-| `openspec/project.md` | dependency groups, install line, directory tree, the CI sync line, the share folder name | 2 |
+| `openspec/project.md` | dependency groups, install line, directory tree, the CI sync line, the share folder `fly-proving-ground` | 2 |
 | `docs/CHANGELOG.md` | `[Unreleased]` entry | 2, 3 |
 | `README.md` | one line on the fruit fly proving ground | 2 |
-| `.claude/commands/run-ci-locally.md` | the "Module not found" sync line becomes CI's | 2 |
+| `.claude/commands/run-ci-locally.md` | the "Module not found" sync line and the "Check dependencies are synced" line become CI's | 2 |
+| `.claude/commands/validate-env.md` | the "Dependency Sync Check" sync line becomes CI's | 2 |
 
 Not modified: `.gitattributes` (it already gives `*.json` and `*.md` LF; writers also force UTF-8
 and LF), the CI lint paths (no Python under `examples/fly_data/`; the new code is under `src/` and
@@ -126,23 +131,13 @@ Not touched: `src/mosquito_cfd/flight_scale.py`, `tests/_flight_scale_blocks.py`
 `examples/boundary_pilot`, `examples/settling_check`, and `openspec/changes/decide-boundary-model`.
 `openspec/project.md` is shared; its edits are kept to small hunks.
 
-### Tree-scanning guards that see the new paths
+### Existing tests that scan the tree
 
-Read on this branch. `tests/_repo_guard.py`, `tests/_stale_claims.py` and `tests/_readme_guards.py`
-scan no tree (they take a path or text from their callers, who name files).
-
-| Guard | Scans | Sees |
-|---|---|---|
-| `tests/test_grid_anchor_claims.py` with `tests/test_grid_anchor_tree.py` | `git ls-files` minus `openspec/changes/`, `openspec/specs/`, `tests/fixtures/`, `docs/CHANGELOG.md`, itself and binary extensions (`.json` is scanned) | `docs/fly/`, `examples/fly_data/`, `src/mosquito_cfd/fly/`, the design and plan |
-| `tests/test_boundary_docs.py` | `git ls-files` minus `openspec/changes/`, `openspec/specs/`, three exempt decks, `docs/CHANGELOG.md`, itself; plus the effective text of every capability with a live spec or an active delta. A delta must be tracked (staged suffices) for `test_every_capability_effective_spec_is_scanned` | the same files, and this change's delta |
-| `tests/_spec_claims.py` | `openspec/changes/*/specs/<capability>/spec.md` outside `archive` | this change's delta |
-| `tests/test_benchmarks_metadata.py` (baked-commit string) | `src/mosquito_cfd/**/*.py` | `src/mosquito_cfd/fly/` |
-| `tests/test_new_convention_deck_and_docs.py` (legacy rotation) | `src/`, `tests/`, `examples/` `**/*.py` | the new modules and tests |
-
-Every group stages its files before running the suite, since the scans read the index. A guard
-that fires on a new hand-written file is fixed in that file, never in the guard. A guard that
-fires on a generated inventory stops the work for the user to decide; generated data is not
-edited by hand.
+Some existing tests scan every tracked file for wording and numbers (the grid-anchor, boundary and
+spec-claim tests). The new files fall under them, so each task stages its files before running
+the suite. If a test fires on a hand-written file, we fix the file. If it fires on a generated
+inventory, we stop and ask, because generated data is not edited by hand. The full survey of
+which test reads which path is in `tasks.md`, group 7.
 
 ## Out of scope
 

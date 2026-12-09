@@ -49,8 +49,8 @@ pull request:
   edited").
 - Three pull requests: proposal, tooling, data (see `tasks.md`).
 - Downloads go under the directory named by the environment variable `FLY_DATA_ROOT`, which must
-  be outside every git repository. Its home is a folder on the lab network share beside the
-  `mosquito-cfd` folder; the share's path on each machine is in "Cluster Path Mappings" in
+  be outside every git repository. Its home is the folder `fly-proving-ground` on the lab network
+  share, beside the `mosquito-cfd` folder; the share's path on each machine is in "Cluster Path Mappings" in
   `openspec/project.md`. Each source gets its own new, empty subdirectory named by its source id;
   git sources are cloned there too. Archive extraction and other scratch work stay on the local
   disk. Because every file is checked against the manifest's SHA-256, a local copy of the share is
@@ -66,8 +66,7 @@ pull request:
 - Tests first. Each guard is run once against a seeded error to show it fails; restore the file
   from saved bytes afterwards and set `PYTHONDONTWRITEBYTECODE=1` while doing it.
 - Text files are written UTF-8 with LF line endings.
-- Commit messages end with `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`. Commits go
-  on the feature branch; push and open a pull request only when the user says so.
+- Commit messages end with the session's Co-Authored-By line. Commits go on the feature branch; push and open a pull request only when the user says so.
 - Paper values printed in the design are claims to check, not answers. Enter what the source
   prints. No literature value is typed into this plan, the change or a page.
 
@@ -83,11 +82,13 @@ pull request:
    `.npy`, HDF5 external or soft links, external raw storage and virtual datasets are recorded and
    not loaded, opened or followed. (Tasks 3 and 4)
 4. **An inventory that differs between runs.** Re-running on the same files gives byte-identical
-   JSON, and a golden inventory from fixed bytes is identical on Linux CI and the Windows host.
+   JSON, and a golden inventory from fixed bytes is identical on Linux in CI and Windows locally.
    CI also checks committed inventories for consistency without the data. (Task 5)
 5. **A value that matches the design but not the paper.** Each registry entry records what the
-   number means (quantity, qualifier, unit basis, convention, subject, species), and a recorded,
-   structured second read that disagrees in any compared field fails the suite. (Tasks 6 and 10)
+   number means (quantity, qualifier, unit basis, convention, subject, species, side), and a
+   recorded, structured second read that disagrees in any compared field fails the suite. Facts
+   a paper states only in prose are `DocumentStatement` records with their own second read.
+   (Tasks 6 and 10)
 
 ---
 
@@ -103,7 +104,7 @@ pull request:
 | `src/mosquito_cfd/fly/describe.py` | One file → list of node records |
 | `src/mosquito_cfd/fly/inventory.py` | Build, write, load, check and query inventories; CLI |
 | `src/mosquito_cfd/fly/numbers.py` | Numbers parsed from text as printed |
-| `src/mosquito_cfd/fly/registry.py` | `FlyValue`, `FieldUnit`, vocabularies, `SOURCED`, second-read checks |
+| `src/mosquito_cfd/fly/registry.py` | `FlyValue`, `FieldUnit`, `DocumentStatement`, vocabularies, `SOURCED`, `STATEMENTS`, second-read checks |
 | `examples/fly_data/sources.json` | The committed manifest |
 | `examples/fly_data/inventory/<source_id>.json` | One generated inventory per source |
 | `examples/fly_data/second_reads/<source_id>.json` | Second-read prompts and raw answers |
@@ -137,9 +138,9 @@ tests, mutations and commit, and its behaviour in the spec delta
 | 3. File identification and safe extraction | 3 | Files are identified by their content; Archives are extracted only when every member is safe |
 | 4. Describers | 4 | Untrusted content is never executed or followed; Files are described as node trees; Missing optional libraries fail loudly |
 | 5. Inventory build, query and CLI | 5 | Inventories are built only from verified files; Inventory text is canonical and deterministic; Committed inventories are consistent with the manifest; Inventories can be queried and regenerated; Nothing downloaded is committed |
-| 6. Registry of sourced values | 6 | Fly sourced values carry a source, a locator and their meaning; Sourced values are second-read independently and the reads are committed; Numbers are parsed from text as printed; Code-sourced values cite the line in effect; Units documented outside a file are recorded separately |
+| 6. Registry of sourced values | 6 | Fly sourced values carry a source, a locator and their meaning; Sourced values are second-read independently and the reads are committed; Numbers are parsed from text as printed; Code-sourced values cite the line in effect; Units documented outside a file are recorded separately; Statements printed only in prose are recorded and second-read |
 | 7. Generated pages | 7 | Generated blocks equal their rendering; Fly documents do not restate registry values |
 | 8. Download and fill the manifest | 8 | (data) |
 | 9. Generate and commit the inventories | 9 | (data) |
 | 10. Enter and second-read the sourced values | 10 | (data; the entry names and where to look are listed there) |
-| 11. Findings, design corrections and handover | 11 | Findings cite inventory fields or registry entries that exist |
+| 11. Findings, design corrections and handover | 11 | Findings cite inventory fields, registry entries or statements that exist |

@@ -13,6 +13,7 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
 - **Tests first.** In each group the tests are written and seen to fail for the stated reason
   before the implementation. A check over committed data is a function over explicit inputs, with
   permanent tests that feed it bad synthetic input, so it can fail in CI before any data exists.
+  A scenario that lists many cases is one parametrised test, each case asserting its own reason.
 - **Test command.** `uv run --frozen --group viz --group fly pytest -q -rs -m "not gpu"` (the
   full suite), or with a test path for one module. No fly test uses `importorskip`: a missing
   h5py or scipy is a failure.
@@ -28,7 +29,7 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   read the index, so staged files count and untracked ones do not); run both lint commands; then
   commit. A tree-scanning guard that fires on a hand-written new file is fixed in that file, never
   in the guard. A guard that fires on a generated inventory is a stop-and-report: generated data
-  is not edited by hand.
+  is not edited by hand. Which guard reads which path is listed in group 7.
 - **Mutation checks.** Each guard is shown to fail on a seeded error: save the file's bytes,
   mutate, run the named test, restore from the saved bytes. Set `PYTHONDONTWRITEBYTECODE=1` and
   never run alongside another test run. Record the results in the PR body, not in commit bodies.
@@ -37,12 +38,13 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   downloaded files runs as `uv run --frozen --group viz --group fly python -I -m ...` from the
   repository root. No code from a cloned repository is run.
 - **Numbers.** No literature or dataset value is typed into this file, the proposal, the spec,
-  the plan or a page. Values enter the registry from the source and pages render them.
+  the plan or a page. Values enter the registry from the source and pages render them. Synthetic
+  test values in the change's files are ones no source can print (negative frequencies and
+  lengths, impossible masses, made-up units), because the restatement scan reads these files.
 - **Do not edit** the mosquito files listed in the proposal ("Nothing of the mosquito's is
   edited").
-- **Commit messages** are short and neutral, carry no sizes, counts or values, and end with
-  `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`. Push and open a pull request only
-  when the user says so.
+- **Commit messages** are short and neutral, carry no sizes, counts or values, and end with the
+  session's Co-Authored-By line. Push and open a pull request only when the user says so.
 - **Keeping current.** Before the first push, rebase on `origin/main`; after it, merge
   `origin/main`. On a `uv.lock` conflict take main's lock and re-run `uv lock`; never merge the
   lock by hand.
@@ -52,8 +54,10 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
 - [x] 0.1 Commit the design, the plan and this change.
 - [x] 0.2 Revise after the first `/review-openspec` round: spec, tasks, proposal, plan pointers,
   and the design's stage 0 split, value class, unit rule and evaluation count.
-- [ ] 0.3 `openspec validate add-fly-data-inventory --strict`; the full suite with the files staged.
-- [ ] 0.4 `/review-openspec` passes; the user approves the proposal. Push and open PR 1 when told.
+- [x] 0.3 Revise after the re-review: statements as a third evidence kind, element indexing,
+  implied-unit reads, registry rules, scan rules, merged scenarios.
+- [ ] 0.4 `openspec validate add-fly-data-inventory --strict`; the full suite with the files staged.
+- [ ] 0.5 `/review-openspec` passes; the user approves the proposal. Push and open PR 1 when told.
 
 ## PR 2: tooling (branch `add-fly-data-inventory-tooling`, from main after PR 1 merges)
 
@@ -77,37 +81,40 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   "Committed fly records are read from the source checkout", and the import scenario of "Missing
   optional libraries fail loudly"): unset and empty variable; joined id under the `no_repo_above`
   fixture; `.git` directory and `.git` file planted in `tmp_path`; whitespace, relative and missing
-  roots; each refused id including `abc\n`, `ABC` and `con`; the fixture skipping with its exact
-  reason when unset or empty and failing when set but invalid (with `pytester`); `REPO_DATA_DIR`
-  equal to the repository's and existing; an absent data directory failing only on use; a
-  subprocess that imports every `mosquito_cfd.fly` module and finds neither h5py nor scipy loaded.
-  Run; expect failure (no module).
+  roots; each refused id including `abc\n`, `ABC` and `con`; the fixture's plain function
+  (`fly_data_root_value()` in `tests/conftest.py`) called under `monkeypatch`, raising
+  `pytest.skip.Exception` with the exact reason when the variable is unset or empty and
+  `ValueError` when it is set but invalid (no `pytester`, which this repository does not enable);
+  `REPO_DATA_DIR` equal to the repository's and existing; an absent data directory failing only on
+  use; a subprocess that imports every `mosquito_cfd.fly` module and finds neither h5py nor scipy
+  loaded. Run; expect failure (no module).
 - [ ] 1.7 Implement `src/mosquito_cfd/fly/__init__.py` and `fly/paths.py`: `DATA_ROOT_ENV`,
   `data_root`, `source_dir`, `REPO_DATA_DIR` (the module is three levels below the repository
   root, so `parents[3]`), the `.git` walk as an `os.lstat` per ancestor (a file or a directory
-  counts; no subprocess), `fullmatch`, the device-name list. Append the `fly_data_root` fixture at
-  the end of `tests/conftest.py` as one hunk.
+  counts; no subprocess), `fullmatch`, the device-name list. Append to the end of
+  `tests/conftest.py`, as one hunk, `fly_data_root_value()` and the `fly_data_root` fixture that
+  returns it.
 - [ ] 1.8 Gate (stage the three files and the test). Commit
   `feat(fly): resolve the data root outside any git work tree`.
 
 ### 2. Sources manifest
 
 - [ ] 2.1 Write `tests/test_fly_sources.py` (spec: "The sources manifest records identity, licence
-  and checksums", "Downloaded files are verified before use"): one test per scenario, the
-  malformed-field cases parametrised with the field named in the expected message; duplicate JSON
-  key; `NaN`; missing and unknown key; `schema` absent and `2`; not JSON; top-level list; missing
-  path; publisher-checksum forms; `verify_file` for a match, an unlisted name (`KeyError`), a
-  missing file, size before hash, and hash; the data-gated publisher-checksum test. Run; expect
-  failure.
+  and checksums", "Downloaded files are verified before use"): one test per scenario. The three
+  refusal scenarios (single field, fields together, document level) are parametrised, each case
+  asserting the field or key named in the message. `verify_file` for a match, an unlisted name
+  (`KeyError`), a missing file, size before hash, and hash; the data-gated publisher-checksum
+  test. Run; expect failure.
 - [ ] 2.2 Implement `fly/sources.py` (`load_sources`, `verify_file(source, name, source_dir)`,
-  `MANIFEST_PATH` under `REPO_DATA_DIR`). Parse with an `object_pairs_hook` that rejects duplicate
-  keys and a `parse_constant` that rejects non-finite numbers: `mosquito_cfd._json_loader` does
-  neither. Hash in 1 MiB chunks. Create `examples/fly_data/sources.json` as
-  `{"schema": 1, "sources": []}`.
+  `MANIFEST_PATH` under `REPO_DATA_DIR`, the `not_obtained` records). Parse with an
+  `object_pairs_hook` that rejects duplicate keys and a `parse_constant` that rejects non-finite
+  numbers: `mosquito_cfd._json_loader` does neither. Hash in 1 MiB chunks. Create
+  `examples/fly_data/sources.json` as `{"schema": 1, "sources": [], "not_obtained": []}`.
 - [ ] 2.3 Run the module's tests; expect pass.
 - [ ] 2.4 Mutations, one at a time: the hash comparison made `True` (the hash test fails); the
-  duplicate-key hook removed (its test fails); size and hash checks swapped (size-before-hash
-  fails); unknown-key rejection removed (its test fails).
+  duplicate-key hook removed (its case fails); size and hash checks swapped (size-before-hash
+  fails); unknown-key rejection removed (its case fails); the check that a `not_obtained` id is
+  not also a source id removed (its case fails).
 - [ ] 2.5 Gate. Commit `feat(fly): add data sources manifest with checksum verification`.
 
 ### 3. File identification and safe extraction
@@ -134,9 +141,10 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
 
 - [ ] 4.1 Write `tests/test_fly_describe.py` (spec: "Untrusted content is never executed or
   followed", "Files are described as node trees", and the `ImportError` scenario of "Missing
-  optional libraries fail loudly"): one test per scenario, each building its file in `tmp_path`.
-  The module imports h5py and scipy at the top. Chunked statistics patch the chunk size to a small
-  value; a read-size spy wraps the dataset reads. The `ImportError` tests use
+  optional libraries fail loudly"): one test per scenario, each building its file in `tmp_path`,
+  including the MATLAB v7.3 empty, char and logical arrays written with h5py and the attributes
+  MATLAB sets. The module imports h5py and scipy at the top. Chunked statistics patch the chunk
+  size to a small value; a read-size spy wraps the dataset reads. The `ImportError` tests use
   `monkeypatch.setitem(sys.modules, "h5py", None)` (and the same for `scipy`, `scipy.io`). Run;
   expect failure.
 - [ ] 4.2 Implement `fly/describe.py` with `CHUNK_ELEMENTS = 2**22` and `MAX_REF_DEPTH = 8`.
@@ -146,7 +154,8 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
 - [ ] 4.3 Run; expect pass.
 - [ ] 4.4 Mutations, one at a time: follow the external link (the existing-target test fails);
   compute statistics for external storage (its test fails); `MAX_REF_DEPTH` changed (the depth test
-  fails rather than hangs); open HDF5 with `"r+"` (the unchanged-file test fails).
+  fails rather than hangs); open HDF5 with `"r+"` (the unchanged-file test fails); ignore
+  `MATLAB_empty` (the empty-array test fails).
 - [ ] 4.5 Gate. Commit `feat(fly): describe HDF5, MATLAB, npy and text files as node trees`.
 
 ### 5. Inventories, consistency checks and the tracked-files check
@@ -156,50 +165,72 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   with the manifest", "Inventories can be queried and regenerated") and
   `tests/test_fly_tracked.py` (spec: "Nothing downloaded is committed"): one test per scenario.
   The consistency and tracked-files checks are called on synthetic inputs in their own tests and
-  on the committed tree in one test each. `EXPECTED_SOURCE_IDS` and `NOT_OBTAINED` (id to reason)
-  are constants in the test module, empty in this PR. The golden source's fixed bytes and its
-  expected inventory go under `tests/fixtures/fly/`. The leak test checks each path as given,
-  JSON-escaped and in POSIX form. CLI tests patch the manifest path and inventory directory to
-  `tmp_path`. The data-gated rebuild test reports its count. Run; expect failure.
+  on the committed tree in one test each. `EXPECTED_SOURCE_IDS` is a constant in the test module,
+  empty in this PR; not-obtained sources are read from the manifest. The git-clone scenario builds
+  a repository in `tmp_path`. The golden source's fixed bytes and its expected inventory go under
+  `tests/fixtures/fly/`. The leak test checks each path as given, JSON-escaped and in POSIX form.
+  CLI tests patch the manifest path and inventory directory to `tmp_path`. The data-gated rebuild
+  test reports its count. Run; expect failure.
 - [ ] 5.2 Implement `fly/inventory.py`: `SCHEMA`, `TOOL`, `INVENTORY_DIR`, `structure_signature`,
-  `build_inventory`, `dumps`, `write_inventory` (bytes), `load_inventory`, `has_field`, the
-  consistency checks, the tracked-files check, `main`. Write the golden inventory once from its
-  fixed bytes and commit it.
+  `build_inventory`, `check_git_head`, `dumps`, `write_inventory` (bytes), `load_inventory`,
+  `has_field`, the consistency checks, the tracked-files check with `MAX_TRACKED_BYTES` set to
+  2 MB, `main`. Write the golden inventory once from its fixed bytes and commit it.
 - [ ] 5.3 Run; expect pass, with the data-gated tests skipped and their reason shown by `-rs`.
 - [ ] 5.4 Mutations, one at a time: the `sorted` on members removed (the members test fails);
   `sort_keys` removed (the explicit `dumps` test fails); `write_inventory` changed to
-  `write_text` without `newline` (the bytes test fails on the Windows host); the signature
-  recomputation in the consistency check skipped (its stale-signature test fails).
+  `write_text` without `newline` (the bytes test fails on Windows); the signature recomputation in
+  the consistency check skipped (its stale-signature test fails); the stray-entry refusal applied
+  to git sources too (the git-clone test fails).
 - [ ] 5.5 Gate. Commit `feat(fly): build deterministic data inventories from verified files`.
 
-### 6. Numbers, registry and second reads
+### 6. Numbers, registry, statements and second reads
 
 - [ ] 6.1 Write `tests/test_fly_numbers.py` (spec: "Numbers are parsed from text as printed"): the
   scenario's cases parametrised, and the agreement with `number_tokens` on plain decimals.
 - [ ] 6.2 Write `tests/test_fly_registry.py` (spec: "Fly sourced values carry a source, a locator
   and their meaning", "Sourced values are second-read independently and the reads are
   committed", "Code-sourced values cite the line in effect", "Units documented outside a file are
-  recorded separately"): one test per scenario on synthetic entries, plus the committed-registry
-  tests calling the same check functions. `REQUIRED_NAMES` is a constant in the test, empty in this
-  PR. The code-quote check runs on a git repository built in `tmp_path`. Run; expect failure.
+  recorded separately", "Statements printed only in prose are recorded and second-read"): one test
+  per scenario on synthetic entries, the construction-refusal scenarios parametrised with each
+  case asserting the field named, plus the committed-registry tests calling the same check
+  functions. `REQUIRED_NAMES` is a constant in the test, empty in this PR. The code-quote check
+  runs on a git repository built in `tmp_path`; `quote_at_line` on a synthetic README text. Run;
+  expect failure.
 - [ ] 6.3 Implement `fly/numbers.py` (`numbers_in`) and `fly/registry.py`: `QUANTITIES` (each with
   its dimensionless flag and keywords), `UNIT_ALIASES`, the allowlists, `FlyValue`, `FieldUnit`,
-  `SOURCED = {}`, `FIELD_UNITS = {}`, `CONFLICT_RESOLUTIONS = {}`, `value`, the prompt template,
-  the second-read loader (a missing `examples/fly_data/second_reads/` means no reads), and the
-  check functions.
+  `DocumentStatement`, `SOURCED = {}`, `FIELD_UNITS = {}`, `STATEMENTS = {}`, `TOTALS = {}`,
+  `CONFLICT_RESOLUTIONS = {}`, `value`, the prompt templates, the second-read loader (a missing
+  `examples/fly_data/second_reads/` means no reads), `quote_at_line`, the code-quote check, and
+  the check functions.
 - [ ] 6.4 Run; expect pass.
-- [ ] 6.5 Mutations, one at a time: unit comparison removed (the `ms`/`s` test fails); the element
-  position check replaced by "any number" (the list-element test fails); the thousands rule
-  removed (its `numbers_in` cases fail).
+- [ ] 6.5 Mutations, one at a time: unit comparison removed (the `ms`/`s` case fails); the element
+  position check replaced by "any number" (the list-element test fails); the `list_start` bound
+  removed (its case fails); the `effective` check removed from `value()` (the `overridden` case
+  fails); the thousands rule removed (its `numbers_in` cases fail); the hyphen-after-digit rule
+  removed (the `0 0 -12` case fails); the statement reading comparison removed (its case fails).
 - [ ] 6.6 Gate. Commit `feat(fly): add registry of sourced fly values with second-read check`.
 
 ### 7. Pages, restatement scan, project docs and PR 2 wrap-up
 
+Tree-scanning guards that see the new paths, read on the proposal branch.
+`tests/_repo_guard.py`, `tests/_stale_claims.py` and `tests/_readme_guards.py` scan no tree (they
+take a path or text from their callers, who name files).
+
+| Guard | Scans | Sees |
+|---|---|---|
+| `tests/test_grid_anchor_claims.py` with `tests/test_grid_anchor_tree.py` | `git ls-files` minus `openspec/changes/`, `openspec/specs/`, `tests/fixtures/`, `docs/CHANGELOG.md`, itself and binary extensions (`.json` is scanned) | `docs/fly/`, `examples/fly_data/`, `src/mosquito_cfd/fly/`, the design and plan |
+| `tests/test_boundary_docs.py` | `git ls-files` minus `openspec/changes/`, `openspec/specs/`, three exempt decks, `docs/CHANGELOG.md`, itself; plus the effective text of every capability with a live spec or an active delta. A delta must be tracked (staged suffices) for `test_every_capability_effective_spec_is_scanned` | the same files, and this change's delta |
+| `tests/_spec_claims.py` | `openspec/changes/*/specs/<capability>/spec.md` outside `archive` | this change's delta |
+| `tests/test_benchmarks_metadata.py` (baked-commit string) | `src/mosquito_cfd/**/*.py` | `src/mosquito_cfd/fly/` |
+| `tests/test_new_convention_deck_and_docs.py` (legacy rotation) | `src/`, `tests/`, `examples/` `**/*.py` | the new modules and tests |
+
 - [ ] 7.1 Write `tests/test_fly_blocks.py` (spec: "Generated blocks equal their rendering", "Fly
   documents do not restate registry values"): one test per scenario, including the temp-copy hand
   edit and double rewrite, each bad-marker form, the required statements of each page as
-  constants, the links, and the restatement controls on synthetic registries and texts. The page
-  skeletons are inputs to these tests and are written with the implementation.
+  constants, the links, the statements block, and the restatement controls on synthetic
+  registries and texts (whole-word keywords, dropped list-item labels, dropped backticked
+  identifiers, implied units). The page skeletons are inputs to these tests and are written with
+  the implementation.
 - [ ] 7.2 Write both pages' fixed prose with the statements the spec requires, the links between
   them, and empty blocks. Create `examples/fly_data/findings.json` as
   `{"schema": 1, "findings": []}` (its tests come in group 11). Implement `tests/_fly_blocks.py`
@@ -207,20 +238,23 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   design doc; run `uv run --frozen --group viz --group fly python tests/_fly_blocks.py`.
 - [ ] 7.3 Run; expect pass.
 - [ ] 7.4 Mutations, one at a time: no-break-space handling removed from the scan (its control
-  fails); the escaping of `|` removed (the table test fails).
+  fails); keyword matching made a substring match (the `reruns` control fails); list-item labels
+  kept (the label control fails); the escaping of `|` removed (the table test fails).
 - [ ] 7.5 Gate. Commit `feat(fly): render fly data and value pages from committed inputs`.
 - [ ] 7.6 Project docs, each as a small hunk: `openspec/project.md` (the `fly` group beside `train`
   and `viz`, the local install line `uv sync --frozen --group viz --group fly`, the new
-  directories in the tree, the CI sync line in "Visualization Tooling", and the share folder name
-  in "Cluster Path Mappings"); `docs/CHANGELOG.md` `[Unreleased]` entry; one line under the
-  README's Purpose: "A fruit fly proving ground (`docs/fly/`, `mosquito_cfd.fly`) tests the
-  surrogate-in-the-loop method on public fly data before it is applied to the mosquito; see
-  `docs/superpowers/specs/2026-12-08-fly-surrogate-in-the-loop-design.md`."; and the "Module not
-  found" line of `.claude/commands/run-ci-locally.md` set to the CI install command. Gate. Commit
-  `docs(fly): record the fly package in the project docs`.
-- [ ] 7.7 Run the fly tests once under Linux (WSL) as well as on the Windows host.
-- [ ] 7.8 `openspec validate add-fly-data-inventory --strict`; tick groups 1 to 7 here; gate and
-  commit the ticks. Ask before pushing.
+  directories in the tree, the CI sync line in "Visualization Tooling", and the share folder
+  `fly-proving-ground` in "Cluster Path Mappings"); `docs/CHANGELOG.md` `[Unreleased]` entry; one
+  line under the README's Purpose: "A fruit fly proving ground (`docs/fly/`, `mosquito_cfd.fly`)
+  tests the surrogate-in-the-loop method on public fly data before it is applied to the mosquito;
+  see `docs/superpowers/specs/2026-12-08-fly-surrogate-in-the-loop-design.md`."; in
+  `.claude/commands/run-ci-locally.md` the "Module not found" sync line (128) and the "Check
+  dependencies are synced" line (133) set to the CI install command; and in
+  `.claude/commands/validate-env.md` the "Dependency Sync Check" sync line (135) set to the same.
+  Gate. Commit `docs(fly): record the fly package in the project docs`.
+- [ ] 7.7 Run the fly tests once under Linux (WSL) as well as on Windows.
+- [ ] 7.8 `openspec validate add-fly-data-inventory --strict`; tick groups 1 to 7 here; gate.
+  Commit `docs(openspec): tick add-fly-data-inventory tooling tasks`. Ask before pushing.
 
 ## PR 3: data (branch `add-fly-data-inventory-data`, from main after PR 2 merges)
 
@@ -248,15 +282,18 @@ and enter what it shows.
 - [ ] 8.1 Confirm the lab share is mounted and has space; if not, stop and tell the user (no silent
   local fallback). Open each landing page and list its files with sizes. If the total exceeds
   30 GB or any file exceeds 10 GB, stop and report before downloading. A source behind a login,
-  form or payment is not worked around: it goes in `NOT_OBTAINED` with the reason.
-- [ ] 8.2 Set `FLY_DATA_ROOT`. Create each source's empty directory. Download each file with
-  `curl -L --fail -o <name> <url>`. Clone each git source into its directory and check out the
-  recorded commit (shallow fetch of that commit). Open, extract or run nothing.
+  form or payment is not worked around: it goes in the manifest's `not_obtained` list with the
+  reason.
+- [ ] 8.2 Set `FLY_DATA_ROOT` to the share's `fly-proving-ground` folder. Create each source's
+  empty directory. Download each file with `curl -L --fail -o <name> <url>`. Clone each git source
+  into its directory and check out the recorded commit (shallow fetch of that commit). Open,
+  extract or run nothing.
 - [ ] 8.3 Compute each file's SHA-256 and size; compare the publisher's checksum where one is
   printed. A mismatch means one re-download; a second mismatch stops the task. Where none is
   published, say so in the checksum note.
 - [ ] 8.4 Fill `examples/fly_data/sources.json` (licence exactly as stated, retrieval date, full
-  commits). Set `EXPECTED_SOURCE_IDS` and `NOT_OBTAINED` in `tests/test_fly_inventory.py`.
+  commits, the `not_obtained` records). Set `EXPECTED_SOURCE_IDS` in
+  `tests/test_fly_inventory.py` to every id in the table above.
 - [ ] 8.5 Run the sources tests with `FLY_DATA_ROOT` set; the data-gated checksum test runs and
   passes. Run `tests/_fly_blocks.py`.
 - [ ] 8.6 Gate. Commit `chore(fly): record fly data sources with checksums and licences`.
@@ -267,16 +304,17 @@ and enter what it shows.
   expect one inventory per manifest source and exit 0. An `unreadable` node or a describer error
   on a real file is a finding: add a failing test in `tests/test_fly_describe.py` reproducing the
   construct with a synthetic file, fix the describer, re-run.
-- [ ] 9.2 Run it again into a scratch directory and compare with `git diff --no-index`; expect no
-  difference.
-- [ ] 9.3 Run the inventory tests with `FLY_DATA_ROOT` set; the rebuild test runs, passes, and its
-  count equals the number of committed inventories. Repeat once from WSL against the same share.
-- [ ] 9.4 If any inventory exceeds 2 MB, stop and report: grouping would move into the JSON schema,
-  a change for the user to see.
+- [ ] 9.2 Repeat the build into a scratch directory and compare with `git diff --no-index`; expect
+  no difference.
+- [ ] 9.3 With `FLY_DATA_ROOT` set, the inventory tests' rebuild test runs, passes, and reports a
+  count equal to the number of committed inventories; the git-head test passes. Repeat once from
+  WSL against the same share.
+- [ ] 9.4 If any inventory exceeds `MAX_TRACKED_BYTES`, the tracked-files check fails: stop and
+  report. Grouping would move into the JSON schema, a change for the user to see.
 - [ ] 9.5 Run `tests/_fly_blocks.py`. Gate. If a tree-scanning guard fires on an inventory, stop
   and report. Commit `chore(fly): add generated inventories of the fly datasets`.
 
-### 10. Enter and second-read the sourced values
+### 10. Enter and second-read the sourced values and statements
 
 Entries to make, named here without values. Each is entered as the source prints it, in its unit,
 or as `value=None` with a note. Values printed in a paper and in code are separate entries
@@ -314,54 +352,66 @@ or as `value=None` with a note. Values printed in a paper and in code are separa
 - `drosophila_body_inertia_xx`, `_yy`, `_zz`: secondary until the primary source that
   `vaxenburg_2025_paper` cites is read.
 
+Statements to make (`DocumentStatement`, no numbers):
+- `<source_id>_species` for every dataset source in the manifest: which species its data comes
+  from, read from the deposit or the paper that describes it.
+- the prose facts the gate and the other prose-only findings need: the Database S1 force scaling,
+  reference point, inertial and gravity subtraction, filtering and averaging, and angle
+  definitions; the robot planform definitions; the flybody clip species and their mapping to
+  Muijres sequences; and, for `melis_robot_scaling_disagreement`, which side and which constants
+  each Melis source states for its scaling.
+
 Units the files do not state but their documentation does go in `FIELD_UNITS`.
 
-- [ ] 10.1 First read: for each entry, open the source, find the value, and draft the entry with
+- [ ] 10.0 Tests first: set `REQUIRED_NAMES` to the entry, field-unit and statement names above
+  and fill `TOTALS` for each printed total with its printed parts; run the registry tests and see
+  the required-names and species-statement tests fail (entries missing).
+- [ ] 10.1 First read: for each entry and statement, open the source, find it, and draft it with
   every field and a verbatim quote, in a scratch file outside the repository.
-- [ ] 10.2 Write each entry's second-read prompt (name, one-line description, source file,
-  locator) into `examples/fly_data/second_reads/<source_id>.json`. The controller dispatches one
-  fresh reader per source with only those prompts; record each raw answer beside its prompt.
+- [ ] 10.2 Write each entry's second-read prompt (name, one-line description or question and
+  options, source file, locator; a `#unit` prompt for each entry whose unit is not printed) into
+  `examples/fly_data/second_reads/<source_id>.json`. One fresh reader per source is dispatched
+  with only those prompts; record each raw answer beside its prompt.
 - [ ] 10.3 Where a read disagrees, reopen the source at the locator. Do not pick one: fix the
   locator, or the value, and repeat the second read for that entry. A read that `numbers_in`
   misparses becomes a `tests/test_fly_numbers.py` case first.
-- [ ] 10.4 Add the entries to `SOURCED`, the documented units to `FIELD_UNITS`, and the names to
-  `REQUIRED_NAMES`. Add a test that, where the registry holds a printed total and its printed
-  parts, the parts sum to the total.
-- [ ] 10.5 Run the registry tests with `FLY_DATA_ROOT` set; the code-quote and README-line tests
-  run and pass. Run `tests/_fly_blocks.py`. The restatement test passes only because the design
-  doc is still on `ALLOWED_RESTATEMENT`; say so in the PR description.
+- [ ] 10.4 Add the entries to `SOURCED`, the documented units to `FIELD_UNITS` and the statements
+  to `STATEMENTS`, and any `CONFLICT_RESOLUTIONS` with the finding or entry that justifies each.
+- [ ] 10.5 Run the registry tests with `FLY_DATA_ROOT` set; the code-quote and text-line tests run
+  and pass. Mutation: change one committed statement read's `reading` to another option; the
+  statement-read test fails; restore. Run `tests/_fly_blocks.py`. The restatement test passes only
+  because the design doc is still on `ALLOWED_RESTATEMENT`; say so in the PR description.
 - [ ] 10.6 Gate. Commit `chore(fly): enter sourced fly values with locators and second reads`.
 
 ### 11. Findings, design corrections and handover
 
-- [ ] 11.1 Write `tests/test_fly_findings.py` (spec: "Findings cite inventory fields or registry
-  entries that exist"): `REQUIRED_IDS` mirrors the spec's list; one test per scenario, on
-  synthetic findings, plus one on the committed file. Run; expect failure (ids missing).
+- [ ] 11.1 Write `tests/test_fly_findings.py` (spec: "Findings cite inventory fields, registry
+  entries or statements that exist"): `REQUIRED_IDS` mirrors the spec's list; one test per
+  scenario, on synthetic findings, plus one on the committed file. Expect failure (ids missing).
 - [ ] 11.2 Answer each question in `examples/fly_data/findings.json` from the committed
-  inventories and the registry, naming each cited field or entry in the answer. An answer that
-  needs array contents, or prose that only a paper states and no registry entry holds, is
-  `unresolved` with a note naming what will settle it (a stage 0b loader, or a reading of the
-  paper). Do not open the data by hand. These five are the stage 0 gate and may not be left
-  `unresolved` without the handover reporting a gate failure: `muijres_s1_force_sets_exist`,
-  `muijres_s1_force_scaling`, `paired_wing_body_free_flight`,
+  inventories, the registry and the statements, naming each cited field, entry or statement in
+  backticks in the answer. An answer that needs array contents is `unresolved` with a note naming
+  what will settle it (a stage 0b loader). Do not open the data by hand. These five are the stage
+  0 gate and may not be left `unresolved` without the handover reporting a gate failure:
+  `muijres_s1_force_sets_exist`, `muijres_s1_force_scaling`, `paired_wing_body_free_flight`,
   `flybody_clips_map_to_muijres_sequences`, `melis_robot_scaling_disagreement`.
-- [ ] 11.3 Run; expect pass. Mutation: change one evidence path by a character; the evidence test
-  fails; restore.
+- [ ] 11.3 Expect the findings tests to pass. Mutation: change one evidence path by a character;
+  the evidence test fails; restore.
 - [ ] 11.4 Gate. Commit `feat(fly): findings test and answers`.
-- [ ] 11.5 Write `test_allowed_restatement_is_empty` and
-  `test_design_no_longer_says_numbers_unverified` (the paragraph saying the design's numbers are
-  not yet verified is gone and a "Corrections from stage 0" heading exists). Run; expect failure.
+- [ ] 11.5 Write the tests for the spec scenario "The design is corrected and the allowlist ends
+  empty". Expect failure.
 - [ ] 11.6 Correct the design: replace each literature value with a pointer to
   `docs/fly/sourced-values.md` by entry name; delete the "not yet verified" paragraph; list every
   value that differed from the design under "Corrections from stage 0"; move each resolved item
   out of "Not yet confirmed" with its finding id. Empty `ALLOWED_RESTATEMENT`. Extend the
-  `docs/CHANGELOG.md` entry. Run `tests/_fly_blocks.py`; expect pass.
-- [ ] 11.7 Run the fly tests once under Linux (WSL) with `FLY_DATA_ROOT` set, as well as on the
-  Windows host. `openspec validate add-fly-data-inventory --strict`. Tick groups 8 to 11 here.
-  Gate. Commit `docs(fly): correct the design from verified values`.
+  `docs/CHANGELOG.md` entry. Render `tests/_fly_blocks.py`; expect pass.
+- [ ] 11.7 With `FLY_DATA_ROOT` set, the fly tests pass once under Linux (WSL) and once on Windows.
+  `openspec validate add-fly-data-inventory --strict`. Tick the PR 3 groups here; the ticks go in
+  this commit. Gate. Commit `docs(fly): correct the design from verified values`.
 - [ ] 11.8 Hand over to the user, in this order: the stage 0 gate (the five findings above; if one
   is refuted or unresolved, name the design's fallback and ask whether to take it); every value
   that differed from the design; every unresolved finding and every source not obtained; a
   proposed loader list for `add-fly-data-loaders`, each naming the inventory fields it reads and
-  the published quantity that would confirm its conventions. Ask before pushing; run `/review-pr`
-  once the pull request is open. After it merges, archive the change in its own PR.
+  the published quantity that would confirm its conventions, including the recomputation of each
+  robot's scaling from its registry entries. Ask before pushing; run `/review-pr` once the pull
+  request is open. After it merges, archive the change in its own PR.
