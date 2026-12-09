@@ -522,6 +522,7 @@ the large boxes). Whichever of #253 and PR 1b merges second adds those rows.
   - write `DECISION.md`;
   - add the decision to the `## Boundary model` section and to the `openspec/project.md` link line;
   - update the `docs/future-work.md` item (#222).
+
 ### Reconciliation of PR 2 (tasks 8.0–8.2) with the proposal
 
 No rule changed; the gated files and the decks are byte-identical, and `deviations.json` has no new
@@ -540,10 +541,12 @@ entry (`report` accepted all 47 records against the current pins). Interpretatio
   from the command line. The "bound measured for every factor" is given as the worst D and the
   worst D + ε\* per box and kinematics. K is per coefficient and shared by every factor box, so
   it is one table.
-- **`openspec/project.md` names the box, not the z label.** The z choice is `outflow_current`,
-  and project.md may not contain the word "outflow" (the "do not restate the BC values" guard).
-  Its line names the production box (extents and grid), which fixes all three choices, and links
-  to DECISION.md. The convention section names the three choices and the box.
+- **`openspec/project.md` states the choices in words, not labels.** The z choice is
+  `outflow_current`, and project.md may not contain the word "outflow" (the "do not restate the
+  BC values" guard). The box alone does not fix the choices (the same extents could be periodic or
+  walled), so the line gives the box and `choice_phrase`, a wording of each choice without BC
+  words that tells every option apart; a test checks that it names the decided options and no
+  other. The convention section names the three choices by label and the box.
 - **`Y_HALF − R`** is the `Y_HALF` row: every factor box is compared with R.
 - **`confirmation_needed` stays `true`** in a confirmed report: it means the production box
   matched no table box. The report's `box` is `null`; the CONFIRM records are the evidence.
@@ -552,6 +555,20 @@ entry (`report` accepted all 47 records against the current pins). Interpretatio
 - **The data commit carries two test rows.** `test_provenance_missing_dirty.py` needs a row for
   every tracked `*run_metadata*.json`, so the two figure sidecars' rows (`no git object`) are in
   the data commit, which keeps every commit green.
+- **Review fixes (pre-PR `/review-pr`).**
+  - The slice figure refuses a fallback report and a CONFIRM run without a complete production
+    box; it refuses tied plotfile steps, the same folder given twice, a non-finite or empty ω_x,
+    a missing `Level_0/Cell_H`, and x cells that do not straddle the hinge.
+  - The sidecar names plotfiles relative to their `--plot-dir`, not as absolute paths, and adds
+    the sha256 of `Level_0/Cell_H`. The `Header` hash alone does not tell runs apart: boxes that
+    differ only in boundary codes (`CUR_WALL`/`CUR_OUT`, `Z_WALL`/`Z_OUT`) write the same Header.
+  - The renderer hash covers the slice reader as well as the report and pilot modules.
+  - A half-model panel draws the mirror wing.
+  - The decision block defines D and S and their thresholds, splits the pooled verdict into its
+    own table, adds the choices in words, and states the grid spacing with the box. It refuses an
+    undecided report, and the CLI refuses one cleanly.
+  - `report` reads the parquet and never writes it; only `table` does. The 10.2 MB file is
+    committed again only when its rows change, not after a rerun of `table` on the same raw data.
 
 - [ ] 8.3 In a separate commit:
   - update the coordinate-convention delta;

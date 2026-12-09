@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 from _spec_claims import effective_text, requirement_blocks
 
+from mosquito_cfd.benchmarks import boundary_pilot as bp
 from mosquito_cfd.benchmarks import boundary_pilot_report as rep
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -913,13 +914,32 @@ def test_the_decision_is_recorded_consistently():
         assert f"{axis} `{choice}`" in body, (axis, choice)
     assert "undecided" not in body.lower()
     # project.md may not restate BC words (the z choice is `outflow_current`), so its one line
-    # names the production box, which fixes all three choices, and links to the record.
+    # names the choices in BC-free words, and the box, and links to the record.
     line = section(_read(PROJECT), "## Flapping-wing boundary model")
     assert links_to(PROJECT, line, DECISION, ""), (
         "project.md has no link to DECISION.md"
     )
     assert box in line
+    assert rep.choice_phrase(report["choices"]) in line
+    for axis, options in rep.CHOICE_PHRASES.items():
+        for option, phrase in options.items():
+            if option != report["choices"][axis]:
+                assert phrase not in line, (axis, option)
     assert "undecided" not in line.lower()
+
+
+def test_choice_phrases_tell_every_option_apart_without_bc_words():
+    assert set(rep.CHOICE_PHRASES) == {"y", "z", "x"}
+    for axis, options in rep.CHOICE_PHRASES.items():
+        assert set(options) == set(bp.AXIS_OPTIONS[axis]), axis
+        phrases = list(options.values())
+        for a in phrases:
+            assert restated_bc(a) == [], a
+            assert sum(a in b for b in phrases) == 1, a
+    # The project.md check would see a flipped z choice.
+    report = _pilot_report()
+    flipped = dict(report["choices"], z="wall_current")
+    assert rep.choice_phrase(flipped) not in _read(PROJECT)
 
 
 def test_decision_block_states_choices_and_how_each_was_defaulted():
@@ -945,6 +965,105 @@ def test_decision_block_names_every_factor_box_and_statement():
     assert "Y_HALF − R" in block
     for key in ("corpus", "validation"):
         assert report["statements"][key]["data"] in block
+
+
+def test_decision_block_refuses_an_undecided_report():
+    report = _pilot_report()
+    for outcome in ("CONTROL_FAILED", "REFERENCE_INADMISSIBLE"):
+        with pytest.raises(ValueError, match=outcome):
+            rep.decision_block(dict(report, outcome=outcome, production_box=None))
+    # The outcome alone refuses, even with a production box left in the report.
+    with pytest.raises(ValueError, match="UNDECIDED"):
+        rep.decision_block(dict(report, outcome="UNDECIDED"))
+
+
+def test_write_decision_block_replaces_only_the_block(tmp_path):
+    report = _pilot_report()
+    block = rep.decision_block(report)
+    stale = block.replace("tag = confirmed", "tag = STALE")
+    path = tmp_path / "DECISION.md"
+    path.write_bytes(f"head\n{stale}tail\n".encode())
+    assert rep.write_decision_block(path, report) is True
+    assert path.read_bytes().decode() == f"head\n{block}tail\n"
+    assert rep.write_decision_block(path, report) is False
+
+
+@pytest.mark.parametrize("ending", ["", " trailing text\n"])
+def test_an_end_marker_that_does_not_end_its_line_is_refused(tmp_path, ending):
+    report = _pilot_report()
+    stale = rep.decision_block(report).replace("tag = confirmed", "tag = STALE")
+    text = stale[: -len("\n")] + ending
+    path = tmp_path / "DECISION.md"
+    path.write_bytes(text.encode())
+    with pytest.raises(ValueError, match="end its line"):
+        rep.write_decision_block(path, report)
+    assert path.read_bytes() == text.encode()
+
+
+def test_the_decision_cli_refuses_cleanly(tmp_path, capsys):
+    cli = _decision_cli()
+    pilot = tmp_path / "pilot"
+    pilot.mkdir()
+    (pilot / "pilot_report.json").write_text(_read(PILOT_REPORT), encoding="utf-8")
+    code = cli.main(["decision", "--pilot-dir", str(pilot)])
+    err = capsys.readouterr().err
+    assert code == 1 and err.startswith("refused:") and "DECISION.md" in err
+    report = dict(_pilot_report(), outcome="CONTROL_FAILED", production_box=None)
+    (pilot / "pilot_report.json").write_text(json.dumps(report), encoding="utf-8")
+    (pilot / "DECISION.md").write_text(_read(DECISION), encoding="utf-8")
+    before = (pilot / "DECISION.md").read_bytes()
+    for argv in (["decision"], ["decision", "--check"]):
+        code = cli.main([*argv, "--pilot-dir", str(pilot)])
+        err = capsys.readouterr().err
+        assert code == 1 and "CONTROL_FAILED" in err, argv
+    assert (pilot / "DECISION.md").read_bytes() == before
+
+
+def _decision_cli():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "_boundary_pilot_cli_docs", REPO_ROOT / "scripts" / "boundary_pilot.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+#: What DECISION.md must keep (spec "The boundary decision is recorded", and the user's scope
+#: note of 2026-12-09), each as a literal the text has to contain.
+DECISION_MUST_SAY = (
+    "#192",
+    "#204",
+    "#220",
+    "#142",
+    "#40",
+    "#219",
+    "#211",
+    "#166",
+    "T2a, T4 and T3c",
+    "Y_HALF − R",
+    "coarse",
+    "dx = 0.125",
+    "256³",
+    "512³",
+    "4 beats",
+    "One factor at a time",
+    "Two kinematics only",
+    "K",
+    "9d2ed8a8",
+    "371bcfd0",
+    "records/CONFIRM_s55.json",
+    "records/CONFIRM_val.json",
+    "`box` is `null`",
+    "3 × the cells",
+    "ran stably",
+)
+
+
+@pytest.mark.parametrize("phrase", DECISION_MUST_SAY)
+def test_decision_md_keeps_its_required_statements(phrase):
+    assert phrase in _read(DECISION)
 
 
 def test_decision_block_marks_a_withheld_statement():
@@ -983,5 +1102,5 @@ def test_production_box_label():
     box = {"prob_lo": [0, -4, 0], "prob_hi": [8, 8, 8], "n_cell": [64, 96, 64]}
     assert (
         rep.production_box_label(box)
-        == "x [0, 8], y [-4, 8], z [0, 8], 64 × 96 × 64 cells"
+        == "x [0, 8], y [-4, 8], z [0, 8], 64 × 96 × 64 cells at dx = 0.125"
     )

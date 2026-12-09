@@ -101,9 +101,10 @@ impulsive start, window t ≥ 0.05, IB force on the wing, 256³ grid):
   [#111](https://github.com/talmolab/mosquito-cfd/issues/111).
 - The CFD's own limits: a diffused immersed boundary whose kernel width scales with the grid
   spacing; a rigid wing; a chord force not converged at 256³ (§3, §4); corpus runs of 2 wingbeats
-  ([#192](https://github.com/talmolab/mosquito-cfd/issues/192)); a small domain with walls
-  ([#204](https://github.com/talmolab/mosquito-cfd/issues/204)), which a coarse 4-beat pilot found
-  changes the forces and moments by up to 5.88% of a far-field reference's peak
+  ([#192](https://github.com/talmolab/mosquito-cfd/issues/192)); a small domain, periodic along
+  the span ([#204](https://github.com/talmolab/mosquito-cfd/issues/204)). A coarse 4-beat pilot
+  found that the corpus box differs from a far-field reference by up to 4.83% of the reference's
+  peak on the corpus case, and that the span period, not the z boundary, is what matters
   ([`examples/boundary_pilot/DECISION.md`](../examples/boundary_pilot/DECISION.md),
   [#247](https://github.com/talmolab/mosquito-cfd/issues/247),
   [#248](https://github.com/talmolab/mosquito-cfd/issues/248)); and non-insect-like rotation at
@@ -291,8 +292,8 @@ and a learning agent can find and exploit the places where it is wrong.
   states that these open surfaces are not compatible with the free-motion solve. We did not find a
   way there to attach a prescribed wing to a moving body.
 - *The domain.* The current domain is periodic along the span (`geometry.is_periodic = 0 1 0`,
-  8×4×8 in chord units). The boundary pilot decided a non-periodic single-wing box for new runs
-  (x [0, 8], y [-4, 8], z [0, 8], outflow on every face;
+  8×4×8 in chord units). The boundary pilot decided a non-periodic single-wing box for new runs,
+  on the coarse grid (x [0, 8], y [-4, 8], z [0, 8], outflow on every face, 3 × the cells;
   [`examples/boundary_pilot/DECISION.md`](../examples/boundary_pilot/DECISION.md)); no corpus has
   been run in it yet. Two wings with different kinematics need a wider, non-periodic domain, and
   with it a new single-wing baseline. A body that moves along a path needs a longer domain,

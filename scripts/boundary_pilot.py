@@ -280,36 +280,47 @@ def cmd_figure(args: argparse.Namespace) -> int:
     return 0
 
 
+def _git_head(repo_root: str) -> str | None:
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo_root, capture_output=True, text=True
+    )
+    return head.stdout.strip() if head.returncode == 0 and head.stdout.strip() else None
+
+
+def _read_report(pilot_dir: Path) -> dict:
+    return json.loads((pilot_dir / "pilot_report.json").read_text(encoding="utf-8"))
+
+
 def cmd_slice(args: argparse.Namespace) -> int:
     """Draw the per-run hinge slice figure from the runs' plotfiles."""
     pilot_dir = Path(args.pilot_dir) if args.pilot_dir else _pilot_dir(args)
-    report = json.loads((pilot_dir / "pilot_report.json").read_text(encoding="utf-8"))
-    try:
-        slices = {
-            run: rep.read_hinge_slice(
-                run, args.plot_dir, report, repo_root=args.repo_root
-            )
-            for run in rep.slice_runs(report)
-        }
-    except rep.SliceRefused as exc:
-        print(f"refused: {exc}", file=sys.stderr)
-        return 1
-    head = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=args.repo_root, capture_output=True, text=True
-    )
-    if head.returncode != 0 or not head.stdout.strip():
+    commit = _git_head(args.repo_root)
+    if commit is None:
         print(
             "refused: git rev-parse HEAD failed; the sidecar needs the commit",
             file=sys.stderr,
         )
         return 1
-    paths = rep.write_slice_figure(
-        slices,
-        report,
-        pilot_dir / "boundary_pilot_slices.png",
-        repo_root=args.repo_root,
-        git_commit=head.stdout.strip(),
-    )
+    run = None
+    try:
+        report = _read_report(pilot_dir)
+        slices = {}
+        for run in rep.slice_runs(report):
+            slices[run] = rep.read_hinge_slice(
+                run, args.plot_dir, report, repo_root=args.repo_root
+            )
+        run = None
+        paths = rep.write_slice_figure(
+            slices,
+            report,
+            pilot_dir / "boundary_pilot_slices.png",
+            repo_root=args.repo_root,
+            git_commit=commit,
+        )
+    except (ValueError, OSError, KeyError) as exc:
+        where = "" if run is None or str(exc).startswith(run) else f"{run}: "
+        print(f"refused: {where}{exc}", file=sys.stderr)
+        return 1
     print("wrote " + ", ".join(str(p) for p in paths.values()))
     return 0
 
@@ -317,22 +328,24 @@ def cmd_slice(args: argparse.Namespace) -> int:
 def cmd_decision(args: argparse.Namespace) -> int:
     """Rewrite (or check) the generated block of DECISION.md."""
     pilot_dir = Path(args.pilot_dir) if args.pilot_dir else _pilot_dir(args)
-    report = json.loads((pilot_dir / "pilot_report.json").read_text(encoding="utf-8"))
     path = pilot_dir / "DECISION.md"
     try:
+        report = _read_report(pilot_dir)
         current = rep.decision_region(path.read_text(encoding="utf-8"))
-    except ValueError as exc:
+        block = rep.decision_block(report)
+        if args.check:
+            if current != block:
+                print(
+                    f"{path}: the generated block differs from the report",
+                    file=sys.stderr,
+                )
+                return 1
+            print(f"{path}: the generated block matches the report")
+            return 0
+        changed = rep.write_decision_block(path, report)
+    except (ValueError, OSError, KeyError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 1
-    if args.check:
-        if current != rep.decision_block(report):
-            print(
-                f"{path}: the generated block differs from the report", file=sys.stderr
-            )
-            return 1
-        print(f"{path}: the generated block matches the report")
-        return 0
-    changed = rep.write_decision_block(path, report)
     print(f"{'wrote' if changed else 'unchanged'} {path}")
     return 0
 

@@ -862,10 +862,11 @@ def _synthetic_slice(run: str, report) -> dict:
         "y": y,
         "z": z,
         "omega_x": omega,
-        "plotfile": f"/plots/{run}/plt06957",
+        "plotfile": f"{run}/plt06957",
         "step": 6957,
         "time": 4 / 1.15,
         "header_sha256": hashlib.sha256(run.encode()).hexdigest(),
+        "cell_header_sha256": hashlib.sha256(run.encode() + b"cells").hexdigest(),
     }
 
 
@@ -928,17 +929,114 @@ def test_per_box_slice_figure(tmp_path, report):
     assert set(metrics["runs"]) == set(slices)
     for run, s in slices.items():
         m = metrics["runs"][run]
-        assert (m["step"], m["time"], m["header_sha256"]) == (
+        assert (m["step"], m["time"], m["header_sha256"], m["cell_header_sha256"]) == (
             s["step"],
             s["time"],
             s["header_sha256"],
+            s["cell_header_sha256"],
         )
         assert meta["plotfiles"][run] == s["plotfile"]
+    assert set(meta["renderer_sha256"]) == {
+        "src/mosquito_cfd/benchmarks/boundary_pilot_report.py",
+        "src/mosquito_cfd/benchmarks/boundary_pilot.py",
+        "src/mosquito_cfd/field_surrogate/snapshot.py",
+    }
     assert meta["png_sha256"] == hashlib.sha256(out.read_bytes()).hexdigest()
     assert meta["git_commit"] == "abc"
     figure = rep.render_slice_figure(slices, rpt)
     panels = [ax for ax in figure.axes if ax.get_gid() == "slice"]
     assert sorted(ax.get_label() for ax in panels) == sorted(slices)
+    # Only the half model (a symmetry face) draws a mirror-image wing.
+    mirrored = {
+        ax.get_label()
+        for ax in panels
+        if any(line.get_gid() == "mirror" for line in ax.get_lines())
+    }
+    assert mirrored == {r for r in slices if r.startswith("Y_HALF_")}
+
+
+def _panel(figure, run):
+    (ax,) = [a for a in figure.axes if a.get_gid() == "slice" and a.get_label() == run]
+    return ax
+
+
+def test_slice_panels_share_the_window_draw_their_faces_and_tile_the_period(report):
+    """Every panel shows R's y–z extent, its own faces, and a periodic box tiled."""
+    from matplotlib.collections import QuadMesh
+
+    rpt = _with_confirm(report)
+    slices = {run: _synthetic_slice(run, rpt) for run in rep.slice_runs(rpt)}
+    figure = rep.render_slice_figure(slices, rpt)
+    (ylo, yhi), (zlo, zhi) = rep.SLICE_WINDOW
+    for run in slices:
+        ax = _panel(figure, run)
+        assert ax.get_xlim() == (ylo, yhi) and ax.get_ylim() == (zlo, zhi), run
+    # R's window is [-4, 8]; a period-4 box is drawn three times, a closed box once.
+    for run, tiles in (
+        ("CUR_WALL_s55", 3),
+        ("Y_PER_val", 3),
+        ("R_s55", 1),
+        ("Z_OUT_val", 1),
+    ):
+        meshes = [c for c in _panel(figure, run).collections if isinstance(c, QuadMesh)]
+        assert len(meshes) == tiles, run
+    faces = [
+        line
+        for line in _panel(figure, "CUR_WALL_s55").get_lines()
+        if line.get_gid() == "face"
+    ]
+    vertical = sorted(
+        line.get_xdata()[0]
+        for line in faces
+        if line.get_xdata()[0] == line.get_xdata()[1]
+    )
+    horizontal = sorted(
+        line.get_ydata()[0]
+        for line in faces
+        if line.get_ydata()[0] == line.get_ydata()[1]
+    )
+    assert (vertical, horizontal) == ([0, 4], [0, 8])
+    assert [line.get_linestyle() for line in faces][:2] == [":", ":"]  # y periodic
+    assert {line.get_linewidth() for line in faces[2:]} == {2.5}  # z slip walls
+
+
+def test_read_hinge_slice_on_a_real_plotfile(tmp_path, report, monkeypatch):
+    """The real AMReX reader returns the two cells either side of x = 4 on CUR_WALL's grid."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "_make_lev_fixture", REPO / "tests" / "fixtures" / "make_lev_boxlib_fixture.py"
+    )
+    gen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen)
+    box = bp.BOXES["CUR_WALL"]
+    h = box.spacing(0)
+    plt = tmp_path / "plots" / "CUR_WALL_s55" / "plt00004"
+    # An x slab of 6 cells around the hinge on CUR_WALL's own y–z grid.
+    gen.write_fixture(
+        plt,
+        shape=(6, box.n_cell[1], box.n_cell[2]),
+        origin=(4.0 - 3 * h, 0.0, 0.0),
+        dx=(h, box.spacing(1), box.spacing(2)),
+        distinct_fields=True,
+    )
+    # The fixture's time is fixed; f* = N_BEATS / time puts it at the end of the last beat.
+    kin = bp.read_kinematics("s55", repo_root=REPO)
+    monkeypatch.setattr(
+        rep.bp,
+        "read_kinematics",
+        lambda name, repo_root: type(kin)(
+            **{**kin.__dict__, "f_star": bp.N_BEATS / gen.TIME}
+        ),
+    )
+    s = rep.read_hinge_slice(
+        "CUR_WALL_s55", [tmp_path / "plots"], report, repo_root=REPO
+    )
+    assert s["omega_x"].shape == (box.n_cell[1], box.n_cell[2])
+    assert np.allclose(s["y"], (np.arange(box.n_cell[1]) + 0.5) * box.spacing(1))
+    # The fixture's v = OMEGA x and w = 0.7 z: ω_x = ∂w/∂y − ∂v/∂z = 0 everywhere.
+    assert np.allclose(s["omega_x"], 0.0, atol=1e-12)
+    assert s["plotfile"] == "CUR_WALL_s55/plt00004" and s["time"] == gen.TIME
 
 
 def test_a_slice_set_must_match_the_report(report):
@@ -977,8 +1075,9 @@ def test_a_periodic_slice_uses_a_periodic_y_derivative():
 
 def _plot_tree(root: Path, run: str, steps=(0, 870, 6957)) -> Path:
     for s in steps:
-        (root / run / f"plt{s:05d}").mkdir(parents=True)
+        (root / run / f"plt{s:05d}" / "Level_0").mkdir(parents=True)
         (root / run / f"plt{s:05d}" / "Header").write_bytes(b"h\n")
+        (root / run / f"plt{s:05d}" / "Level_0" / "Cell_H").write_bytes(b"c\n")
     (root / run / "chk06957").mkdir()
     return root
 
@@ -989,6 +1088,20 @@ def test_find_plotfile_takes_the_last_plotfile(tmp_path):
     # Past step 99999 the name grows a digit: the step number orders, not the name.
     wide = _plot_tree(tmp_path / "b", "R_val", steps=(99999, 100000))
     assert rep.find_plotfile("R_val", [wide]) == wide / "R_val" / "plt100000"
+    # The same plot directory spelled twice is one directory.
+    assert rep.find_plotfile("R_s55", [root, root / "x" / ".."]) == (
+        root / "R_s55" / "plt06957"
+    )
+    # Only ASCII digits name a step.
+    (root / "R_s55" / "plt\u0661\u0662\u0663\u0664\u0665\u0666").mkdir()
+    assert rep.find_plotfile("R_s55", [root]) == root / "R_s55" / "plt06957"
+
+
+def test_tied_plotfile_steps_are_refused(tmp_path):
+    root = _plot_tree(tmp_path / "a", "R_s55")
+    (root / "R_s55" / "plt6957").mkdir()
+    with pytest.raises(rep.SliceRefused, match="R_s55.*same step"):
+        rep.find_plotfile("R_s55", [root])
 
 
 def test_slice_refusals(tmp_path):
@@ -1015,9 +1128,10 @@ def test_slice_refusals(tmp_path):
 
 
 class _Snap:
-    def __init__(self, run_box, time, nx=2):
+    def __init__(self, run_box, time, nx=2, x=None):
         dy, dz = run_box.spacing(1), run_box.spacing(2)
-        self.x = np.array([3.9375, 4.0625])[:nx]
+        self.x = np.array([3.9375, 4.0625])[:nx] if x is None else np.asarray(x)
+        nx = len(self.x)
         self.y = np.arange(run_box.prob_lo[1] + dy / 2, run_box.prob_hi[1], dy)
         self.z = np.arange(run_box.prob_lo[2] + dz / 2, run_box.prob_hi[2], dz)
         shape = (nx, self.y.size, self.z.size)
@@ -1047,7 +1161,9 @@ def test_read_hinge_slice(tmp_path, report, monkeypatch):
     assert lo[0] < bp.HINGE[0] < hi[0] and hi[0] - lo[0] <= box.spacing(0)
     assert (lo[1], hi[1], lo[2], hi[2]) == (0, 4, 0, 8) and set(fields) == {"v", "w"}
     assert s["step"] == 6957 and s["omega_x"].shape == (32, 64)
+    assert s["plotfile"] == "CUR_WALL_s55/plt06957"
     assert s["header_sha256"] == hashlib.sha256(b"h\n").hexdigest()
+    assert s["cell_header_sha256"] == hashlib.sha256(b"c\n").hexdigest()
     assert np.allclose(s["omega_x"][1:-1], 2.0)
     # CUR_WALL is y-periodic: the seam cells difference across it (w = 2 y jumps there).
     y = np.arange(box.prob_lo[1] + box.spacing(1) / 2, box.prob_hi[1], box.spacing(1))
@@ -1071,6 +1187,57 @@ def test_read_hinge_slice(tmp_path, report, monkeypatch):
     )
     with pytest.raises(rep.SliceRefused, match="CUR_WALL_s55.*2 x cells"):
         rep.read_hinge_slice("CUR_WALL_s55", [root], report, repo_root=REPO)
+
+    # Two cells beside the hinge, not either side of it; and four cells centred on it.
+    for x in ([4.0625, 4.1875], [3.8125, 3.9375, 4.0625, 4.1875]):
+        monkeypatch.setattr(
+            "mosquito_cfd.field_surrogate.snapshot.read_field_snapshot",
+            lambda path, x=x, **kw: _Snap(box, bp.N_BEATS / f_star, x=x),
+        )
+        with pytest.raises(rep.SliceRefused, match="CUR_WALL_s55.*2 x cells"):
+            rep.read_hinge_slice("CUR_WALL_s55", [root], report, repo_root=REPO)
+
+    def nan_field(path, **kw):
+        snap = _Snap(box, bp.N_BEATS / f_star)
+        snap.arrays["w"] = np.full_like(snap.arrays["w"], np.nan)
+        return snap
+
+    monkeypatch.setattr(
+        "mosquito_cfd.field_surrogate.snapshot.read_field_snapshot", nan_field
+    )
+    with pytest.raises(rep.SliceRefused, match="CUR_WALL_s55.*not finite"):
+        rep.read_hinge_slice("CUR_WALL_s55", [root], report, repo_root=REPO)
+
+    monkeypatch.setattr(
+        "mosquito_cfd.field_surrogate.snapshot.read_field_snapshot", fake
+    )
+    (root / "CUR_WALL_s55" / "plt06957" / "Level_0" / "Cell_H").unlink()
+    with pytest.raises(rep.SliceRefused, match="CUR_WALL_s55.*Cell_H"):
+        rep.read_hinge_slice("CUR_WALL_s55", [root], report, repo_root=REPO)
+
+
+def test_the_slice_figure_refuses_a_fallback_report(report):
+    fallback = dict(report, fallback_mode=True)
+    with pytest.raises(rep.SliceRefused, match="fallback mode"):
+        rep.slice_runs(fallback)
+
+
+def test_a_confirm_run_needs_the_production_box(report):
+    rpt = _with_confirm(report)
+    for broken in (None, {"prob_lo": [0, -4, 0]}):
+        changed = dict(rpt, production_box=broken)
+        with pytest.raises(rep.SliceRefused, match="CONFIRM_s55.*production_box"):
+            rep.run_box("CONFIRM_s55", changed)
+
+
+def test_the_slice_cli_refuses_a_missing_report_cleanly(tmp_path, capsys):
+    pilot = tmp_path / "pilot"
+    pilot.mkdir()
+    code = _cli().main(
+        ["slice", "--pilot-dir", str(pilot), "--plot-dir", str(tmp_path)]
+    )
+    err = capsys.readouterr().err
+    assert code == 1 and err.startswith("refused:") and "Traceback" not in err
 
 
 def test_the_slice_cli_refuses_a_missing_run(tmp_path, report, capsys):
