@@ -14,6 +14,7 @@ read through an injectable provider, so tests never edit repository files.
 from __future__ import annotations
 
 import ast
+import dataclasses
 import hashlib
 import importlib
 import inspect
@@ -480,12 +481,34 @@ def parse_confirmation(text: str) -> tuple[str, str, str]:
     Raises:
         ValueError: Unless there are exactly three comma-separated choices.
     """
-    parts = tuple(p.strip() for p in str(text).split(","))
+    parts = [p.strip() for p in str(text).split(",")]
     if len(parts) != len(bp.AXES) or not all(parts):
         raise ValueError(
-            f"--confirm takes three choices, y,z,x (in that order); got {text!r}"
+            f"a confirmation takes three choices, y,z,x (in that order); got {text!r}"
         )
-    return parts  # type: ignore[return-value]
+    y, z, x = parts
+    return y, z, x
+
+
+def check_confirmation_choices(choices: object) -> tuple[str, str, str]:
+    """``choices`` as a (y, z, x) tuple, each an option of its axis.
+
+    Raises:
+        ValueError: Unless ``choices`` is a list or tuple of three strings, each an option
+            of its axis in :data:`bp.AXES` order.
+    """
+    if not isinstance(choices, list | tuple) or len(choices) != len(bp.AXES):
+        raise ValueError(
+            f"a confirmation needs three choices (y, z, x), not {choices!r}"
+        )
+    for axis, choice in zip(bp.AXES, choices, strict=True):
+        if not isinstance(choice, str) or choice not in bp.AXIS_OPTIONS[axis]:
+            raise ValueError(
+                f"{choice!r} is not an option of axis {axis} "
+                f"({', '.join(bp.AXIS_OPTIONS[axis])})"
+            )
+    y, z, x = choices
+    return y, z, x
 
 
 def add_confirmation_decks(
@@ -505,19 +528,15 @@ def add_confirmation_decks(
             production box equals a box already run (no confirmation is needed), or if
             ``files`` are fallback files (fallback-mode confirmation is not supported).
     """
-    choices = tuple(choices)
-    if len(choices) != len(bp.AXES):
-        raise ValueError(f"a confirmation needs three choices (y, z, x), not {choices}")
-    for axis, choice in zip(bp.AXES, choices, strict=True):
-        if choice not in bp.AXIS_OPTIONS[axis]:
-            raise ValueError(
-                f"{choice!r} is not an option of axis {axis} "
-                f"({', '.join(bp.AXIS_OPTIONS[axis])})"
-            )
+    choices = check_confirmation_choices(tuple(choices))
     manifest = json.loads(files[bp.MANIFEST_NAME])
     if manifest.get("fallback"):
+        # A fallback is triggered by R or R2 before any decision, so a fallback pilot that
+        # also needs a confirmation has not happened; its R′ production box would need its own
+        # deck rules. Refuse rather than guess.
         raise ValueError(
-            "confirmation decks for a fallback (R′) pilot are not supported; ask first"
+            "confirmation decks for a fallback (R′) pilot are not supported; "
+            "it needs the user's decision first"
         )
     by_axis = dict(zip(bp.AXES, choices, strict=True))
     production = bp.production_box(by_axis)
@@ -527,15 +546,7 @@ def add_confirmation_decks(
             f"the production box of {choices} equals {matched}, a box already run; "
             "it needs no confirmation run"
         )
-    box = bp.Box(
-        bp.CONFIRM,
-        production.prob_lo,
-        production.prob_hi,
-        production.is_periodic,
-        production.lo_bc,
-        production.hi_bc,
-        production.n_cell,
-    )
+    box = dataclasses.replace(production, name=bp.CONFIRM)
     root = Path(repo_root)
     markers = bp.rest_markers(repo_root=root)
     out = dict(files)
@@ -548,7 +559,7 @@ def add_confirmation_decks(
         text = bp.render_deck(
             base_bytes.decode("utf-8"),
             bp.deck_overrides(box, kin),
-            header=bp._header(run, kin, hashlib.sha256(base_bytes).hexdigest()),
+            header=bp._header(run, kin, bp._sha256_bytes(base_bytes)),
         )
         path, entry = bp._deck_entry(run, box, kin, "confirm", text, margins)
         entry["confirms"] = list(choices)
@@ -975,6 +986,25 @@ def _set_problems(
     return out
 
 
+def confirmation_problems(records: Mapping[str, Mapping]) -> list[str]:
+    """A confirmation is recorded for every kinematics, or for none (a report-time rule).
+
+    The decision counts a missing ``CONFIRM_<k>`` as "matters", so a forgotten record would
+    read as a failed confirmation. A failed run is recorded too (inadmissible), so every
+    kinematics of a confirmation has a record. Not part of :func:`check_records`, which also
+    checks each new record while the others are still running.
+    """
+    recorded = {r["run"] for r in records.values() if r.get("kind") == "confirm"}
+    if not recorded:
+        return []
+    return [
+        f"CONFIRM_{k}: no record, but {', '.join(sorted(recorded))} is recorded; "
+        "a confirmation has a record per kinematics (a failed run is recorded too)"
+        for k in bp.KINEMATICS
+        if f"CONFIRM_{k}" not in recorded
+    ]
+
+
 def current_pins(
     repo_root: Path | str, *, source: SourceProvider = module_source
 ) -> dict:
@@ -1202,6 +1232,7 @@ def build_report(
         is_ancestor=is_ancestor,
         python_minor=python_minor,
     )
+    problems += confirmation_problems(records)
     if problems:
         raise RecordsRefused(problems)
     by_run = {
@@ -1215,7 +1246,10 @@ def build_report(
     )
     c1, c2, c4 = inputs.controls["C1"], inputs.controls["C2"], inputs.controls["C4"]
     confirms = m.confirmation
-    d = bp.decide(m, fallback_mode=fallback_mode)
+    try:
+        d = bp.decide(m, fallback_mode=fallback_mode)
+    except ValueError as exc:  # confirm records of choices other than the decided ones
+        raise RecordsRefused([str(exc)]) from exc
     a = d.assessment or bp.assess(m)
     r_peaks = {
         k: _peaks(coefficients[f"R_{k}"].beats)

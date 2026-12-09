@@ -594,6 +594,18 @@ Under the fallback, the far faces SHALL take the R′ codes, and matching SHALL 
 - **Then** the box has R′ codes and matches `fallback_box(R)`, so no confirmation run is needed
 - **And** the same choices outside fallback mode match `R` and do not match `fallback_box(R)`
 
+#### Scenario: Confirmation decks
+
+- **Given** the decided choices of an unmatched production box, after the user's go-ahead
+- **When** `decks --confirm y,z,x` runs
+- **Then** it writes one `CONFIRM_<k>` deck per kinematics for that box. Each deck is rendered as
+  every pilot deck is, and the manifest lists it with kind `confirm` and those choices
+- **And** later `decks` and `decks --check` runs keep the confirmation
+- **And** it refuses an invalid choice, a matched production box, a fallback pilot, and a second,
+  different confirmation
+- **And** `report` refuses a confirmation recorded for only one kinematics, and a confirmation
+  of choices other than the decided ones
+
 ### Requirement: Pilot controls and fallback
 
 **C1 (gating).** `CUR_WALL × s55` SHALL reproduce the committed `examples/prelim_sweep`
