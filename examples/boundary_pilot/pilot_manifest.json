@@ -584,6 +584,66 @@
         "z_lo": 29.32081,
         "z_hi": 29.32081
       }
+    },
+    {
+      "run": "CONFIRM_s55",
+      "box": "CONFIRM",
+      "kinematics": "s55",
+      "kind": "confirm",
+      "path": "decks/inputs.3d.CONFIRM_s55",
+      "sha256": "9d2ed8a8d1a73df8ba93a132c2e3d2319022504694663026546f8a3798081141",
+      "host_class": "a5000",
+      "n_cell": [
+        64,
+        96,
+        64
+      ],
+      "cells": 393216,
+      "stop_time": 3.4782608695652177,
+      "max_step": 7653,
+      "margins_cells": {
+        "x_lo": 12.226093,
+        "x_hi": 12.226093,
+        "y_lo": 35.437767,
+        "y_hi": 36.196299,
+        "z_lo": 30.105526,
+        "z_hi": 30.105526
+      },
+      "confirms": [
+        "isolated",
+        "outflow_current",
+        "current"
+      ]
+    },
+    {
+      "run": "CONFIRM_val",
+      "box": "CONFIRM",
+      "kinematics": "val",
+      "kind": "confirm",
+      "path": "decks/inputs.3d.CONFIRM_val",
+      "sha256": "371bcfd048e6a8dd56b899cc1a05b2b47f404d8b0caf73f6c5a8efd1e253bdfd",
+      "host_class": "a5000",
+      "n_cell": [
+        64,
+        96,
+        64
+      ],
+      "cells": 393216,
+      "stop_time": 4.0,
+      "max_step": 8800,
+      "margins_cells": {
+        "x_lo": 9.469493,
+        "x_hi": 9.469493,
+        "y_lo": 34.731113,
+        "y_hi": 36.197541,
+        "z_lo": 29.32081,
+        "z_hi": 29.32081
+      },
+      "confirms": [
+        "isolated",
+        "outflow_current",
+        "current"
+      ]
     }
   ],
   "fallback": false,
@@ -652,5 +712,10 @@
     "examples/prelim_sweep_fine/inputs/inputs.3d.s55_f115_p30": "1f85aedf62576c5b8eb2cee0be04d26b6461cf333bb84b5c175077c940a289c8",
     "examples/prelim_sweep_fine/inputs/inputs.3d.s55_f115_p45": "a8624a2181c1a856d0c965ffd23dda39ee0ca1518205eba833644c32d9c75e2b",
     "examples/prelim_sweep_fine/inputs/inputs.3d.s55_f115_p60": "35873a979613ff85855bb35359927695c917f1639c9166d1ced1cae8afa124ad"
-  }
+  },
+  "confirm": [
+    "isolated",
+    "outflow_current",
+    "current"
+  ]
 }

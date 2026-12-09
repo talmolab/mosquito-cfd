@@ -252,6 +252,13 @@ the same reason, C1, C2 and C4 are computed at record time and stored under `con
   `CONFIRM_<k>`. No such entry exists yet. It is needed only if a confirmation is approved (task
   7.4). Add a `decks --confirm y,z,x` path, with a `deviations.json` entry, like the fallback
   decks, before any confirmation run.
+- **Resolved in task 7.4a (user go-ahead 2026-12-08).** `decks --confirm` lives in the ungated
+  `boundary_pilot_report.py` (`add_confirmation_decks`) and the CLI. It renders the decks with the
+  gated module's own functions, so the gated file is unchanged and every record keeps one
+  `gated_sha256`. Every record must agree on `gated_sha256`, so a gated edit would have split
+  the runs into two sets. The entries go into the manifest's `decks` list, which the gated
+  `pilot_inputs` reads, and the manifest's `confirm` key keeps them generated. Fallback-mode
+  confirmation is refused.
 
 #### Why the template passes solver-args through an environment variable, not the argv
 
@@ -498,6 +505,11 @@ the large boxes). Whichever of #253 and PR 1b merges second adds those rows.
   the fallback R′ and wait.
 - [ ] 7.4 Run the remaining boxes, then build the table and the report. Ask before any
   confirmation run.
+- [ ] 7.4a (user go-ahead 2026-12-08) The preview report decides y `isolated`, z
+  `outflow_current`, x `current`. Its production box, 64 × 96 × 64 with outflow on every face,
+  matches no box already run. Add `decks --confirm`, generate `CONFIRM_s55` and `CONFIRM_val`,
+  and add a `deviations.json` entry for the manifest. After the merge, launch again from the
+  merged commit, then run and record both decks on gh-04 (`--kind confirm`).
 
 ## PR 2: results and decision
 

@@ -17,14 +17,14 @@ a far-field reference box R and changes one factor at a time.
 | file | made by | notes |
 |---|---|---|
 | `PREREGISTRATION.md` | authored | **gated**: its sha256 is in every record; frozen when PR 1a merges |
-| `decks/inputs.3d.<box>_<kinematics>` | generated (`decks`) | 20 box decks and 2 C3 decks; do not edit |
+| `decks/inputs.3d.<box>_<kinematics>` | generated (`decks`) | 20 box decks and 2 C3 decks, plus `CONFIRM_<k>` once a confirmation is approved; do not edit |
 | `pilot_manifest.json` | generated (`decks`) | deck sha256s, gate margins, C2 pin, `protected_files` |
 | `context/yz_slice_247.*` | generated (its script) | the current y-periodic box, from #192's run (see below) |
 | `records/*.json` | `record` | copied in after the runs (PR 2) |
 | `pilot_coefficients.parquet` | `table` | PR 2 |
 | `pilot_report.json` | `report` | PR 2 |
 | `boundary_pilot_figure.png` and its `_metrics.json` / `_run_metadata.json` | `figure` | PR 2 |
-| `deviations.json` | authored | only if a gated or pinned item changes after the first launch |
+| `deviations.json` | authored | when a gated or pinned item, or the manifest, changes after the first launch |
 | `DECISION.md` | authored | PR 2 |
 
 `src/mosquito_cfd/benchmarks/boundary_pilot.py` is gated as well. The report, records and figure
@@ -75,7 +75,12 @@ Every CFD launch, local, on gh-04 or on the cluster, needs the user's go-ahead.
    would be read as overrides. `report` checks that the overrides after the deck equal the
    record's. Cluster runs take the command from `run_metadata.json`. Record the gh-04
    `CUR_WALL_s55` probe before the `c4_probe`, which is checked against it.
-6. **Table, report, figure** (PR 2): copy the records into `examples/boundary_pilot/records/`,
+6. **Confirmation** (only after the user's go-ahead): when `report` sets `confirmation_needed`,
+   the production box matches no box already run. Generate its decks with
+   `decks --confirm <y>,<z>,<x>` (the report's `choices`), add a `deviations.json` entry for the
+   manifest, merge, then `launch` again from the merged commit (a fast-forward pull) and run
+   `CONFIRM_s55` and `CONFIRM_val` on gh-04. Record them with `--kind confirm --confirms y,z,x`.
+7. **Table, report, figure** (PR 2): copy the records into `examples/boundary_pilot/records/`,
    then run `table`, `report` (with `--raw-dir` while the raw CSVs are at hand) and `figure`.
    `report` refuses a record whose pins differ from the current code unless `deviations.json`
    lists the change.
