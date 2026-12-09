@@ -126,12 +126,16 @@ label, `geometry.is_periodic = 0 0 0` and the code triple `2 2 2`, and SHALL con
 - **And** the requirement and the section each contain, after collapsing whitespace, the label
   `production_box_label(report["production_box"])` (a function of `boundary_pilot_report.py`)
 - **And** the section contains `geometry.is_periodic = 0 0 0` and `2 2 2`, both rendered from the
-  report, and the sentence above
+  report, and the sentence above. These, and the label, are looked for outside the section's
+  table rows, fenced code and HTML comments, so a table row for a new deck does not stand in for
+  the statement
+- **And** a key set twice in the block is refused
 - **And** the effective text of "Wing geometry, kinematics, and deck are expressed in the new
   convention" names this requirement, which exists in the effective spec
-- **And** a copy of any one source (the block, the report, either deck, the manifest, the
-  requirement's prose, the section) with one value changed fails, naming the source and the key;
-  for the block this is shown for each of its eleven keys
+- **And** a copy of any one source with one checked value changed fails, naming the source and
+  the key: each of the block's eleven keys, each key of either deck, each key of the report's
+  box, the manifest's `hinge`, the requirement's outcome, tag, choices and box label, and the
+  section's label, two values and sentence
 
 ### Requirement: New flapping-wing decks use the decided box
 
@@ -143,7 +147,8 @@ A **flapping-wing deck** is a file tracked under `examples/` whose name contains
 which sets `particle_inputs.geometry_type = 4` on an uncommented line.
 `examples/heaving_ellipsoid/inputs.3d.heaving_ellipsoid` is therefore not one. Decks outside
 `examples/` (such as test fixtures), untracked decks, and a file whose name lacks `inputs.3d`, are
-not covered by this requirement.
+not covered by this requirement. Decks are read one `key = value` per line; a deck that sets its
+keys another way (two on a line, or through an included file) is not recognised.
 
 1. **A deck that predates the decision.** These keep their boundary keys. They are a closed list of
    72 decks, which SHALL NOT change (no deck added, none removed) without a change to this
@@ -165,6 +170,8 @@ not covered by this requirement.
    | `examples/settling_check/fine/` | 4 |
 
    A deck under a listed directory beyond its count is refused even if it uses the decided box.
+   The set of the 72 paths is pinned by its sha256 in `tests/test_boundary_docs.py`, so a listed
+   deck cannot be swapped for another file under the same directory.
    A deck generated from a listed base deck is a new deck, not a listed one. The boundaries of the
    listed decks stay described by the section's table (scenario "Canonical section and links" of
    `flapping-wing-boundary-model`, and the table test in `tests/test_boundary_docs.py`).
@@ -212,6 +219,11 @@ adds its path to list 2 in its own delta to this requirement.
   - a key on a commented line is not read; when a key is set twice, the last value is used
 - **And** a 28th deck under `examples/prelim_sweep/inputs/` is refused even when it uses the
   decided box, and removing one listed deck is reported
+- **And** replacing one listed deck by a file of another name under the same directory is
+  refused, because the set of listed paths no longer matches its pinned sha256
+- **And** the 8, 12 and 8 of the cubic-cell rule equal the block's extents, and an `amr.n_cell`
+  that is not finite or not whole is refused, not an unhandled error
+- **And** a tracked deck that cannot be read fails the check with its path
 - **And** a deck under `examples/boundary_pilot/` is not checked, while the same deck under
   `examples/boundary_pilot_2/` is
 - **And** a file named `inputs.3d.x` without `particle_inputs.geometry_type = 4` is not a

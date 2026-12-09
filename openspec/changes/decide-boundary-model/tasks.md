@@ -674,6 +674,33 @@ Five reviewers ran; the CI reviewer was skipped (no CI, Docker or dependency cha
 - **Mutation check** (local, 79 mutants of the checkers, the lists, the spec block and tables,
   and the section): all killed.
 
+#### Review of the test commit by reproduction (2026-12-09)
+
+No blocking finding. Fixed:
+- **A table row could stand in for the status paragraph.** Once a production-box row is added to
+  the section's table, as the rule asks, its `2 2 2` satisfied the check. The section's label,
+  values and sentence are now looked for outside table rows, fenced code and HTML comments.
+- **The closed list was only counted.** A listed deck swapped for another file under the same
+  directory kept the count. The set of the 72 paths is now pinned by its sha256.
+- **Smaller fixes:** an `amr.n_cell` of `inf` raised instead of naming the deck; the 8, 12, 8 of
+  the cubic rule are tied to the block's extents; a choice is matched as a whole axis name; a key
+  set twice in the block is refused; deck lines end only at newline characters, and a leading BOM
+  is dropped; an unreadable deck fails with its path. The scenario's last clause now lists the
+  values that are checked, and the section's paragraph names both requirements.
+
+**Mutation check of the fixes** (local, 21 mutants): 20 killed. The survivor weakens the
+assertion that the repository has no failure, which the clean repository cannot trip; the
+checker's own mutants behind it are killed with injected decks.
+
+**Known and accepted:**
+- A listed deck edited in place is not caught by this requirement. 59 of the 72 are hash-pinned
+  as the pilot's `protected_files`; for the other 13 the section's table test guards the
+  boundary keys.
+- Deck detection is line-based (one `key = value` per line). No tracked deck sets its keys
+  another way.
+- The requirement's sentences "no periodic axis", "code 2" and the `8/dx` formula are prose; the
+  block, the box label and the choices are what the tests tie to the report.
+
 - [x] 8.4 Draft comments for #192, #204 (including the particle-radius note), #220, #142, #40,
   #219, #211, #247 and #248. Show them to the user before posting.
 - [ ] 8.5 Keep the `docs/CHANGELOG.md` entry as the last commit: the 8.3 commits go before it,

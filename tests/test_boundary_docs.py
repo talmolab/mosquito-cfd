@@ -22,6 +22,7 @@ scanned until they are added.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import posixpath
@@ -1194,6 +1195,8 @@ REPORT_KEYS = {
 }
 HINGE_KEYS = tuple(f"particle_inputs.hinge_{a}" for a in "xyz")
 PILOT_SPACING = 0.125
+#: The production box's extents (``prob_hi`` minus ``prob_lo``), checked against the block.
+PRODUCTION_EXTENT = (8.0, 12.0, 8.0)
 
 _DECIDED_BLOCK = re.compile(
     r"^```boundary-decided[ \t]*\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL
@@ -1215,6 +1218,10 @@ PRE_DECISION: dict[str, int] = {
     "examples/settling_check/coarse/": 4,
     "examples/settling_check/fine/": 4,
 }
+#: The sha256 of the 72 listed deck paths, sorted, one per line (``listed_paths_sha256``).
+PRE_DECISION_PATHS_SHA256 = (
+    "f6e4ac22b5fda4567383a7b06ff5d35b45b9883ee7c9e2fdb00e1f94435ebccc"
+)
 #: Paths of boundary-study decks, which the rule for new decks does not check.
 STUDY_PATHS: tuple[str, ...] = ("examples/boundary_pilot/",)
 
@@ -1225,9 +1232,13 @@ def collapse(text: str) -> str:
 
 
 def deck_keys(text: str) -> dict[str, str]:
-    """Every ``key = value`` of a deck, comments stripped; a repeated key keeps its last value."""
+    """Every ``key = value`` of a deck, comments stripped; a repeated key keeps its last value.
+
+    One definition per line. Lines end only at ``\\n``, ``\\r\\n`` or ``\\r``, so another
+    line-break character inside a comment does not start a new line. A leading BOM is dropped.
+    """
     kv = {}
-    for line in text.splitlines():
+    for line in re.split(r"\r\n|\r|\n", text.removeprefix("\ufeff")):
         key, sep, value = line.split("#", 1)[0].partition("=")
         if sep:
             kv[key.strip()] = value.strip()
@@ -1272,8 +1283,13 @@ def decided_model_failures(
 ) -> list[str]:
     """Each disagreement between the sources of the decided model, as ``source: key``."""
     failures: list[str] = []
-    block, problems = read_keys(deck_keys(decided_block(requirement)), BLOCK_ARITY)
+    block_text = decided_block(requirement)
+    block, problems = read_keys(deck_keys(block_text), BLOCK_ARITY)
     failures += [f"block: {p}" for p in problems]
+    for key in BLOCK_ARITY:
+        n = len(re.findall(rf"^\s*{re.escape(key)}\s*=", block_text, re.MULTILINE))
+        if n > 1:
+            failures.append(f"block: {key}: set {n} times")
     box = report["production_box"]
     n_cell = tuple(float(n) for n in box["n_cell"])
     for name, text in decks.items():
@@ -1301,12 +1317,13 @@ def decided_model_failures(
     if f"the tag `{report['tag']}`" not in prose:
         failures.append("requirement: tag")
     for axis in ("y", "z", "x"):
-        if f"{axis} `{report['choices'][axis]}`" not in prose:
+        choice = re.escape(f"{axis} `{report['choices'][axis]}`")
+        if not re.search(rf"(?<![A-Za-z]){choice}", prose):
             failures.append(f"requirement: choice {axis}")
     label = rep.production_box_label(box)
     if label not in prose:
         failures.append("requirement: box label")
-    body = collapse(section_body)
+    body = collapse(narrative(section_body))
     if label not in body:
         failures.append("section: box label")
     periodic = " ".join(str(v) for v in box["is_periodic"])
@@ -1345,13 +1362,16 @@ def deck_rule_failures(
     """Failures of the rule for every flapping-wing deck, and the decks found per listed path.
 
     A deck under a ``study`` path is not checked. A deck under a ``listed`` path is counted, and
-    each count must equal the listed one. Every other deck must set the block's keys to the
+    each count must equal the listed one; with the default list, the set of those paths must also
+    equal the pinned one. Every other deck must set the block's keys to the
     block's values and have cubic cells on the production box (``amr.n_cell`` = 8k 12k 8k).
     """
+    pinned = PRE_DECISION_PATHS_SHA256 if listed is None else None
     listed = PRE_DECISION if listed is None else listed
     study = STUDY_PATHS if study is None else study
     failures: list[str] = []
     counts = dict.fromkeys(listed, 0)
+    found: list[str] = []
     for path in tracked:
         if any(_under(path, s) for s in study):
             continue
@@ -1367,6 +1387,7 @@ def deck_rule_failures(
         if entries:
             for entry in entries:
                 counts[entry] += 1
+            found.append(path)
             continue
         values, problems = read_keys(deck_keys(text), DECK_ARITY)
         failures += [f"{path}: {p}" for p in problems]
@@ -1374,13 +1395,16 @@ def deck_rule_failures(
             if key in values and values[key] != block[key]:
                 failures.append(f"{path}: {key}")
         if "amr.n_cell" in values:
-            nx, ny, nz = values["amr.n_cell"]
-            k = nx / 8
-            if not (k >= 1 and k == int(k) and (nx, ny, nz) == (8 * k, 12 * k, 8 * k)):
+            cells = values["amr.n_cell"]
+            k = cells[0] / PRODUCTION_EXTENT[0]
+            whole = k >= 1 and k.is_integer()
+            if not (whole and cells == tuple(e * k for e in PRODUCTION_EXTENT)):
                 failures.append(f"{path}: amr.n_cell: not cubic on the production box")
     for entry, count in listed.items():
         if counts[entry] != count:
             failures.append(f"{entry}: {counts[entry]} decks, listed {count}")
+    if pinned is not None and listed_paths_sha256(found) != pinned:
+        failures.append("listed decks: the paths differ from the pinned set")
     return failures, counts
 
 
@@ -1402,6 +1426,26 @@ def path_table(requirement: str, second: str) -> dict[str, str]:
             raise ValueError(f"bad row: {line!r}")
         rows[path] = cells[1]
     return rows
+
+
+def narrative(markdown: str) -> str:
+    """``markdown`` without HTML comments, fenced code and table rows (code spans kept)."""
+    lines = [ln for ln in _unfenced(_COMMENT.sub("", markdown)) if ln is not None]
+    return "\n".join("" if ln.lstrip().startswith("|") else ln for ln in lines)
+
+
+def listed_paths_sha256(paths: list[str]) -> str:
+    """The sha256 of the sorted ``paths``, one per line."""
+    text = "".join(f"{path}\n" for path in sorted(paths))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _read_named(path: str, read=None) -> str:
+    """A deck's text; an unreadable deck fails the test with its path."""
+    try:
+        return (_read if read is None else read)(path)
+    except (OSError, UnicodeDecodeError) as err:
+        pytest.fail(f"{path}: cannot be read ({err!r})")
 
 
 def _decided_sources() -> dict:
@@ -1431,6 +1475,25 @@ def test_the_requirement_section_report_and_confirmation_decks_agree():
     # The MODIFIED requirement points to this one, which exists in the effective spec.
     assert f'"{DECIDED_REQ}"' in collapse(effective_block(CAPABILITY, POINTING_REQ))
     assert set(deck_keys(decided_block(sources["requirement"]))) == set(BLOCK_ARITY)
+
+
+_PRODUCTION_ROW = (
+    "| New corpus | `examples/new_corpus/inputs/` | 0 -4 0 to 8 8 8 | `0 0 0` "
+    "| `2 2 2` / `2 2 2` | 0.5, 4.0 |"
+)
+
+
+def _with_row(body: str) -> str:
+    """``body`` with a production-box row added to the section's table."""
+    lines = body.splitlines()
+    last = max(i for i, ln in enumerate(lines) if ln.startswith("|"))
+    lines.insert(last + 1, _PRODUCTION_ROW)
+    return "\n".join(lines)
+
+
+def test_narrative_drops_tables_fences_and_comments():
+    text = "a `2 2 2`\n| `2 2 2` |\n```\nb\n```\n<!-- c\nd -->\n  | e |\nf\n"
+    assert narrative(text) == "a `2 2 2`\n\n\n\nf"
 
 
 def _set_key(text: str, key: str, value: str) -> str:
@@ -1562,7 +1625,7 @@ def test_a_changed_manifest_requirement_prose_or_section_fails():
         assert req.count(old) == 1, old
         assert failures(requirement=req.replace(old, new)) == [expected], old
     body = base["section_body"]
-    assert collapse(body).count(label) == 1
+    assert collapse(narrative(body)).count(label) == 1
     for old, new, expected in (
         ("64 × 96 × 64 cells", "64 × 32 × 64 cells", "section: box label"),
         (
@@ -1573,11 +1636,34 @@ def test_a_changed_manifest_requirement_prose_or_section_fails():
         ("`2 2 2`", "`2 2 4`", "section: codes stated"),
         ('"Decided boundary model"', '"Decided model"', "section: sentence"),
     ):
-        assert body.count(old) == 1, old
+        assert narrative(body).count(old) == 1, old
         assert failures(section_body=body.replace(old, new)) == [expected], old
+        # A production-box row in the table does not stand in for the paragraph.
+        assert failures(section_body=_with_row(body.replace(old, new))) == [expected], (
+            old
+        )
+    assert failures(section_body=_with_row(body)) == []
     # The label and the sentence are found across a line break.
     wrapped = body.replace("64 × 96 × 64 cells", "64 × 96 ×\n64 cells")
     assert failures(section_body=wrapped) == []
+    # Text in a comment, in fenced code or in a table row is not the section's statement.
+    sentence = f"{DECIDED_SENTENCE} of the spec."
+    removed = body.replace('"Decided boundary model"', '"Decided model"')
+    for hidden in (
+        f"<!-- {sentence} -->",
+        f"```\n{sentence}\n```",
+        f"| {sentence} |",
+    ):
+        assert failures(section_body=f"{removed}\n\n{hidden}\n") == [
+            "section: sentence"
+        ], hidden
+    # A choice is matched as a whole axis name, not as the end of another word.
+    moved = req.replace("x `current`", "x `far`") + "\nThe box `current` is kept.\n"
+    assert failures(requirement=moved) == ["requirement: choice x"]
+    # A key set twice in the block is refused, whatever its last value.
+    twice = req.replace("ns.hi_bc = 2 2 2\n", "ns.hi_bc = 4 4 4\nns.hi_bc = 2 2 2\n")
+    assert twice != req
+    assert failures(requirement=twice) == ["block: ns.hi_bc: set 2 times"]
 
 
 def test_the_pointing_requirement_and_both_lists_match_the_spec():
@@ -1601,9 +1687,21 @@ def test_the_pointing_requirement_and_both_lists_match_the_spec():
 
 def test_every_deck_is_listed_a_study_deck_or_uses_the_decided_box():
     """Scenario: Every deck is listed, a study deck, or uses the decided box."""
-    failures, counts = deck_rule_failures(tracked_files(), _read, _block_values())
+    block = _block_values()
+    failures, counts = deck_rule_failures(tracked_files(), _read_named, block)
     assert failures == []
     assert counts == PRE_DECISION
+    lo, hi = block["geometry.prob_lo"], block["geometry.prob_hi"]
+    assert tuple(h - low for h, low in zip(hi, lo, strict=True)) == PRODUCTION_EXTENT
+
+
+def test_an_unreadable_deck_is_named(tmp_path):
+    def read(path):
+        return (tmp_path / "bad").read_text(encoding="utf-8")
+
+    (tmp_path / "bad").write_bytes(b"\xff\xfe")
+    with pytest.raises(pytest.fail.Exception, match="inputs.3d.a: cannot be read"):
+        _read_named("examples/x/inputs.3d.a", read=read)
 
 
 def _confirm(**changes: str) -> str:
@@ -1685,6 +1783,22 @@ def test_a_new_deck_in_the_decided_box_is_accepted():
         ({"amr__n_cell": "64 96 128"}, ["amr.n_cell: not cubic on the production box"]),
         ({"amr__n_cell": "60 90 60"}, ["amr.n_cell: not cubic on the production box"]),
         ({"amr__n_cell": "0 0 0"}, ["amr.n_cell: not cubic on the production box"]),
+        (
+            {"amr__n_cell": "inf inf inf"},
+            ["amr.n_cell: not cubic on the production box"],
+        ),
+        (
+            {"amr__n_cell": "1e400 1e400 1e400"},
+            ["amr.n_cell: not cubic on the production box"],
+        ),
+        (
+            {"amr__n_cell": "nan nan nan"},
+            ["amr.n_cell: not cubic on the production box"],
+        ),
+        (
+            {"amr__n_cell": "64.5 96.75 64.5"},
+            ["amr.n_cell: not cubic on the production box"],
+        ),
         ({"amr__n_cell": "64 96"}, ["amr.n_cell: 2 values, expected 3"]),
         ({"ns__lo_bc": "2 2 2 2"}, ["ns.lo_bc: 4 values, expected 3"]),
         ({"ns__hi_bc": "2 two 2"}, ["ns.hi_bc: not a number"]),
@@ -1740,6 +1854,10 @@ def test_comments_and_repeated_keys_in_a_deck():
         (NEW, "particle_inputs.geometry_type = four\n", False),
         (NEW, "particle_inputs.geometry_type =\n", False),
         (NEW, "particle_inputs.hinge_y = 0.5\n", False),
+        (NEW, "\ufeffparticle_inputs.geometry_type = 4\n", True),
+        (NEW, "a = 1\r\nparticle_inputs.geometry_type = 4\r\n", True),
+        (NEW, "# note\u2028particle_inputs.geometry_type = 4\n", False),
+        (NEW, "# note\x0cparticle_inputs.geometry_type = 4\n", False),
         ("examples/new/deck.in", "particle_inputs.geometry_type = 4\n", False),
         (
             "examples/inputs.3d.dir/notes.txt",
@@ -1799,8 +1917,23 @@ def test_the_listed_paths_are_closed_and_counted():
     assert _check(longer, listed=listed) == [
         "examples/old/base_inputs.3d.v2: geometry.is_periodic"
     ]
+    # A deck swapped for another under the same directory keeps the count, not the pin.
+    real = tracked_files()
+    gone_path = "examples/prelim_sweep/inputs/inputs.3d.s55_f115_p30"
+    assert gone_path in real
+    swapped = [p for p in real if p != gone_path]
+    swapped.append("examples/prelim_sweep/inputs/inputs.3d.REGENERATED")
+    read = lambda p: bad if p.endswith(".REGENERATED") else _read(p)  # noqa: E731
+    failures, counts = deck_rule_failures(swapped, read, _block_values())
+    assert counts == PRE_DECISION
+    assert failures == ["listed decks: the paths differ from the pinned set"]
+    assert listed_paths_sha256(["b", "a"]) == listed_paths_sha256(["a", "b"])
+    assert listed_paths_sha256(["a", "b"]) != listed_paths_sha256(["ab"])
     # The real list: a 28th deck under the coarse corpus, in the decided box.
     tracked = [*tracked_files(), "examples/prelim_sweep/inputs/inputs.3d.extra"]
     read = lambda p: _confirm() if p.endswith(".extra") else _read(p)  # noqa: E731
     failures, _ = deck_rule_failures(tracked, read, _block_values())
-    assert failures == ["examples/prelim_sweep/inputs/: 28 decks, listed 27"]
+    assert failures == [
+        "examples/prelim_sweep/inputs/: 28 decks, listed 27",
+        "listed decks: the paths differ from the pinned set",
+    ]

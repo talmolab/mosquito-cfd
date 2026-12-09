@@ -338,7 +338,9 @@ box is x [0, 8], y [-4, 8], z [0, 8], 64 × 96 × 64 cells at dx = 0.125, with
 [`examples/boundary_pilot/DECISION.md`](../examples/boundary_pilot/DECISION.md).
 
 New flapping-wing decks follow the requirement "Decided boundary model" of the
-`coordinate-convention` spec: apart from registered boundary-study decks, a deck added under
-`examples/` uses the production box, and gets its own row in the table above. The decks already
-in the table are unchanged and keep the boundaries described here. A regenerated corpus (#192) is
+`coordinate-convention` spec. Its companion requirement, "New flapping-wing decks use the decided
+box", sets the rule: apart from registered boundary-study decks, a deck added under `examples/`
+uses the production box's extents, boundaries, wing position and pivot, on any grid of cubic
+cells, and gets its own row in the table above. The decks already in the table are unchanged and
+keep the boundaries described here. A regenerated corpus (#192) is
 written alongside the existing ones, not over them.
