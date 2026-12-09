@@ -209,8 +209,8 @@ rows, which is about 7.5 MB of parquet even with zstd. So the fixture commits
 The test builds the table from `fixture_runs.json` (`tests/_boundary_pilot_fixture.py`) and
 regenerates the report. The regeneration, tolerance and key checks are unchanged.
 
-The same size applies to PR 2's real `pilot_coefficients.parquet` (about 7–8 MB). This is
-flagged for PR 2.
+The same size applies to PR 2's real `pilot_coefficients.parquet` (estimated here at 7–8 MB; it
+is 10.2 MB, see the reconciliation of PR 2).
 
 #### Why do the val records store the van Veen peaks?
 
@@ -582,12 +582,49 @@ entry (`report` accepted all 47 records against the current pins). Interpretatio
 - **The parquet.** `report` reads it and never writes it; only `table` does. The 10.2 MB file is
   committed again only when its rows change, not after a rerun of `table` on the same raw data.
 
-- [ ] 8.3 In a separate commit:
-  - update the coordinate-convention delta;
-  - add a "Decided boundary model" requirement;
-  - run `/review-openspec` on the delta.
+- [ ] 8.3 The decided model in the coordinate-convention spec, in separate commits:
+  1. **Spec commit.** Update the coordinate-convention delta: the MODIFIED requirement points to
+     the decision, and two ADDED requirements state it ("Decided boundary model" and "New
+     flapping-wing decks use the decided box"). Run `/review-openspec` on the delta, fix its
+     findings, and run `openspec validate decide-boundary-model --strict`. The user approves the
+     delta before step 2.
+  2. **Tests first** (`tests/test_boundary_docs.py`; the checkers live in the test module, and no
+     file under `src/` changes). Each test is seen to fail by assertion, not by a missing name:
+     - "The requirement, the section, the report and the confirmation decks agree". The
+       comparison is one function of its five inputs that returns the failures it finds. It fails
+       first because the section lacks the sentence that names the requirement. Its other clauses
+       pass on the clean repository, so each is shown to fail with a changed copy of one source
+       (the block's eleven keys one at a time, the report, either deck, the manifest, the
+       requirement's prose, the section).
+     - "Every deck is listed, a study deck, or uses the decided box". The checker takes the
+       tracked paths and a reader, so synthetic decks are injected. It starts as a stub that
+       accepts everything, and each refusal and count test fails against the stub.
+     Then the checkers, and in the `## Boundary model` section the sentence that names the
+     requirement. The same edit replaces "until they are regenerated" in the section's status
+     paragraph: a regenerated corpus is written alongside the existing one, not over it. One
+     commit, green.
+  3. **Mutation checks**, with a fix commit if a mutant survives:
+     - the block against each deck, against the report and against the manifest, separately;
+     - `amr.n_cell` against the report, and the 0.125 spacing;
+     - the outcome, the tag and each choice in the requirement's prose;
+     - the box label in the requirement and in the section, separately; the section's
+       `0 0 0`, `2 2 2` and its sentence; the MODIFIED requirement's pointer;
+     - deck discovery: the name filter, the `geometry_type` filter, comment stripping, the
+       `examples/` prefix and the study-path prefix;
+     - each of the eleven keys of a new deck, the cubic-cell condition, and the missing-key,
+       wrong-arity and non-numeric refusals;
+     - the per-path counts, nested-path counting, the total of 72, a removed deck, and both
+       lists against the requirement's tables in both directions.
+  4. **#253 (#204) coordination.** Draft PR #253 adds nine decks under
+     `examples/settling_check_domain/`, all y-periodic with z slip walls. After this PR merges
+     they are refused until #253 either moves them to the decided box or adds their paths to the
+     boundary-study list in its own delta to "New flapping-wing decks use the decided box". They
+     also need rows in the section's table, as noted under PR 1b. The 8.4 comment on #204 says
+     so.
 - [ ] 8.4 Draft comments for #192, #204 (including the particle-radius note), #220, #142, #40,
   #219, #211, #247 and #248. Show them to the user before posting.
-- [ ] 8.5 Add the `docs/CHANGELOG.md` entry as the last commit. Run the checks, reconcile, run
-  `/pre-merge-check`, then open PR 2. Archive the change
+- [ ] 8.5 Keep the `docs/CHANGELOG.md` entry as the last commit: the 8.3 commits go before it,
+  and the entry gains the two requirements and their checks. Reconcile 8.3 in a note
+  "Reconciliation of PR 2 (task 8.3)". Run the checks and `/pre-merge-check`, then open PR 2 against
+  main (PR 1b has merged). The 8.4 comments are posted only on the user's word. Archive the change
   after it merges. The constants test then reads the archived live spec.

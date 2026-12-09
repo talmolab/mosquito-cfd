@@ -74,7 +74,12 @@ commit. Each launch needs the user's go-ahead.
   - `force-surrogate`: ADDED "Single-configuration pod run accepts optional solver arguments";
   - `coordinate-convention`: MODIFIED "Wing geometry, kinematics, and deck are expressed in the new
     convention", which drops the retired wording and points to the canonical section. PR 2 modifies
-    it again with the decision.
+    it again to point to the decision, and ADDs two requirements: "Decided boundary model" (the
+    production box and what it rests on) and "New flapping-wing decks use the decided box" (the
+    closed list of decks that predate the decision, the boundary-study list, and the rule for
+    every other deck). Their checks are tests only, in `tests/test_boundary_docs.py`, with one
+    sentence added to the `## Boundary model` section. Draft PR #253 (#204) must then use the
+    decided box or register its decks as boundary-study decks.
 - **BREAKING:** none. No existing deck, corpus, record or public function changes.
 - **Code, new:**
   - `src/mosquito_cfd/benchmarks/boundary_pilot.py` (gated: the decision logic);
