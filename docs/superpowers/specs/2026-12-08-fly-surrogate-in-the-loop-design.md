@@ -65,8 +65,8 @@ way it comes out.
 - Wing-generated sound or antennal sensing.
 - Methods that differentiate through the physics. The Warp backend has no automatic
   differentiation (read).
-- Any change to the mosquito work order (boundary model, #204, change 2), which continues in a
-  separate session, or to existing corpora. New runs go alongside existing ones.
+- Any change to the mosquito work order (boundary model, #204, change 2), which continues
+  separately, or to existing corpora. New runs go alongside existing ones.
 
 ## Anti-goals
 
@@ -87,7 +87,7 @@ These would make the project a failure even if every piece runs.
 - **Platform.** The pinned JAX CUDA extras are Linux-only and Warp needs an NVIDIA GPU, so the
   loop work runs on Linux or WSL2 (read).
 - **Rate.** flybody flight uses a 0.05 ms physics step, about 92 steps per wingbeat (read). A
-  per-step surrogate is evaluated 20,000 times per simulated second per environment.
+  per-step surrogate is evaluated twice per physics step, once per wing.
 - **Versions.** The stack pins MuJoCo and MJX 3.11.0 and Warp 1.14.0; upstream is at 4.1 and
   MuJoCo Playground has moved its main line to PyTorch (read). This design stays on the pinned
   versions.
@@ -197,9 +197,15 @@ both.
 **Stage 0. Data in hand.** Download and inspect the Muijres 2014 Database S1, the Melis deposit
 and the flybody flight set. Record, from the files themselves, what each holds: variables, units,
 frames, sampling, counts. Resolve the open items listed under "Not yet confirmed". Start the fly
-registry and verify every paper value this document quotes. Output: a generated data inventory
-with a tested loader for each source, the registry, and fixtures small enough to commit only
-where the licence allows. See "Rules for data, numbers and tests".
+registry and verify every paper value this document quotes. See "Rules for data, numbers and
+tests". Stage 0 is split in two OpenSpec changes:
+
+- **0a, `add-fly-data-inventory`:** the sources manifest, a generated data inventory of what each
+  file holds, the registry with recorded second reads, and findings on the open items. No data
+  content and no PDF is committed, whatever the licence.
+- **0b, `add-fly-data-loaders`:** a tested loader for each source, planned from the 0a
+  inventory, with each convention confirmed by reproducing something published; unit conversion;
+  frames and sampling read from the data.
 
 **Stage 1. Flight task on Warp (`vnl-playground`).** Port flybody's flight imitation task:
 restore the wing joints and actuators, the wingbeat pattern generator, the reward and the
@@ -376,7 +382,7 @@ edited.
 
 | What | Mosquito (unchanged) | Fly (new) |
 |---|---|---|
-| Sourced animal and robot values | `src/mosquito_cfd/flight_scale.py` | `src/mosquito_cfd/fly/`, its own registry reusing `SourcedValue` |
+| Sourced animal and robot values | `src/mosquito_cfd/flight_scale.py` | `src/mosquito_cfd/fly/`, its own registry with its own value class `FlyValue` (`SourcedValue` is not reused, so `flight_scale.py` is not edited) |
 | Decks, runs, corpora | `examples/prelim_sweep*`, `examples/boundary_pilot`, ... | `examples/fly_*` |
 | Specs | `openspec/specs/mosquito-flight-scale`, ... | new capabilities named `fly-*` |
 | Pages | `docs/mosquito-flight-scale.md`, ... | `docs/fly/`, numbers generated from the registry |
@@ -387,21 +393,21 @@ edited.
   today, the fly's proposal adds a parameter whose default is the present behaviour, with a test
   that the mosquito outputs do not change.
 - **Units are converted in one place.** The fly model is in centimetre-gram-second and the solver
-  is dimensionless. The fly registry holds SI values like the mosquito's; one module converts to
-  the model's units and to solver units.
+  is dimensionless. The fly registry stores each value in the unit the source prints; one module
+  (stage 0b) converts to the model's units and to solver units.
 - **Existing guards are checked first.** Some tests scan the tree for species and grid-anchor
   wording. The first fly proposal lists which guards its new files fall under and shows they
   still pass.
 - **The package and repository keep their names.**
-- **Two sessions, one checkout.** The fly work is done in its own git worktree on its own
-  branches, so it never shares a working directory or a branch with the mosquito session.
+- **Separate worktrees.** The fly work is done in its own git worktree on its own branches, and
+  does not edit files owned by the mosquito work.
 
 ## Decided by the user
 
 - Fruit fly first, as a proving ground for a method meant for other animals (2026-12-08).
 - The claim is speed and extensibility; realism is a bonus (2026-12-08).
 - Approach A (2026-12-08).
-- The mosquito work continues in a separate session.
+- The mosquito work continues separately, in files owned by the mosquito work.
 - First physics target: single-wing forces under changing kinematics, with body air speed as an
   input. Proposed by me and accepted ("yes makes sense").
 - One single-wing surrogate, mirrored for the second wing. Proposed by me and accepted.
