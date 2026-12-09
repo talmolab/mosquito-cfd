@@ -892,8 +892,8 @@ its own fields only and SHALL raise `ValueError` for any breach of:
   system is stated. An empty unit is allowed only with basis `printed` for a dimensionless
   quantity. A non-empty unit SHALL be one the alias table `UNIT_ALIASES` knows, and its
   dimension SHALL be the quantity's. In that comparison of dimensions only, an angle counts as
-  dimensionless, so an angular and a cyclic frequency unit have one dimension; an angle entry
-  still needs its unit and convention, and angular and cyclic units still never alias;
+  dimensionless, so an angular and a cyclic frequency unit have one dimension; an entry whose
+  quantity is an angle still needs a unit and a convention, and angular and cyclic units still never alias;
 - `convention`, required when the unit is an angle (`°`, `deg`, `rad` and their spellings), with
   a value in {`peak-to-peak`, `half-amplitude`, `absolute`, `error magnitude`, `mean`}, or a
   frequency or rate (`Hz`, `s^-1`, `rad/s`, `fps` and their spellings), with a value in
@@ -923,9 +923,9 @@ its own fields only and SHALL raise `ValueError` for any breach of:
 - `quote`, verbatim, at most 240 characters, required when `value` is not `None`. With `element`
   set, `numbers_in(quote)[element]` SHALL equal the value; otherwise the quote SHALL contain the
   value as a number token and, for basis `printed` with a non-empty unit, the unit as a whole
-  unit directly after the value, or directly after the entry's spread or upper bound where
-  that number is printed between the value and the unit (a value, `±`, its spread, then the
-  unit; a range whose unit follows its upper bound). Directly after means with nothing between
+  unit directly after the value, or directly after the entry's spread or upper bound in one
+  of two forms only: the value, `±`, the spread, the unit; or the value, the upper bound, the
+  unit; in both with no other number between the value and the unit. Directly after means with nothing between
   or with one space, no-break space or thin space between. A unit is whole where it is not
   directly preceded by a letter and not directly followed by a letter or a digit; this is the
   meaning of "whole" for a unit everywhere in this capability. A range's quote SHALL contain
@@ -1147,8 +1147,8 @@ review (see "Heuristic checks list items for review and fail nothing").
 - **GIVEN** an entry with basis `implied by unit system`, unit `widget/furlong^3` and a unit quote,
   with a main read whose unit is empty and a `#unit` read stating `widget` and `furlong` with the
   unit quote; then the same entry with its unit written `widget·furlong^-3` and
-  `widget furlong^-3`; then an entry of a quantity whose dimension is that of `1/furlong`, with
-  unit `1/furlong` and the same `#unit` read; then the first entry with the `#unit` read stating
+  `widget furlong^-3`; then an entry like the first except for its quantity, whose dimension
+  is that of `1/furlong`, and its unit `1/furlong`, with the same reads; then the first entry with the `#unit` read stating
   `widgets` and `furlong`, where the alias table gives `widget` for `widgets`; then the first
   entry with the `#unit` read stating only `widget`, with
   a `#unit` quote sharing no eight-word run with the unit quote, with the `#unit` read missing,

@@ -71,7 +71,7 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
 - [x] 0.6 `openspec validate add-fly-data-inventory --strict`; the full suite with the files staged.
 - [x] 0.7 The revision is checked once against the third re-review, and the wording problems
   that check found are fixed; the user approves the proposal.
-- [ ] 0.8 Push and open PR 1 when told.
+- [x] 0.8 Push and open PR 1 when told.
 
 ## PR 2: tooling (branch `add-fly-data-inventory-tooling`, from main after PR 1 merges)
 
