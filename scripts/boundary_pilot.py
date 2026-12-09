@@ -1,11 +1,15 @@
 r"""The boundary pilot's command line (OpenSpec change decide-boundary-model; #247, #248).
 
-``decks [--check] [--fallback]``
+``decks [--check] [--fallback] [--confirm Y,Z,X]``
     Generate ``examples/boundary_pilot/decks/`` (20 box decks and 2 C3 decks) and
     ``pilot_manifest.json``. Every box passes the boundary-proximity gate first. ``--check``
     writes nothing and exits 1 on any drift from the committed files. ``--fallback`` also
     generates the fallback (R′) decks; it needs the user's go-ahead and a ``deviations.json``
     entry. Once the committed manifest lists fallback decks, they stay generated.
+    ``--confirm Y,Z,X`` also generates ``CONFIRM_<k>`` decks of the production box of those
+    choices (refused when that box was already run); it too needs the user's go-ahead and a
+    ``deviations.json`` entry. Once committed, the confirmation stays generated, and a
+    different one is refused.
 
 ``launch --records-dir DIR``
     From a clean checkout of main, before any run: refuses (exit 1, nothing written) when
@@ -55,6 +59,14 @@ def _committed_fallback(pilot_dir: Path) -> bool:
     return bool(json.loads(path.read_text(encoding="utf-8")).get("fallback"))
 
 
+def _committed_confirm(pilot_dir: Path) -> tuple[str, ...] | None:
+    path = pilot_dir / bp.MANIFEST_NAME
+    if not path.is_file():
+        return None
+    choices = json.loads(path.read_text(encoding="utf-8")).get("confirm")
+    return tuple(choices) if choices else None
+
+
 def _pilot_dir(args: argparse.Namespace) -> Path:
     return Path(args.repo_root) / bp.PILOT_DIR
 
@@ -81,6 +93,19 @@ def cmd_decks(args: argparse.Namespace) -> int:
     pilot_dir = Path(args.pilot_dir) if args.pilot_dir else root / bp.PILOT_DIR
     fallback = args.fallback or _committed_fallback(pilot_dir)
     files = bp.build_pilot_files(root, fallback=fallback)
+    committed = _committed_confirm(pilot_dir)
+    try:
+        confirm = rep.parse_confirmation(args.confirm) if args.confirm else committed
+        if committed is not None and confirm != committed:
+            raise ValueError(
+                f"the committed manifest already confirms {list(committed)}; a pilot has "
+                "one confirmation"
+            )
+        if confirm is not None:
+            files = rep.add_confirmation_decks(files, root, confirm)
+    except ValueError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
     if args.check:
         problems = bp.check_pilot_files(files, pilot_dir)
         for problem in problems:
@@ -231,6 +256,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     decks.add_argument(
         "--fallback", action="store_true", help="also generate fallback decks"
+    )
+    decks.add_argument(
+        "--confirm",
+        default=None,
+        metavar="Y,Z,X",
+        help="also generate the CONFIRM decks of these choices (after the user's go-ahead)",
     )
     decks.add_argument("--pilot-dir", default=None, help=argparse.SUPPRESS)
     decks.set_defaults(func=cmd_decks)

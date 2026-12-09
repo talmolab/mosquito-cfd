@@ -1290,3 +1290,177 @@ def test_the_first_record_is_the_first_launched_not_the_first_built():
         )
         == []
     )
+
+
+# ------------------------------------------------------------------ Confirmation decks (7.4)
+
+# The fixture's decided choices; their production box matches no box already run.
+FIXTURE_CHOICES = ("half_model", "wall_current", "current")
+DECIDED_CHOICES = ("isolated", "outflow_current", "current")  # the pilot, 2026-12-08
+
+
+def _confirm_files(choices=FIXTURE_CHOICES):
+    files = rep.add_confirmation_decks(bp.build_pilot_files(REPO), REPO, choices)
+    return files, json.loads(files[bp.MANIFEST_NAME])
+
+
+def _plain_files():
+    """The generated pilot files without any committed confirmation."""
+    return bp.build_pilot_files(REPO)
+
+
+def test_confirmation_decks_run_the_production_box():
+    """``decks --confirm``: one CONFIRM deck per kinematics, of the production box."""
+    plain = _plain_files()
+    files, manifest = _confirm_files()
+    box = bp.production_box(dict(zip(bp.AXES, FIXTURE_CHOICES)))
+    entries = [e for e in manifest["decks"] if e["kind"] == "confirm"]
+    assert [e["run"] for e in entries] == ["CONFIRM_s55", "CONFIRM_val"]
+    assert manifest["confirm"] == list(FIXTURE_CHOICES)
+    for entry in entries:
+        assert entry["confirms"] == list(FIXTURE_CHOICES)
+        assert entry["box"] == bp.CONFIRM and entry["host_class"] == "a5000"
+        assert entry["n_cell"] == list(box.n_cell) and entry["cells"] == box.cells
+        data = files[entry["path"]]
+        assert hashlib.sha256(data).hexdigest() == entry["sha256"]
+        deck = dict(bp._deck_items(data.decode()))
+        for key, value in bp.box_deck_values(box).items():
+            assert deck[key] == value, key
+        kin = bp.read_kinematics(entry["kinematics"], repo_root=REPO)
+        base = dict(bp._deck_items((REPO / kin.base_deck).read_text(encoding="utf-8")))
+        differing = {k for k in set(deck) | set(base) if deck.get(k) != base.get(k)}
+        assert differing <= set(bp.DECLARED_KEYS)
+        assert deck["max_step"] == str(bp.max_step_for(kin.f_star))
+        assert entry["max_step"] == bp.max_step_for(kin.f_star)
+        assert set(entry["margins_cells"]) == set(bp.FACES)
+    # Every other file and manifest entry is unchanged.
+    plain_manifest = json.loads(plain[bp.MANIFEST_NAME])
+    assert [e for e in manifest["decks"] if e["kind"] != "confirm"] == plain_manifest[
+        "decks"
+    ]
+    assert {k: v for k, v in manifest.items() if k not in ("decks", "confirm")} == {
+        k: v for k, v in plain_manifest.items() if k != "decks"
+    }
+    assert {k: v for k, v in files.items() if k != bp.MANIFEST_NAME} == {
+        **{k: v for k, v in plain.items() if k != bp.MANIFEST_NAME},
+        **{e["path"]: files[e["path"]] for e in entries},
+    }
+
+
+def test_the_decided_confirmation_decks():
+    """The pilot's decision (2026-12-08): isolated y, outflow z, current x; 64 x 96 x 64."""
+    _, manifest = _confirm_files(DECIDED_CHOICES)
+    entry = next(e for e in manifest["decks"] if e["run"] == "CONFIRM_s55")
+    assert entry["n_cell"] == [64, 96, 64]
+    assert bp.match_box(bp.production_box(dict(zip(bp.AXES, DECIDED_CHOICES)))) is None
+
+
+@pytest.mark.parametrize(
+    ("choices", "match"),
+    [
+        (("isolated", "wall_current", "far"), "Z_WALL"),  # a box already run
+        (("isolated", "outflow_far", "far"), "R"),
+        (("current", "outflow_current", "current"), "not an option"),
+        (("isolated", "outflow_current"), "three"),
+        (("outflow_current", "isolated", "current"), "not an option"),
+    ],
+)
+def test_confirmation_decks_are_refused(choices, match):
+    with pytest.raises(ValueError, match=match):
+        rep.add_confirmation_decks(_plain_files(), REPO, choices)
+
+
+def test_confirmation_decks_are_refused_in_fallback_mode():
+    with pytest.raises(ValueError, match="fallback"):
+        rep.add_confirmation_decks(
+            bp.build_pilot_files(REPO, fallback=True), REPO, FIXTURE_CHOICES
+        )
+
+
+def test_parse_confirmation_choices():
+    assert rep.parse_confirmation("half_model,wall_current,current") == FIXTURE_CHOICES
+    assert rep.parse_confirmation(" half_model , wall_current,current ") == (
+        FIXTURE_CHOICES
+    )
+    for bad in ("half_model,wall_current", "", "a,b,c,d", "half_model,,current"):
+        with pytest.raises(ValueError):
+            rep.parse_confirmation(bad)
+
+
+def _confirm_case():
+    """The fixture plus CONFIRM records on the confirmation decks, with R's waveforms."""
+    _, manifest = _confirm_files()
+    recs = fx.records()
+    tab = fx.table()
+    rows = []
+    for k in bp.KINEMATICS:
+        entry = next(e for e in manifest["decks"] if e["run"] == f"CONFIRM_{k}")
+        recs[f"CONFIRM_{k}"] = {
+            **fx.record(f"R_{k}", "full"),
+            "run": f"CONFIRM_{k}",
+            "box": bp.CONFIRM,
+            "kind": "confirm",
+            "confirms": list(FIXTURE_CHOICES),
+            "deck_sha256": entry["sha256"],
+            "command": fx.command(entry["path"], "confirm"),
+            "gpu_model": "NVIDIA RTX A5000",
+            "host": "gh-04",
+        }
+        rows.append(tab[tab["run"] == f"R_{k}"].assign(run=f"CONFIRM_{k}"))
+    return manifest, recs, pd.concat([tab, *rows], ignore_index=True)
+
+
+def test_confirm_records_on_the_confirmation_decks_are_accepted():
+    manifest, recs, _ = _confirm_case()
+    assert rep.check_records(recs, repo_root=REPO, manifest=manifest, **OK) == []
+    other = copy.deepcopy(recs)
+    other["CONFIRM_s55"]["confirms"] = list(DECIDED_CHOICES)
+    problems = rep.check_records(other, repo_root=REPO, manifest=manifest, **OK)
+    assert any("CONFIRM_s55" in p and "confirmation deck" in p for p in problems)
+    # A confirmation deck runs only as the confirm record of its own kinematics.
+    wrong = copy.deepcopy(recs)
+    wrong["CONFIRM_val"]["deck_sha256"] = recs["CONFIRM_s55"]["deck_sha256"]
+    wrong["CONFIRM_val"]["command"] = recs["CONFIRM_s55"]["command"]
+    problems = rep.check_records(wrong, repo_root=REPO, manifest=manifest, **OK)
+    assert any("CONFIRM_val" in p and "CONFIRM_<k>" in p for p in problems)
+
+
+def test_the_confirmation_path_decides_end_to_end():
+    """Confirm records that match R confirm the production box (tag ``confirmed``)."""
+    manifest, recs, tab = _confirm_case()
+    report = rep.build_report(tab, recs, repo_root=REPO, manifest=manifest, **OK)
+    assert report["outcome"] == "DECIDED"
+    assert report["choices"] == dict(zip(bp.AXES, FIXTURE_CHOICES))
+    assert report["tag"] == "confirmed" and report["confirmation_needed"] is True
+    box = bp.production_box(report["choices"])
+    assert report["production_box"]["n_cell"] == list(box.n_cell)
+    assert report["boxes"][bp.CONFIRM]["s55"]["verdict"] == "doesnt_matter"
+
+
+def test_the_decks_cli_keeps_a_committed_confirmation(tmp_path, capsys):
+    """``decks --confirm`` writes the decks; later ``decks`` and ``--check`` keep them."""
+    import shutil
+
+    copy_dir = tmp_path / "boundary_pilot"
+    shutil.copytree(REPO / "examples" / "boundary_pilot", copy_dir)
+    cli = _cli()
+    args = ["decks", "--pilot-dir", str(copy_dir)]
+    committed = json.loads((copy_dir / bp.MANIFEST_NAME).read_text(encoding="utf-8"))
+    choices = ",".join(committed.get("confirm") or FIXTURE_CHOICES)
+    other = ",".join(
+        DECIDED_CHOICES if committed.get("confirm") is None else FIXTURE_CHOICES
+    )
+    if committed.get("confirm") is None:
+        assert cli.main([*args, "--confirm", choices]) == 0
+    for name in ("inputs.3d.CONFIRM_s55", "inputs.3d.CONFIRM_val"):
+        (copy_dir / "decks" / name).unlink()
+    assert cli.main([*args, "--check"]) == 1  # the confirmation decks are expected
+    assert cli.main(args) == 0  # and plain `decks` regenerates them
+    assert (copy_dir / "decks" / "inputs.3d.CONFIRM_val").is_file()
+    assert cli.main([*args, "--check"]) == 0
+    capsys.readouterr()
+    # A second, different confirmation is refused; the same one is accepted.
+    assert cli.main([*args, "--confirm", other]) == 1
+    assert "confirm" in capsys.readouterr().err
+    assert cli.main([*args, "--confirm", choices]) == 0
+    assert cli.main([*args, "--check"]) == 0

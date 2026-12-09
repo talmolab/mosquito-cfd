@@ -402,10 +402,25 @@ def _manifest():
     return json.loads(MANIFEST.read_text(encoding="utf-8"))
 
 
+def _entry_box(entry):
+    """The box a manifest entry runs (a confirmation deck runs its production box)."""
+    if entry["kind"] == "confirm":
+        return bp.production_box(dict(zip(bp.AXES, entry["confirms"])))
+    return bp.BOXES[entry["box"]]
+
+
 def test_the_deck_set():
-    entries = _manifest()["decks"]
-    runs = [e["run"] for e in entries]
-    assert len(runs) == 22 and len(set(runs)) == 22
+    manifest = _manifest()
+    entries = manifest["decks"]
+    pilot = [e["run"] for e in entries if e["kind"] != "confirm"]
+    assert len(pilot) == 22 and len(set(pilot)) == 22
+    # Confirmation decks (task 7.4) exist only with a committed confirmation, one per kinematics.
+    confirm = [e for e in entries if e["kind"] == "confirm"]
+    if manifest.get("confirm"):
+        assert [e["run"] for e in confirm] == [f"CONFIRM_{k}" for k in bp.KINEMATICS]
+        assert all(e["confirms"] == manifest["confirm"] for e in confirm)
+    else:
+        assert confirm == []
     assert {e["run"] for e in entries if e["kind"] == "control"} == {
         "C3_s55",
         "C3_val",
@@ -498,7 +513,12 @@ def _committed_files():
 
 @pytest.fixture(scope="module")
 def generated():
-    return bp.build_pilot_files(REPO)
+    """The pilot files as ``decks`` regenerates them, with any committed confirmation."""
+    from mosquito_cfd.benchmarks import boundary_pilot_report as rep
+
+    files = bp.build_pilot_files(REPO)
+    choices = _manifest().get("confirm")
+    return rep.add_confirmation_decks(files, REPO, choices) if choices else files
 
 
 def test_regeneration_is_byte_identical_and_lf(tmp_path, generated):
@@ -570,10 +590,10 @@ def test_the_manifest_entries():
         data = (PILOT_DIR / entry["path"]).read_bytes()
         assert entry["sha256"] == hashlib.sha256(data).hexdigest()
         assert entry["cells"] == math.prod(entry["n_cell"])
-        assert entry["n_cell"] == list(bp.BOXES[entry["box"]].n_cell)
+        assert entry["n_cell"] == list(_entry_box(entry).n_cell)
         for face, value in entry["margins_cells"].items():
             assert value == round(value, 6), (entry["run"], face)
-        periodic = bp.BOXES[entry["box"]].is_periodic
+        periodic = _entry_box(entry).is_periodic
         assert set(entry["margins_cells"]) == {
             f for f in bp.FACES if not periodic["xyz".index(f[0])]
         }

@@ -471,6 +471,95 @@ def deck_entry(manifest: Mapping, deck_sha256: str) -> dict | None:
     )
 
 
+# --------------------------------------------------------------------------- confirmation decks
+
+
+def parse_confirmation(text: str) -> tuple[str, str, str]:
+    """The ``y,z,x`` choices of ``decks --confirm`` as a tuple, in :data:`bp.AXES` order.
+
+    Raises:
+        ValueError: Unless there are exactly three comma-separated choices.
+    """
+    parts = tuple(p.strip() for p in str(text).split(","))
+    if len(parts) != len(bp.AXES) or not all(parts):
+        raise ValueError(
+            f"--confirm takes three choices, y,z,x (in that order); got {text!r}"
+        )
+    return parts  # type: ignore[return-value]
+
+
+def add_confirmation_decks(
+    files: Mapping[str, bytes], repo_root: Path | str, choices: Iterable[str]
+) -> dict[str, bytes]:
+    """``files`` plus one ``CONFIRM_<k>`` deck per kinematics, of the production box of ``choices``.
+
+    Task 7.4 of decide-boundary-model: the confirmation runs the spec requires when the decided
+    production box matches no box already run. The decks are rendered with the gated module's
+    own functions (box values, run settings, gate, header and manifest entry), so the gated file
+    is unchanged. The entries go into the manifest's ``decks`` list (the list the gated decision
+    reads), with ``kind`` ``confirm`` and ``confirms`` the choices; the manifest's ``confirm``
+    key records the choices, so that a later ``decks`` regenerates them.
+
+    Raises:
+        ValueError: If ``choices`` are not three options of their axes (y, z, x), if their
+            production box equals a box already run (no confirmation is needed), or if
+            ``files`` are fallback files (fallback-mode confirmation is not supported).
+    """
+    choices = tuple(choices)
+    if len(choices) != len(bp.AXES):
+        raise ValueError(f"a confirmation needs three choices (y, z, x), not {choices}")
+    for axis, choice in zip(bp.AXES, choices, strict=True):
+        if choice not in bp.AXIS_OPTIONS[axis]:
+            raise ValueError(
+                f"{choice!r} is not an option of axis {axis} "
+                f"({', '.join(bp.AXIS_OPTIONS[axis])})"
+            )
+    manifest = json.loads(files[bp.MANIFEST_NAME])
+    if manifest.get("fallback"):
+        raise ValueError(
+            "confirmation decks for a fallback (R′) pilot are not supported; ask first"
+        )
+    by_axis = dict(zip(bp.AXES, choices, strict=True))
+    production = bp.production_box(by_axis)
+    matched = bp.match_box(production)
+    if matched is not None:
+        raise ValueError(
+            f"the production box of {choices} equals {matched}, a box already run; "
+            "it needs no confirmation run"
+        )
+    box = bp.Box(
+        bp.CONFIRM,
+        production.prob_lo,
+        production.prob_hi,
+        production.is_periodic,
+        production.lo_bc,
+        production.hi_bc,
+        production.n_cell,
+    )
+    root = Path(repo_root)
+    markers = bp.rest_markers(repo_root=root)
+    out = dict(files)
+    entries = []
+    for k in bp.KINEMATICS:
+        kin = bp.read_kinematics(k, repo_root=root)
+        base_bytes = (root / kin.base_deck).read_bytes()
+        run = f"{bp.CONFIRM}_{k}"
+        margins = bp.gate(box, bp.posed_extent(markers, kin))
+        text = bp.render_deck(
+            base_bytes.decode("utf-8"),
+            bp.deck_overrides(box, kin),
+            header=bp._header(run, kin, hashlib.sha256(base_bytes).hexdigest()),
+        )
+        path, entry = bp._deck_entry(run, box, kin, "confirm", text, margins)
+        entry["confirms"] = list(choices)
+        out[path] = text.encode("utf-8")
+        entries.append(entry)
+    manifest["decks"] = [*manifest["decks"], *entries]
+    manifest["confirm"] = list(choices)
+    out[bp.MANIFEST_NAME] = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
+    return dict(sorted(out.items()))
+
+
 def _comparison(result) -> dict:
     return {
         "passed": bool(result.passed),
