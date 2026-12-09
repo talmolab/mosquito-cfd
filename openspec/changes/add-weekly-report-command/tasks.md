@@ -192,6 +192,9 @@ Commit 5: `feat(weekly-report): CLI`. Commit 6: `feat(weekly-report): /weekly-re
 
 ## 7. Deck revision (user decisions of 2026-12-07)
 
+Done, and superseded in its slide design by section 8 (the python-pptx deck failed the user's
+deck check in 6.1). Kept as the record of commits `b1fb057` to `6a516de`.
+
 Section 7 runs before section 6, which is the acceptance and verification for the whole PR.
 
 Work in the existing worktree on `add-weekly-report-command-impl`, after checking that HEAD is the
@@ -416,7 +419,7 @@ Commit 10: `feat(weekly-report): deck check in /weekly-report`.
   `weekly_report.py`, `weekly_report_deck.py` and `scripts/weekly_report.py`.
 
   Mutation: delete each new anchor from the real file and confirm a failure.
-- [ ] 7.9 Mutation, collected from the per-commit runs and recorded in the PR description. The
+- [x] 7.9 Mutation, collected from the per-commit runs and recorded in the PR description. The
   guards:
   - **Lint.**
     - each word cap, shifted by one;
@@ -477,11 +480,273 @@ Commit 10: `feat(weekly-report): deck check in /weekly-report`.
     - the `_DRAFT_FILES` `report.pptx` entry.
   - **Earlier sets.** The rerun 3.1 and 4.2 sets.
 
+## 8. House-style revision (user decisions of 2026-12-08)
+
+Section 8 runs after section 7 and before section 6 is redone. The section 7 rules still apply:
+test first, green commits, `re.escape` in error tests, per-commit mutation with
+`PYTHONDONTWRITEBYTECODE=1` (restore from saved bytes, never alongside another run), no test
+calls `gh`, the network or the real vault, push after each commit, and a fix for a survivor is
+its own `fix(weekly-report): …` commit, re-reviewed by reproduction. Every commit message ends
+with `advances #257` and the Co-Authored-By trailer.
+
+Also, for every commit in this section:
+- run `uv sync --frozen --group viz` before the tests, so a package the lock no longer lists is
+  removed from `.venv` and cannot hide a stale import;
+- watch each new test fail on Windows **and** know it fails the same way in CI: the autouse
+  `hide_calibri` fixture (8.1) makes the two the same;
+- record the commit's mutation list (8.9) in the PR description under that commit.
+
+`/weekly-report` is not usable between commit 8b and commit 8f, because the command text still
+describes the python-pptx deck. Commits 8b to 8e say so in their body. The branch is a draft PR,
+so nothing on `main` is affected.
+
+Before commit 8-0: check that HEAD is `cddb63a` (the last python-pptx version), then push it.
+
+Commit 8-0: `docs(openspec): revise add-weekly-report-command to the house-style deck (advances
+#257)`. It holds proposal, design, tasks (including the 6.1 result below and the 6.2–6.4 and
+7.9 records), spec, and `review-reconciliation.md` with rounds 9 and 10, and runs
+`openspec validate --strict` first. The body says that the spec now describes the house-style
+deck while the code still has the python-pptx deck until the later commits.
+
+Commit 8a: `feat(weekly-report): house figure style (advances #257)`.
+
+- [ ] 8.1 Figure style. Write first, and watch fail:
+  - test fixtures: an autouse `hide_calibri` for every weekly-report test file, and a
+    `stand_in` fixture (`DejaVu Serif`, `dejavuserif`) that also registers the bundled
+    `DejaVuSerif*.ttf` files missing from `ttflist` (this machine's stale cache lacks them) and
+    clears the `findfont` cache; the autouse `_report_style` fixture in
+    `tests/test_weekly_report_figures.py` applies the stand-in too, and its opt-out marker skips
+    both;
+  - one test per new or revised Figure Lint scenario: Stand-in resolves on a stale cache; Default
+    font rejected (with and without the stand-in); Resolved file, not family name; Tick numbers in
+    Computer Modern; Non-ASCII
+    inside figure math; Report style accepted; Calibri accepted where installed (opting out of
+    `hide_calibri`, skipped where Calibri does not resolve); Stale font cache (with the
+    `_get_font` spy and `$\nexists$`); Every unit draws; Mathtext set enforced (`stix`); Missing
+    glyph fails.
+
+  Then implement `REPORT_TEXT_FONT`, `REPORT_TEXT_FONT_FILE`, `report_rc()` (built when
+  `report_style()` is entered), the `cm*` and STIX registration, `apply_report_ticks`, the tick
+  rule and the ASCII-in-math rule. In the same commit, so CI stays green:
+  - rewrite `test_save_draws_mathtext_with_stix` for `cm`, and the "REPORT_RC pinned" test for
+    `report_rc()`;
+  - make `_fig` and the inline figure builders in `tests/test_weekly_report_figures.py` call
+    `apply_report_ticks(fig)` before linting, because the tick rule otherwise fails
+    `test_compliant_figure_has_no_problems`, `test_moment_normalized_by_m_ref_accepted` and
+    `test_colorbar_label` (the tick-rule tests build their own figures);
+  - delete `test_system_copy_accepted` (its scenario is gone, and under the stand-in the label
+    no longer resolves to the STIX copy), and extend `_drop_stix` to drop `cm*` too, renamed;
+  - rewrite the inline `SCRIPT` of the "Generated figure is reproducible" test
+    (`tests/test_weekly_report_report.py`) to apply the stand-in itself (including the
+    `DejaVuSerif*` registration), because a monkeypatch does not reach a subprocess;
+  - rewrite `good/scripts/lift.py` to apply the same stand-in, regenerate `good/figures/*.png`,
+    and create `tests/fixtures/weekly_report/README.md` saying that the fixture figures are drawn
+    with DejaVu Serif, not Calibri;
+  - then, in this order: update `sha256` and `script_sha256` in `good/spec.json`; regenerate the
+    python-pptx golden `good/deck.json` with the command in `tests/test_weekly_report_deck.py`'s
+    docstring, because it embeds both hashes. The python-pptx deck tests read the committed
+    STIX charmap, so the figure change does not affect their glyph check.
+
+Commit 8b: `feat(weekly-report): slide plan and math replace the python-pptx deck (advances
+#257)`. This is one commit, not two: once the grammar requires `**Key:**`, every test that runs
+the python-pptx builder through the lint breaks, so the lint and the builder change together. The
+mutation pass is recorded in two parts (lint, plan).
+
+- [ ] 8.2 Lint. Write first, and watch fail: one test per new or revised Report Lint scenario
+  (Word caps; Word caps at the boundary; Title link group; Slide labels in order; Math placement,
+  parametrized over every location it names; Math that does not typeset; Slide numbers traced to
+  the notes, with every row of the known-answer table; Seed count on the slide; Panel budget with
+  an equation; Metric on the slide needs a definition; the italic-run rule on math lines), and
+  the Math Lines `check_math` scenarios (Math checks; Stale cache
+  does not change the math font). Also test: `Symbols` without `Equation`; a `; ` inside a link in
+  a Panel; every `check_math` problem is one line. Then implement the grammar, `slide_numbers`,
+  the math rules, the seed rule on slide lines, the trigger normalisation, the math-span
+  exemption from the raw-HTML rule, `ROLE_STYLE` and `check_math`, all in `weekly_report.py`.
+- [ ] 8.3 Plan. Write first, in `tests/test_weekly_report_deck.py` (replacing the python-pptx
+  tests): one test per Slide Plan scenario (including Plan holds no machine path or person),
+  Math Lines render scenario (Line rendered with the stand-in; Role errors and missing word
+  glyphs; Refuses without the text font; Stale images removed) and Deck Speaker Notes scenario;
+  House Style Deck's Week script (`make_deck.js` is written in this commit); and the CLI's
+  Plan-only deck and the plan-only Never calls gh, with `--deck-style`. Then:
+  - delete or rewrite the python-pptx-era CLI tests: `_glyphs` and `fixture_glyphs`,
+    `test_failed_deck_leaves_no_file`, `test_failed_deck_with_a_glyph_font_lacking_a_character`,
+    `test_deck_exits_when_the_font_is_not_installed`, `test_deck_written` and
+    `test_deck_folder_name_must_match_report_date` (the last kept, on the plan-only path);
+    `test_never_calls_gh` becomes the plan-only version;
+  - rewrite `weekly_report_deck.py` with `build_plan`, `write_plan`, `render_math_line` and
+    `write_math_images`; remove `build_deck`, `write_report_deck`, `check_deck`,
+    `describe_deck`, `deck_font_glyphs` and `deck_font_version`;
+  - remove the STIX charmap fixture and `regenerate_charmap.py`;
+  - switch the CLI's `deck` to steps 1, 3–6 (plan, images, `make_deck.js`); without
+    `--plan-only` it exits nonzero with "the deck build arrives in a later commit", and a test
+    pins that interim exit;
+  - give `_tool_versions` (and the test-side copy) an interim key set without `python_pptx`,
+    `lxml`, `libxml2` and `deck_font` (keep `zlib`);
+  - give the metadata and CLI fixtures (`FOLDER_REPORT`, `_report_folder`, `_write_deck`) a
+    placeholder `report.pptx` instead of building one;
+  - migrate every `_item` helper (`tests/test_weekly_report_report.py`,
+    `tests/test_weekly_report_deck.py`) to the new grammar;
+  - rewrite `good/report.md` to the new grammar: one item with a figure, a key and a panel with
+    math, an equation and symbols, a scope line and a link group of two links; one decision item
+    without a figure; an Also line that keeps the `<…/pull/240>` autolink; Next. Update every
+    `references[].item_title` in `good/spec.json` to the new `###` text. Guard every test that
+    edits the fixture with `str.replace` by `assert old in md` first;
+  - rewrite the worked example in the command's `## Content rules` to the new grammar, so the
+    example test stays green: it names *A. coluzzii*, labels which range is Re_P and which is
+    k, and its Symbols line reads `$\bar{c}$ mean chord, $\Phi = 2\phi_0$ total stroke (rad),
+    $r_2$ radius of gyration`;
+  - generate the golden `good/deck.json`, review it field by field against the spec, record the
+    review in the PR description, and name the regeneration command in the test docstring;
+  - run `uv remove --group dev python-pptx` with uv 0.8.11; the lock diff must drop exactly
+    `python-pptx`, `lxml` and `xlsxwriter`; run `uv lock --check` and `uv sync --frozen --group
+    viz`; `rg -n "^\s*(import|from)\s+(pptx|lxml)\b" src scripts tests` returns nothing; update
+    the lazy-import test (4.4);
+  - update the docstrings of `weekly_report.py`, `weekly_report_deck.py` and
+    `scripts/weekly_report.py` (subcommands and flags).
+
+Vault, no repo commit:
+
+- [ ] 8.4 Helper. Draft `scripts/weekly_report_deck_check.ps1` in the worktree first
+  (uncommitted; it is committed unchanged in 8c, or recaptured if it changes). Then, in the real
+  vault, write `deck-style/` (`house_style.js`, `package.json` with exact `pptxgenjs` and
+  `image-size` versions and `"engines": {"node": "22.x"}`, `.gitattributes` of `* -text`, and a
+  `README.md` with the API, the `npm ci --ignore-scripts` step, the plan schema version, and
+  the note that a helper change is a vault commit recorded in every later report), as House Style
+  Deck states. Run `npm install --ignore-scripts` there to create `package-lock.json`, then
+  `npm ci --ignore-scripts`. Nothing is committed in the vault yet.
+  - Copy `good/` into a scratch git repo and run `deck --plan-only --deck-style <vault>/deck-style`
+    on it with the real Calibri, which writes the plan, the math images and `make_deck.js`. Build
+    the deck with that `make_deck.js`, read it back with the drafted script, and export the
+    slides. Look at every slide; fix the helper until no slide is
+    crowded, overflows or shows `_` as text. Check that `φ₀` and `–` in the notes survive the
+    read-back.
+  - Run the drafted script with another presentation already open in PowerPoint, and confirm it
+    stays open.
+  - Show the user the exported slides of `good/` and of the 2026-12-07 report (6.1 draft), with
+    the helper's diff. Commit the helper only after the user's explicit OK, as its own
+    `deck-style:` commit (Vault Commit Gate), never pushed.
+  - Save the read-back JSON of the `good/` deck as `tests/fixtures/weekly_report/good/observed.json`,
+    after checking that it holds no absolute path or user name.
+
+Commit 8c: `feat(weekly-report): compare the deck with its plan (advances #257)`.
+
+- [ ] 8.5 Compare. Write first, and watch fail: the House Style Deck scenarios that run in CI
+  (Plan and deck agree; Each compare rule detects, one test per table row; Tolerated
+  differences; Item without a figure), which fail because `compare_deck` does not exist yet.
+  Then implement `compare_deck`. The check script and `observed.json` already exist from 8.4, so
+  their tests (Check script is plain Windows PowerShell; `observed.json` holds no absolute path
+  or user name) are characterization tests: watch each fail once against a deliberately broken
+  copy (a `??` line in the script, an absolute path in the JSON), then commit the script and
+  `observed.json` (whose test docstring names the helper commit, the pptxgenjs and PowerPoint
+  versions, and the recapture command).
+
+Commit 8d: `feat(weekly-report): build and check the deck through the vault helper (advances
+#257)`.
+
+- [ ] 8.6 Build. Write first, and watch fail: the CLI scenarios Failed deck leaves no file
+  (every case), Deck exits when a tool is missing (every case), and Deck written, with the fakes
+  as the spec describes them (including the fake that fails on any program other than `node`
+  and `powershell`). Then implement the preflight and steps 7–11, with timeouts, the one-line Node
+  error, the `.pptx` temporary name, the JSON outside `FOLDER`, and the leftover-path message.
+  Calls use argument lists, never a shell string. Replace 8.3's interim "deck build arrives in a
+  later commit" test, which this commit makes obsolete.
+
+Commit 8e: `feat(weekly-report): plan, helper and run copies in the metadata (advances #257)`.
+No dependency change.
+
+- [ ] 8.7 Metadata and folder. Write first: the revised Provenance scenarios (Outputs hashed;
+  Tool versions, all three runs; Helper state, including the unborn repo, the corrupt `.git` and
+  the vault-versus-helper `dirty`; Helper state validated; Run copy, every case), the revised
+  Draft cleared with the flag scenario, and `init` creating `deck/` and `.gitattributes`. Then
+  implement `deck_style_state` (with `package_lock_sha256`), the final `tool_versions`,
+  `outputs`, `deck_style` validation, `run-copy` validation, `metadata --deck-style`, the vault
+  `dirty` exclusion of the helper folder, and the new draft file lists. In the same commit,
+  migrate the metadata fixtures, which `build_metadata` would otherwise reject:
+  `FOLDER_REPORT`, `_build`, `_report_folder` and `metadata_setup` get a plan, `make_deck.js` and
+  the plan's images (by running `deck --plan-only` with the stand-in and a `tmp_path` helper
+  folder) and a `deck_style`; this covers "Generated figure is reproducible", `test_unborn_vault`,
+  `test_bad_git_info_refused` and the metadata step of Never calls gh. Rerun the metadata byte
+  tests natively on Windows.
+
+Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #257)`.
+
+- [ ] 8.8 Command. First update `tests/test_weekly_report_command.py` to the revised
+  CI-Enforced Command Structure, and watch it fail:
+  - the new Content-rules anchors ("never shows `_` or `^` as text", "Give most items a figure",
+    "only ASCII is allowed", "also appears, with the same sign, digits and exponent", "copied
+    into lab-meeting decks without its notes");
+  - the new deck-check anchors, the expected set (`deck.json`, `make_deck.js`, `.gitattributes`),
+    the helper anchors (`deck_style_state`, `deck-style:`), and the Prerequisites anchors;
+  - the forbidden `STIX`, `python-pptx`, `MainSequence` and `on its own click`, with a
+    `STIX Two Text` case added to the retired-output test.
+
+  Then revise the command: Prerequisites (Calibri, Node, PowerPoint, the helper and `npm ci
+  --ignore-scripts`; PowerPoint is required, not optional); Content rules (the new rules, the
+  worked example from 8.3, and no "deck font has no ≈" sentence); Step 4 (`report_style()`,
+  `apply_report_ticks`, Calibri and Computer Modern, ASCII-only math; no STIX wording); Step 5
+  (the new labels, a figure on most items, math in `$…$`, the link group, one figure per item);
+  Step 6 (`deck` with its preview folder); Step 7 (the numbered deck check in Slide Show); Step 8
+  (expected set, helper check, helper commit); Step 9 unchanged. Update the
+  `openspec/project.md` pointer to name the slide plan and the vault helper.
+
+- [ ] 8.9 Mutation, recorded per commit in the PR description:
+  - **8a, figures.** The `calibri` file-prefix check, and checking the family name instead of the
+    resolved file (killed by Resolved file, not family name); `cm` registration and STIX
+    registration (killed by the stale-cache test's `$\nexists$`); the `cm` fontset rule;
+    `use_mathtext`; `apply_report_ticks` skipped, and each formatter it replaces; the tick rule;
+    the ASCII-in-math rule; `report_rc()` built at import instead of at entry.
+  - **8b, lint.** Each new cap shifted by one; the link-group split; each label's required or
+    optional state and order; the one-image rule; the Panel split's outside-math condition; each
+    math-placement rule and location; the `\$` escape; the link-on-a-math-line rule; `check_math`
+    called for every span; its ASCII check; one-line problems; each `slide_numbers` step (sign,
+    exponent, sub/superscript removal, link text) against the known-answer table; tracing against
+    Result only instead of Result or Conclusion; the scope-required rule; the slide seed rule;
+    each trigger normalisation.
+  - **8b, plan and math.** Each inline form; the title split; the image naming; `figure` sizes
+    from IHDR; the caption as `alt`; `style` from `ROLE_STYLE`; the date format; each notes block
+    and its condition; `render_math_line`'s font refusal and role check; italic runs as
+    `\mathit`; stale-image removal limited to `deck/*.png`; atomic plan and image writes.
+  - **8c, compare.** Each `compare_deck` rule; each malformed-input branch; CR, CRLF and U+000B
+    normalisation in the notes compare; extra slides reported, not failed.
+  - **8d, build.** The preflight checks; the temporary-deck removal; the `.pptx` suffix; the
+    timeouts; `make_deck.js` not overwritten; `shell=False`, `NODE_PATH` and the `which` checks.
+  - **8e, metadata.** Each new `outputs` entry; each `tool_versions` key and the name-record
+    fallback; `deck_style` dirty with an untracked file and clean with an ignored one; the unborn
+    repo; `deck_style` validation; each `run-copy` check; the vault-dirty helper exclusion.
+- [ ] 8.10 Review. Run `/review-pr` rounds on #257 as before, and give the reviewers the vault
+  helper's path and commit to review with the repo code. Blocking findings in the helper block
+  marking #257 ready, like the repo code.
+
 ## 6. Acceptance and verification (before merging PR 2)
 
-- [ ] 6.1 Acceptance run, after section 7, with real data for the 2026-12-07 meeting (window
+- [ ] 6.1 Acceptance run, after section 8, with real data for the 2026-12-07 meeting (window
   2026-11-30 to 2026-12-07). Start from the hand draft of 2026-12-07 (`report.md`,
-  `scripts/re_k.py` and `figures/re_k.png`), saved in the session scratchpad.
+  `scripts/re_k.py` and `figures/re_k.png`) and the first attempt's revised draft. Both were made
+  in a session scratchpad and were copied (uncommitted) to the vault folder
+  `weekly-reports-drafts/2026-12-07/` (`handdraft/` and `acceptance-attempt-1/`, which also holds
+  the eight rejected slide renders).
+
+  **First attempt, 2026-12-08, with the python-pptx deck (section 7): failed the user's deck
+  check.** `lint` returned no problems; `deck` wrote 8 slides with STIX Two Text installed;
+  `metadata` passed; the COM check matched one click effect per bullet on every slide, with notes
+  on every slide and STIX Two Text on every run. In Slide Show the user rejected the deck: `Re_P`
+  showed as underscores, the bullets were crowded at the top with the bottom half empty, the
+  title slide said "end day excluded", there were too many slides, and it was hard to read and
+  follow. Nothing was committed in the scratch vault; the commit-gate stop tests and the port
+  issue draft were not reached. This led to section 8. The run also found that a `run` reference
+  could not cite a run recorded only on the cluster share or a lab machine (now `run-copy`), and
+  that runs launched on the meeting day fall in the next week's window (design D8).
+
+  **Second attempt, after section 8:** as below, with these changes:
+  - **Scratch repo.** It also holds a copy of the committed `deck-style/` helper, committed in
+    the scratch repo, so `deck` finds it at the scratch root.
+  - **Content.** Rewrite the draft to the new grammar: one slide per item, a figure on the
+    Re–k item, math in `$…$` on the slide labels, and the notes labels unchanged in substance.
+    Include at least one `run-copy` reference (a run recorded only on the cluster share or
+    gh-04), so the expected set holds `runs/<name>.json`.
+  - **Helper commit flow.** Make one small helper change during the run and commit it through
+    the helper's own gate (`deck-style:` commit, only helper paths staged, no `node_modules/`),
+    then rebuild.
   - **Scratch repo.** It is not the real vault and has one initial commit. `--reports-dir` is a
     subdirectory of it (`<scratch root>/weekly-reports`), so the root-relative expected set is
     exercised.
@@ -500,12 +765,14 @@ Commit 10: `feat(weekly-report): deck check in /weekly-report`.
   - `lint` passed;
   - the report has at most 5 items, every PR link, no excluded PRs, jargon explained, and a
     `**Defined:**` line wherever the trigger fires;
-  - `deck` wrote `report.pptx` with STIX Two Text installed;
-  - the COM preview was looked at, and `MainSequence.Count` matched on every slide;
-  - the user confirmed the Deck Check Before Approval items in Slide Show, and the command's
-    summary records the answer;
+  - `deck` wrote `report.pptx` through the helper, and `compare_deck` returned no problems;
+  - the preview images were looked at;
+  - the user confirmed the Deck Check Before Approval items, and the command's summary records
+    the answer;
   - after the OK, `git -C <scratch root> show --name-only --format= HEAD` lists exactly the
-    expected files, with `report.pptx`, and nothing was pushed;
+    expected files, with `report.pptx`, `deck.json`, `make_deck.js` and the `deck/` images, and
+    nothing was pushed;
+  - with the helper edited and uncommitted, the command stops at Vault Commit Gate step 4;
   - the command handed the deck to the user and called no Google Docs or Drive tool;
   - with a file staged in the scratch repo, the command stops at Vault Commit Gate step 2;
   - a stray file in the folder makes the command stop at step 5;
@@ -515,7 +782,7 @@ Commit 10: `feat(weekly-report): deck check in /weekly-report`.
     the text pin (5.2 and 7.8).
 
   The first real report runs from `main` after the merge.
-- [ ] 6.2 On Windows:
+- [x] 6.2 On Windows:
   - run the CLI with the command file's `--reports-dir` example and `--date 2026-12-07`;
   - run `deck` on a scratch folder whose path has spaces;
   - run `deck` again while `report.pptx` is open in PowerPoint. Record the nonzero exit and the
@@ -524,10 +791,25 @@ Commit 10: `feat(weekly-report): deck check in /weekly-report`.
   - run the deck golden-structure and determinism tests, and the metadata byte tests, natively.
 
   (First done for the HTML version. Rerun after section 7.)
-- [ ] 6.3 Run the weekly-report test files under WSL with a separate uv venv, from a WSL-native
+  Rerun 2026-12-07 at 6a516de: `deck` with the real STIX Two Text files as `--glyph-font` on a
+  folder whose path has spaces wrote the deck and a percent-encoded link; with `report.pptx`
+  open read-write in PowerPoint, `deck` exited 1 with one stderr line naming `report.pptx`
+  (WinError 5), the bytes were unchanged and no temporary file was left; `classify` printed
+  `ω_peak` unchanged; `window` with the Step 1 example gave 2026-11-30 to 2026-12-07,
+  `fallback_7d`. The deck tests and metadata byte tests passed natively (6.4).
+- [x] 6.3 Run the weekly-report test files under WSL with a separate uv venv, from a WSL-native
   clone, so that the history-pin test can run git. Record whether `fonts-stix` is installed there.
-  (First done for the HTML version. Rerun after section 7.)
-- [ ] 6.4 Run CI's exact steps locally (first done for the HTML version; rerun after section 7):
+  (First done for the HTML version. Rerun after section 7.) Rerun 2026-12-07 at 6a516de: 398
+  passed under WSL with the history pin deselected (Linux git cannot follow the Windows gitdir
+  pointer; CI runs the pin and passed); `fonts-stix` is not installed there.
+- [x] 6.4 Run CI's exact steps locally (first done for the HTML version; rerun after section 7).
+  Rerun 2026-12-07 at 6a516de: `uv lock --check` and `uv sync --frozen --group viz` pass; 5157
+  passed, 48 skipped, 22 deselected, 1 failed. The failure is
+  `test_provision_dies_on_wing_vertex_hash_mismatch` ("sha256sum must be on PATH"): PowerShell's
+  PATH lacks Git's `usr\bin`; with it on PATH the test passes, and CI passed on every commit.
+  The 48 skips are pre-existing environment skips, none from this change. Ruff check and format
+  pass on CI's path list; `openspec validate --strict` passes; no `markdown` import remains; every
+  fixture is tracked. The steps:
   - `uv lock --check`;
   - `uv sync --frozen --group viz`;
   - `uv run pytest -v -m "not gpu"` (CI's command), then the same with `-rs`. Expected skips: the
@@ -539,11 +821,27 @@ Commit 10: `feat(weekly-report): deck check in /weekly-report`.
   - `rg -n "import markdown|markdown\." src scripts tests` returns nothing;
   - `git ls-files tests/fixtures/weekly_report`, to confirm every fixture is tracked, including
     `deck.json`, the charmap and its script.
+- [ ] 6.6 Rerun 6.2–6.4 after section 8:
+  - on Windows: `deck` on a folder whose path has spaces; again while `report.pptx` is open in
+    PowerPoint (nonzero exit, bytes unchanged, no temporary file); again while another
+    presentation is open (it stays open); the golden plan test natively (no backslash in
+    `figure.file` or the notes);
+  - the weekly-report tests under WSL, recording whether Calibri resolves there (if it does, the
+    WSL run is not a CI proxy);
+  - CI's exact steps locally: `uv lock --check`; `uv sync --frozen --group viz`; the test command
+    with `-rs`, confirming that "Calibri accepted where installed" PASSED locally and SKIPPED in
+    PR 2's CI log, and every stand-in test PASSED in both; ruff; `openspec validate --strict`;
+    `git ls-files tests/fixtures/weekly_report` lists `deck.json`, `observed.json` and the
+    README and no charmap; `rg -n "^\s*(import|from)\s+(pptx|lxml)\b" src scripts tests` and
+    `rg -n "python-pptx|xlsxwriter" pyproject.toml` return nothing.
 - [ ] 6.5 Reconcile the implementation against this proposal (new-feature step 9).
   - Update the PR description with:
-    - a "How to review" section, listing the commits in order and naming the HTML-era commits the
-      deck supersedes;
-    - 5ddd053 as the last HTML version;
+    - a "How to review" section, listing the commits in order and naming the HTML-era and
+      python-pptx-era commits the house-style deck supersedes;
+    - 5ddd053 as the last HTML version, and `cddb63a` as the last python-pptx version;
+    - the vault helper's commit and its `package-lock.json` sha256, for the reviewers;
+    - "review the final tree, not the history": the net diff stat against `main`, and the files
+      added and later deleted within the PR;
     - a note that the squash body contains superseded steps.
   - Run `/pre-merge-check`.
   - Mark #257 ready, and let the user merge it with GitHub's default squash body.

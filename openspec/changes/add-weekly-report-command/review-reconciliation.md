@@ -865,3 +865,128 @@ Confirmed by experiment:
 
 `openspec validate add-weekly-report-command --strict` passes. The revision now goes to the user
 for approval.
+
+## Round 9: the house-style revision (2026-12-08)
+
+Six reviewers read the 2026-12-08 revision (deck built in the vault from a slide plan; mathtext
+with Computer Modern; Calibri): 1 sonnet (spec), 2 opus (TDD), 3 opus (CI/build; launched
+because python-pptx leaves the lock), 4 sonnet (docs), 5 sonnet (git), 6 opus (math; launched
+because the revision changes rules guarding scientific content and the worked example). Each
+read the files directly; the spec was too long to paste into a prompt.
+
+- **Verdict: BLOCKED**, 7 blocking after deduplication. The user chose "fix all, re-review".
+- **Verified:** every value in the worked example (Re_P 118.6, k 0.988, corpus 42.6–90.5 and
+  0.383–0.602, the ratios, Definition L with Φ the total stroke in rad); the lock diff (only
+  python-pptx depends on lxml and xlsxwriter); the cm missing-glyph log once cm and STIX are
+  registered; Calibri covers every `REPORT_UNITS` glyph.
+- **User decision in this round:** tick numbers in figures are Computer Modern, not Calibri.
+
+### BLOCKING
+
+| ID | Finding | Where addressed |
+|---|---|---|
+| R9-B1 | The commit plan is not green: 8a regenerates a figure the python-pptx golden hashes, and the autouse figure fixture meets "no Calibri" in CI; 8b's grammar breaks every test that runs the old builder through the lint; 8c leaves `pptx`/`lxml` imports in `_tool_versions` and the metadata fixtures (reviewers 2, 3, 5, 1). | T 8.1 regenerates the golden, rewrites the subprocess `SCRIPT` and the stix test, and adds autouse `hide_calibri` plus the stand-in. Lint and plan are one commit (8b), with the interim `_tool_versions`, placeholder `report.pptx` fixtures, migrated `_item` helpers, and `uv sync --frozen` before each test run. |
+| R9-B2 | Latin-1 characters inside cm math draw as other glyphs with no warning: `$\alpha_0 = 45°$` draws "45γ" (reviewer 6). | S Content Rules (ASCII-only math, with hints), Math Lines `check_math` (non-ASCII problem with hints), Figure Lint (ASCII inside math); scenarios with `45°` and `x²`. |
+| R9-B2b | A surrogate metric can sit on a slide with no seed count, and the slide is reused without its notes (reviewer 6). | S Content Rules (scope line carries seeds, baseline, GCI), Report Lint (seed rule on Key, Panel, Scope); scenario "Seed count on the slide". |
+| R9-B3 | A link on a line with math is lost, because that line becomes an image (reviewer 1). | S Report Lint (a math line holds no link), Slide Plan (`runs` of an image line is alt text only); scenario in Math placement. |
+| R9-B4 | Design claims were false: the 2026-11-24 equations used DejaVu math, not cm; tick numbers draw in Calibri under `use_mathtext`; a Calibri slide-text glyph check that no requirement contains (reviewers 4, 6, 2). | D D3 and P corrected; ticks become cm by `apply_report_ticks` (user's choice; verified that `\mathrm{}` draws cmr10 and cmsy10); D3a drops the glyph check and the notation rule covers `∝` and `∼`, which Calibri lacks. |
+| R9-B5 | The PowerShell read-back would garble non-ASCII (OEM code page), flatten JSON (`-Depth 2`, unrolled arrays), exit 0 on COM errors, hang on dialogs, and `Quit()` the user's PowerPoint (reviewer 3). | S House Style Deck (check script: UTF-8 to a file, `-Depth 10`, `@(...)`, `ErrorActionPreference Stop`, exit 2 for no PowerPoint, closes only its own presentation), Report CLI (timeouts, named messages, leftover path). |
+| R9-B6 | Several tests would pass on the maintainer's machine and fail in CI (Calibri and Node installed here); the stand-in was matplotlib's default font, so it could hide a missing font application (reviewer 2). | S Figure Lint "Test fonts" (autouse `hide_calibri`; stand-in DejaVu Serif; constants read at call time); CLI fakes fake `which` for `node` and `powershell`. |
+
+### IMPORTANT (addressed)
+
+- `slide_numbers` keeps sign and exponent, drops sub/superscripts and link text; known-answer
+  table (S Report Lint).
+- The `_`/`^` ban covers titles, Also parts and Next bullets; the `$` ban is parametrized over
+  every location (S, T 8.2).
+- Trigger normalisation of `\%`, `\times`, `^{2}`; "Metric on the slide needs a definition".
+- Scope required when Key or Panel holds a number; Equation and Symbols are not traced (D and S
+  now agree).
+- Worked example: names *A. coluzzii*, labels the ranges, Symbols states `Φ = 2φ₀` total stroke
+  in rad (T 8.3).
+- Hand-added slides after the plan's are reported as extra, not failures (S House Style Deck).
+- `make_deck.js` uses `__dirname`, a `/` relative path through `json.dumps`, absolute only across
+  drives; scenario with a space and an apostrophe.
+- `compare_deck`: malformed input returns a problem; one test per rule (table); CR, CRLF and
+  U+000B; hyperlink order by shape; item without a figure.
+- Metadata: `zlib` kept; helper `package_lock_sha256`; `node_modules` checked against the lock in
+  the preflight; `deck_style` validated; unborn repo; run-copy cases; `/` keys.
+- CLI: preflight before anything is rewritten; Node and PowerShell timeouts; `.pptx` temp name;
+  one-line Node error; plan-only passes `--deck-style`.
+- Plan carries `style` (`ROLE_STYLE`) so sizes and colours are not repeated in JS; the helper
+  checks `schema_version`; date format pinned.
+- Look: "modelled on" `make_subgroup.js`, deviations listed, full name on the title slide, bold
+  key.
+- Deck check: numbered yes/no questions in Slide Show, with what the check is not.
+- `.gitattributes` of `* -text` in each report folder and the helper, so hashes hold under
+  `core.autocrlf`.
+- Impact lists the check script, `observed.json`, the removed functions and the per-report
+  files; the project.md pointer wording matches the task.
+- Docs: the label table and the notes layout in D defer to S; the 2026-12-07 decisions marked
+  superseded; the 2026-12-07 revision history collapsed; section 7 marked superseded; commit
+  "8-0" renamed.
+- Tasks: the check script is drafted before the vault step that needs it; `observed.json`
+  provenance and the recapture message; field-by-field review of the golden plan; 6.6 uses an
+  import-only grep and confirms the Calibri test SKIPPED in CI; 6.1 exercises a run copy and the
+  helper's own commit; mutation listed per commit.
+
+### Not taken
+
+- Splitting #257 or rebuilding the branch from `main` (reviewer 5, option C): it would lose the
+  recorded test-first history. 6.5 asks reviewers to read the final tree instead.
+- Splitting Report Lint into three requirements (reviewer 1, S-2): optional; it still validates.
+
+
+## Round 10: narrow re-review of the round-9 fixes (2026-12-08)
+
+Three reviewers: opus (commit and test plan), opus (math and numbers, by experiment), sonnet
+(consistency and the CLI/PowerShell contract). Each confirmed every R9 entry is present.
+
+- **Verdict: NEEDS REVISION**, 3 blocking, all fixed below. No question for the user.
+
+### BLOCKING
+
+| ID | Finding | Where addressed |
+|---|---|---|
+| R10-B1 | The DejaVu Serif stand-in does not resolve on the maintainer's machine: the stale shared font cache lists no `DejaVuSerif*`, so every stand-in test fails locally and passes in CI. | S Figure Lint "Test fonts": the stand-in registers the bundled `DejaVuSerif*.ttf`; subprocess figure scripts apply it too; scenario "Stand-in resolves on a stale cache"; T 8.1. |
+| R10-B2 | The tick rule turns three existing figure tests red in 8a (`test_compliant_figure_has_no_problems`, `test_moment_normalized_by_m_ref_accepted`, `test_colorbar_label`). | T 8.1: the figure builders call `apply_report_ticks` before linting. |
+| R10-B3 | `slide_numbers` lost the exponent of a bare `10^{-3}` and of `\cdot` forms, and turned `10^-3` into `103`. | S Report Lint: rewritten steps (powers of ten to e-notation, signed exponents as one unit, commands and braces stripped); known-answer rows for `$10^{-3}$`, `10^-3`, `$5\cdot10^{-4}$`, `\mathbf`, `{…}`, `\approx118.6`, `\frac`, autolinks. All rows were checked by running the steps as written (0 failures). |
+
+### IMPORTANT (addressed)
+
+- Numbers hidden behind `\mathbf{}`, `{}` or a command (`\approx118.6`) are now traced.
+- `check_math` hints: `–` says to move the en dash outside the math (inside it reads as a
+  minus); hints added for `−`, `≈`, `≤`, `≥` and Greek letters; the parse problem is the last
+  non-empty line of matplotlib's message.
+- Seed rule: one definition of seed metrics (R², r², `r^2`, (N)RMSE, MAE, MSE, MAPE, skill,
+  case-insensitive) and of a seed count (N ≥ 5, or `(N seeds)`), used for slide lines and notes;
+  trigger normalisation handles `\mathrm{R}`, `{R}`, `^{\,2}`, `$12$%`, `$12\,\%$` and excludes
+  powers of ten.
+- Tick rule: covers offset text; "numeric" is defined so powers of ten count; `apply_report_ticks`
+  swaps the class of exact `ScalarFormatter`, `LogFormatterSciNotation` and `PercentFormatter`
+  (state kept) and overrides `get_offset`; the scenario accepts any `cm*` file (the decimal point
+  comes from `cmmi10`).
+- Italic runs on math lines are limited to letters, `.` and spaces, drawn as `\mathit`.
+- A panel budget: an item with an Equation has at most one Panel part.
+- `compare_deck` returns `(problems, extra_slides)`; the CLI prints `extra_slides`.
+- Calibri is in the preflight (also with `--plan-only`), so nothing is rewritten without it.
+- The check script: JSON schema stated; the title is the shape named `claim`; the helper's shape
+  order is stated; `GetTypeFromProgID` for exit 2; `Get-Process` before attaching; `Quit()` only
+  when nothing else is open; absolute paths; creates `-Preview`; `Open(path, -1, 0, 0)`; parsed by
+  `powershell.exe` 5.1.
+- `.gitattributes` in the CLI `init` bullet, the helper file list, the command anchors and the
+  draft scenario.
+- Content rules tell the drafter that a number on the slide needs a scope line.
+- Gate step 4 computes the helper state afresh.
+- Footer numbering, the `report_rc()` and title-slide deviations, a stale step reference, the
+  fakes' BOM variants, the leftover-path and other-drive test cases.
+- Tasks: `good/spec.json` hashes and `item_title`s updated before the golden is regenerated; the
+  python-pptx-era CLI tests named for deletion; `test_system_copy_accepted` deleted; the interim
+  exit test replaced in 8d; metadata fixtures migrated in 8e; Week script tested in 8b; the check
+  script and `observed.json` tests are characterization tests watched against broken copies;
+  `npm install --ignore-scripts`; the 8.4 build goes through `deck --plan-only`; the 6.1 drafts are
+  copied to a durable folder.
+
+`openspec validate add-weekly-report-command --strict` passes. The revision goes to the user for
+approval.
+

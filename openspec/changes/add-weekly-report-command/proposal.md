@@ -17,20 +17,22 @@ scientific audience.
   - linting the report and the figures, and the figure style (`report_style`);
   - the reused-figure policy;
   - metadata.
-- **New module** `src/mosquito_cfd/weekly_report_deck.py`, which builds `report.pptx` from
-  `report.md`.
-- **CLI.** `scripts/weekly_report.py` fronts both modules.
+- **New module** `src/mosquito_cfd/weekly_report_deck.py`, which turns `report.md` into a slide
+  plan (`deck.json`) and renders the plan's math lines to PNGs.
+- **Deck helper in the vault** (`deck-style/`, a separate repo, committed only after the user's
+  OK). A pptxgenjs helper that builds a deck in the user's house style from a slide plan, and
+  that lab-meeting scripts can also use. Each report folder gets a short `make_deck.js` that
+  calls it.
+- **CLI.** `scripts/weekly_report.py` fronts both modules. Its `deck` subcommand writes the plan,
+  runs the vault helper with Node, and checks the result through PowerPoint.
 - **The spec is normative** for every rule.
 - **Output** (outside this repo). One committed folder per report in the user's vault. The
   location is passed with a required `--reports-dir`, and the maintainer's path appears only in
   the command file. How the deck reaches the meeting is in the spec (Port Issue Gate and No
   Google Writes).
-- **Dev dependencies:** `python-pptx` (MIT, imported lazily) and `tzdata` (makes
-  `America/Los_Angeles` available on every platform). The uv 0.8.11 lock diff adds
-  `python-pptx`, `lxml` and `xlsxwriter`; `pillow` and `typing-extensions` are already locked.
-  `markdown`, added earlier in PR 2, is removed again.
-- **Test fixture:** the code points of STIX Two Text, generated from the stipub/stixfonts release
-  files, whose tag and sha256 are recorded in the fixture.
+- **Dev dependency:** `tzdata` (makes `America/Los_Angeles` available on every platform).
+  `python-pptx`, added by the 2026-12-07 revision, and `markdown`, added earlier in PR 2, are
+  removed again; the lock drops `python-pptx`, `lxml` and `xlsxwriter`.
 - **CI:** the `test` job's checkout gets `fetch-depth: 0` with `filter: blob:none`, so the
   convention-fix pin runs in CI instead of always skipping. CI's unpinned uv and its missing lock
   check are tracked separately in #259. This change runs `uv lock --check` locally on each
@@ -53,66 +55,66 @@ scientific audience.
 2026-12-07, after presenting the first report at subgroup:
 
 - **Output.** A PowerPoint deck (`.pptx`, not Google Slides) replaces the page pasted into the
-  Google Doc.
-- **Slides.** They are uncrowded: bullets appear one click at a time, every slide has speaker
-  notes, and figures go on their own slides.
+  Google Doc, with speaker notes on every slide.
 - **Folded into PR 2 (#257)** before it merges, in this same change.
-- **Font.** STIX Two Text for the deck. Figures keep matplotlib's bundled STIXGeneral, the same
-  design family. A missing glyph fails; it never renders as a box.
-- **Engine.** python-pptx.
-- **Slide text.** The report.md label text, verbatim, within word caps the lint enforces.
-  Trimming never drops a scientific qualifier: an item that does not fit is split, or loses the
-  number.
 - **Definitions.** A `**Defined:**` label carries every error and metric definition. It goes to
   the notes only, not the slide.
+- **Never drop a qualifier.** An item that does not fit the caps is split, or loses the number.
 - **CI.** The uv and lock gap is filed as #259, not fixed here.
+- *Superseded on 2026-12-08:* the slide design (click builds, one slide per figure, verbatim
+  bullets), the STIX Two Text font and the python-pptx engine.
+
+2026-12-08, after the acceptance run's deck check failed (task 6.1):
+
+- **Look.** The deck follows the user's own subgroup and lab-meeting style, so its slides can be
+  copied into a lab-meeting deck as they are.
+- **Fewer slides.** A short summary: clear, pedagogical where needed, with a figure on most
+  items.
+- **Math.** Variables, equations and numbers are rendered in a LaTeX style, never as `Re_P`.
+  Tick numbers in figures are in Computer Modern too.
+- **Spacing.** Bullets and lines get more space between them; nothing crowds the top of a slide.
+- **Where the deck is built.** Deck building moves to the vault; this repo keeps the data side
+  (window, PR filter, report lint, figures, provenance).
+- **PR links stay on the slides**, as the Google Doc bullets had them.
 
 ## Assumption to confirm at approval
 
 - A proposal-only PR counts as a doc PR and is not linked. Its decision can still appear through
   its issue. (Accepted with the proposal, 2026-12-04.)
 
+## Revision of 2026-12-08: the house-style deck, built in the vault
+
+The 2026-12-07 deck passed every automated check and failed the user's Slide Show check (task
+6.1; the reasons are in design D3). This revision keeps the deck as the output and replaces how
+it looks and where it is built. The capability is still unarchived, so the spec's ADDED
+requirements are again edited in place; a MODIFIED or REMOVED delta would have no base to
+target. Deck Animation, Deck Determinism and Deck Font and Checks are removed; Report Deck is
+replaced by Slide Plan, Math Lines and House Style Deck; the rest is revised to match.
+
+### Why build the deck in the vault instead of restyling the python-pptx builder?
+
+The house style already exists as pptxgenjs code in the vault, and the user's lab-meeting decks
+are built from it. A second implementation in python-pptx would drift from it, and slides copied
+between the two would not match. The user chose the vault. What CI can test (content, links,
+math, notes, the role styles) stays here, in the slide plan.
+
+### Why matplotlib mathtext instead of real LaTeX?
+
+It gives the LaTeX look with Computer Modern, it is the renderer the figures already use, and it
+runs in CI. Real LaTeX (the Manim Docker image) stays available by hand for an equation mathtext
+cannot set. MiKTeX on this machine is broken and is not used. See design D3.
+
+### Why remove the python-pptx builder instead of keeping it as a fallback?
+
+Nothing would read it, and its tests (animation XML, STIX charmap, byte determinism) would test a
+look the user rejected. It stays in PR 2's history (last commit with it: `cddb63a`).
+
 ## Revision of 2026-12-07: a deck instead of paste-ready HTML
 
-PR 1 (#254) merged a spec whose output was `report.html`, pasted into the Google Doc, and PR 2
-implemented it. The capability is still unarchived, so this revision edits the ADDED requirements
-in PR 2's copy of the spec in place. A MODIFIED or REMOVED delta would have no base to target.
-
-- **Replaced.** Paste-Ready HTML becomes Report Deck, plus four new requirements: Deck
-  Animation, Deck Speaker Notes, Deck Determinism, and Deck Font and Checks. Paste Check Before
-  Approval becomes Deck Check Before Approval.
-- **Revised.** Report Content Rules, Report Lint, Figure Lint, Report Provenance Metadata, Report
-  CLI, Report Folder Layout and Re-runs, Vault Commit Gate, CI-Enforced Command Structure, and
-  Port Issue Gate and No Google Writes (renamed).
-
-The reasons for the deck's design are in design.md D3 and D3a.
-
-### Why a deck instead of paste-ready HTML?
-
-The user presents by walking through figures. A paste into Google Docs was fragile for fonts and
-images, and a long document is hard to present from.
-
-### Why remove `render_html` instead of keeping it as a fallback?
-
-Nothing would read it: the Google Doc now gets only the deck's link. A second output would keep
-its golden file and 14 tests alive for no user. Removing it also removes `markdown`, which
-`lint_report` used only to find image references; the strict grammar already confines images to
-image lines. The HTML code stays in PR 2's history.
-
-### Why python-pptx instead of pptxgenjs?
-
-The user's vault convention is to create decks with pptxgenjs and edit them with python-pptx, and
-it records no reason for that split. Neither library writes click animations, so the `p:timing`
-XML is ours either way. python-pptx keeps the builder inside the tested Python package, with no
-Node step at run time. The two python-pptx hazards recorded in the vault are both covered:
-
-- a float coordinate, which PowerPoint refuses to open, is caught by `check_deck`;
-- saving while the deck is open in PowerPoint fails through the atomic write, which leaves the
-  old file unchanged.
-
-### Why the STIX Two Text charmap instead of STIXGeneral as a stand-in?
-
-STIXGeneral has no `₀`, and φ₀ is house notation. See design D3a.
+Replaced the paste-ready `report.html` with a deck, because the user presents by walking through
+figures and a paste into Google Docs was fragile for fonts and images. `render_html`, its 14
+tests and the `markdown` dependency were removed. Its slide design was superseded on 2026-12-08.
+Last HTML version: `5ddd053`; last python-pptx version: `cddb63a`.
 
 ## Changes made during implementation
 
@@ -143,23 +145,33 @@ fixture. The rule now accepts `Propose` followed by a space or a colon; `Propose
   - `src/mosquito_cfd/weekly_report.py`, `src/mosquito_cfd/weekly_report_deck.py` and
     `scripts/weekly_report.py`;
   - `.claude/commands/weekly-report.md`;
+  - `scripts/weekly_report_deck_check.ps1` (new: the PowerPoint read-back);
+  - removed from `weekly_report_deck.py`: the python-pptx builder (`build_deck`,
+    `write_report_deck`, `check_deck`, `describe_deck`, `deck_font_glyphs`,
+    `deck_font_version`);
   - tests under `tests/test_weekly_report*.py`, with fixtures under
-    `tests/fixtures/weekly_report/`, including:
-    - `good/deck.json`;
-    - the STIX Two Text charmap and its `regenerate_charmap.py`;
+    `tests/fixtures/weekly_report/`: `good/deck.json` (now the golden slide plan) and the new
+    `good/observed.json` (a PowerPoint read-back of the helper's deck). The STIX Two Text charmap
+    and its `regenerate_charmap.py` are removed;
   - `tests/_git_fakes.py`: a temporary-repo builder is added to the existing subprocess fakes,
     moved from `tests/test_git_dirty.py::_make_repo`;
   - `pyproject.toml` and `uv.lock`;
   - `.github/workflows/ci.yml` (test-job checkout only). As a result, the existing
     `test_fine_corpus_git_commit_names_a_capable_commit` now runs in CI instead of skipping, with
     one lazy blob fetch (design D9);
-  - `openspec/project.md`: the pointer next to `/submit-cluster-sweep` names the deck and the
-    deck module.
-- **Docker images:** they pick up `python-pptx`, `lxml`, `xlsxwriter`, `tzdata` and the modules,
-  because the dev group is synced by default. No build step changes. `deck` cannot run in the
-  images, because STIX Two Text is not installed there; it runs on the user's machine.
-- **The user's machine:** STIX Two Text is installed once, from the release named in the charmap
-  fixture. Without it, `deck` exits nonzero and names the font.
-- **Vault** (a separate repo): new `weekly-reports/<date>/` folders.
+  - `openspec/project.md`: the pointer next to `/submit-cluster-sweep` says that
+    `/weekly-report` writes a slide plan (`deck.json`) and that the vault helper `deck-style/`
+    builds the deck.
+- **Docker images:** they pick up `tzdata` and the modules, because the dev group is synced by
+  default. No build step changes. The images carry no `scripts/`, Node, Calibri or PowerPoint, so
+  the CLI and `deck` run only on the user's machine.
+- **The user's machine:** Node (22 is installed), PowerPoint and Calibri, all already present.
+  `deck` exits nonzero and names whichever is missing.
+- **Vault** (a separate repo): new `weekly-reports/<date>/` folders, each with `report.md`,
+  `deck.json`, `deck/*.png`, `make_deck.js`, `report.pptx`, `figures/`, `scripts/`, optional
+  `runs/` and `metadata.json`; and `deck-style/` (the helper, its README, `package.json` and
+  lock; `node_modules/` is already ignored there). Each of these folders holds a `.gitattributes`
+  of `* -text`, so git keeps the bytes as written and the recorded hashes hold on any checkout,
+  whatever `core.autocrlf` says.
 - **Unchanged:** the README lists no commands, and the repo has no `CHANGELOG.md`.
 - **BREAKING:** none. The solver, corpora and surrogates are untouched.
