@@ -1,5 +1,5 @@
 {
-  "git_commit": "4ad1e412b565456db33fcce1533483dcc4a1f3cd",
+  "git_commit": "8df2df55cf913116d6e12b1cd0292fdbcb4d0f93",
   "report_sha256": "0a5fdc42735d7d81d8968ce5390827c77c15ce0fa6400a67c0aa1baeceebfc22",
   "plotfiles": {
     "R_s55": "R_s55/plt06957",
@@ -27,9 +27,9 @@
   },
   "png_sha256": "fb311275cec583bdabdc1b26e161f21c2407b334ab3ed1484f40930c4d9032ef",
   "renderer_sha256": {
-    "src/mosquito_cfd/benchmarks/boundary_pilot_report.py": "3a26a9336e815af6fd144cd738619ee23690c18abe41f6693cf452752d555a0f",
+    "src/mosquito_cfd/benchmarks/boundary_pilot_report.py": "b1a82218468110be12f116b5f1b8e9193bc752ab2e76e31c52fdfa3da57036b6",
     "src/mosquito_cfd/benchmarks/boundary_pilot.py": "faae6caab839915e140f1a2af5f265438821d55ffafd37e85b55ebf54dc26185",
     "src/mosquito_cfd/field_surrogate/snapshot.py": "5553539aa7313f5925433b50d47373333074a4cfaac7a1836288dfd4e75fafb2"
   },
-  "timestamp": "2026-12-09T20:20:22+00:00"
+  "timestamp": "2026-12-09T20:50:45+00:00"
 }
