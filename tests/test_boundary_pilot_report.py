@@ -2034,3 +2034,79 @@ def test_the_manifest_deviation_names_the_current_manifest():
     assert all(str(e.get("reason", "")).strip() and e.get("pr") for e in entries)
     for older, newer in zip(entries, entries[1:], strict=False):
         assert newer["old_sha256"] == older["new_sha256"]
+
+
+# ------------------------------------------------------------------ The committed pilot (PR 2)
+
+PILOT = REPO / "examples" / "boundary_pilot"
+
+
+def _committed_records() -> dict[str, dict]:
+    return {
+        p.stem: json.loads(p.read_text(encoding="utf-8"))
+        for p in sorted((PILOT / "records").glob("*.json"))
+        if not p.name.startswith("launch")
+    }
+
+
+@pytest.fixture(scope="module")
+def committed_report():
+    return json.loads((PILOT / "pilot_report.json").read_text(encoding="utf-8"))
+
+
+def test_the_committed_records_are_accepted_by_the_current_code():
+    """Every committed record passes check_records against the current pins and deviations."""
+    deviations = json.loads((PILOT / "deviations.json").read_text(encoding="utf-8"))
+    records = _committed_records()
+    assert len(records) == 47
+    assert {"launch.json", "launch_1.json"} <= {
+        p.name for p in (PILOT / "records").glob("launch*.json")
+    }
+    problems = rep.check_records(
+        records,
+        repo_root=REPO,
+        deviations=deviations,
+        current=rep.current_pins(REPO),
+        is_ancestor=lambda a, b: True,
+    )
+    assert problems == []
+
+
+def test_the_committed_report_regenerates_from_the_committed_data(committed_report):
+    """Scenario: Report regenerates, on the real pilot's table and records."""
+    table = pd.read_parquet(PILOT / "pilot_coefficients.parquet")
+    assert list(table.columns) == list(rep.TABLE_COLUMNS)
+    rebuilt = rep.build_report(
+        table, _committed_records(), repo_root=REPO, is_ancestor=lambda a, b: True
+    )
+    assert rep.report_differences(rebuilt, committed_report) == []
+    assert set(rep.REPORT_KEYS) <= set(committed_report)
+
+
+def test_the_committed_figures_match_the_committed_report(committed_report):
+    digest = rep._sha256_text(rep.canonical_json(committed_report))
+    metrics = json.loads(
+        (PILOT / "boundary_pilot_figure_metrics.json").read_text(encoding="utf-8")
+    )
+    assert metrics["lines"] == rep.figure_lines(committed_report)
+    assert (metrics["outcome"], metrics["choices"]) == (
+        committed_report["outcome"],
+        committed_report["choices"],
+    )
+    for stem in ("boundary_pilot_figure", "boundary_pilot_slices"):
+        meta = json.loads(
+            (PILOT / f"{stem}_run_metadata.json").read_text(encoding="utf-8")
+        )
+        assert meta["report_sha256"] == digest, stem
+        png = (PILOT / f"{stem}.png").read_bytes()
+        assert meta["png_sha256"] == hashlib.sha256(png).hexdigest(), stem
+    slices = json.loads(
+        (PILOT / "boundary_pilot_slices_metrics.json").read_text(encoding="utf-8")
+    )
+    assert list(slices["runs"]) == rep.slice_runs(committed_report)
+    for run, entry in slices["runs"].items():
+        assert entry["time"] == pytest.approx(
+            bp.N_BEATS
+            / bp.read_kinematics(run.rpartition("_")[2], repo_root=REPO).f_star,
+            abs=rep.SLICE_TIME_TOL,
+        ), run
