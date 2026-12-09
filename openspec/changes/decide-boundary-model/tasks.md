@@ -582,7 +582,7 @@ entry (`report` accepted all 47 records against the current pins). Interpretatio
 - **The parquet.** `report` reads it and never writes it; only `table` does. The 10.2 MB file is
   committed again only when its rows change, not after a rerun of `table` on the same raw data.
 
-- [ ] 8.3 The decided model in the coordinate-convention spec, in separate commits:
+- [x] 8.3 The decided model in the coordinate-convention spec, in separate commits:
   1. **Spec commit.** Update the coordinate-convention delta: the MODIFIED requirement points to
      the decision, and two ADDED requirements state it ("Decided boundary model" and "New
      flapping-wing decks use the decided box"). Run `/review-openspec` on the delta, fix its
@@ -621,7 +621,60 @@ entry (`report` accepted all 47 records against the current pins). Interpretatio
      boundary-study list in its own delta to "New flapping-wing decks use the decided box". They
      also need rows in the section's table, as noted under PR 1b. The 8.4 comment on #204 says
      so.
-- [ ] 8.4 Draft comments for #192, #204 (including the particle-radius note), #220, #142, #40,
+### Reconciliation of PR 2 (task 8.3) with the proposal
+
+The proposal's Impact said only that PR 2 modifies the coordinate-convention requirement again
+with the decision. Task 8.3 turned that into a pointer and two ADDED requirements; the user
+approved the delta and the 8.4 drafts on 2026-12-09.
+
+#### Why a second requirement, "New flapping-wing decks use the decided box"?
+
+"Decided boundary model" states the box. Without a rule for decks, nothing stops a new y-periodic
+deck. The second requirement makes every tracked flapping-wing deck one of three kinds: one of the
+72 decks that predate the decision, a registered boundary-study deck, or a deck that matches the
+`boundary-decided` block.
+
+#### Why an exact match instead of "at least as far from the hinge"?
+
+The first draft allowed any box whose faces were at least as far from the hinge as the
+production box's. The review showed that this does not bound the wing: the solver places the
+markers from `particle_inputs.x/y/z`, and the hinge is only the pivot. A moved or mirrored wing,
+or a larger stroke, would pass while sitting closer to a face than anything the pilot ran. So a
+new deck must match the block's eleven keys, which include the wing's position and pivot, and
+have cubic cells on the production box. A deck with another box is a boundary-study deck, added
+to that list by its own change.
+
+#### Review of the delta (`/review-openspec`, 2026-12-09)
+
+Five reviewers ran; the CI reviewer was skipped (no CI, Docker or dependency change). Fixed:
+- the pointer paragraph named the wrong paragraph;
+- decks were detected by `particle_inputs.hinge_y`, so a deck that omitted it was never checked;
+  detection now uses `particle_inputs.geometry_type = 4`;
+- draft PR #253's decks would be refused with no stated way in (step 4 of task 8.3);
+- "No smaller domain was tested" was false as written; the coarse-grid and single-wing limits
+  are now next to the rule; the fine-grid cell count, the hinge-to-face distances and the
+  table's extent and face columns were dropped, since no test tied them to a source.
+
+#### Interpretations
+
+- **The checkers live in `tests/test_boundary_docs.py`.** No file under `src/` changes.
+  `decided_model_failures` compares the block, both confirmation decks, the report, the manifest
+  and the section, and names the source and key of each disagreement. `deck_rule_failures` takes
+  the tracked paths and a reader, so every refusal is tested with injected decks.
+- **Exact comparison.** Values are compared as numbers with no tolerance: a new deck states the
+  same extents as the block, so there is nothing to round.
+- **Cubic cells** means `amr.n_cell` = 8k, 12k and 8k for a whole number k of at least 1.
+- **A deck under a listed directory is only counted.** A deck replaced in place keeps the count;
+  the section's table test then guards its boundary keys.
+- **One scenario line was reworded after approval** ("each of the report's three choices as the
+  axis followed by the label in backticks"): its example repeated a choice, which would have let a
+  changed choice in the prose pass.
+- **The section's status paragraph** no longer says the decks keep their boundaries "until they
+  are regenerated": a regenerated corpus is written alongside the existing ones.
+- **Mutation check** (local, 79 mutants of the checkers, the lists, the spec block and tables,
+  and the section): all killed.
+
+- [x] 8.4 Draft comments for #192, #204 (including the particle-radius note), #220, #142, #40,
   #219, #211, #247 and #248. Show them to the user before posting.
 - [ ] 8.5 Keep the `docs/CHANGELOG.md` entry as the last commit: the 8.3 commits go before it,
   and the entry gains the two requirements and their checks. Reconcile 8.3 in a note
