@@ -90,7 +90,17 @@ You are drafting a report for CFD scientists. Follow every rule below.
 Worked example (from PR #231):
 
 ```markdown
-### Mosquito Re_P and k against our training corpus ([#231](https://github.com/talmolab/mosquito-cfd/pull/231))
+### The mosquito lies beyond our corpus in Reynolds number and k ([#231](https://github.com/talmolab/mosquito-cfd/pull/231))
+
+**Key:** *A. coluzzii* $\mathrm{Re}_P = 118.6$, $k = 0.988$
+
+**Panel:** Corpus $\mathrm{Re}_P$ 42.6–90.5, $k$ 0.383–0.602
+
+**Equation:** $k = \pi \bar{c} / (2 \Phi r_2)$
+
+**Symbols:** $\bar{c}$ mean chord, $\Phi = 2\phi_0$ total stroke (rad), $r_2$ radius of gyration
+
+**Scope:** 27 configurations at $\nu^* = 0.115$; from kinematics, no CFD
 
 **Why:** Where our training runs sit relative to real *Anopheles coluzzii* flight.
 

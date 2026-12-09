@@ -552,7 +552,7 @@ Commit 8b: `feat(weekly-report): slide plan and math replace the python-pptx dec
 the python-pptx builder through the lint breaks, so the lint and the builder change together. The
 mutation pass is recorded in two parts (lint, plan).
 
-- [ ] 8.2 Lint. Write first, and watch fail: one test per new or revised Report Lint scenario
+- [x] 8.2 Lint. Write first, and watch fail: one test per new or revised Report Lint scenario
   (Word caps; Word caps at the boundary; Title link group; Slide labels in order; Math placement,
   parametrized over every location it names; Math that does not typeset; Slide numbers traced to
   the notes, with every row of the known-answer table; Seed count on the slide; Panel budget with
@@ -562,7 +562,7 @@ mutation pass is recorded in two parts (lint, plan).
   a Panel; every `check_math` problem is one line. Then implement the grammar, `slide_numbers`,
   the math rules, the seed rule on slide lines, the trigger normalisation, the math-span
   exemption from the raw-HTML rule, `ROLE_STYLE` and `check_math`, all in `weekly_report.py`.
-- [ ] 8.3 Plan. Write first, in `tests/test_weekly_report_deck.py` (replacing the python-pptx
+- [x] 8.3 Plan. Write first, in `tests/test_weekly_report_deck.py` (replacing the python-pptx
   tests): one test per Slide Plan scenario (including Plan holds no machine path or person),
   Math Lines render scenario (Line rendered with the stand-in; Role errors and missing word
   glyphs; Refuses without the text font; Stale images removed) and Deck Speaker Notes scenario;

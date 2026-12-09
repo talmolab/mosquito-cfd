@@ -353,123 +353,127 @@ def _report_folder(tmp_path):
     return folder
 
 
-def _glyphs():
-    charmap = FIXTURES / "stix_two_text_charmap.json"
-    return frozenset(json.loads(charmap.read_text(encoding="utf-8"))["codepoints"])
-
-
 def _write_deck(folder):
-    """Build report.pptx for the metadata tests with the committed charmap."""
-    from datetime import date
-
-    from mosquito_cfd.weekly_report_deck import write_report_deck
-
-    spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
-    window = wr.ReportWindow(date(2026, 11, 30), date(2026, 12, 7), "fallback_7d")
-    return write_report_deck(folder, spec, glyphs=_glyphs(), window=window)
+    """A placeholder report.pptx for the metadata tests (they only hash it)."""
+    path = folder / "report.pptx"
+    path.write_bytes(b"placeholder deck for the metadata tests\n")
+    return path
 
 
-@pytest.fixture
-def fixture_glyphs(monkeypatch):
-    """The CLI's deck_font_glyphs returns the committed charmap (CI has no STIX Two Text)."""
-    from mosquito_cfd import weekly_report_deck
-
-    monkeypatch.setattr(
-        weekly_report_deck, "deck_font_glyphs", lambda paths=None: _glyphs()
-    )
+def _helper(root: Path) -> Path:
+    """An empty deck-style helper folder (plan-only runs never call Node)."""
+    helper = root / "deck-style"
+    helper.mkdir(parents=True, exist_ok=True)
+    return helper
 
 
 def _deck_argv(folder, *extra):
     return ["deck", str(folder), str(folder / "spec.json"), *extra]
 
 
-def test_failed_deck_leaves_no_file(isolated, capsys, fixture_glyphs, monkeypatch):
-    """Scenario: Failed deck leaves no file (missing PNG; lint problems; PermissionError)."""
-    from mosquito_cfd import weekly_report_deck
+def test_plan_only_deck(isolated, capsys, stand_in):
+    """Scenario: Plan-only deck (a path with a space; golden plan; images; make_deck.js)."""
+    folder = isolated / "my reports" / DATE
+    shutil.copytree(FIXTURES / "good", folder)
+    (folder / "deck.json").unlink()
+    helper = _helper(isolated)
+    code, out, err = _run(
+        _deck_argv(folder, "--plan-only", "--deck-style", str(helper)), capsys
+    )
+    assert code == 0, err
+    assert _json(out) == {"plan": str((folder / "deck.json").resolve())}
+    assert (folder / "deck.json").read_bytes() == (
+        FIXTURES / "good" / "deck.json"
+    ).read_bytes()
+    plan = json.loads((folder / "deck.json").read_text(encoding="utf-8"))
+    images = [
+        line["image"]
+        for item in plan["items"]
+        for line in [
+            item["key"],
+            *item["panel"],
+            item["equation"],
+            item["symbols"],
+            item["scope"],
+        ]
+        if line and line.get("image")
+    ]
+    assert images and all((folder / image).is_file() for image in images)
+    script = (folder / "make_deck.js").read_text(encoding="ascii")
+    assert "house_style.js" in script and "buildWeeklyDeck" in script
 
+
+def test_deck_without_plan_only_waits_for_the_build(isolated, capsys, stand_in):
+    """The deck build (Node and PowerPoint) arrives in a later commit: a nonzero exit."""
     folder = _report_folder(isolated)
-    target = folder / "report.pptx"
+    code, _, err = _run(
+        _deck_argv(folder, "--deck-style", str(_helper(isolated))), capsys
+    )
+    assert code != 0 and "--plan-only" in err and len(err.strip().splitlines()) == 1
+
+
+def test_failed_plan_leaves_one_line(isolated, capsys, stand_in):
+    """Scenario: Failed deck leaves no file (a missing PNG; lint problems)."""
+    folder = _report_folder(isolated)
+    helper = str(_helper(isolated))
     lift = folder / "figures" / "lift.png"
     lift.rename(folder / "figures" / "gone.png")
-    code, _, err = _run(_deck_argv(folder), capsys)
+    code, _, err = _run(
+        _deck_argv(folder, "--plan-only", "--deck-style", helper), capsys
+    )
     assert code != 0 and "figures/lift.png" in err and "Traceback" not in err
-    assert len(err.strip().splitlines()) == 1 and not target.exists()
-    target.write_bytes(b"old")
-    code, _, _ = _run(_deck_argv(folder), capsys)
-    assert code != 0 and target.read_bytes() == b"old"
+    assert len(err.strip().splitlines()) == 1
     (folder / "figures" / "gone.png").rename(lift)
 
     md = folder / "report.md"
     original = md.read_text(encoding="utf-8")
+    old = "**Conclusion:** The curve is synthetic"
+    assert old in original
     md.write_text(
         original.replace(
-            "**Conclusion:** The curve is synthetic",
-            "**Conclusion:** " + "word " * 31 + "The curve is synthetic",
+            old, "**Conclusion:** " + "word " * 31 + "The curve is synthetic"
         ),
         encoding="utf-8",
         newline="\n",
     )
-    code, _, err = _run(_deck_argv(folder), capsys)
+    code, _, err = _run(
+        _deck_argv(folder, "--plan-only", "--deck-style", helper), capsys
+    )
     assert code != 0 and "words" in err and len(err.strip().splitlines()) == 1
-    assert target.read_bytes() == b"old"
-    md.write_text(original, encoding="utf-8", newline="\n")
-
-    def denied(src, dst):
-        raise PermissionError(13, "The process cannot access the file", str(dst))
-
-    monkeypatch.setattr(weekly_report_deck.os, "replace", denied)
-    code, _, err = _run(_deck_argv(folder), capsys)
-    assert code != 0 and "report.pptx" in err and "Traceback" not in err
-    assert target.read_bytes() == b"old"
-    assert [p.name for p in folder.iterdir() if p.name.startswith(".")] == []
 
 
-def test_failed_deck_with_a_glyph_font_lacking_a_character(isolated, capsys):
-    """Scenario: Failed deck leaves no file (--glyph-font without ₀; read as given)."""
-    import matplotlib
-
+def test_deck_exits_when_a_tool_is_missing(isolated, capsys):
+    """Scenario: Deck exits when a tool is missing (Calibri hidden; no helper folder)."""
     folder = _report_folder(isolated)
-    general = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "STIXGeneral.ttf"
-    code, _, err = _run(_deck_argv(folder, "--glyph-font", str(general)), capsys)
-    assert code != 0 and "U+2080" in err and "Traceback" not in err
-    assert not (folder / "report.pptx").exists()
+    before = (folder / "deck.json").read_bytes()
+    code, _, err = _run(
+        _deck_argv(folder, "--plan-only", "--deck-style", str(_helper(isolated))),
+        capsys,
+    )
+    assert code != 0 and "Calibri" in err and "Traceback" not in err
+    assert (folder / "deck.json").read_bytes() == before
+    assert not (folder / "deck").exists()
+
+    code, _, err = _run(_deck_argv(folder, "--plan-only"), capsys)
+    assert code != 0 and "deck-style" in err  # outside any repo, no --deck-style
+    code, _, err = _run(
+        _deck_argv(folder, "--plan-only", "--deck-style", str(isolated / "nope")),
+        capsys,
+    )
+    assert code != 0 and "deck-style" in err and "nope" in err
 
 
-def test_deck_exits_when_the_font_is_not_installed(isolated, capsys, monkeypatch):
-    """Scenario: Deck exits when the font is not installed."""
-    from mosquito_cfd import weekly_report_deck
-
-    def missing(paths=None):
-        raise LookupError("STIX Two Text is not installed; install it from x")
-
-    monkeypatch.setattr(weekly_report_deck, "deck_font_glyphs", missing)
-    folder = _report_folder(isolated)
-    code, _, err = _run(_deck_argv(folder), capsys)
-    assert code != 0 and "STIX Two Text" in err and "Traceback" not in err
-
-
-def test_deck_written(isolated, capsys, fixture_glyphs):
-    """Scenario: Deck written (path with a space; percent-encoded link; check_deck passes)."""
-    from mosquito_cfd.weekly_report_deck import check_deck
-
-    folder = isolated / "my reports" / DATE
-    shutil.copytree(FIXTURES / "good", folder)
-    code, out, err = _run(_deck_argv(folder), capsys)
-    assert code == 0, err
-    printed = _json(out)
-    target = (folder / "report.pptx").resolve()
-    assert printed == {"deck": str(target), "uri": target.as_uri()}
-    assert "%20" in printed["uri"]
-    assert check_deck(target) == []
-
-
-def test_deck_folder_name_must_match_report_date(isolated, capsys, fixture_glyphs):
+def test_deck_folder_name_must_match_report_date(isolated, capsys, stand_in):
     """``deck`` refuses a folder whose name is not report_date, as ``metadata`` does."""
     folder = isolated / "reports" / "2026-12-08"
     shutil.copytree(FIXTURES / "good", folder)
-    code, _, err = _run(_deck_argv(folder), capsys)
+    (folder / "deck.json").unlink()
+    code, _, err = _run(
+        _deck_argv(folder, "--plan-only", "--deck-style", str(_helper(isolated))),
+        capsys,
+    )
     assert code != 0 and "2026-12-07" in err
-    assert not (folder / "report.pptx").exists()
+    assert not (folder / "deck.json").exists()
 
 
 def test_render_is_gone(isolated, capsys):
@@ -617,7 +621,7 @@ def test_bad_git_info_refused(metadata_setup, capsys, monkeypatch, info):
 # ---------------------------------------------------------------------------
 
 
-def test_never_calls_gh(metadata_setup, capsys, monkeypatch, tmp_path, fixture_glyphs):
+def test_never_calls_gh(metadata_setup, capsys, monkeypatch, tmp_path, stand_in):
     """Scenario: Never calls gh (PATH shim plus a recording subprocess fake)."""
     _, folder, mosquito = metadata_setup
     shim = tmp_path / "shim"
@@ -638,12 +642,19 @@ def test_never_calls_gh(metadata_setup, capsys, monkeypatch, tmp_path, fixture_g
         ["window", "--reports-dir", str(reports), "--date", DATE],
         ["classify", str(FIXTURES / "merged_prs.json")],
         ["lint", str(folder), str(folder / "spec.json")],
-        ["deck", str(folder), str(folder / "spec.json")],
+        [
+            "deck",
+            str(folder),
+            str(folder / "spec.json"),
+            "--plan-only",
+            "--deck-style",
+            str(_helper(tmp_path)),
+        ],
         ["metadata", str(folder), str(folder / "spec.json"), "--repo", str(mosquito)],
         ["init", "--reports-dir", str(tmp_path / "fresh"), "--date", DATE],
     ]
     codes = [_run(argv, capsys)[0] for argv in runs]
-    assert codes[3] == 0  # the deck ran through the build, not an early exit
+    assert codes[3] == 0  # the deck reached the plan and the math images
     assert not sentinel.exists()
     assert all(Path(c["argv"][0]).stem.lower() != "gh" for c in calls), calls
 

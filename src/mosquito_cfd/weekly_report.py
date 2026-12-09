@@ -1094,17 +1094,22 @@ def _read_report(path: Path) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Inline Markdown (the subset the deck renders) and image lines
+# Inline Markdown (the subset the slide plan carries), math spans and image lines
 # ---------------------------------------------------------------------------
 
+_MATH_SPAN = r"(?<!\\)\$(?:\\.|[^$\\\n])+\$"
 _INLINE = re.compile(
     r"`(?P<code>[^`\n]*)`"
+    rf"|(?P<math>{_MATH_SPAN})"
     r"|\[(?P<ltext>[^\]\n]*)\]\((?P<lurl><[^>\n]*>|[^)\s]*)(?:\s+\"[^\"]*\")?\)"
     r"|<(?P<auto>https?://[^>\s]+)>"
     r"|\*(?P<em>[^*\n]+)\*"
 )
+_MATH_SPAN_RE = re.compile(_MATH_SPAN)
 _IMAGE_LINE = re.compile(r"^\s*!\[[^\]]*\]\((<[^>]*>|[^)\s]*)\)\s*$")
 _FENCE = re.compile(r"^\s*(?:```|~~~)")
+_LINK_MD = r"\[[^\]\n]*\]\((?:<[^>\n]*>|[^)\s]*)\)"
+_LINK_GROUP = re.compile(rf"\s\(({_LINK_MD}(?:, {_LINK_MD})*)\)\s*$")
 
 
 class InlineRun(NamedTuple):
@@ -1114,20 +1119,28 @@ class InlineRun(NamedTuple):
     italic: bool = False
     code: bool = False
     url: str | None = None
+    math: bool = False
 
 
 def inline_runs(text: str) -> list[InlineRun]:
-    """Render the inline subset: links, autolinks, ``*italic*`` and code spans.
+    r"""Render the inline subset: code spans, math spans, links, autolinks and ``*italic*``.
 
-    Every other character is literal; in particular ``_`` never makes italics.
+    A math span ``$…$`` is kept whole, with its dollars, so ``*`` and ``_`` inside it never
+    become markup. Every other character is literal; ``\$`` outside math is a literal dollar.
     """
     runs: list[InlineRun] = []
     pos = 0
+
+    def plain(chunk: str) -> None:
+        if chunk:
+            runs.append(InlineRun(chunk.replace("\\$", "$")))
+
     for match in _INLINE.finditer(text):
-        if match.start() > pos:
-            runs.append(InlineRun(text[pos : match.start()]))
+        plain(text[pos : match.start()])
         if match.group("code") is not None:
             runs.append(InlineRun(match.group("code"), code=True))
+        elif match.group("math") is not None:
+            runs.append(InlineRun(match.group("math"), math=True))
         elif match.group("ltext") is not None:
             url = match.group("lurl")
             if url.startswith("<") and url.endswith(">"):
@@ -1138,13 +1151,12 @@ def inline_runs(text: str) -> list[InlineRun]:
         else:
             runs.append(InlineRun(match.group("em"), italic=True))
         pos = match.end()
-    if pos < len(text):
-        runs.append(InlineRun(text[pos:]))
+    plain(text[pos:])
     return [run for run in runs if run.text]
 
 
 def render_inline(text: str) -> str:
-    """The text the deck shows: a link as its text, an autolink as its URL, no markup."""
+    """The rendered text: a link as its text, an autolink as its URL, math kept with ``$``."""
     return "".join(run.text for run in inline_runs(text))
 
 
@@ -1160,10 +1172,44 @@ def count_words(text: str) -> int:
     return len(render_inline(text).split())
 
 
+def split_title(title: str) -> tuple[str, list[tuple[str, str]]]:
+    """A ``###`` title's claim and its trailing link group, as ``(text, url)`` pairs."""
+    match = _LINK_GROUP.search(title)
+    if not match:
+        return title.strip(), []
+    links = [(run.text, run.url) for run in inline_runs(match.group(1)) if run.url]
+    return title[: match.start()].strip(), links
+
+
+def split_parts(text: str) -> list[str]:
+    """Split at each ``; `` outside a link, an autolink or a math span (Also and Panel)."""
+    protected = [
+        (m.start(), m.end())
+        for m in _INLINE.finditer(text)
+        if m.group("ltext") is not None
+        or m.group("auto") is not None
+        or m.group("math") is not None
+    ]
+    parts: list[str] = []
+    start = 0
+    for match in re.finditer(r"; ", text):
+        if any(a <= match.start() < b for a, b in protected):
+            continue
+        parts.append(text[start : match.start()])
+        start = match.end()
+    parts.append(text[start:])
+    return [part.strip() for part in parts]
+
+
+def split_also(text: str) -> list[str]:
+    """The Also line's parts (see :func:`split_parts`)."""
+    return split_parts(text)
+
+
 def report_image_refs(report_md: str) -> list[str]:
     """The path of every image line, in order, as written and percent-decoded.
 
-    Lines inside fenced blocks are skipped. ``build_deck`` uses the same function.
+    Lines inside fenced blocks are skipped. ``build_plan`` uses the same function.
     """
     text = report_md.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     refs: list[str] = []
@@ -1187,13 +1233,114 @@ def _figure_key(ref: str) -> str:
     return posixpath.normpath(ref.replace("\\", "/"))
 
 
+def _unescaped_dollars(text: str) -> int:
+    return len(re.findall(r"(?<!\\)\$", text))
+
+
+# ---------------------------------------------------------------------------
+# Numbers on slides (Report Lint, "Slide numbers")
+# ---------------------------------------------------------------------------
+
+_SIGNED_RUN = r"[-+]?\d+"
+_POWER = rf"10\s*\^\s*(?:\{{\s*({_SIGNED_RUN})\s*\}}|({_SIGNED_RUN}))"
+_TIMES_POWER = re.compile(rf"(\d+(?:\.\d+)?)\s*\\(?:times|cdot)\s*{_POWER}")
+_BARE_POWER = re.compile(_POWER)
+_E_NOTATION = re.compile(r"(\d)[eE]([-+]?\d+)")
+_SCRIPT_GROUP = re.compile(r"[_^]\{[^}]*\}")
+_SCRIPT_ONE = re.compile(rf"[_^](?:{_SIGNED_RUN}|[A-Za-z])")
+_NUMBER = re.compile(r"(?<![A-Za-z0-9.])([-+]?)(\d+(?:\.\d+)?(?:e-?\d+)?)")
+
+
+def _exponent(value: str) -> str:
+    value = value.replace("+", "")
+    negative = value.startswith("-")
+    digits = value.lstrip("-").lstrip("0") or "0"
+    return ("-" if negative else "") + digits
+
+
+def slide_numbers(text: str) -> list[str]:
+    """The numbers of ``text``, with sign and exponent, normalised for exact comparison.
+
+    The steps are the spec's (Report Lint, "Slide numbers"): minus and multiplication signs
+    normalised, link text and autolinks removed; powers of ten to e-notation; other
+    sub- and superscripts removed; LaTeX command names, braces and dollars to spaces; then
+    each number with its sign.
+    """
+    t = (
+        text.replace("\u2212", "-")
+        .replace("\u00d7", r"\times")
+        .replace("\u00b7", r"\cdot")
+    )
+    t = re.sub(_LINK_MD, " ", t)
+    t = re.sub(r"<https?://[^>]*>", " ", t)
+    t = re.sub(r"\\[,;! ]", " ", t)
+    t = _TIMES_POWER.sub(
+        lambda m: f"{m.group(1)}e{_exponent(m.group(2) or m.group(3))}", t
+    )
+    t = _BARE_POWER.sub(lambda m: f"1e{_exponent(m.group(1) or m.group(2))}", t)
+    t = _E_NOTATION.sub(lambda m: f"{m.group(1)}e{_exponent(m.group(2))}", t)
+    t = _SCRIPT_GROUP.sub(" ", t)
+    t = _SCRIPT_ONE.sub(" ", t)
+    t = re.sub(r"\\[A-Za-z]+", " ", t)
+    t = re.sub(r"[{}$]", " ", t)
+    numbers: list[str] = []
+    for match in _NUMBER.finditer(t):
+        sign, number = match.group(1), match.group(2)
+        start = match.start(1)
+        before = t[start - 1] if start > 0 else " "
+        numbers.append(f"-{number}" if sign == "-" and not before.isalnum() else number)
+    return numbers
+
+
+# ---------------------------------------------------------------------------
+# Math lines (Math Lines: check_math and the role styles)
+# ---------------------------------------------------------------------------
+
+# The one source of the slide roles' text style; the plan carries it to the vault helper.
+ROLE_STYLE: dict[str, dict[str, Any]] = {
+    "key": {"pt": 20, "color": "#0E7490", "bold": True},
+    "panel": {"pt": 14, "color": "#1E293B", "bold": False},
+    "equation": {"pt": 20, "color": "#1E293B", "bold": False},
+    "symbols": {"pt": 11, "color": "#64748B", "bold": False},
+    "scope": {"pt": 11, "color": "#64748B", "bold": False},
+}
+
+
+def check_math(span: str) -> list[str]:
+    """Every problem with one math span (with its dollars): non-ASCII, parse errors, glyphs.
+
+    The span is drawn on an Agg canvas with the ``cm`` set (no text font is involved, so this
+    runs anywhere). Every problem is a single line.
+    """
+    import matplotlib
+    from matplotlib.figure import Figure
+
+    problems = list(math_ascii_problems(span))
+    _register_bundled_fonts("cm*.ttf", "STIX*.ttf")
+    with matplotlib.rc_context({"mathtext.fontset": "cm"}):
+        fig = Figure()
+        fig.text(0, 0, span)
+        try:
+            problems += [
+                p.removeprefix("figure: ").replace("\n", " ")
+                for p in _draw_and_collect_glyphs(fig)
+            ]
+        except ValueError as exc:
+            lines = [line.strip() for line in str(exc).splitlines() if line.strip()]
+            reason = lines[-1] if lines else "parse error"
+            problems.append(f"math {span!r} does not typeset: {reason}")
+    return list(dict.fromkeys(problems))
+
+
 # ---------------------------------------------------------------------------
 # Report lint
 # ---------------------------------------------------------------------------
 
-_LABELS = ("Why", "Result", "Conclusion", "In plain terms", "Defined")
-_REQUIRED = _LABELS[:3]
-_OPTIONAL_ORDERS = ([], ["In plain terms"], ["Defined"], ["In plain terms", "Defined"])
+SLIDE_LABELS = ("Key", "Panel", "Equation", "Symbols", "Scope")
+NOTES_LABELS = ("Why", "Result", "Conclusion", "In plain terms", "Defined")
+_LABELS = SLIDE_LABELS + NOTES_LABELS
+_REQUIRED = ("Key", "Why", "Result", "Conclusion")
+_SPOKEN = ("Why", "Result", "Conclusion")
 _LABEL_LINE = re.compile(r"^\*\*([^*\n]+?):\*\*")
 _GLOSSARY = re.compile(
     r"(?<![A-Za-z0-9])(?:(R²|R2|R\^2|r²|GCI|CFL|RMSE)(?![A-Za-z0-9])|(Re)(?![A-Za-z0-9-]))"
@@ -1211,21 +1358,51 @@ _DEFINED_WORDS = re.compile(
 _RAW_HTML = re.compile(r"<(?:[A-Za-z][A-Za-z0-9-]*(?=[\s/>])|/|!)")
 _CODE_SPAN = re.compile(r"`[^`\n]*`")
 _AUTOLINK = re.compile(r"<https?://[^>\s]*>")
-_METRIC = re.compile(r"(?<![A-Za-z0-9])(?:R²|R2|R\^2|RMSE|skill)(?![A-Za-z0-9])", re.I)
+_SEED_METRIC = re.compile(
+    r"(?<![A-Za-z0-9])(?:R²|R2|R\^2|r²|r\^2|N?RMSE|nRMSE|MAE|MSE|MAPE|skill)(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
 _SEEDS = re.compile(r"(?<!\w)(\d+)[- ]seeds?(?!\w)")
 _SEEDS_IN_PARENS = re.compile(r"\((\d+)[- ]seeds?\)")
 _URL = re.compile(r"https?://[^\s<>()\[\]]+")
+_ITALIC_ON_MATH_LINE = re.compile(r"[A-Za-z. ]+")
 _MAX_ITEMS = 5
 _MAX_NEXT = 3
 _MAX_LABEL_WORDS = 30
-_MAX_SLIDE_WORDS = 70
+_MAX_SPOKEN_WORDS = 70
 _MAX_TITLE_WORDS = 12
+_MAX_KEY_WORDS = 10
+_MAX_PANEL_PARTS = 2
+_MAX_PANEL_WORDS = 12
+_MAX_SYMBOLS_WORDS = 15
+_MAX_SCOPE_WORDS = 15
 _MAX_NEXT_WORDS = 15
 _MAX_ALSO_PARTS = 4
 _MAX_ALSO_WORDS = 20
 
 
-def _seed_ok(text: str) -> bool:
+def normalize_trigger(text: str) -> str:
+    r"""Trigger text with math normalised (Report Lint, "Trigger text").
+
+    ``\mathrm{R}`` and ``{R}`` become ``R``; ``\,`` and spaces inside ``^{…}`` go; ``^{2}``
+    becomes ``^2``; ``\%`` becomes ``%``; ``\times`` becomes ``×`` except in a power of ten;
+    dollars are removed.
+    """
+    t = trigger_text(text)
+    t = re.sub(r"\\math(?:rm|bf|it|sf)\{([A-Za-z])\}", r"\1", t)
+    t = re.sub(r"\{([A-Za-z])\}", r"\1", t)
+    t = re.sub(r"\\[,;!]", "", t)
+    t = re.sub(
+        r"\^\{([^}]*)\}", lambda m: "^{" + re.sub(r"\\ |\s", "", m.group(1)) + "}", t
+    )
+    t = re.sub(r"\^\{(\w)\}", r"^\1", t)
+    t = t.replace("\\%", "%")
+    t = re.sub(r"\\times(?!\s*10\s*\^)", "×", t)
+    return t.replace("$", "")
+
+
+def seed_count_ok(text: str) -> bool:
+    """A seed count: ``N seeds`` with N >= 5, or ``(N seeds)`` in parentheses for any N."""
     for match in _SEEDS.finditer(text):
         if int(match.group(1)) >= 5:
             return True
@@ -1240,7 +1417,7 @@ def _link_targets(text: str) -> set[str]:
 
 
 def _defined_trigger(text: str) -> str | None:
-    """The first error or metric term in ``text`` (already trigger text), or ``None``."""
+    """The first error or metric term in ``text`` (already normalised), or ``None``."""
     for pattern in (_DEFINED_TERMS, _DEFINED_NUMBERS, _DEFINED_WORDS):
         match = pattern.search(text)
         if match:
@@ -1248,22 +1425,13 @@ def _defined_trigger(text: str) -> str | None:
     return None
 
 
-def split_also(text: str) -> list[str]:
-    """The Also line's parts: split at each ``; `` outside a link or an autolink."""
-    protected = [
-        (m.start(), m.end())
-        for m in _INLINE.finditer(text)
-        if m.group("ltext") is not None or m.group("auto") is not None
-    ]
-    parts: list[str] = []
-    start = 0
-    for match in re.finditer(r"; ", text):
-        if any(a <= match.start() < b for a, b in protected):
-            continue
-        parts.append(text[start : match.start()])
-        start = match.end()
-    parts.append(text[start:])
-    return [part.strip() for part in parts]
+def _outside_math(text: str) -> str:
+    """Rendered text outside math spans, code spans and autolink URLs."""
+    return "".join(
+        run.text
+        for run in inline_runs(text)
+        if not run.math and not run.code and not (run.url and run.text == run.url)
+    )
 
 
 def _raw_html_problems(lines: Sequence[str]) -> list[str]:
@@ -1274,6 +1442,7 @@ def _raw_html_problems(lines: Sequence[str]) -> list[str]:
         if "![" in line:
             problems.append(f"image: '![' outside an image line: {line.strip()!r}")
         scrubbed = _AUTOLINK.sub("", _CODE_SPAN.sub("", line))
+        scrubbed = _MATH_SPAN_RE.sub("", scrubbed)
         if _RAW_HTML.search(scrubbed):
             problems.append(
                 f"HTML: raw HTML in {line.strip()!r}; no tags, and write k < n with spaces"
@@ -1281,16 +1450,31 @@ def _raw_html_problems(lines: Sequence[str]) -> list[str]:
     return problems
 
 
-def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
-    """Every way ``report_md`` breaks the report grammar and the mechanical content rules.
+class ReportItem(NamedTuple):
+    """One parsed report item: its raw ``###`` text, its body lines and its labels."""
 
-    Args:
-        report_md: The report Markdown text.
-        spec: The SPEC dict (``references``, ``excluded_prs``, ``figures``).
+    title: str
+    body: list[str]
+    labels: dict[str, str]
+    order: list[str]
+    images: list[str]
 
-    Returns:
-        One message per problem; empty when the report passes. Items are named by their
-        ``###`` text.
+
+class ParsedReport(NamedTuple):
+    """A report split into its parts, with the grammar problems found while splitting."""
+
+    title: str
+    items: list[ReportItem]
+    also: str | None
+    bullets: list[str]
+    problems: list[str]
+
+
+def parse_report(report_md: str) -> ParsedReport:
+    """Split ``report_md`` into its title, items, Also line and Next bullets.
+
+    Grammar problems met while splitting are returned with the parts; :func:`lint_report`
+    reports them and checks the rest.
     """
     text = report_md.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     lines = text.split("\n")
@@ -1313,7 +1497,7 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
         problems.append("grammar: the '## Next' section is missing")
     end = next_rows[-1] if next_rows else len(lines)
 
-    items: list[tuple[str, list[str]]] = []
+    raw_items: list[tuple[str, list[str]]] = []
     also_text: str | None = None
     start = (titles[0] + 1) if titles else 0
     for line in lines[start:end]:
@@ -1322,24 +1506,19 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
                 problems.append(
                     f"grammar: item {line[4:].strip()!r} comes after the Also line"
                 )
-            items.append((line[4:].strip(), []))
+            raw_items.append((line[4:].strip(), []))
         elif line.startswith("**Also:**"):
             if also_text is not None:
                 problems.append("grammar: only one '**Also:**' line is allowed")
             also_text = line[len("**Also:**") :].strip()
         elif not line.strip():
             continue
-        elif also_text is not None or not items:
+        elif also_text is not None or not raw_items:
             problems.append(
                 f"grammar: unexpected line outside an item: {line.strip()!r}"
             )
         else:
-            items[-1][1].append(line)
-
-    if not items:
-        problems.append("grammar: the report has no items")
-    if len(items) > _MAX_ITEMS:
-        problems.append(f"limit: {len(items)} items; at most {_MAX_ITEMS}")
+            raw_items[-1][1].append(line)
 
     bullets: list[str] = []
     for line in lines[end + 1 :] if next_rows else []:
@@ -1349,44 +1528,13 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
             problems.append(
                 f"grammar: '## Next' holds a non-bullet line: {line.strip()!r}"
             )
-    if len(bullets) > _MAX_NEXT:
-        problems.append(f"limit: {len(bullets)} '## Next' bullets; at most {_MAX_NEXT}")
-    for index, bullet in enumerate(bullets, start=1):
-        words = count_words(bullet)
-        if words > _MAX_NEXT_WORDS:
-            problems.append(
-                f"length: Next bullet {index} has {words} words; at most {_MAX_NEXT_WORDS}"
-            )
 
-    if also_text is not None:
-        if not also_text:
-            problems.append("length: the Also line is empty")
-        else:
-            parts = split_also(also_text)
-            if len(parts) > _MAX_ALSO_PARTS:
-                problems.append(
-                    f"length: the Also line has {len(parts)} parts; "
-                    f"at most {_MAX_ALSO_PARTS}"
-                )
-            for index, part in enumerate(parts, start=1):
-                words = count_words(part)
-                if words > _MAX_ALSO_WORDS:
-                    problems.append(
-                        f"length: Also part {index} has {words} words; "
-                        f"at most {_MAX_ALSO_WORDS}"
-                    )
-
-    item_text: dict[str, str] = {}
-    for title, body in items:
+    items: list[ReportItem] = []
+    for title, body in raw_items:
         name = f"item {title!r}"
-        item_text[title] = "\n".join([f"### {title}", *body])
-        title_words = count_words(title)
-        if title_words > _MAX_TITLE_WORDS:
-            problems.append(
-                f"length: {name} title has {title_words} words; at most {_MAX_TITLE_WORDS}"
-            )
-        labels: list[str] = []
-        texts: dict[str, str] = {}
+        labels: dict[str, str] = {}
+        order: list[str] = []
+        images: list[str] = []
         for line in body:
             match = _LABEL_LINE.match(line)
             if match:
@@ -1396,62 +1544,280 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
                         f"grammar: {name} has an unknown label '**{label}:**'"
                     )
                     continue
-                if label in labels:
+                if label in order:
                     problems.append(f"grammar: {name} has a duplicate '**{label}:**'")
-                labels.append(label)
-                texts[label] = line[match.end() :]
-            elif not _IMAGE_LINE.match(line):
+                order.append(label)
+                labels[label] = line[match.end() :].strip()
+            elif _IMAGE_LINE.match(line):
+                images += report_image_refs(line)
+            else:
                 problems.append(
                     f"grammar: {name} has a line that is not a label, blank or image line "
                     f"(a wrapped label?): {line.strip()!r}"
                 )
-        for required in _REQUIRED:
-            if required not in labels:
-                problems.append(f"grammar: {name} is missing '**{required}:**'")
-        if len(set(labels)) == len(labels) and all(r in labels for r in _REQUIRED):
-            if labels[:3] != list(_REQUIRED) or labels[3:] not in _OPTIONAL_ORDERS:
-                problems.append(
-                    f"grammar: {name} labels are out of order; use Why, Result, Conclusion, "
-                    "then In plain terms, then Defined"
-                )
+        items.append(ReportItem(title, body, labels, order, images))
+    return ParsedReport(
+        lines[titles[0]][3:].strip() if titles else "",
+        items,
+        also_text,
+        bullets,
+        problems,
+    )
 
-        total = 0
-        for label in _REQUIRED:
-            words = count_words(texts.get(label, ""))
-            total += words
-            if words > _MAX_LABEL_WORDS:
-                problems.append(
-                    f"length: {name} {label} has {words} words; at most {_MAX_LABEL_WORDS}"
-                )
-        if total > _MAX_SLIDE_WORDS:
-            problems.append(
-                f"length: {name} Why, Result and Conclusion have {total} words; "
-                f"at most {_MAX_SLIDE_WORDS}"
-            )
 
-        result = trigger_text(texts.get("Result", ""))
-        glossary = _GLOSSARY.search(result)
-        if glossary and "In plain terms" not in texts:
+def _item_grammar(item: ReportItem, name: str) -> list[str]:
+    problems: list[str] = []
+    for required in _REQUIRED:
+        if required not in item.labels:
+            problems.append(f"grammar: {name} is missing '**{required}:**'")
+    positions = [_LABELS.index(label) for label in item.order]
+    if positions != sorted(positions):
+        problems.append(
+            f"grammar: {name} labels are out of order; use Key, Panel, Equation, Symbols, "
+            "Scope, then Why, Result, Conclusion, In plain terms, Defined"
+        )
+    if ("Equation" in item.labels) != ("Symbols" in item.labels):
+        problems.append(
+            f"grammar: {name} needs '**Equation:**' and '**Symbols:**' together"
+        )
+    if len(item.images) > 1:
+        problems.append(
+            f"grammar: {name} has {len(item.images)} image lines; at most one "
+            "(a second figure is a second item)"
+        )
+    return problems
+
+
+def _cap(problems: list[str], where: str, words: int, cap: int) -> None:
+    if words > cap:
+        problems.append(f"length: {where} has {words} words; at most {cap}")
+
+
+def _item_lengths(item: ReportItem, name: str, claim: str) -> list[str]:
+    problems: list[str] = []
+    labels = item.labels
+    _cap(problems, f"{name} title", count_words(claim), _MAX_TITLE_WORDS)
+    _cap(problems, f"{name} Key", count_words(labels.get("Key", "")), _MAX_KEY_WORDS)
+    if "Panel" in labels:
+        parts = split_parts(labels["Panel"])
+        if len(parts) > _MAX_PANEL_PARTS:
             problems.append(
-                f"content: {name} uses {glossary.group(1) or glossary.group(2)} in its "
-                "Result without an '**In plain terms:**' line"
+                f"length: {name} Panel has {len(parts)} parts; at most {_MAX_PANEL_PARTS}"
             )
-        if "Defined" not in texts:
-            for label in ("Result", "Conclusion", "In plain terms"):
-                term = _defined_trigger(trigger_text(texts.get(label, "")))
-                if term:
+        for index, part in enumerate(parts, start=1):
+            _cap(
+                problems,
+                f"{name} Panel part {index}",
+                count_words(part),
+                _MAX_PANEL_WORDS,
+            )
+        if "Equation" in labels and len(parts) > 1:
+            problems.append(
+                f"length: {name} has an Equation and {len(parts)} Panel parts; with an "
+                "equation, at most one Panel part fits the panel"
+            )
+    for label, cap in (("Symbols", _MAX_SYMBOLS_WORDS), ("Scope", _MAX_SCOPE_WORDS)):
+        if label in labels:
+            _cap(problems, f"{name} {label}", count_words(labels[label]), cap)
+    total = 0
+    for label in _SPOKEN:
+        words = count_words(labels.get(label, ""))
+        total += words
+        _cap(problems, f"{name} {label}", words, _MAX_LABEL_WORDS)
+    if total > _MAX_SPOKEN_WORDS:
+        problems.append(
+            f"length: {name} Why, Result and Conclusion have {total} words; "
+            f"at most {_MAX_SPOKEN_WORDS}"
+        )
+    return problems
+
+
+def _slide_lines(labels: Mapping[str, str]) -> list[tuple[str, str]]:
+    """(label, text) of every slide label line, the Panel split into its parts."""
+    lines: list[tuple[str, str]] = []
+    for label in SLIDE_LABELS:
+        if label not in labels:
+            continue
+        if label == "Panel":
+            lines += [("Panel", part) for part in split_parts(labels[label])]
+        else:
+            lines.append((label, labels[label]))
+    return lines
+
+
+def _no_markup_symbols(where: str, text: str) -> list[str]:
+    outside = _outside_math(text)
+    if "_" in outside or "^" in outside:
+        return [
+            f"math: {where} shows '_' or '^' as text; write the symbol in $…$ "
+            f"(for example $\\mathrm{{Re}}_P$): {text!r}"
+        ]
+    return []
+
+
+def _item_math(item: ReportItem, name: str, claim: str) -> list[str]:
+    problems: list[str] = []
+    if _unescaped_dollars(item.title):
+        problems.append(f"math: {name} title holds '$'; titles use words, not symbols")
+    problems += _no_markup_symbols(f"{name} title", claim)
+    for label in NOTES_LABELS:
+        if label in item.labels and _unescaped_dollars(item.labels[label]):
+            problems.append(
+                f"math: {name} {label} holds '$'; the notes write symbols as text (Re_P)"
+            )
+    for label in SLIDE_LABELS:
+        if label in item.labels and _unescaped_dollars(item.labels[label]) % 2:
+            problems.append(f"math: {name} {label} has an unpaired '$'")
+    for label, text in _slide_lines(item.labels):
+        where = f"{name} {label}"
+        problems += _no_markup_symbols(where, text)
+        runs = inline_runs(text)
+        if any(run.math for run in runs):
+            if any(run.url for run in runs):
+                problems.append(
+                    f"math: {where} holds math and a link; a math line is drawn as an "
+                    "image, so put links in the title's link group"
+                )
+            for run in runs:
+                if run.italic and not _ITALIC_ON_MATH_LINE.fullmatch(run.text):
                     problems.append(
-                        f"content: {name} {label} quotes an error or metric ({term!r}) "
-                        "without a '**Defined:**' line"
+                        f"math: {where} italic {run.text!r} on a math line may hold only "
+                        "letters, '.' and spaces"
                     )
-                    break
-        for label in ("Result", "Conclusion", "In plain terms"):
-            value = texts.get(label, "")
-            if _METRIC.search(value) and not _seed_ok(value):
+        for span in math_spans(text):
+            problems += [f"math: {where}: {p}" for p in check_math(span)]
+    if "Equation" in item.labels:
+        equation = item.labels["Equation"].strip()
+        spans = math_spans(equation)
+        if len(spans) != 1 or spans[0] != equation:
+            problems.append(
+                f"math: {name} Equation must be exactly one $…$ span: {equation!r}"
+            )
+    return problems
+
+
+def _item_numbers(item: ReportItem, name: str) -> list[str]:
+    problems: list[str] = []
+    labels = item.labels
+    notes = set(slide_numbers(labels.get("Result", ""))) | set(
+        slide_numbers(labels.get("Conclusion", ""))
+    )
+    for label in ("Key", "Panel", "Scope"):
+        for number in slide_numbers(labels.get(label, "")):
+            if number not in notes:
                 problems.append(
-                    f"content: {name} {label} quotes a surrogate metric without 'N seeds' "
-                    "(N >= 5) or '(n seeds)'"
+                    f"numbers: {name} {label} shows {number} but the Result and "
+                    "Conclusion do not state it"
                 )
+    if (
+        slide_numbers(labels.get("Key", "")) or slide_numbers(labels.get("Panel", ""))
+    ) and "Scope" not in labels:
+        problems.append(
+            f"content: {name} shows a number on the slide without a '**Scope:**' line"
+        )
+    slide = [labels.get(label, "") for label in ("Key", "Panel", "Scope")]
+    if any(_SEED_METRIC.search(normalize_trigger(text)) for text in slide) and not any(
+        seed_count_ok(text) for text in slide
+    ):
+        problems.append(
+            f"content: {name} shows a surrogate metric on the slide without a seed count "
+            "on the Key, Panel or Scope ('N seeds', N >= 5, or '(n seeds)')"
+        )
+    return problems
+
+
+def _item_content(item: ReportItem, name: str) -> list[str]:
+    problems: list[str] = []
+    labels = item.labels
+    result = trigger_text(labels.get("Result", ""))
+    glossary = _GLOSSARY.search(result)
+    if glossary and "In plain terms" not in labels:
+        problems.append(
+            f"content: {name} uses {glossary.group(1) or glossary.group(2)} in its "
+            "Result without an '**In plain terms:**' line"
+        )
+    if "Defined" not in labels:
+        for label in (
+            "Key",
+            "Panel",
+            "Scope",
+            "Result",
+            "Conclusion",
+            "In plain terms",
+        ):
+            term = _defined_trigger(normalize_trigger(labels.get(label, "")))
+            if term:
+                problems.append(
+                    f"content: {name} {label} quotes an error or metric ({term!r}) "
+                    "without a '**Defined:**' line"
+                )
+                break
+    for label in ("Result", "Conclusion", "In plain terms"):
+        value = labels.get(label, "")
+        if _SEED_METRIC.search(normalize_trigger(value)) and not seed_count_ok(value):
+            problems.append(
+                f"content: {name} {label} quotes a surrogate metric without 'N seeds' "
+                "(N >= 5) or '(n seeds)'"
+            )
+    return problems
+
+
+def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
+    """Every way ``report_md`` breaks the report grammar and the mechanical content rules.
+
+    Args:
+        report_md: The report Markdown text.
+        spec: The SPEC dict (``references``, ``excluded_prs``, ``figures``).
+
+    Returns:
+        One message per problem; empty when the report passes. Items are named by their
+        ``###`` text.
+    """
+    text = report_md.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.split("\n")
+    report = parse_report(text)
+    problems: list[str] = list(report.problems)
+
+    if not report.items:
+        problems.append("grammar: the report has no items")
+    if len(report.items) > _MAX_ITEMS:
+        problems.append(f"limit: {len(report.items)} items; at most {_MAX_ITEMS}")
+    if len(report.bullets) > _MAX_NEXT:
+        problems.append(
+            f"limit: {len(report.bullets)} '## Next' bullets; at most {_MAX_NEXT}"
+        )
+    for index, bullet in enumerate(report.bullets, start=1):
+        _cap(problems, f"Next bullet {index}", count_words(bullet), _MAX_NEXT_WORDS)
+        if _unescaped_dollars(bullet):
+            problems.append(f"math: Next bullet {index} holds '$'; write words")
+        problems += _no_markup_symbols(f"Next bullet {index}", bullet)
+
+    if report.also is not None:
+        if not report.also:
+            problems.append("length: the Also line is empty")
+        else:
+            parts = split_also(report.also)
+            if len(parts) > _MAX_ALSO_PARTS:
+                problems.append(
+                    f"length: the Also line has {len(parts)} parts; "
+                    f"at most {_MAX_ALSO_PARTS}"
+                )
+            for index, part in enumerate(parts, start=1):
+                _cap(problems, f"Also part {index}", count_words(part), _MAX_ALSO_WORDS)
+                if _unescaped_dollars(part):
+                    problems.append(f"math: Also part {index} holds '$'; write words")
+                problems += _no_markup_symbols(f"Also part {index}", part)
+
+    item_text: dict[str, str] = {}
+    for item in report.items:
+        name = f"item {item.title!r}"
+        claim, _ = split_title(item.title)
+        item_text[item.title] = "\n".join([f"### {item.title}", *item.body])
+        problems += _item_grammar(item, name)
+        problems += _item_lengths(item, name, claim)
+        problems += _item_math(item, name, claim)
+        problems += _item_numbers(item, name)
+        problems += _item_content(item, name)
 
     problems += _raw_html_problems(lines)
 
@@ -1548,28 +1914,23 @@ def _sha256(path: Path) -> str:
 
 
 def _tool_versions() -> dict[str, str]:
-    """The versions the figure and deck bytes depend on (Report Provenance Metadata)."""
+    """The versions the figure and math-image bytes depend on (Report Provenance Metadata).
+
+    The deck's own tools (text font, Node, pptxgenjs) are added with the deck build (task 8.7).
+    """
     import platform
     import zlib
 
-    import lxml.etree
     import matplotlib
     import PIL
-    import pptx
     from matplotlib import ft2font
-
-    from mosquito_cfd.weekly_report_deck import deck_font_version
 
     return {
         "python": platform.python_version(),
         "matplotlib": matplotlib.__version__,
         "freetype": ft2font.__freetype_version__,
         "pillow": PIL.__version__,
-        "python_pptx": pptx.__version__,
-        "lxml": lxml.etree.__version__,
-        "libxml2": ".".join(str(n) for n in lxml.etree.LIBXML_VERSION),
         "zlib": zlib.ZLIB_RUNTIME_VERSION,
-        "deck_font": deck_font_version(),
         "platform": platform.platform(),
     }
 

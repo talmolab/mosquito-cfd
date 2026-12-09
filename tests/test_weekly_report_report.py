@@ -45,13 +45,29 @@ def _has(problems, *words):
 def _item(
     title,
     *,
+    key="A key line.",
+    panel=None,
+    equation=None,
+    symbols=None,
+    scope=None,
     why="A reason.",
     result="A result.",
     conclusion="A conclusion.",
     plain=None,
     defined=None,
 ):
-    lines = [f"### {title}", f"**Why:** {why}", f"**Result:** {result}"]
+    lines = [f"### {title}"]
+    if key is not None:
+        lines.append(f"**Key:** {key}")
+    for label, value in (
+        ("Panel", panel),
+        ("Equation", equation),
+        ("Symbols", symbols),
+        ("Scope", scope),
+    ):
+        if value is not None:
+            lines.append(f"**{label}:** {value}")
+    lines += [f"**Why:** {why}", f"**Result:** {result}"]
     lines.append(f"**Conclusion:** {conclusion}")
     if plain is not None:
         lines.append(f"**In plain terms:** {plain}")
@@ -559,13 +575,302 @@ def test_glossary_runs_on_trigger_text():
     assert _has(wr.lint_report(_report([hyphen]), EMPTY_SPEC), "Hyphen", "plain")
 
 
-def test_title_with_link_counts_rendered_words():
-    """A ``([#242](url))`` title counts its link text, not the URL."""
+def test_title_link_group_is_not_counted():
+    """A title's trailing link group is not part of the claim's 12-word cap."""
     link = "([#242](https://github.com/x/y/pull/242))"
-    eleven = " ".join(f"t{i}" for i in range(11)) + " " + link
-    assert _length(wr.lint_report(_report([_item(eleven)]), EMPTY_SPEC)) == []
     twelve = " ".join(f"t{i}" for i in range(12)) + " " + link
-    assert _has(wr.lint_report(_report([_item(twelve)]), EMPTY_SPEC), "length", "13")
+    assert _length(wr.lint_report(_report([_item(twelve)]), EMPTY_SPEC)) == []
+    thirteen = " ".join(f"t{i}" for i in range(13)) + " " + link
+    problems = wr.lint_report(_report([_item(thirteen)]), EMPTY_SPEC)
+    assert _has(problems, "length", "title", "13")
+
+
+# ---------------------------------------------------------------------------
+# Report Lint: house-style revision (slide labels, math, numbers)
+# ---------------------------------------------------------------------------
+
+URL_231 = "https://github.com/x/y/pull/231"
+URL_242 = "https://github.com/x/y/pull/242"
+
+
+def _lint_item(**kwargs):
+    return wr.lint_report(_report([_item("Item", **kwargs)]), EMPTY_SPEC)
+
+
+def test_word_caps_for_slide_labels():
+    """Scenario: Word caps (Key 11, Panel part 13, Symbols 16, Scope 16)."""
+    assert _has(_lint_item(key=_words(11)), "length", "Key", "11")
+    assert _has(_lint_item(panel=_words(13)), "length", "Panel part 1", "13")
+    symbols = _lint_item(equation="$x$", symbols=_words(16))
+    assert _has(symbols, "length", "Symbols", "16")
+    assert _has(_lint_item(scope=_words(16)), "length", "Scope", "16")
+    assert _has(_lint_item(conclusion=_words(31)), "length", "Conclusion", "31")
+
+
+def test_word_caps_for_slide_labels_at_the_boundary():
+    """Scenario: Word caps at the boundary (Key 10, two Panel parts of 12, Symbols and Scope 15)."""
+    title = (
+        " ".join(f"t{i}" for i in range(12)) + f" ([#1]({URL_231}), [#2]({URL_242}))"
+    )
+    item = _item(
+        title,
+        key=_words(10),
+        panel=_words(12) + "; " + _words(12),
+        scope=_words(15),
+    )
+    assert _length(wr.lint_report(_report([item]), EMPTY_SPEC)) == []
+    item = _item("Eq", equation="$x$", symbols=_words(15))
+    assert _length(wr.lint_report(_report([item]), EMPTY_SPEC)) == []
+
+
+def test_title_link_group():
+    """Scenario: Title link group (a group of two links; a link without parentheses)."""
+    claim, links = wr.split_title(f"Claim words ([#231]({URL_231}), [#242]({URL_242}))")
+    assert claim == "Claim words"
+    assert links == [("#231", URL_231), ("#242", URL_242)]
+    claim, links = wr.split_title(f"Claim words [#231]({URL_231})")
+    assert claim == f"Claim words [#231]({URL_231})" and links == []
+    ref = {"kind": "merged_pr", "item_title": f"Claim words [#231]({URL_231})"}
+    spec = {**EMPTY_SPEC, "references": [{**ref, "url": URL_231}]}
+    md = _report([_item(f"Claim words [#231]({URL_231})")])
+    assert wr.lint_report(md, spec) == []
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "words"),
+    [
+        ({"key": None}, ("Item", "Key")),
+        ({"panel": "x", "scope": "y"}, None),  # order is fine
+        ({"equation": "$x$"}, ("Item", "Symbols")),
+        ({"symbols": "x"}, ("Item", "Equation")),
+        ({"panel": "a; b; c"}, ("Item", "3 parts")),
+        ({"key": "Shows 118.6"}, ("Item", "Scope")),
+    ],
+)
+def test_slide_labels_in_order(kwargs, words):
+    """Scenario: Slide labels in order (missing Key, pairs, Panel parts, Scope required)."""
+    problems = _lint_item(**kwargs)
+    if words is None:
+        assert not _has(problems, "grammar"), problems
+    else:
+        assert _has(problems, *words), problems
+
+
+def test_slide_labels_order_and_one_image():
+    """Scenario: Slide labels in order (Scope before Panel; two image lines)."""
+    item = "### Order\n**Key:** k.\n**Scope:** s.\n**Panel:** p.\n" + (
+        "**Why:** a.\n**Result:** b.\n**Conclusion:** c."
+    )
+    assert _has(wr.lint_report(_report([item]), EMPTY_SPEC), "Order", "order")
+    two = _item("Two").replace(
+        "**Why:**", "![](figures/a.png)\n![](figures/b.png)\n**Why:**"
+    )
+    spec = {
+        **EMPTY_SPEC,
+        "figures": [{"file": "figures/a.png"}, {"file": "figures/b.png"}],
+    }
+    assert _has(wr.lint_report(_report([two]), spec), "Two", "image lines")
+
+
+def test_panel_split_outside_math_and_links():
+    """Scenario: Slide labels in order (a '; ' inside math or a link does not split a part)."""
+    inside = _lint_item(panel=r"$a; b$ x; y", scope="s")
+    assert not _has(inside, "parts"), inside
+    link = _lint_item(panel=f"[a; b; c]({URL_231}) x; y")
+    assert not _has(link, "parts"), link
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "title"),
+    [
+        ({"key": "Mosquito Re_P = 118.6"}, "Item"),
+        ({}, "Re_P lies beyond the corpus"),
+        ({}, "Uses $k$"),
+        ({"why": "$k = 0.988$"}, "Item"),
+        ({"result": "$k = 0.988$"}, "Item"),
+        ({"conclusion": "$k = 0.988$"}, "Item"),
+        ({"plain": "$k = 0.988$"}, "Item"),
+        ({"defined": "$k = 0.988$"}, "Item"),
+        ({"key": "One $ dollar"}, "Item"),
+        ({"equation": "$k$ and $c$", "symbols": "k, c"}, "Item"),
+        ({"panel": f"$k = 0.988$ [#231]({URL_231})", "scope": "s"}, "Item"),
+        ({"key": "*A. coluzzii's* $k$"}, "Item"),
+    ],
+)
+def test_math_placement(kwargs, title):
+    """Scenario: Math placement (every location it names)."""
+    item = _item(title, **kwargs)
+    problems = wr.lint_report(_report([item]), EMPTY_SPEC)
+    assert _has(problems, "math", title), problems
+
+
+@pytest.mark.parametrize(
+    ("where", "text"),
+    [
+        ("also", "Re_P moved."),
+        ("also", "$k$ moved."),
+        ("next", "Check Re_P."),
+        ("next", "Fit $k$."),
+    ],
+)
+def test_math_placement_in_also_and_next(where, text):
+    """Scenario: Math placement (Also parts and Next bullets)."""
+    if where == "also":
+        md = _report([_item("Item")], also=text)
+    else:
+        md = _report([_item("Item")], bullets=(text,))
+    assert _has(wr.lint_report(md, EMPTY_SPEC), "math"), text
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"key": r"Mosquito $\mathrm{Re}_P$ ok"},
+        {"key": "See it", "panel": "[the PR](https://x.org/a_b/c^d)"},
+        {"panel": "Uses `ns.fixed_dt` here"},
+        {"panel": r"Costs \$5 here"},
+        {"panel": "$x<y z$ here", "scope": "s"},
+        {"key": r"*A. coluzzii* $\mathrm{Re}_P$"},
+    ],
+)
+def test_math_placement_accepted(kwargs):
+    """Scenario: Math placement (the accepted forms)."""
+    problems = _lint_item(**kwargs)
+    assert not _has(problems, "math"), problems
+    assert not _has(problems, "HTML"), problems
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "words"),
+    [
+        ({"panel": r"$\frac{a}{$", "scope": "s"}, ("Item", r"\frac{a}{", "typeset")),
+        ({"equation": "$x₀$", "symbols": "x"}, ("Item", "U+2080")),
+        ({"key": r"$\alpha_0 = 45°$"}, ("Item", "U+00B0", r"^\circ")),
+    ],
+)
+def test_math_that_does_not_typeset(kwargs, words):
+    """Scenario: Math that does not typeset."""
+    assert _has(_lint_item(**kwargs), *words)
+
+
+def test_slide_numbers_known_answers():
+    """Scenario: Slide numbers traced to the notes (every row of the known-answer table)."""
+    table = [
+        (["$C_{F,z} = -0.5$", "−0.5"], ["-0.5"]),
+        (["+0.5"], ["0.5"]),
+        (
+            [
+                r"$5\times10^{-4}$",
+                r"$5 \times 10^{-4}$",
+                r"$5\cdot10^{-4}$",
+                "5×10^-4",
+                "5e-4",
+                "5E-04",
+            ],
+            ["5e-4"],
+        ),
+        ([r"$10^{-3}$", "10^-3", r"$\nu = 10^{-3}$"], ["1e-3"]),
+        (
+            [r"$\mathbf{0.91}$", "$k = {0.91}$", r"$\mathrm{Re}_P \approx0.91$"],
+            ["0.91"],
+        ),
+        ([r"$\frac{1}{2}$"], ["1", "2"]),
+        (["$r_2$", "$r_{2}$", "$x^2$", "$x^{-2}$", "$x_{1,2}$"], []),
+        (["42.6–90.5"], ["42.6", "90.5"]),
+        (["3-4 seeds"], ["3", "4"]),
+        ([f"[#231]({URL_231})", f"<{URL_231}>"], []),
+        (["118.60"], ["118.60"]),
+    ]
+    for texts, expected in table:
+        for text in texts:
+            assert wr.slide_numbers(text) == expected, text
+
+
+@pytest.mark.parametrize(
+    ("key", "result", "missing"),
+    [
+        (r"Mosquito $\mathrm{Re}_P = 118.6$, $k = 0.988$", "Re_P 118.6.", "0.988"),
+        ("$C_{F,z} = -0.5$", "CF_z +0.5.", "-0.5"),
+        (r"$5\times10^{-4}$", "dt 5e-3.", "5e-4"),
+        ("Shows 118.6", "It is 118.60.", "118.6"),
+    ],
+)
+def test_slide_numbers_traced_to_the_notes(key, result, missing):
+    """Scenario: Slide numbers traced to the notes."""
+    problems = _lint_item(key=key, result=result, scope="s", plain="p.", defined="d.")
+    assert _has(problems, "numbers", "Item", missing), problems
+
+
+def test_slide_numbers_found_in_the_conclusion():
+    """Scenario: Slide numbers traced to the notes (the Conclusion counts too)."""
+    problems = _lint_item(
+        key=r"Mosquito $\mathrm{Re}_P = 118.6$, $k = 0.988$",
+        result="Re_P 118.6.",
+        conclusion="k is 0.988.",
+        scope="s",
+        plain="p.",
+        defined="d.",
+    )
+    assert not _has(problems, "numbers"), problems
+
+
+@pytest.mark.parametrize(
+    ("key", "scope", "flagged"),
+    [
+        ("Held-out $R^2 = 0.91$", None, True),
+        ("Held-out $R^2 = 0.91$", "21 train, 6 held out, 5 seeds", False),
+        ("Held-out $R^2 = 0.91$, 3 seeds", None, True),
+        ("Held-out $R^2 = 0.91$ (3 seeds)", None, False),
+        ("Fit $r^2 = 0.91$", None, True),
+        (r"Fit $\mathrm{R}^2 = 0.91$", None, True),
+        ("MAE 0.2", None, True),
+        ("Skill 0.62", None, True),
+    ],
+)
+def test_seed_count_on_the_slide(key, scope, flagged):
+    """Scenario: Seed count on the slide."""
+    problems = _lint_item(
+        key=key,
+        scope=scope or "s",
+        result="R² = 0.91 over 5 seeds; MAE 0.2; skill 0.62; 21 train, 6 held out, 3 seeds.",
+        plain="p.",
+        defined="d.",
+    )
+    seeds = [p for p in problems if "seed count on the" in p]
+    assert bool(seeds) is flagged, problems
+
+
+def test_panel_budget_with_an_equation():
+    """Scenario: Panel budget with an equation."""
+    two = _lint_item(panel="a; b", equation="$x$", symbols="x")
+    assert _has(two, "Item", "Equation", "Panel"), two
+    one = _lint_item(panel="a", equation="$x$", symbols="x")
+    assert not _has(one, "at most one Panel part"), one
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"key": r"Mosquito $\mathrm{Re}_P = 118.6$", "scope": "s"},
+        {"panel": r"$12\%$", "scope": "s"},
+        {"panel": r"$12\,\%$", "scope": "s"},
+        {"panel": r"1.31$\times$ faster", "scope": "s"},
+        {"scope": "$R^{2}$"},
+        {"scope": r"$\mathrm{R}^2$"},
+    ],
+)
+def test_metric_on_the_slide_needs_a_definition(kwargs):
+    """Scenario: Metric on the slide needs a definition."""
+    problems = _lint_item(result="118.6, 12, 1.31.", **kwargs)
+    assert _has(problems, "Defined", "Item"), problems
+
+
+def test_power_of_ten_is_not_a_ratio():
+    """Scenario: Metric on the slide needs a definition (a power of ten is not a ratio)."""
+    problems = _lint_item(
+        panel=r"$\nu = 1.5\times10^{-5}$", scope="s", result="1.5e-5."
+    )
+    assert not _has(problems, "Defined"), problems
 
 
 # ---------------------------------------------------------------------------
@@ -632,15 +937,14 @@ FOLDER_REPORT = """\
 
 
 def _write_deck(folder: Path, spec: dict) -> Path:
-    """Build ``report.pptx`` with the committed STIX Two Text charmap (no font install needed)."""
-    from mosquito_cfd.weekly_report_deck import write_report_deck
+    """A placeholder ``report.pptx``: the metadata only hashes the file (the deck is built by
+    the vault helper, which the tests never run)."""
+    path = folder / "report.pptx"
+    path.write_bytes(b"placeholder deck for the metadata tests\n")
+    return path
 
-    charmap = GOOD.parent / "stix_two_text_charmap.json"
-    glyphs = frozenset(json.loads(charmap.read_text(encoding="utf-8"))["codepoints"])
-    window = wr.ReportWindow(
-        datetime(2026, 11, 30).date(), datetime(2026, 12, 7).date(), "fallback_7d"
-    )
-    return write_report_deck(folder, spec, glyphs=glyphs, window=window)
+
+_INTERIM_TOOL_KEYS = {"python", "matplotlib", "freetype", "pillow", "zlib", "platform"}
 
 
 def _spec(folder: Path) -> dict:
@@ -728,18 +1032,7 @@ def test_metadata_round_trip(folder):
     }
     assert meta["generated_at"] == "2026-12-07T18:30:00Z"
     assert meta["repos"] == REPOS
-    assert set(meta["tool_versions"]) == {
-        "python",
-        "matplotlib",
-        "freetype",
-        "pillow",
-        "python_pptx",
-        "lxml",
-        "libxml2",
-        "zlib",
-        "deck_font",
-        "platform",
-    }
+    assert set(meta["tool_versions"]) == _INTERIM_TOOL_KEYS
     assert meta["figures"] == _spec(folder)["figures"]
 
 
@@ -758,26 +1051,11 @@ def test_outputs_hashed(folder):
         _build(folder)
 
 
-def test_tool_versions(folder, monkeypatch):
-    """Scenario: Tool versions (ten keys; no STIX Two Text installed reads 'not installed')."""
-    from matplotlib import font_manager
-
-    monkeypatch.setattr(font_manager, "findSystemFonts", lambda *a, **k: [])
+def test_tool_versions(folder):
+    """Scenario: Tool versions (the interim set until the deck tools are recorded, task 8.7)."""
     versions = _build(folder)["tool_versions"]
-    assert set(versions) == {
-        "python",
-        "matplotlib",
-        "freetype",
-        "pillow",
-        "python_pptx",
-        "lxml",
-        "libxml2",
-        "zlib",
-        "deck_font",
-        "platform",
-    }
-    assert versions["deck_font"] == "not installed"
-    assert re.fullmatch(r"\d+(\.\d+)+", versions["libxml2"]), versions["libxml2"]
+    assert set(versions) == _INTERIM_TOOL_KEYS
+    assert re.fullmatch(r"\d+(\.\d+)+", versions["zlib"]), versions["zlib"]
 
 
 def test_metadata_relative_folder(folder, monkeypatch):
@@ -966,24 +1244,16 @@ def _tool_versions():
     import platform
     import zlib
 
-    import lxml.etree
     import matplotlib
     import PIL
-    import pptx
     from matplotlib import ft2font
-
-    from mosquito_cfd.weekly_report_deck import deck_font_version
 
     return {
         "python": platform.python_version(),
         "matplotlib": matplotlib.__version__,
         "freetype": ft2font.__freetype_version__,
         "pillow": PIL.__version__,
-        "python_pptx": pptx.__version__,
-        "lxml": lxml.etree.__version__,
-        "libxml2": ".".join(str(n) for n in lxml.etree.LIBXML_VERSION),
         "zlib": zlib.ZLIB_RUNTIME_VERSION,
-        "deck_font": deck_font_version(),
         "platform": platform.platform(),
     }
 
@@ -1075,13 +1345,14 @@ def test_generated_figure_is_reproducible_from_the_folder(folder, tmp_path):
 
 
 def test_import_is_lazy():
-    """Importing the module loads no matplotlib and no time zone (task 4.4)."""
+    """Importing either module loads no matplotlib and no time zone (task 4.4)."""
     code = (
         "import sys, zoneinfo\n"
         "def boom(*a, **k):\n"
         "    raise RuntimeError('ZoneInfo built at import')\n"
         "zoneinfo.ZoneInfo = boom\n"
         "import mosquito_cfd.weekly_report\n"
+        "import mosquito_cfd.weekly_report_deck\n"
         "bad = [m for m in ('matplotlib', 'matplotlib.pyplot') if m in sys.modules]\n"
         "print(','.join(bad))\n"
     )

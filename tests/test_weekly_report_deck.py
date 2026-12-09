@@ -1,12 +1,12 @@
-"""Report Deck tests (OpenSpec ``add-weekly-report-command``, deck revision of 2026-12-07).
+"""Slide Plan, Math Lines and Deck Speaker Notes tests (OpenSpec ``add-weekly-report-command``).
 
-Covers the Report Deck, Deck Animation, Deck Speaker Notes, Deck Determinism and Deck Font and
-Checks requirements. Every deck is built from a copy of ``good/`` (or a synthetic report) under
-``tmp_path`` with a fixed window and the committed STIX Two Text charmap, so no test runs git,
-needs the font installed, or opens PowerPoint. Each test docstring names its spec scenario.
+The plan is built from a copy of ``tests/fixtures/weekly_report/good/`` under ``tmp_path`` with a
+fixed window, so no test runs git, needs Calibri, or runs Node or PowerPoint. Calibri is hidden in
+every weekly-report test (``tests/conftest.py``); tests that render math lines use the DejaVu
+Serif stand-in. Each test docstring names its spec scenario.
 
-To regenerate the golden structure ``good/deck.json`` after a deliberate change (for example a
-python-pptx upgrade that changes what ``describe_deck`` reads), run from the repository root::
+To regenerate the golden plan ``good/deck.json`` after a deliberate change, run from the
+repository root::
 
     uv run python tests/test_weekly_report_deck.py --regenerate-golden
 
@@ -15,292 +15,178 @@ and review the diff field by field before committing it.
 
 from __future__ import annotations
 
-import hashlib
-import io
+import copy
+import getpass
 import json
+import os
 import re
 import shutil
-import subprocess
 import sys
-import zipfile
 from datetime import date
 from pathlib import Path
 
-import pytest
+import matplotlib
 
-from mosquito_cfd import weekly_report as wr
+matplotlib.use("Agg")
 
-FIXTURES = Path(__file__).resolve().parent / "fixtures" / "weekly_report"
-GOOD = FIXTURES / "good"
-CHARMAP = FIXTURES / "stix_two_text_charmap.json"
-DATE = "2026-12-07"
+import pytest  # noqa: E402
+
+from mosquito_cfd import weekly_report as wr  # noqa: E402
+from mosquito_cfd import weekly_report_deck as deck  # noqa: E402
+
+GOOD = Path(__file__).resolve().parent / "fixtures" / "weekly_report" / "good"
 WINDOW = wr.ReportWindow(date(2026, 11, 30), date(2026, 12, 7), "fallback_7d")
-P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
-A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 
 
-def _deck():
-    from mosquito_cfd import weekly_report_deck
-
-    return weekly_report_deck
+def _spec():
+    return json.loads((GOOD / "spec.json").read_text(encoding="utf-8"))
 
 
-def _glyphs():
-    return frozenset(json.loads(CHARMAP.read_text(encoding="utf-8"))["codepoints"])
-
-
-def _good_folder(tmp_path: Path) -> Path:
-    folder = tmp_path / "reports" / DATE
-    shutil.copytree(GOOD, folder)
+def _copy_good(root: Path) -> Path:
+    folder = root / "reports" / "2026-12-07"
+    folder.mkdir(parents=True)
+    shutil.copy(GOOD / "report.md", folder / "report.md")
+    shutil.copytree(GOOD / "figures", folder / "figures")
+    shutil.copytree(GOOD / "scripts", folder / "scripts")
     return folder
 
 
-def _spec(folder: Path) -> dict:
-    return json.loads((folder / "spec.json").read_text(encoding="utf-8"))
+def _golden_text(root: Path) -> str:
+    return deck.plan_json(deck.build_plan(_copy_good(root), _spec(), window=WINDOW))
 
 
-def _build(folder: Path, spec=None, *, glyphs=None) -> bytes:
-    return _deck().build_deck(
-        folder,
-        _spec(folder) if spec is None else spec,
-        glyphs=_glyphs() if glyphs is None else glyphs,
-        window=WINDOW,
-    )
+def _plan(tmp_path, md=None, spec=None):
+    folder = _copy_good(tmp_path)
+    if md is not None:
+        (folder / "report.md").write_text(md, encoding="utf-8", newline="\n")
+    return folder, deck.build_plan(folder, spec or _spec(), window=WINDOW)
 
 
-def _write(folder: Path, spec=None, *, glyphs=None) -> Path:
-    return _deck().write_report_deck(
-        folder,
-        _spec(folder) if spec is None else spec,
-        glyphs=_glyphs() if glyphs is None else glyphs,
-        window=WINDOW,
-    )
+# ---------------------------------------------------------------------------
+# Slide Plan
+# ---------------------------------------------------------------------------
 
 
-def _describe(data: bytes, tmp_path: Path, name="deck.pptx") -> dict:
-    path = tmp_path / name
-    path.write_bytes(data)
-    return _deck().describe_deck(path)
+def test_golden_plan(tmp_path):
+    """Scenario: Golden plan (regenerate with the command in this module's docstring)."""
+    expected = (GOOD / "deck.json").read_text(encoding="utf-8")
+    assert _golden_text(tmp_path) == expected
 
 
-def _png(path: Path, width: int, height: int) -> Path:
+def test_write_plan_bytes_match_the_golden(tmp_path):
+    """Scenario: Golden plan (write_plan writes exactly the golden bytes)."""
+    folder = _copy_good(tmp_path)
+    path = deck.write_plan(folder, _spec(), window=WINDOW)
+    assert path == folder / "deck.json"
+    assert path.read_bytes() == (GOOD / "deck.json").read_bytes()
+
+
+def test_plan_shape(tmp_path):
+    """Scenario: Plan shape."""
     from PIL import Image
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    Image.new("RGB", (width, height), "white").save(path, format="PNG", dpi=(200, 200))
-    return path
-
-
-def _item(
-    title, *, images=(), why="A reason.", result="A result.", plain=None, defined=None
-):
-    lines = [f"### {title}", "", f"**Why:** {why}", ""]
-    for image in images:
-        lines += [f"![figure]({image})", ""]
-    lines += [f"**Result:** {result}", "", "**Conclusion:** A conclusion.", ""]
-    if plain is not None:
-        lines += [f"**In plain terms:** {plain}", ""]
-    if defined is not None:
-        lines += [f"**Defined:** {defined}", ""]
-    return "\n".join(lines)
-
-
-def _synthetic(
-    tmp_path: Path,
-    items,
-    *,
-    also=None,
-    bullets=("Next step.",),
-    figures=(),
-    refs=(),
-    excluded=(),
-):
-    folder = tmp_path / "synth" / DATE
-    folder.mkdir(parents=True)
-    parts = ["## Weekly report, synthetic", ""] + list(items)
-    if also is not None:
-        parts += [f"**Also:** {also}", ""]
-    parts += ["## Next", ""] + [f"- {b}" for b in bullets]
-    (folder / "report.md").write_text(
-        "\n".join(parts) + "\n", encoding="utf-8", newline="\n"
-    )
-    spec = {
-        "report_date": DATE,
-        "references": list(refs),
-        "excluded_prs": list(excluded),
-        "figures": [],
-    }
-    for file, size in figures:
-        _png(folder / file, *size)
-        spec["figures"].append(
-            {
-                "file": file,
-                "sha256": hashlib.sha256((folder / file).read_bytes()).hexdigest(),
-                "caption": f"Caption of {file}.",
-                "dpi": 200,
-                "origin": "generated",
-                "label_check": "automated",
-                "script": "scripts/x.py",
-                "script_sha256": "0" * 64,
-                "inputs": [{"path": "data/in.csv", "sha256": "1" * 64}],
-            }
-        )
-    return folder, spec
-
-
-def _slides_xml(data: bytes) -> dict[str, bytes]:
-    with zipfile.ZipFile(io.BytesIO(data)) as zf:
-        return {
-            name: zf.read(name)
-            for name in zf.namelist()
-            if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)
-        }
-
-
-def _rezip(data: bytes, edit) -> bytes:
-    """Return ``data`` with each slide XML passed through ``edit(name, xml_bytes)``."""
-    src = zipfile.ZipFile(io.BytesIO(data))
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
-        for info in src.infolist():
-            blob = src.read(info.filename)
-            dst.writestr(info.filename, edit(info.filename, blob))
-    return out.getvalue()
-
-
-# ---------------------------------------------------------------------------
-# Report Deck
-# ---------------------------------------------------------------------------
-
-
-def test_slide_order(tmp_path):
-    """Scenario: Slide order."""
-    desc = _describe(_build(_good_folder(tmp_path)), tmp_path)
-    assert [s["kind"] for s in desc["slides"]] == [
-        "title",
-        "item",
-        "item",
-        "figure",
-        "also",
-        "next",
+    _, plan = _plan(tmp_path)
+    assert plan["schema_version"] == 1 and plan["report_date"] == "2026-12-07"
+    assert [i["claim"] for i in plan["items"]] == [
+        "Lift peaks twice per beat in this fixture",
+        "The grid is a synthetic sweep, not real flight",
     ]
-    assert desc["slides"][3]["title"] == desc["slides"][2]["title"]
+    figure = plan["items"][0]["figure"]
+    with Image.open(GOOD / "figures" / "lift.png") as image:
+        assert (figure["width_px"], figure["height_px"]) == image.size
+    assert figure["file"] == "figures/lift.png"
+    assert figure["alt"] == "Lab-frame lift over one beat, normalized by F_ref."
+    assert plan["items"][1]["figure"] is None
+    assert len(plan["closing"]["also"]) == 2
+    assert len(plan["closing"]["next"]) == 2
+    assert set(plan["title_slide"]) == {"date", "notes"}
+    assert plan["title_slide"]["date"] == "7 December 2026"
+    assert plan["style"] == wr.ROLE_STYLE
 
 
-def test_figures_follow_their_item_in_order(tmp_path):
-    """Scenario: Figures follow their item in order."""
-    item = _item("Two figures", images=("figures/b.png",)).replace(
-        "**Result:**", "![second](figures/a.png)\n\n**Result:**"
+def test_title_split(tmp_path):
+    """Scenario: Title split."""
+    url = "https://github.com/x/y/pull/226"
+    claim, links = wr.split_title(f"The corpus is not regenerated ([#226]({url}))")
+    assert claim == "The corpus is not regenerated"
+    assert links == [("#226", url)]
+    _, plan = _plan(tmp_path)
+    assert plan["items"][0]["links"] == [
+        {"text": "#231", "url": "https://github.com/talmolab/mosquito-cfd/pull/231"},
+        {"text": "#237", "url": "https://github.com/talmolab/mosquito-cfd/issues/237"},
+    ]
+
+
+def test_math_lines_get_an_image_path(tmp_path):
+    """Scenario: Math lines get an image path, text lines do not."""
+    md = (GOOD / "report.md").read_text(encoding="utf-8")
+    old = "### The grid is a synthetic sweep"
+    assert old in md
+    item = (
+        "### Second item\n\n"
+        r"**Key:** *A. coluzzii* $\mathrm{Re}_P = 118.6$" + "\n\n"
+        "**Panel:** Corpus spans 42.6–90.5; no CFD\n\n"
+        r"**Scope:** 27 configurations at $\nu^* = 0.115$" + "\n\n"
+        "**Why:** w.\n\n**Result:** Re_P 118.6, 42.6–90.5, 27 configurations, 0.115.\n\n"
+        "**Conclusion:** c.\n\n**In plain terms:** p.\n\n**Defined:** d.\n\n"
     )
-    folder, spec = _synthetic(
-        tmp_path,
-        [item],
-        figures=[("figures/a.png", (40, 20)), ("figures/b.png", (40, 20))],
+    _, plan = _plan(tmp_path, md=md.replace(old, item + old))
+    second = plan["items"][1]
+    assert second["key"]["image"] == "deck/2-key.png"
+    assert second["key"]["runs"] == [{"text": second["key"]["source"]}]
+    assert [p["image"] for p in second["panel"]] == [None, None]
+    assert second["scope"]["image"] == "deck/2-scope.png"
+    first = plan["items"][0]
+    assert first["panel"][0]["image"] == "deck/1-panel-1.png"
+    assert first["equation"]["image"] == "deck/1-equation.png"
+
+
+def test_inline_runs(tmp_path):
+    """Scenario: Inline runs (a link, an italic species, a code span)."""
+    md = (GOOD / "report.md").read_text(encoding="utf-8")
+    old = "**Key:** Grid is synthetic, not a sample of real flight"
+    assert old in md
+    new = (
+        old
+        + "\n\n**Panel:** see [#231](https://github.com/x/y/pull/231) and "
+        + "*Anopheles coluzzii* with `ns.cfl`"
     )
-    desc = _describe(_build(folder, spec), tmp_path)
-    kinds = [s["kind"] for s in desc["slides"]]
-    assert kinds == ["title", "item", "figure", "figure", "next"]
-    captions = [s["caption"] for s in desc["slides"] if s["kind"] == "figure"]
-    assert captions == ["Caption of figures/b.png.", "Caption of figures/a.png."]
-
-    folder2, spec2 = _synthetic(tmp_path / "none", [_item("No figures")])
-    desc2 = _describe(_build(folder2, spec2), tmp_path, "none.pptx")
-    assert "figure" not in [s["kind"] for s in desc2["slides"]]
-
-
-def test_no_also_line_no_also_slide(tmp_path):
-    """Scenario: No Also line, no Also slide."""
-    folder, spec = _synthetic(tmp_path, [_item("Only")])
-    desc = _describe(_build(folder, spec), tmp_path)
-    assert [s["kind"] for s in desc["slides"]] == ["title", "item", "next"]
-
-
-def test_figure_slides_hold_one_picture_and_no_bullets(tmp_path):
-    """Scenario: Figure slides hold one picture and no bullets."""
-    folder = _good_folder(tmp_path)
-    desc = _describe(_build(folder), tmp_path)
-    figures = [s for s in desc["slides"] if s["kind"] == "figure"]
-    assert figures
-    for slide in figures:
-        assert (
-            slide["pictures"] == 1
-            and slide["bullets"] == []
-            and slide["animated"] == []
-        )
-        assert slide["caption"] == _spec(folder)["figures"][0]["caption"]
-    xml = _slides_xml(_build(folder))
-    assert b"p:timing" not in xml["ppt/slides/slide4.xml"]
-
-
-@pytest.mark.parametrize("size", [(3000, 500), (500, 3000)])
-def test_picture_fit(tmp_path, size):
-    """Scenario: Picture fit (inside the area, aspect kept, centred)."""
-    deck = _deck()
-    folder, spec = _synthetic(
-        tmp_path,
-        [_item("Fit", images=("figures/a.png",))],
-        figures=[("figures/a.png", size)],
-    )
-    from pptx import Presentation
-
-    prs = Presentation(io.BytesIO(_build(folder, spec)))
-    slide = prs.slides[2]
-    pic = next(s for s in slide.shapes if s.shape_type == 13)
-    ax, ay, aw, ah = deck.FIGURE_AREA
-    assert ax <= pic.left and pic.left + pic.width <= ax + aw
-    assert ay <= pic.top and pic.top + pic.height <= ay + ah
-    assert abs(pic.width * size[1] - pic.height * size[0]) <= max(size)
-    assert abs((pic.left - ax) - (ax + aw - pic.left - pic.width)) <= 1
-    assert abs((pic.top - ay) - (ay + ah - pic.top - pic.height)) <= 1
+    _, plan = _plan(tmp_path, md=md.replace(old, new))
+    assert plan["items"][1]["panel"][0]["runs"] == [
+        {"text": "see "},
+        {"text": "#231", "url": "https://github.com/x/y/pull/231"},
+        {"text": " and "},
+        {"text": "Anopheles coluzzii", "italic": True},
+        {"text": " with ns.cfl"},
+    ]
 
 
 def test_line_endings_and_bom(tmp_path):
     """Scenario: Line endings and BOM."""
-    folder = _good_folder(tmp_path)
-    text = (folder / "report.md").read_text(encoding="utf-8")
-    descs = []
-    for name, body in (
-        ("lf", text),
-        ("crlf", text.replace("\n", "\r\n")),
-        ("bom", "\ufeff" + text),
+    md = (GOOD / "report.md").read_text(encoding="utf-8")
+    plans = []
+    for name, text in (
+        ("lf", md),
+        ("crlf", md.replace("\n", "\r\n")),
+        ("bom", "﻿" + md),
     ):
-        (folder / "report.md").write_bytes(body.encode("utf-8"))
-        descs.append(_describe(_build(folder), tmp_path, f"{name}.pptx"))
-    assert descs[0] == descs[1] == descs[2]
+        root = tmp_path / name
+        folder = _copy_good(root)
+        (folder / "report.md").write_bytes(text.encode("utf-8"))
+        plans.append(deck.build_plan(folder, _spec(), window=WINDOW))
+    assert plans[0] == plans[1] == plans[2]
 
 
-def test_inline_markdown(tmp_path):
-    """Scenario: Inline Markdown."""
-    from pptx import Presentation
-
-    title = "Inline ([#242](https://github.com/x/y/pull/242))"
-    result = "See [#231](https://github.com/x/y/pull/231), *Anopheles coluzzii*, `ns.cfl` and Re_P."
-    folder, spec = _synthetic(
-        tmp_path, [_item(title, result=result, plain="P.", defined="D.")]
-    )
-    prs = Presentation(io.BytesIO(_build(folder, spec)))
-    slide = prs.slides[1]
-    runs = [
-        r
-        for shape in slide.shapes
-        if shape.has_text_frame
-        for p in shape.text_frame.paragraphs
-        for r in p.runs
-    ]
-    by_text = {r.text: r for r in runs}
-    assert by_text["#231"].hyperlink.address == "https://github.com/x/y/pull/231"
-    assert by_text["#242"].hyperlink.address == "https://github.com/x/y/pull/242"
-    assert by_text["Anopheles coluzzii"].font.italic is True
-    assert "ns.cfl" in by_text and not by_text["ns.cfl"].font.italic
-    assert any("Re_P" in r.text for r in runs)
-    assert not any("*" in r.text or "`" in r.text for r in runs)
-
-
-def test_lint_failure_blocks_the_build(tmp_path):
-    """Scenario: Lint failure blocks the build."""
-    folder, spec = _synthetic(tmp_path, [_item("Long", result=" ".join(["w"] * 31))])
-    with pytest.raises(ValueError, match=re.escape("31 words")):
-        _build(folder, spec)
+def test_lint_failure_blocks_the_plan(tmp_path):
+    """Scenario: Lint failure blocks the plan."""
+    md = (GOOD / "report.md").read_text(encoding="utf-8")
+    old = "**Conclusion:** The curve is synthetic, so it supports no physical claim."
+    assert old in md
+    long = "**Conclusion:** " + " ".join(["word"] * 31)
+    folder = _copy_good(tmp_path)
+    (folder / "report.md").write_text(md.replace(old, long), encoding="utf-8")
+    with pytest.raises(ValueError, match=re.escape("has 31 words")):
+        deck.build_plan(folder, _spec(), window=WINDOW)
 
 
 @pytest.mark.parametrize(
@@ -314,111 +200,263 @@ def test_lint_failure_blocks_the_build(tmp_path):
 )
 def test_image_references_rejected(tmp_path, ref, error):
     """Scenario: Image references rejected."""
-    folder, spec = _synthetic(tmp_path, [_item("Img", images=(ref,))])
-    (folder / "figures").mkdir(exist_ok=True)
+    folder = _copy_good(tmp_path)
     (folder / "figures" / "fake.png").write_bytes(b"not a png")
-    (folder.parent / "x.png").write_bytes(b"\x89PNG\r\n\x1a\n")
-    spec["figures"] = [{"file": ref, "caption": "C."}]
+    md = (folder / "report.md").read_text(encoding="utf-8")
+    old = "![Lift over one beat](figures/lift.png)"
+    assert old in md
+    (folder / "report.md").write_text(md.replace(old, f"![x]({ref})"), encoding="utf-8")
+    spec = _spec()
+    spec["figures"][0]["file"] = ref
     with pytest.raises(error, match=re.escape(ref)):
-        _build(folder, spec)
+        deck.build_plan(folder, spec, window=WINDOW)
 
 
-def test_percent_encoded_image_found(tmp_path):
-    """An image line written with %20 finds the file whose name has a space."""
-    folder, spec = _synthetic(
-        tmp_path,
-        [_item("Space", images=("figures/a%20b.png",))],
-        figures=[("figures/a b.png", (40, 20))],
-    )
-    desc = _describe(_build(folder, spec), tmp_path)
-    assert [s["kind"] for s in desc["slides"]].count("figure") == 1
-
-
-def test_failed_write_keeps_the_old_deck(tmp_path, monkeypatch):
-    """Scenario: Failed write keeps the old deck (build error, check_deck problem, PermissionError)."""
-    deck = _deck()
-    folder = _good_folder(tmp_path)
-    target = folder / "report.pptx"
-    target.write_bytes(b"old deck")
-    before = {p.name for p in folder.iterdir()}
-
-    def leftovers():
-        return sorted({p.name for p in folder.iterdir()} - before)
-
-    (folder / "figures" / "lift.png").rename(folder / "figures" / "gone.png")
+def test_failed_write_keeps_the_old_plan(tmp_path, monkeypatch):
+    """Scenario: Failed write keeps the old plan (a build error; a failing os.replace)."""
+    folder = _copy_good(tmp_path)
+    (folder / "deck.json").write_bytes(b"old plan")
+    (folder / "figures" / "lift.png").unlink()
     with pytest.raises(FileNotFoundError):
-        _write(folder)
-    assert target.read_bytes() == b"old deck" and leftovers() == []
-    (folder / "figures" / "gone.png").rename(folder / "figures" / "lift.png")
+        deck.write_plan(folder, _spec(), window=WINDOW)
+    assert (folder / "deck.json").read_bytes() == b"old plan"
 
-    monkeypatch.setattr(deck, "check_deck", lambda path: ["slide 1: broken on purpose"])
-    with pytest.raises(ValueError, match="broken on purpose"):
-        _write(folder)
-    assert target.read_bytes() == b"old deck" and leftovers() == []
-    monkeypatch.undo()
+    folder = _copy_good(tmp_path / "again")
+    (folder / "deck.json").write_bytes(b"old plan")
 
-    def denied(src, dst):
-        raise PermissionError(13, "The process cannot access the file", str(dst))
+    def refuse(src, dst):
+        raise PermissionError("deck.json is locked")
 
-    monkeypatch.setattr(deck.os, "replace", denied)
+    monkeypatch.setattr(deck.os, "replace", refuse)
     with pytest.raises(PermissionError):
-        _write(folder)
-    assert target.read_bytes() == b"old deck" and leftovers() == []
+        deck.write_plan(folder, _spec(), window=WINDOW)
+    assert (folder / "deck.json").read_bytes() == b"old plan"
+    assert sorted(p.name for p in folder.iterdir() if p.is_file()) == [
+        "deck.json",
+        "report.md",
+    ]
 
 
-def test_python_pptx_missing(tmp_path, monkeypatch):
-    """Scenario: python-pptx missing."""
-    folder = _good_folder(tmp_path)
-    monkeypatch.setitem(sys.modules, "pptx", None)
-    with pytest.raises(ImportError, match="dev"):
-        _build(folder)
+def test_plan_holds_no_machine_path_or_person(tmp_path):
+    """Scenario: Plan holds no machine path or person."""
+    text = _golden_text(tmp_path)
+    plan = json.loads(text)
+    assert str(tmp_path) not in text
+
+    def strings(value):
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, dict):
+            for v in value.values():
+                yield from strings(v)
+        elif isinstance(value, list):
+            for v in value:
+                yield from strings(v)
+
+    for value in strings(plan):
+        # A backslash belongs only to LaTeX inside a math span, never to a Windows path.
+        assert "\\" not in value or "$" in value, value
+        assert not re.search(r"\b[A-Za-z]:[\\/]", value), value
+    user = getpass.getuser()
+    if len(user) > 3:
+        assert user not in text
+    assert plan["items"][0]["figure"]["file"] == "figures/lift.png"
+    assert plan["style"] == wr.ROLE_STYLE
 
 
 # ---------------------------------------------------------------------------
-# Deck Animation
+# Math Lines
 # ---------------------------------------------------------------------------
 
 
-def test_every_bullet_is_click_animated(tmp_path):
-    """Scenario: Every bullet is click-animated (a maximal deck: 3, 4 and 3 bullets)."""
-    items = [_item(f"Item {i}") for i in range(5)]
-    folder, spec = _synthetic(
-        tmp_path, items, also="a; b; c; d", bullets=("x.", "y.", "z.")
+@pytest.mark.parametrize(
+    "span",
+    [
+        r"$\mathrm{Re}_P = 118.6$",
+        r"$k = \pi \bar{c} / (2 \Phi r_2)$",
+        r"$\nu^* = 0.115$",
+        r"$\alpha_0 = 45^\circ$",
+    ],
+)
+def test_math_checks_accept(span):
+    """Scenario: Math checks (spans that typeset)."""
+    assert wr.check_math(span) == []
+
+
+@pytest.mark.parametrize(
+    ("span", "words"),
+    [
+        (r"$\frac{a}{$", ("does not typeset", "Exception")),
+        ("$x₀$", ("U+2080",)),
+        ("$\\alpha_0 = 45°$", ("U+00B0", "^\\circ")),
+        ("$x²$", ("U+00B2", "^2")),
+        ("$φ_0$", ("\\phi",)),
+        ("$42.6–90.5$", ("move the en dash outside the math",)),
+    ],
+)
+def test_math_checks_reject(span, words):
+    """Scenario: Math checks (problems are single lines, also under simplefilter('ignore'))."""
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        problems = wr.check_math(span)
+    assert problems, span
+    assert all("\n" not in p for p in problems), problems
+    assert any(all(w in p for w in words) for p in problems), problems
+
+
+def test_stale_cache_does_not_change_the_math_font(monkeypatch):
+    """Scenario: Stale cache does not change the math font."""
+    import matplotlib._mathtext as internals
+    from matplotlib import font_manager
+    from matplotlib.mathtext import MathTextParser
+
+    manager = font_manager.fontManager
+    monkeypatch.setattr(
+        manager,
+        "ttflist",
+        [
+            f
+            for f in manager.ttflist
+            if not Path(f.fname).name.startswith(("cm", "STIX"))
+        ],
     )
-    desc = _describe(_build(folder, spec), tmp_path)
-    for slide in desc["slides"]:
-        expected = {"item": [0, 1, 2], "also": [0, 1, 2, 3], "next": [0, 1, 2]}.get(
-            slide["kind"], []
-        )
-        assert slide["animated"] == expected, slide
-        assert len(slide["bullets"]) == len(expected)
-    assert _deck().check_deck(tmp_path / "deck.pptx") == []
+    manager._findfont_cached.cache_clear()
+    seen = []
+    original = internals.TruetypeFonts._get_font
+
+    def spy(self, font):
+        result = original(self, font)
+        seen.append(Path(result.fname).name)
+        return result
+
+    monkeypatch.setattr(internals.TruetypeFonts, "_get_font", spy)
+    cached = getattr(MathTextParser, "_parse_cached", None)
+    if cached is not None and hasattr(cached, "cache_clear"):
+        cached.cache_clear()
+    try:
+        assert wr.check_math(r"$\mathrm{Re}_P$") == []
+        assert wr.check_math(r"$\nexists$") == []
+    finally:
+        manager._findfont_cached.cache_clear()
+    assert any(name.startswith("cm") for name in seen), seen
+    assert "STIXGeneral.ttf" in seen, seen
+    assert not [name for name in seen if name.startswith("DejaVu")], seen
 
 
-def test_missing_animation_detected(tmp_path):
-    """Scenario: Missing animation detected."""
-    data = _build(_good_folder(tmp_path))
+def test_line_rendered_with_the_stand_in(tmp_path, monkeypatch, stand_in):
+    """Scenario: Line rendered with the stand-in."""
+    from matplotlib import font_manager
+    from matplotlib.figure import Figure
+    from PIL import Image
 
-    def drop_last_click(name, blob):
-        if name != "ppt/slides/slide2.xml":
-            return blob
-        from lxml import etree
+    seen = []
+    original = Figure.savefig
 
-        root = etree.fromstring(blob)
-        click_group = root.xpath(
-            "//p:pRg[@st='2']/ancestor::p:par"
-            "[p:cTn/p:stCondLst/p:cond[@delay='indefinite']][1]",
-            namespaces={"p": P[1:-1]},
-        )[0]
-        click_group.getparent().remove(click_group)
-        return etree.tostring(
-            root, xml_declaration=True, encoding="UTF-8", standalone=True
-        )
+    def spy(self, *args, **kwargs):
+        for text in self.texts:
+            seen.append(
+                (
+                    Path(
+                        font_manager.findfont(
+                            text.get_fontproperties(), fallback_to_default=False
+                        )
+                    ).name,
+                    matplotlib.rcParams["mathtext.fontset"],
+                )
+            )
+        return original(self, *args, **kwargs)
 
-    broken = tmp_path / "broken.pptx"
-    broken.write_bytes(_rezip(data, drop_last_click))
-    problems = _deck().check_deck(broken)
-    assert any("slide 2" in p and "paragraph 2" in p for p in problems), problems
+    monkeypatch.setattr(Figure, "savefig", spy)
+    path = tmp_path / "deck" / "2-key.png"
+    deck.render_math_line(r"Mosquito $\mathrm{Re}_P = 118.6$", path, role="key")
+    with Image.open(path) as image:
+        assert image.mode == "RGBA"
+        assert image.getpixel((0, 0))[3] == 0
+        assert "Software" not in image.info
+        assert image.info["dpi"][0] == pytest.approx(300, abs=0.01)
+        assert 84 <= image.size[1] <= 167, image.size
+    assert seen and all(name.lower().startswith("dejavuserif") for name, _ in seen), (
+        seen
+    )
+    assert all("bold" in name.lower() for name, _ in seen), seen
+    assert {fontset for _, fontset in seen} == {"cm"}
+
+
+def test_role_errors_and_missing_word_glyphs(tmp_path, monkeypatch, stand_in):
+    """Scenario: Role errors and missing word glyphs."""
+    path = tmp_path / "x.png"
+    with pytest.raises(ValueError, match=re.escape("'title'")):
+        deck.render_math_line("a $x$", path, role="title")
+    assert not path.exists()
+    from _weekly_report_fonts import register_bundled
+
+    register_bundled("cm*.ttf")
+    monkeypatch.setattr(wr, "REPORT_TEXT_FONT", "cmr10")
+    monkeypatch.setattr(wr, "REPORT_TEXT_FONT_FILE", "cmr10")
+    with pytest.raises(ValueError, match=re.escape("U+2013")):
+        deck.render_math_line("a – b $x$", path, role="panel")
+    assert not path.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_refuses_a_font_that_resolves_to_another_file(tmp_path, monkeypatch, stand_in):
+    """Scenario: Refuses without the text font (a family that resolves to the wrong file)."""
+    monkeypatch.setattr(wr, "REPORT_TEXT_FONT_FILE", "calibri")
+    path = tmp_path / "x.png"
+    with pytest.raises(ValueError, match="DejaVuSerif"):
+        deck.render_math_line("a $x$", path, role="panel")
+    assert not path.exists()
+
+
+def test_italic_runs_on_a_math_line_become_mathit():
+    """Math Lines: an italic run is drawn as \\mathit with its spaces kept; '$' is escaped."""
+    assert (
+        deck._mathtext_source(r"*A. coluzzii* $\mathrm{Re}_P$ costs \$5")
+        == r"$\mathit{A.\ coluzzii}$ $\mathrm{Re}_P$ costs \$5"
+    )
+
+
+def test_refuses_without_the_text_font(tmp_path):
+    """Scenario: Refuses without the text font (Calibri hidden, no stand-in)."""
+    path = tmp_path / "x.png"
+    with pytest.raises(ValueError, match="Calibri"):
+        deck.render_math_line("a $x$", path, role="key")
+    assert not path.exists()
+
+
+def test_stale_images_removed(tmp_path, monkeypatch, stand_in):
+    """Scenario: Stale images removed (and deck/ created; no temporary file on failure)."""
+    folder = _copy_good(tmp_path)
+    plan = deck.build_plan(folder, _spec(), window=WINDOW)
+    (folder / "deck").mkdir()
+    (folder / "deck" / "9-key.png").write_bytes(b"stale")
+    (folder / "deck" / "notes.txt").write_bytes(b"keep me")
+    written = deck.write_math_images(folder, plan)
+    assert not (folder / "deck" / "9-key.png").exists()
+    assert (folder / "deck" / "notes.txt").read_bytes() == b"keep me"
+    expected = {
+        line["image"]
+        for _, line in deck._plan_lines(plan)
+        if line.get("image") is not None
+    }
+    assert {p.relative_to(folder).as_posix() for p in written} == expected
+    assert all((folder / name).is_file() for name in expected)
+
+    fresh = _copy_good(tmp_path / "fresh")
+    deck.write_math_images(fresh, plan)
+    assert (fresh / "deck").is_dir()
+
+    broken = _copy_good(tmp_path / "broken")
+
+    def refuse(src, dst):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(deck.os, "replace", refuse)
+    with pytest.raises(PermissionError):
+        deck.write_math_images(broken, plan)
+    assert [p.name for p in (broken / "deck").iterdir()] == []
 
 
 # ---------------------------------------------------------------------------
@@ -427,459 +465,153 @@ def test_missing_animation_detected(tmp_path):
 
 
 def test_notes_on_every_slide(tmp_path):
-    """Scenario: Notes on every slide."""
-    folder = _good_folder(tmp_path)
-    desc = _describe(_build(folder), tmp_path)
-    assert all(s["notes"].strip() for s in desc["slides"])
-    spec = _spec(folder)
-    items = [s for s in desc["slides"] if s["kind"] == "item"]
-    for ref in spec["references"]:
-        holder = next(
-            s for s in items if s["title"] in wr.render_inline(ref["item_title"])
-        )
-        assert ref["url"] in holder["notes"]
+    """Scenario: Notes on every slide (every reference URL is in its item's notes)."""
+    _, plan = _plan(tmp_path)
+    assert plan["title_slide"]["notes"].strip()
+    assert plan["closing"]["notes"].strip()
+    spec = _spec()
+    for item, title in zip(
+        plan["items"],
+        [
+            "Lift peaks twice per beat in this fixture "
+            "([#231](https://github.com/talmolab/mosquito-cfd/pull/231), "
+            "[#237](https://github.com/talmolab/mosquito-cfd/issues/237))",
+            "The grid is a synthetic sweep, not real flight "
+            "([#242](https://github.com/talmolab/mosquito-cfd/pull/242))",
+        ],
+        strict=True,
+    ):
+        assert item["notes"].strip()
+        for ref in spec["references"]:
+            if ref["item_title"] == title:
+                assert ref["url"] in item["notes"]
 
 
 def test_optional_blocks(tmp_path):
-    """Scenario: Optional blocks."""
-    items = [
-        _item("With", result="RMSE 0.1 (1 seed).", plain="Plain.", defined="Defined."),
-        _item("Without"),
+    """Scenario: Optional blocks (with In plain terms, Defined and a figure; with none)."""
+    _, plan = _plan(tmp_path)
+    full, bare = plan["items"][0]["notes"], plan["items"][1]["notes"]
+    order = [
+        full.index(h)
+        for h in ("IN PLAIN TERMS", "THE ERROR, DEFINED", "DETAILS IF ASKED", "SOURCES")
     ]
-    folder, spec = _synthetic(tmp_path, items)
-    desc = _describe(_build(folder, spec), tmp_path)
-    with_notes = desc["slides"][1]["notes"]
-    without = desc["slides"][2]["notes"]
-    assert with_notes.index("IN PLAIN TERMS") < with_notes.index("THE ERROR, DEFINED")
-    assert "IN PLAIN TERMS" not in without and "THE ERROR, DEFINED" not in without
-    assert with_notes.startswith("WHAT TO SAY\n1. Why: A reason.\n2. Result: ")
-    assert "\n\nSOURCES\n" in with_notes
+    assert order == sorted(order)
+    for heading in ("IN PLAIN TERMS", "THE ERROR, DEFINED", "DETAILS IF ASKED"):
+        assert heading not in bare
 
 
 def test_title_notes(tmp_path):
-    """Scenario: Title notes."""
-    excluded = [
-        {
-            "number": 250,
-            "title": "chore: archive x",
-            "url": "https://x.org/pull/250",
-            "reason": "archive",
-        },
-        {
-            "number": 243,
-            "title": "docs: y",
-            "url": "https://x.org/pull/243",
-            "reason": "docs-only",
-        },
-    ]
-    folder, spec = _synthetic(tmp_path, [_item("One")], excluded=excluded)
-    notes = _describe(_build(folder, spec), tmp_path)["slides"][0]["notes"]
-    assert "#250 chore: archive x: archive, https://x.org/pull/250" in notes
-    assert "#243 docs: y: docs-only, https://x.org/pull/243" in notes
-    assert notes.startswith("WHAT TO SAY\nWindow: 2026-11-30 to 2026-12-07")
-    assert "\n1. One\n" in notes
-    folder2, spec2 = _synthetic(tmp_path / "b", [_item("One")])
-    notes2 = _describe(_build(folder2, spec2), tmp_path, "b.pptx")["slides"][0]["notes"]
-    assert "EXCLUDED PRS\nNone." in notes2
+    """Scenario: Title notes (two excluded PRs; none)."""
+    _, plan = _plan(tmp_path)
+    notes = plan["title_slide"]["notes"]
+    assert "This covers 2026-11-30 to 2026-12-07, Pacific time." in notes
+    assert "EXCLUDED PRS\n#250 " in notes and "\n#243 " in notes
+    spec = _spec()
+    spec["excluded_prs"] = []
+    _, plan = _plan(tmp_path / "none", spec=spec)
+    assert plan["title_slide"]["notes"].endswith("EXCLUDED PRS\nNone.")
+    assert set(plan["title_slide"]) == {"date", "notes"}
 
 
 def test_sources_without_a_url(tmp_path):
-    """Scenario: Sources without a URL (a vault entry names only its commit)."""
-    refs = [
+    """Scenario: Sources without a URL (a run copy; a vault commit)."""
+    spec = _spec()
+    title = spec["references"][0]["item_title"]
+    spec["references"] += [
         {
             "kind": "run",
-            "item_title": "Run",
-            "ref": "run_metadata.json",
+            "item_title": title,
+            "ref": "run-a",
             "sources": [
-                {"repo": "mosquito-cfd", "path": "docs/x.md", "commit": "a" * 40},
-                {"repo": "vault", "path": "private/runs/a.json", "commit": "b" * 40},
+                {
+                    "repo": "run-copy",
+                    "path": "runs/a.json",
+                    "sha256": "f" * 64,
+                    "location": "gh-04:/data/runs/a/run_metadata.json",
+                }
             ],
-        }
+        },
+        {
+            "kind": "vault_commit",
+            "item_title": title,
+            "ref": "notes",
+            "sources": [{"repo": "vault", "path": "x.md", "commit": "e" * 40}],
+        },
     ]
-    folder, spec = _synthetic(tmp_path, [_item("Run")], refs=refs)
-    notes = _describe(_build(folder, spec), tmp_path)["slides"][1]["notes"]
-    assert f"mosquito-cfd docs/x.md @ {'a' * 40}" in notes
-    assert f"vault @ {'b' * 40}" in notes
-    assert "private/runs" not in notes
+    _, plan = _plan(tmp_path, spec=spec)
+    notes = plan["items"][1]["notes"]
+    assert (
+        f"run run-a: run copy runs/a.json sha256 {'f' * 64}, "
+        "from gh-04:/data/runs/a/run_metadata.json"
+    ) in notes
+    assert f"vault_commit notes: vault @ {'e' * 40}" in notes
 
 
 def test_figure_details(tmp_path):
-    """Scenario: Figure details (generated; reused; reused with provisional_pr)."""
-    item = _item("Figs", images=("figures/g.png", "figures/r.png", "figures/p.png"))
-    folder, spec = _synthetic(
-        tmp_path,
-        [item],
-        figures=[
-            ("figures/g.png", (40, 20)),
-            ("figures/r.png", (40, 20)),
-            ("figures/p.png", (40, 20)),
-        ],
+    """Scenario: Figure details (generated; reused; reused with provisional_pr 260)."""
+    _, plan = _plan(tmp_path)
+    notes = plan["items"][0]["notes"]
+    assert "DETAILS IF ASKED\nLab-frame lift over one beat" in notes
+    assert "script: scripts/lift.py" in notes
+
+    spec = _spec()
+    figure = spec["figures"][0]
+    for key in ("script", "script_sha256", "inputs"):
+        figure.pop(key)
+    figure.update(
+        origin="reused",
+        label_check="visual",
+        source_repo="mosquito-cfd",
+        source_path="docs/figures/lift.png",
+        source_commit="d" * 40,
     )
-    for fig, extra in zip(
-        spec["figures"][1:],
-        ({}, {"provisional_pr": 260}),
-        strict=True,
-    ):
-        for key in ("script", "script_sha256", "inputs"):
-            fig.pop(key)
-        fig.update(
-            origin="reused",
-            label_check="visual",
-            source_repo="mosquito-cfd",
-            source_path="docs/figures/old.png",
-            source_commit="c" * 40,
-            **extra,
-        )
-    notes = [
-        s["notes"]
-        for s in _describe(_build(folder, spec), tmp_path)["slides"]
-        if s["kind"] == "figure"
-    ]
-    assert (
-        "script: scripts/x.py" in notes[0]
-        and "in.csv" in notes[0]
-        and "data/" not in notes[0]
-    )
-    assert f"source: docs/figures/old.png @ {'c' * 40}" in notes[1]
-    assert "provisional_pr" not in notes[1]
-    assert "provisional_pr: 260" in notes[2]
-    assert all(n.startswith("WHAT TO SAY\nCaption of figures/") for n in notes)
+    _, plan = _plan(tmp_path / "reused", spec=spec)
+    notes = plan["items"][0]["notes"]
+    assert f"source: docs/figures/lift.png @ {'d' * 40}" in notes
+    assert "provisional_pr" not in notes
+
+    provisional = copy.deepcopy(spec)
+    provisional["figures"][0]["provisional_pr"] = 260
+    _, plan = _plan(tmp_path / "provisional", spec=provisional)
+    assert "provisional_pr 260" in plan["items"][0]["notes"]
 
 
 # ---------------------------------------------------------------------------
-# Deck Determinism
-# ---------------------------------------------------------------------------
-
-_BUILD_SCRIPT = """\
-import json, sys
-from datetime import date
-from pathlib import Path
-from mosquito_cfd import weekly_report as wr
-from mosquito_cfd.weekly_report_deck import build_deck
-folder = Path(sys.argv[1])
-spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
-glyphs = frozenset(json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))["codepoints"])
-window = wr.ReportWindow(date(2026, 11, 30), date(2026, 12, 7), "fallback_7d")
-sys.stdout.buffer.write(build_deck(folder, spec, glyphs=glyphs, window=window))
-"""
-
-
-def test_deterministic_bytes(tmp_path):
-    """Scenario: Deterministic bytes (two subprocesses, different PYTHONHASHSEED)."""
-    import os
-
-    folder = _good_folder(tmp_path)
-    script = tmp_path / "build.py"
-    script.write_text(_BUILD_SCRIPT, encoding="utf-8")
-    outputs = []
-    for seed in ("1", "98765"):
-        env = {**os.environ, "PYTHONHASHSEED": seed}
-        proc = subprocess.run(
-            [sys.executable, str(script), str(folder), str(CHARMAP)],
-            capture_output=True,
-            env=env,
-            check=True,
-        )
-        outputs.append(proc.stdout)
-    assert outputs[0] == outputs[1] and outputs[0][:2] == b"PK"
-
-
-def test_zip_members_and_core_properties(tmp_path):
-    """Scenario: Zip members and core properties."""
-    from datetime import datetime
-
-    from pptx import Presentation
-
-    data = _build(_good_folder(tmp_path))
-    with zipfile.ZipFile(io.BytesIO(data)) as zf:
-        for info in zf.infolist():
-            assert info.date_time == (1980, 1, 1, 0, 0, 0), info.filename
-            assert info.compress_type == zipfile.ZIP_DEFLATED, info.filename
-            assert info.create_system == 0, info.filename
-            assert info.external_attr == 0o600 << 16, info.filename
-    props = Presentation(io.BytesIO(data)).core_properties
-    assert props.title == "Weekly report, 2026-12-07 (window 2026-11-30 to 2026-12-07)"
-    for field in (
-        "author",
-        "last_modified_by",
-        "comments",
-        "subject",
-        "keywords",
-        "category",
-    ):
-        assert getattr(props, field) == "", field
-    assert props.revision == 1
-    assert props.created == props.modified == datetime(2026, 12, 7, 0, 0, 0)
-
-
-# ---------------------------------------------------------------------------
-# Deck Font and Checks
+# The week's script (House Style Deck)
 # ---------------------------------------------------------------------------
 
 
-def _golden_description(tmp_path: Path) -> dict:
-    return _describe(_build(_good_folder(tmp_path)), tmp_path)
+def test_week_script(tmp_path, monkeypatch):
+    """Scenario: Week script (relative require; never overwritten; another drive)."""
+    folder = _copy_good(tmp_path)
+    helper = tmp_path / "vault's deck style" / "deck-style"
+    helper.mkdir(parents=True)
+    path = deck.write_week_script(folder, helper)
+    text = path.read_text(encoding="ascii")
+    match = re.search(r"path\.join\(__dirname, (\"[^\"]*\")\)\);", text)
+    assert match, text
+    rel = json.loads(match.group(1))
+    assert "\\" not in rel
+    assert (folder / rel).resolve() == (helper / "house_style.js").resolve()
+    assert str(tmp_path) not in text and not re.search(r"[A-Za-z]:[\\/]", text)
 
+    path.write_text(text + "// a hand-added slide\n", encoding="ascii")
+    before = path.read_bytes()
+    deck.write_week_script(folder, helper)
+    assert path.read_bytes() == before
 
-def test_golden_structure(tmp_path):
-    """Scenario: Golden structure (regenerate with the command in this module's docstring)."""
-    got = _golden_description(tmp_path)
-    expected = json.loads((GOOD / "deck.json").read_text(encoding="utf-8"))
-    assert got == expected
-    assert _deck().check_deck(tmp_path / "deck.pptx") == []
+    def no_relative(*args, **kwargs):
+        raise ValueError("path is on mount 'C:', start on mount 'D:'")
 
-
-def test_font_on_every_run(tmp_path):
-    """Scenario: Font on every run."""
-    desc = _golden_description(tmp_path)
-    for slide in desc["slides"]:
-        assert slide["fonts"] == ["STIX Two Text"], slide["kind"]
-    sizes = sorted({size for slide in desc["slides"] for size in slide["sizes"]})
-    assert sizes == [16, 24, 32]
-
-
-def test_float_coordinate_detected(tmp_path):
-    """Scenario: Float coordinate detected."""
-    data = _build(_good_folder(tmp_path))
-
-    def floaty(name, blob):
-        if name == "ppt/slides/slide2.xml":
-            return re.sub(rb'<a:off x="\d+"', b'<a:off x="1.5"', blob, count=1)
-        return blob
-
-    broken = tmp_path / "float.pptx"
-    broken.write_bytes(_rezip(data, floaty))
-    problems = _deck().check_deck(broken)
-    assert any("slide 2" in p and "1.5" in p for p in problems), problems
-
-
-def _alter(tmp_path, data, name, edit):
-    path = tmp_path / name
-    path.write_bytes(_rezip(data, edit))
-    return _deck().check_deck(path)
-
-
-def test_each_check_deck_rule_detects(tmp_path):
-    """Scenario: Each check_deck rule detects."""
-    data = _build(_good_folder(tmp_path))
-    item = "ppt/slides/slide2.xml"
-    figure = "ppt/slides/slide4.xml"
-
-    def on(target, fn):
-        return lambda name, blob: fn(blob) if name == target else blob
-
-    no_bld = on(
-        item, lambda b: re.sub(rb"<p:bldLst>.*?</p:bldLst>", b"", b, flags=re.S)
-    )
-    wrong_spid = on(item, lambda b: re.sub(rb'(<p:bldP spid=")\d+', rb"\g<1>9999", b))
-    calibri = on(
-        item, lambda b: b.replace(b'typeface="STIX Two Text"', b'typeface="Calibri"', 1)
-    )
-
-    def empty_notes(name, blob):
-        if re.fullmatch(r"ppt/notesSlides/notesSlide2\.xml", name):
-            return re.sub(rb"<a:t>[^<]*</a:t>", b"<a:t></a:t>", blob)
-        return blob
-
-    def two_pictures(name, blob):
-        if name != figure:
-            return blob
-        pic = re.search(rb"<p:pic>.*?</p:pic>", blob, re.S).group(0)
-        second = re.sub(rb'(<p:cNvPr id=")\d+', rb"\g<1>99", pic)
-        return blob.replace(pic, pic + second)
-
-    for label, edit in (
-        ("bldLst", no_bld),
-        ("spid", wrong_spid),
-        ("notes", empty_notes),
-        ("font", calibri),
-        ("pictures", two_pictures),
-    ):
-        problems = _alter(tmp_path, data, f"{label}.pptx", edit)
-        assert problems, label
-        assert all(re.search(r"slide \d+", p) for p in problems), (label, problems)
-    clean = tmp_path / "clean.pptx"
-    clean.write_bytes(data)
-    assert _deck().check_deck(clean) == []
-
-
-def test_missing_glyph_fails_the_build(tmp_path):
-    """Scenario: Missing glyph fails the build (slide text only; notes are exempt)."""
-    glyphs = _glyphs() - {0x2080}
-    for where in ("result", "title", "caption", "also"):
-        folder, spec = _synthetic(
-            tmp_path / where,
-            [
-                _item(
-                    "T₀" if where == "title" else "T",
-                    images=("figures/a.png",),
-                    result="φ₀ here." if where == "result" else "R.",
-                )
-            ],
-            also="φ₀ part" if where == "also" else None,
-            figures=[("figures/a.png", (40, 20))],
-        )
-        if where == "caption":
-            spec["figures"][0]["caption"] = "Caption with φ₀."
-        if where == "title":  # no figure slide, so only the item slide shows the title
-            (folder / "report.md").write_text(
-                (folder / "report.md")
-                .read_text(encoding="utf-8")
-                .replace("![figure](figures/a.png)\n", ""),
-                encoding="utf-8",
-                newline="\n",
-            )
-            spec["figures"] = []
-        with pytest.raises(ValueError, match=re.escape("U+2080")) as err:
-            _build(folder, spec, glyphs=glyphs)
-        assert "₀" in str(err.value) and "slide" in str(err.value)
-        if where == "title":
-            assert "slide 2 (item)" in str(err.value)
-    folder, spec = _synthetic(
-        tmp_path / "notes", [_item("T", plain="Only in notes: φ₀.")]
-    )
-    _build(folder, spec, glyphs=glyphs)
-
-
-def test_unsupported_math_symbol_gets_a_hint(tmp_path):
-    """Scenario: Unsupported math symbol gets a hint."""
-    folder, spec = _synthetic(tmp_path, [_item("Approx", result="Speed ≈ 2 m/s.")])
-    with pytest.raises(ValueError, match=re.escape("U+2248")) as err:
-        _build(folder, spec)
-    assert "about" in str(err.value)
-
-
-def test_stix_two_text_has_the_house_notation():
-    """Scenario: STIX Two Text has the house notation (and the fixture's shape)."""
-    data = json.loads(CHARMAP.read_text(encoding="utf-8"))
-    assert set(data) == {"release", "source_url", "files", "freetype", "codepoints"}
-    assert data["release"] == "v2.13b171"
-    assert [f["name"] for f in data["files"]] == [
-        "STIXTwoText-Regular.ttf",
-        "STIXTwoText-Bold.ttf",
-        "STIXTwoText-Italic.ttf",
-        "STIXTwoText-BoldItalic.ttf",
-    ]
-    assert all(re.fullmatch(r"[0-9a-f]{64}", f["sha256"]) for f in data["files"])
-    codes = data["codepoints"]
-    assert codes == sorted(set(codes))
-    for ch in "τφ₀αν*λNR²–×μ·°":
-        assert ord(ch) in codes, ch
-    assert ord("≈") not in codes
-
-
-def test_glyph_intersection():
-    """Scenario: Glyph intersection."""
-    import matplotlib
-    from matplotlib.ft2font import FT2Font
-
-    ttf = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
-    paths = [ttf / "STIXGeneral.ttf", ttf / "STIXGeneralBol.ttf"]
-    maps = [set(FT2Font(str(p)).get_charmap()) for p in paths]
-    got = _deck().deck_font_glyphs(paths=paths)
-    assert got == frozenset(maps[0] & maps[1])
-    assert got != frozenset(maps[0] | maps[1])
-
-
-def test_deck_font_not_installed(tmp_path, monkeypatch):
-    """Scenario: Deck font not installed (wrong family and unreadable files are skipped)."""
-    import matplotlib
-    from matplotlib import font_manager
-
-    bad = tmp_path / "bad.ttf"
-    bad.write_bytes(b"")
-    general = str(
-        Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "STIXGeneral.ttf"
-    )
-    monkeypatch.setattr(
-        font_manager, "findSystemFonts", lambda *a, **k: [general, str(bad)]
-    )
-    fake = font_manager.FontEntry(fname=general, name="STIX Two Text")
-    monkeypatch.setattr(font_manager.fontManager, "ttflist", [fake])
-    with pytest.raises(LookupError, match=re.escape("STIX Two Text")):
-        _deck().deck_font_glyphs()
-
-
-def test_deck_font_found_by_a_live_scan(monkeypatch):
-    """The scan reads findSystemFonts (a newly installed font is not in the cached ttflist)."""
-    import matplotlib.ft2font
-    from matplotlib import font_manager
-
-    class FakeFont:
-        def __init__(self, path):
-            self.family_name = "STIX Two Text" if "Fake" in str(path) else "Other"
-
-        def get_charmap(self):
-            return {65: 1, 0x2080: 2}
-
-    monkeypatch.setattr(
-        font_manager, "findSystemFonts", lambda *a, **k: ["C:/fonts/FakeTwo.ttf"]
-    )
-    monkeypatch.setattr(font_manager.fontManager, "ttflist", [])
-    monkeypatch.setattr(matplotlib.ft2font, "FT2Font", FakeFont)
-    assert _deck().deck_font_glyphs() == frozenset({65, 0x2080})
-    assert _deck().deck_font_files() == [Path("C:/fonts/FakeTwo.ttf")]
-
-
-def test_deck_font_version_is_sorted(monkeypatch):
-    """tool_versions.deck_font: sorted, distinct name-ID-5 strings, whatever the scan order."""
-    import matplotlib.ft2font
-    from matplotlib import font_manager
-
-    versions = {
-        "A.ttf": {(3, 1, 0x409, 5): "Version 2.13".encode("utf-16-be")},
-        "B.ttf": {(1, 0, 0, 5): b"Version 2.12"},
-        "C.ttf": {(3, 1, 0x409, 5): "Version 2.13".encode("utf-16-be")},
-        "D.ttf": {(1, 0, 0, 5): b"Version 2.10"},
-        "E.ttf": {(3, 1, 0x409, 5): "Version 2.15".encode("utf-16-be")},
-        "F.ttf": {(1, 0, 0, 5): b"Version 2.11"},
-        "G.ttf": {(3, 1, 0x409, 5): "Version 2.14".encode("utf-16-be")},
-    }
-    expected = "; ".join(f"Version 2.1{i}" for i in range(6))
-
-    class FakeFont:
-        def __init__(self, path):
-            self.name = Path(path).name
-            self.family_name = "STIX Two Text"
-
-        def get_sfnt(self):
-            return versions[self.name]
-
-        def get_charmap(self):
-            return {65: 1}
-
-    monkeypatch.setattr(matplotlib.ft2font, "FT2Font", FakeFont)
-    paths = [f"C:/f/{name}" for name in versions]
-    for order in (paths, list(reversed(paths))):
-        monkeypatch.setattr(font_manager, "findSystemFonts", lambda *a, o=order, **k: o)
-        assert _deck().deck_font_version() == expected
-    monkeypatch.setattr(font_manager, "findSystemFonts", lambda *a, **k: [])
-    assert _deck().deck_font_version() == "not installed"
-
-
-def test_import_is_lazy():
-    """Importing the deck module loads neither pptx, lxml nor matplotlib (task 4.4, revised)."""
-    code = (
-        "import sys\n"
-        "import mosquito_cfd.weekly_report, mosquito_cfd.weekly_report_deck\n"
-        "bad = [m for m in ('pptx', 'lxml', 'matplotlib') if m in sys.modules]\n"
-        "print(','.join(bad))\n"
-    )
-    proc = subprocess.run(
-        [sys.executable, "-I", "-c", code], capture_output=True, text=True
-    )
-    assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.strip() == ""
+    monkeypatch.setattr(deck.os.path, "relpath", no_relative)
+    text = deck.week_script(folder, helper)
+    absolute = (helper / "house_style.js").resolve().as_posix()
+    assert f"require({json.dumps(absolute)})" in text
 
 
 if __name__ == "__main__" and "--regenerate-golden" in sys.argv:
     import tempfile
 
     with tempfile.TemporaryDirectory() as tmp:
-        description = _golden_description(Path(tmp))
-    (GOOD / "deck.json").write_text(
-        json.dumps(description, ensure_ascii=False, indent=1, sort_keys=True) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
-    print("wrote", GOOD / "deck.json")
+        (GOOD / "deck.json").write_bytes(_golden_text(Path(tmp)).encode("utf-8"))
+    print("wrote", GOOD / "deck.json", "from", os.getcwd())

@@ -1,136 +1,185 @@
 {
- "slides": [
-  {
-   "animated": [],
-   "bullets": [],
-   "caption": null,
-   "fonts": [
-    "STIX Two Text"
-   ],
-   "kind": "title",
-   "notes": "WHAT TO SAY\nWindow: 2026-11-30 to 2026-12-07, Pacific time, end day excluded.\n1. Real-mosquito stroke claims corrected (#242)\n2. Lift over one beat (#231)\n\nEXCLUDED PRS\n#250 chore(openspec): archive fix-mosquito-anchor-claims: archive, https://github.com/talmolab/mosquito-cfd/pull/250\n#243 docs(future-work): add section 6: docs-only, https://github.com/talmolab/mosquito-cfd/pull/243",
-   "picture_sha256": [],
-   "pictures": 0,
-   "sizes": [
-    16,
-    32
-   ],
-   "title": "Weekly report, 2026-12-07 (window 2026-11-30 to 2026-12-07)"
+  "closing": {
+    "also": [
+      {
+        "image": null,
+        "runs": [
+          {
+            "text": "The IAMReX upstream survey was filed ("
+          },
+          {
+            "text": "https://github.com/talmolab/mosquito-cfd/pull/240",
+            "url": "https://github.com/talmolab/mosquito-cfd/pull/240"
+          },
+          {
+            "text": ")"
+          }
+        ],
+        "source": "The IAMReX upstream survey was filed (https://github.com/talmolab/mosquito-cfd/pull/240)"
+      },
+      {
+        "image": null,
+        "runs": [
+          {
+            "text": "the boundary pilot decks were merged ("
+          },
+          {
+            "text": "#255",
+            "url": "https://github.com/talmolab/mosquito-cfd/pull/255"
+          },
+          {
+            "text": ")."
+          }
+        ],
+        "source": "the boundary pilot decks were merged (#255)."
+      }
+    ],
+    "next": [
+      {
+        "image": null,
+        "runs": [
+          {
+            "text": "Decide the boundary model (y-periodic span or far-field box)."
+          }
+        ],
+        "source": "Decide the boundary model (y-periodic span or far-field box)."
+      },
+      {
+        "image": null,
+        "runs": [
+          {
+            "text": "Start the settling-domain check."
+          }
+        ],
+        "source": "Start the settling-domain check."
+      }
+    ],
+    "notes": "WHAT TO SAY\nAlso:\n1. The IAMReX upstream survey was filed (https://github.com/talmolab/mosquito-cfd/pull/240)\n2. the boundary pilot decks were merged (#255 (https://github.com/talmolab/mosquito-cfd/pull/255)).\nNext:\n1. Decide the boundary model (y-periodic span or far-field box).\n2. Start the settling-domain check.\n\nSOURCES\nhttps://github.com/talmolab/mosquito-cfd/pull/240: https://github.com/talmolab/mosquito-cfd/pull/240\n#255: https://github.com/talmolab/mosquito-cfd/pull/255"
   },
-  {
-   "animated": [
-    0,
-    1,
-    2
-   ],
-   "bullets": [
-    "Why: Several docs tied our configuration grid to a misread published stroke amplitude.",
-    "Result: Bomphrey et al. 2017 measured male Culex quinquefasciatus: its 39 deg stroke is peak-to-peak, so the half-amplitude is about 19.5 deg, below our φ₀ of 35–55 deg.",
-    "Conclusion: The grid is a synthetic parameter sweep, not a sample of real mosquito flight."
-   ],
-   "caption": null,
-   "fonts": [
-    "STIX Two Text"
-   ],
-   "kind": "item",
-   "notes": "WHAT TO SAY\n1. Why: Several docs tied our configuration grid to a misread published stroke amplitude.\n2. Result: Bomphrey et al. 2017 measured male Culex quinquefasciatus: its 39 deg stroke is peak-to-peak, so the half-amplitude is about 19.5 deg, below our φ₀ of 35–55 deg.\n3. Conclusion: The grid is a synthetic parameter sweep, not a sample of real mosquito flight.\n\nSOURCES\nmerged_pr #242: https://github.com/talmolab/mosquito-cfd/pull/242",
-   "picture_sha256": [],
-   "pictures": 0,
-   "sizes": [
-    24,
-    32
-   ],
-   "title": "Real-mosquito stroke claims corrected (#242)"
+  "items": [
+    {
+      "claim": "Lift peaks twice per beat in this fixture",
+      "equation": {
+        "image": "deck/1-equation.png",
+        "runs": [
+          {
+            "text": "$C_L = 1.2\\,\\sin^2(2\\pi\\tau)$"
+          }
+        ],
+        "source": "$C_L = 1.2\\,\\sin^2(2\\pi\\tau)$"
+      },
+      "figure": {
+        "alt": "Lab-frame lift over one beat, normalized by F_ref.",
+        "file": "figures/lift.png",
+        "height_px": 400,
+        "width_px": 600
+      },
+      "key": {
+        "image": "deck/1-key.png",
+        "runs": [
+          {
+            "text": "Peak lab-frame $C_L = 1.2$, twice per beat"
+          }
+        ],
+        "source": "Peak lab-frame $C_L = 1.2$, twice per beat"
+      },
+      "links": [
+        {
+          "text": "#231",
+          "url": "https://github.com/talmolab/mosquito-cfd/pull/231"
+        },
+        {
+          "text": "#237",
+          "url": "https://github.com/talmolab/mosquito-cfd/issues/237"
+        }
+      ],
+      "notes": "WHAT TO SAY\n1. Why: Test fixture: a synthetic lift-like curve that exercises the figure slide and the notes.\n2. Result: Lab-frame C_L (–), normalized by F_ref, peaks at 1.2 twice per beat over 101 phase samples; its RMSE against the analytic curve is 0.0 (1 seed); grid uncertainty unknown.\n3. Conclusion: The curve is synthetic, so it supports no physical claim.\n\nIN PLAIN TERMS\nThe number is the typical gap between two curves; a gap above 0.1 would mean the plot is wrong.\n\nTHE ERROR, DEFINED\nRMSE is the root-mean-square difference between the plotted and the analytic C_L over the 101 phase samples, in units of C_L.\n\nDETAILS IF ASKED\nLab-frame lift over one beat, normalized by F_ref.\nfile: figures/lift.png\norigin: generated\nsha256: 49a86117e791b7cdc065026f6b5c7e051d20052834c7874bbcb9fa8d665a9a3d\nscript: scripts/lift.py\n\nSOURCES\nmerged_pr #231: https://github.com/talmolab/mosquito-cfd/pull/231",
+      "panel": [
+        {
+          "image": "deck/1-panel-1.png",
+          "runs": [
+            {
+              "text": "RMSE $0.0$ against the analytic curve (1 seed)"
+            }
+          ],
+          "source": "RMSE $0.0$ against the analytic curve (1 seed)"
+        }
+      ],
+      "scope": {
+        "image": null,
+        "runs": [
+          {
+            "text": "Synthetic curve, 101 phase samples; no CFD"
+          }
+        ],
+        "source": "Synthetic curve, 101 phase samples; no CFD"
+      },
+      "symbols": {
+        "image": "deck/1-symbols.png",
+        "runs": [
+          {
+            "text": "$\\tau$ phase in the beat; $C_L$ lift coefficient"
+          }
+        ],
+        "source": "$\\tau$ phase in the beat; $C_L$ lift coefficient"
+      }
+    },
+    {
+      "claim": "The grid is a synthetic sweep, not real flight",
+      "equation": null,
+      "figure": null,
+      "key": {
+        "image": null,
+        "runs": [
+          {
+            "text": "Grid is synthetic, not a sample of real flight"
+          }
+        ],
+        "source": "Grid is synthetic, not a sample of real flight"
+      },
+      "links": [
+        {
+          "text": "#242",
+          "url": "https://github.com/talmolab/mosquito-cfd/pull/242"
+        }
+      ],
+      "notes": "WHAT TO SAY\n1. Why: Several docs tied our configuration grid to a misread published stroke amplitude.\n2. Result: Bomphrey et al. 2017 measured male Culex quinquefasciatus: its 39 deg stroke is peak-to-peak, so the half-amplitude is about 19.5 deg, below our φ₀ of 35–55 deg.\n3. Conclusion: The grid is a synthetic parameter sweep, not a sample of real mosquito flight.\n\nSOURCES\nmerged_pr #242: https://github.com/talmolab/mosquito-cfd/pull/242",
+      "panel": [],
+      "scope": null,
+      "symbols": null
+    }
+  ],
+  "report_date": "2026-12-07",
+  "schema_version": 1,
+  "style": {
+    "equation": {
+      "bold": false,
+      "color": "#1E293B",
+      "pt": 20
+    },
+    "key": {
+      "bold": true,
+      "color": "#0E7490",
+      "pt": 20
+    },
+    "panel": {
+      "bold": false,
+      "color": "#1E293B",
+      "pt": 14
+    },
+    "scope": {
+      "bold": false,
+      "color": "#64748B",
+      "pt": 11
+    },
+    "symbols": {
+      "bold": false,
+      "color": "#64748B",
+      "pt": 11
+    }
   },
-  {
-   "animated": [
-    0,
-    1,
-    2
-   ],
-   "bullets": [
-    "Why: Test fixture: a synthetic lift-like curve that exercises the figure slide and the notes.",
-    "Result: Lab-frame C_L (–), normalized by F_ref, peaks at 1.2 twice per beat; its RMSE against the analytic curve is 0.0 (1 seed); grid uncertainty unknown.",
-    "Conclusion: The curve is synthetic, so it supports no physical claim."
-   ],
-   "caption": null,
-   "fonts": [
-    "STIX Two Text"
-   ],
-   "kind": "item",
-   "notes": "WHAT TO SAY\n1. Why: Test fixture: a synthetic lift-like curve that exercises the figure slide and the notes.\n2. Result: Lab-frame C_L (–), normalized by F_ref, peaks at 1.2 twice per beat; its RMSE against the analytic curve is 0.0 (1 seed); grid uncertainty unknown.\n3. Conclusion: The curve is synthetic, so it supports no physical claim.\n\nIN PLAIN TERMS\nThe number is the typical gap between two curves; a gap above 0.1 would mean the plot is wrong.\n\nTHE ERROR, DEFINED\nRMSE is the root-mean-square difference between the plotted and the analytic C_L over the 101 phase samples, in units of C_L.\n\nSOURCES\nmerged_pr #231: https://github.com/talmolab/mosquito-cfd/pull/231",
-   "picture_sha256": [],
-   "pictures": 0,
-   "sizes": [
-    24,
-    32
-   ],
-   "title": "Lift over one beat (#231)"
-  },
-  {
-   "animated": [],
-   "bullets": [],
-   "caption": "Lab-frame lift over one beat, normalized by F_ref.",
-   "fonts": [
-    "STIX Two Text"
-   ],
-   "kind": "figure",
-   "notes": "WHAT TO SAY\nLab-frame lift over one beat, normalized by F_ref.\n\nDETAILS IF ASKED\nfile: figures/lift.png\norigin: generated\nsha256: 49a86117e791b7cdc065026f6b5c7e051d20052834c7874bbcb9fa8d665a9a3d\nscript: scripts/lift.py",
-   "picture_sha256": [
-    "49a86117e791b7cdc065026f6b5c7e051d20052834c7874bbcb9fa8d665a9a3d"
-   ],
-   "pictures": 1,
-   "sizes": [
-    16,
-    32
-   ],
-   "title": "Lift over one beat (#231)"
-  },
-  {
-   "animated": [
-    0,
-    1
-   ],
-   "bullets": [
-    "The IAMReX upstream survey was filed (https://github.com/talmolab/mosquito-cfd/pull/240)",
-    "the boundary pilot decks were merged (#255)."
-   ],
-   "caption": null,
-   "fonts": [
-    "STIX Two Text"
-   ],
-   "kind": "also",
-   "notes": "WHAT TO SAY\n1. The IAMReX upstream survey was filed (https://github.com/talmolab/mosquito-cfd/pull/240)\n2. the boundary pilot decks were merged (#255 (https://github.com/talmolab/mosquito-cfd/pull/255)).\n\nSOURCES\nhttps://github.com/talmolab/mosquito-cfd/pull/240: https://github.com/talmolab/mosquito-cfd/pull/240\n#255: https://github.com/talmolab/mosquito-cfd/pull/255",
-   "picture_sha256": [],
-   "pictures": 0,
-   "sizes": [
-    24,
-    32
-   ],
-   "title": "Also this week"
-  },
-  {
-   "animated": [
-    0,
-    1
-   ],
-   "bullets": [
-    "Decide the boundary model (y-periodic span or far-field box).",
-    "Start the settling-domain check."
-   ],
-   "caption": null,
-   "fonts": [
-    "STIX Two Text"
-   ],
-   "kind": "next",
-   "notes": "WHAT TO SAY\n1. Decide the boundary model (y-periodic span or far-field box).\n2. Start the settling-domain check.",
-   "picture_sha256": [],
-   "pictures": 0,
-   "sizes": [
-    24,
-    32
-   ],
-   "title": "Next"
+  "title_slide": {
+    "date": "7 December 2026",
+    "notes": "WHAT TO SAY\nThis covers 2026-11-30 to 2026-12-07, Pacific time. Work on the meeting day itself goes in next week's report.\n1. Lift peaks twice per beat in this fixture\n2. The grid is a synthetic sweep, not real flight\n\nEXCLUDED PRS\n#250 chore(openspec): archive fix-mosquito-anchor-claims: archive, https://github.com/talmolab/mosquito-cfd/pull/250\n#243 docs(future-work): add section 6: docs-only, https://github.com/talmolab/mosquito-cfd/pull/243"
   }
- ]
 }

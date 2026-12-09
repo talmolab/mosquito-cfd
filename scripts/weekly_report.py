@@ -6,7 +6,7 @@ Subcommands (all print JSON on success; every error is one line on stderr and a 
     init     --reports-dir DIR --date YYYY-MM-DD [--overwrite-draft]
     classify FILE|- [--start YYYY-MM-DD --end YYYY-MM-DD]
     lint     FOLDER SPEC.json
-    deck     FOLDER SPEC.json [--glyph-font PATH ...]
+    deck     FOLDER SPEC.json [--deck-style DIR] [--plan-only]
     metadata FOLDER SPEC.json [--repo PATH]
 
 ``classify`` reads the JSON that ``gh pr list/view --json number,title,url,mergedAt,files``
@@ -156,8 +156,51 @@ def cmd_lint(args: argparse.Namespace) -> int:
     return 0
 
 
+def _helper_dir(folder: Path, given: Path | None) -> Path:
+    """The vault deck helper: ``--deck-style``, or ``deck-style/`` at the folder's git root."""
+    if given is not None:
+        helper = given
+    else:
+        proc = subprocess.run(
+            ["git", "-C", str(folder), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            env=wr._git_env(),
+        )
+        if proc.returncode != 0:
+            raise CliError(
+                f"no --deck-style given and {folder} is not in a git repo, so the "
+                "deck-style helper folder cannot be found"
+            )
+        helper = Path(proc.stdout.strip()) / "deck-style"
+    if not helper.is_dir():
+        raise CliError(f"the deck-style helper folder is missing: {helper}")
+    return helper.resolve()
+
+
+def _text_font_ok() -> None:
+    """Preflight: the slide text font resolves (the math images need it)."""
+    from matplotlib import font_manager
+
+    try:
+        resolved = Path(
+            font_manager.findfont(
+                font_manager.FontProperties(family=wr.REPORT_TEXT_FONT),
+                fallback_to_default=False,
+            )
+        )
+    except ValueError as exc:
+        raise CliError(
+            f"the slide text font {wr.REPORT_TEXT_FONT} is not installed"
+        ) from exc
+    if not resolved.name.lower().startswith(wr.REPORT_TEXT_FONT_FILE):
+        raise CliError(
+            f"the slide text font {wr.REPORT_TEXT_FONT} resolves to {resolved.name}"
+        )
+
+
 def cmd_deck(args: argparse.Namespace) -> int:
-    """Build report.pptx from report.md (lint first, glyph check, check_deck, atomic write)."""
+    """Write the slide plan, its math images and make_deck.js (the deck build comes later)."""
     from mosquito_cfd import weekly_report_deck as deck
 
     spec = _read_json(args.spec)
@@ -170,10 +213,18 @@ def cmd_deck(args: argparse.Namespace) -> int:
             f"{folder.resolve().name}"
         )
     window = wr.report_window(folder.resolve().parent, day)
-    glyphs = deck.deck_font_glyphs(args.glyph_font or None)
-    target = deck.write_report_deck(folder, spec, glyphs=glyphs, window=window)
-    target = target.resolve()
-    _emit({"deck": str(target), "uri": target.as_uri()})
+    helper = _helper_dir(folder, args.deck_style)
+    _text_font_ok()
+    if not args.plan_only:
+        raise CliError(
+            "the deck build (Node and the PowerPoint check) arrives in a later commit; "
+            "run with --plan-only"
+        )
+    plan_path = deck.write_plan(folder, spec, window=window)
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    deck.write_math_images(folder, plan)
+    deck.write_week_script(folder, helper)
+    _emit({"plan": str(plan_path.resolve())})
     return 0
 
 
@@ -229,10 +280,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("folder")
     p.add_argument("spec")
     p.add_argument(
-        "--glyph-font",
-        action="append",
+        "--deck-style",
         type=Path,
-        help="read these font files (intersection of their charmaps) instead of scanning",
+        help="the vault deck helper folder (default: deck-style/ at the folder's git root)",
+    )
+    p.add_argument(
+        "--plan-only",
+        action="store_true",
+        help="write deck.json, the math images and make_deck.js, and stop",
     )
     p.set_defaults(handler=cmd_deck)
 
