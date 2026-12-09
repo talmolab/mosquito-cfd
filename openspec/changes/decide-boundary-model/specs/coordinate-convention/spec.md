@@ -127,8 +127,9 @@ label, `geometry.is_periodic = 0 0 0` and the code triple `2 2 2`, and SHALL con
   `production_box_label(report["production_box"])` (a function of `boundary_pilot_report.py`)
 - **And** the section contains `geometry.is_periodic = 0 0 0` and `2 2 2`, both rendered from the
   report, and the sentence above. These, and the label, are looked for outside the section's
-  table rows, fenced code and HTML comments, so a table row for a new deck does not stand in for
-  the statement
+  tables (with or without leading pipes), fenced and indented code, and HTML comments (closed or
+  not), with block-quote markers removed first, so a table row for a new deck does not stand in
+  for the statement
 - **And** a key set twice in the block is refused
 - **And** the effective text of "Wing geometry, kinematics, and deck are expressed in the new
   convention" names this requirement, which exists in the effective spec
@@ -222,7 +223,8 @@ adds its path to list 2 in its own delta to this requirement.
 - **And** replacing one listed deck by a file of another name under the same directory is
   refused, because the set of listed paths no longer matches its pinned sha256
 - **And** the 8, 12 and 8 of the cubic-cell rule equal the block's extents, and an `amr.n_cell`
-  that is not finite or not whole is refused, not an unhandled error
+  that is not three whole numbers written in digits only (so `inf`, `nan`, `64.0` and `6.4e1`)
+  is refused, not an unhandled error
 - **And** a tracked deck that cannot be read fails the check with its path
 - **And** a deck under `examples/boundary_pilot/` is not checked, while the same deck under
   `examples/boundary_pilot_2/` is

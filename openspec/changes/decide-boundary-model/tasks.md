@@ -701,6 +701,33 @@ checker's own mutants behind it are killed with injected decks.
 - The requirement's sentences "no periodic axis", "code 2" and the `8/dx` formula are prose; the
   block, the box label and the choices are what the tests tie to the report.
 
+#### Re-review of the fix commit by reproduction (2026-12-09)
+
+One reviewer re-ran the fixes above against constructed inputs. No blocking finding. Fixed:
+- **Other markup still stood in for the status paragraph.** A table without leading pipes, an
+  indented code block, a comment that is never closed, a quoted table row or fence, and a comment
+  opener inside a fence each satisfied the check. The search now removes quote markers, then
+  fenced code, then comments (closed or not), then tables found by their delimiter row, lines
+  that start with `|` and lines indented by a tab or four spaces.
+- **A false sentence in the section's paragraph.** "On any grid of cubic cells" was wider than
+  the rule; it now states `amr.n_cell` = 8k, 12k, 8k.
+- **Smaller fixes:** `amr.n_cell` is read as whole numbers in digits only, so `64.0`, `6.4e1`,
+  `64_0` are refused and large counts are compared exactly; a choice is not matched after a
+  digit, an underscore or a non-ASCII letter; the repeated-key count reads lines as the deck
+  reader does (a bare carriage return ends a line); the section's table test reads decks with the
+  same line reader; the unreadable-deck test goes through the reader the repository's test uses;
+  a bare carriage return has a test case.
+
+**Mutation check of these fixes** (local, 40 mutants): 39 killed. The survivor is the same
+weakened assertion on the clean repository as above.
+
+**Known and accepted:**
+- A paragraph line that starts with `|`, or a `<!--` in a code span with no `-->` after it, is
+  dropped from the search, so the check fails rather than passes.
+- A statement inside a block quote counts as the section's statement.
+- `flapping_wing_decks`, which the table test uses to find decks, has its own pattern
+  (`particle_inputs.hinge_y` at a line start), and reads a missing file without naming it.
+
 - [x] 8.4 Draft comments for #192, #204 (including the particle-radius note), #220, #142, #40,
   #219, #211, #247 and #248. Show them to the user before posting.
 - [ ] 8.5 Keep the `docs/CHANGELOG.md` entry as the last commit: the 8.3 commits go before it,

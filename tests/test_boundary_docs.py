@@ -433,6 +433,10 @@ _LINK = re.compile(
 )
 _CODE_SPAN = re.compile(r"(`+)(?:(?!\1).)+?\1")
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+#: Leading block-quote markers of a line.
+_QUOTE = re.compile(r"^ {0,3}(?:> ?)+")
+#: A table's delimiter row, with or without outer pipes; a rule (``---``) has no pipe.
+_DELIMITER_ROW = re.compile(r"\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*")
 _BC_TRIPLE = re.compile(r"(?<![\d.])[0-4] [0-4] [0-4](?![\d.])")
 _BC_WORDS = re.compile(r"outflow|slip[\s\-]wall", re.IGNORECASE)
 _BC_KEYS = ("ns.lo_bc", "ns.hi_bc", "geometry.is_periodic")
@@ -756,11 +760,7 @@ def boundary_table(body: str) -> list[dict]:
 
 def deck_values(text: str) -> dict[str, tuple[float, ...]]:
     """The keys the table states, parsed from a deck (comments stripped)."""
-    kv = {}
-    for line in text.splitlines():
-        key, sep, value = line.split("#", 1)[0].partition("=")
-        if sep:
-            kv[key.strip()] = value.strip()
+    kv = deck_keys(text)
     keys = ("geometry.prob_lo", "geometry.prob_hi", "geometry.is_periodic")
     out = {k: _numbers(kv[k]) for k in (*keys, "ns.lo_bc", "ns.hi_bc")}
     out["pivot"] = (
@@ -1237,12 +1237,17 @@ def deck_keys(text: str) -> dict[str, str]:
     One definition per line. Lines end only at ``\\n``, ``\\r\\n`` or ``\\r``, so another
     line-break character inside a comment does not start a new line. A leading BOM is dropped.
     """
-    kv = {}
+    return dict(deck_definitions(text))
+
+
+def deck_definitions(text: str) -> list[tuple[str, str]]:
+    """Each ``key = value`` line of a deck in order, comments stripped, as ``deck_keys`` reads."""
+    found = []
     for line in re.split(r"\r\n|\r|\n", text.removeprefix("\ufeff")):
         key, sep, value = line.split("#", 1)[0].partition("=")
         if sep:
-            kv[key.strip()] = value.strip()
-    return kv
+            found.append((key.strip(), value.strip()))
+    return found
 
 
 def read_keys(
@@ -1286,8 +1291,9 @@ def decided_model_failures(
     block_text = decided_block(requirement)
     block, problems = read_keys(deck_keys(block_text), BLOCK_ARITY)
     failures += [f"block: {p}" for p in problems]
+    set_keys = [key for key, _ in deck_definitions(block_text)]
     for key in BLOCK_ARITY:
-        n = len(re.findall(rf"^\s*{re.escape(key)}\s*=", block_text, re.MULTILINE))
+        n = set_keys.count(key)
         if n > 1:
             failures.append(f"block: {key}: set {n} times")
     box = report["production_box"]
@@ -1318,7 +1324,7 @@ def decided_model_failures(
         failures.append("requirement: tag")
     for axis in ("y", "z", "x"):
         choice = re.escape(f"{axis} `{report['choices'][axis]}`")
-        if not re.search(rf"(?<![A-Za-z]){choice}", prose):
+        if not re.search(rf"(?<!\w){choice}", prose):
             failures.append(f"requirement: choice {axis}")
     label = rep.production_box_label(box)
     if label not in prose:
@@ -1395,10 +1401,15 @@ def deck_rule_failures(
             if key in values and values[key] != block[key]:
                 failures.append(f"{path}: {key}")
         if "amr.n_cell" in values:
-            cells = values["amr.n_cell"]
-            k = cells[0] / PRODUCTION_EXTENT[0]
-            whole = k >= 1 and k.is_integer()
-            if not (whole and cells == tuple(e * k for e in PRODUCTION_EXTENT)):
+            # Whole numbers written in ASCII digits only, so the comparison is exact.
+            tokens = deck_keys(text)["amr.n_cell"].split()
+            extent = tuple(int(e) for e in PRODUCTION_EXTENT)
+            cubic = all(re.fullmatch(r"[0-9]+", t) for t in tokens)
+            if cubic:
+                cells = tuple(int(t) for t in tokens)
+                k = cells[0] // extent[0]
+                cubic = k >= 1 and cells == tuple(e * k for e in extent)
+            if not cubic:
                 failures.append(f"{path}: amr.n_cell: not cubic on the production box")
     for entry, count in listed.items():
         if counts[entry] != count:
@@ -1429,9 +1440,30 @@ def path_table(requirement: str, second: str) -> dict[str, str]:
 
 
 def narrative(markdown: str) -> str:
-    """``markdown`` without HTML comments, fenced code and table rows (code spans kept)."""
-    lines = [ln for ln in _unfenced(_COMMENT.sub("", markdown)) if ln is not None]
-    return "\n".join("" if ln.lstrip().startswith("|") else ln for ln in lines)
+    """``markdown`` without code blocks, HTML comments and tables (code spans kept).
+
+    Quote markers are removed first, so a quoted fence or table row is dropped like any other.
+    Then, in this order: fenced code; HTML comments, and everything after a ``<!--`` that is
+    never closed; each run of lines up to a blank line that holds a table's delimiter row
+    (``---|---``), which is how a table without leading pipes is recognised; and lines that
+    start with ``|`` or are indented by a tab or four spaces.
+    """
+    unquoted = "\n".join(_QUOTE.sub("", ln) for ln in markdown.splitlines())
+    text = "\n".join(ln for ln in _unfenced(unquoted) if ln is not None)
+    text = re.sub(r"<!--.*\Z", "", _COMMENT.sub("", text), flags=re.DOTALL)
+    kept = []
+    for run in re.split(r"\n(?:[ \t]*\n)+", text):
+        lines = run.split("\n")
+        if any("|" in ln and _DELIMITER_ROW.fullmatch(ln) for ln in lines):
+            continue
+        kept.append(
+            "\n".join(
+                ln
+                for ln in lines
+                if not (ln.lstrip().startswith("|") or re.match(r" {4}| *\t", ln))
+            )
+        )
+    return "\n\n".join(kept)
 
 
 def listed_paths_sha256(paths: list[str]) -> str:
@@ -1493,7 +1525,29 @@ def _with_row(body: str) -> str:
 
 def test_narrative_drops_tables_fences_and_comments():
     text = "a `2 2 2`\n| `2 2 2` |\n```\nb\n```\n<!-- c\nd -->\n  | e |\nf\n"
-    assert narrative(text) == "a `2 2 2`\n\n\n\nf"
+    assert narrative(text).split() == ["a", "`2", "2", "2`", "f"]
+    for hidden in (
+        "h | i\n---|---\nj | KEPT",  # a table without leading pipes
+        "h | i\n:--|--:\nj | KEPT",
+        "    KEPT",  # indented code
+        "\tKEPT",
+        "- item\n\n    ```\n    KEPT\n    ```",
+        "<!-- KEPT",  # a comment that is never closed
+        "<!-- open\n\nKEPT",
+        "> | a | KEPT |",  # a table row and a fence in a quote
+        "> ```\n> KEPT\n> ```",
+        ">> | KEPT |",
+        "~~~\n<!--\n~~~\nreal\n<!-- -->\n~~~\nKEPT\n~~~",
+    ):
+        assert "KEPT" not in narrative(f"before\n\n{hidden}\n"), hidden
+        assert "before" in narrative(f"before\n\n{hidden}\n"), hidden
+    # Text after a table without leading pipes, past a blank line, is narrative again.
+    assert "after" in narrative("h | i\n---|---\nj | k\n\nafter\n")
+    # A rule or a dash list is not a table.
+    assert "KEPT" in narrative("a\n\n---\n\nKEPT\n")
+    assert "KEPT" in narrative("- a\n- KEPT\n")
+    assert "KEPT" in narrative("KEPT\n---\n")
+    assert "KEPT" in narrative("> KEPT\n")
 
 
 def _set_key(text: str, key: str, value: str) -> str:
@@ -1653,6 +1707,10 @@ def test_a_changed_manifest_requirement_prose_or_section_fails():
         f"<!-- {sentence} -->",
         f"```\n{sentence}\n```",
         f"| {sentence} |",
+        f"deck | note\n---|---\nnew | {sentence}",
+        f"    {sentence}",
+        f"<!-- {sentence}",
+        f"> | {sentence} |",
     ):
         assert failures(section_body=f"{removed}\n\n{hidden}\n") == [
             "section: sentence"
@@ -1660,10 +1718,22 @@ def test_a_changed_manifest_requirement_prose_or_section_fails():
     # A choice is matched as a whole axis name, not as the end of another word.
     moved = req.replace("x `current`", "x `far`") + "\nThe box `current` is kept.\n"
     assert failures(requirement=moved) == ["requirement: choice x"]
+    for before in ("box_", "2", "\u00e9"):
+        moved = req.replace("x `current`", "x `far`") + f"\nThe {before}x `current`.\n"
+        assert failures(requirement=moved) == ["requirement: choice x"], before
     # A key set twice in the block is refused, whatever its last value.
     twice = req.replace("ns.hi_bc = 2 2 2\n", "ns.hi_bc = 4 4 4\nns.hi_bc = 2 2 2\n")
     assert twice != req
     assert failures(requirement=twice) == ["block: ns.hi_bc: set 2 times"]
+    # The count reads lines as the deck reader does: a bare CR ends a line, and a key
+    # alone on its line, or commented, is not a definition.
+    cr = req.replace("ns.hi_bc = 2 2 2\n", "ns.hi_bc = 4 4 4\rns.hi_bc = 2 2 2\n")
+    assert failures(requirement=cr) == ["block: ns.hi_bc: set 2 times"]
+    for once in (
+        "ns.hi_bc\nns.hi_bc = 2 2 2\n",
+        "# ns.hi_bc = 4 4 4\nns.hi_bc = 2 2 2\n",
+    ):
+        assert failures(requirement=req.replace("ns.hi_bc = 2 2 2\n", once)) == []
 
 
 def test_the_pointing_requirement_and_both_lists_match_the_spec():
@@ -1688,14 +1758,23 @@ def test_the_pointing_requirement_and_both_lists_match_the_spec():
 def test_every_deck_is_listed_a_study_deck_or_uses_the_decided_box():
     """Scenario: Every deck is listed, a study deck, or uses the decided box."""
     block = _block_values()
-    failures, counts = deck_rule_failures(tracked_files(), _read_named, block)
+    failures, counts = _repository_rule(tracked_files())
     assert failures == []
     assert counts == PRE_DECISION
     lo, hi = block["geometry.prob_lo"], block["geometry.prob_hi"]
     assert tuple(h - low for h, low in zip(hi, lo, strict=True)) == PRODUCTION_EXTENT
 
 
+def _repository_rule(tracked: list[str]) -> tuple[list[str], dict[str, int]]:
+    """The rule on ``tracked``, read from the checkout as the repository's test reads it."""
+    return deck_rule_failures(tracked, _read_named, _block_values())
+
+
 def test_an_unreadable_deck_is_named(tmp_path):
+    ghost = "examples/ghost/inputs.3d.z"
+    with pytest.raises(pytest.fail.Exception, match=f"{ghost}: cannot be read"):
+        _repository_rule([*tracked_files(), ghost])
+
     def read(path):
         return (tmp_path / "bad").read_text(encoding="utf-8")
 
@@ -1799,6 +1878,21 @@ def test_a_new_deck_in_the_decided_box_is_accepted():
             {"amr__n_cell": "64.5 96.75 64.5"},
             ["amr.n_cell: not cubic on the production box"],
         ),
+        *[
+            ({"amr__n_cell": cells}, ["amr.n_cell: not cubic on the production box"])
+            for cells in (
+                "65 96 64",
+                "71 96 64",
+                "64 96 64.0",
+                "6.4e1 9.6e1 6.4e1",
+                "64_0 96_0 64_0",
+                "+64 +96 +64",
+                "8e300 12e300 8e300",
+                "\uff16\uff14 \uff19\uff16 \uff16\uff14",
+                "-64 -96 -64",
+                "9007199254740993 13510798882111489 9007199254740993",
+            )
+        ],
         ({"amr__n_cell": "64 96"}, ["amr.n_cell: 2 values, expected 3"]),
         ({"ns__lo_bc": "2 2 2 2"}, ["ns.lo_bc: 4 values, expected 3"]),
         ({"ns__hi_bc": "2 two 2"}, ["ns.hi_bc: not a number"]),
@@ -1856,6 +1950,8 @@ def test_comments_and_repeated_keys_in_a_deck():
         (NEW, "particle_inputs.hinge_y = 0.5\n", False),
         (NEW, "\ufeffparticle_inputs.geometry_type = 4\n", True),
         (NEW, "a = 1\r\nparticle_inputs.geometry_type = 4\r\n", True),
+        (NEW, "# note\rparticle_inputs.geometry_type = 4\n", True),
+        (NEW, "# note\r\nparticle_inputs.geometry_type = 4\r\n", True),
         (NEW, "# note\u2028particle_inputs.geometry_type = 4\n", False),
         (NEW, "# note\x0cparticle_inputs.geometry_type = 4\n", False),
         ("examples/new/deck.in", "particle_inputs.geometry_type = 4\n", False),

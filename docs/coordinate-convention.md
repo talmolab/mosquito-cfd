@@ -340,7 +340,7 @@ box is x [0, 8], y [-4, 8], z [0, 8], 64 × 96 × 64 cells at dx = 0.125, with
 New flapping-wing decks follow the requirement "Decided boundary model" of the
 `coordinate-convention` spec. Its companion requirement, "New flapping-wing decks use the decided
 box", sets the rule: apart from registered boundary-study decks, a deck added under `examples/`
-uses the production box's extents, boundaries, wing position and pivot, on any grid of cubic
-cells, and gets its own row in the table above. The decks already in the table are unchanged and
+uses the production box's extents, boundaries, wing position and pivot, on a grid of cubic cells
+with `amr.n_cell` = 8k, 12k, 8k for a whole number k, and gets its own row in the table above. The decks already in the table are unchanged and
 keep the boundaries described here. A regenerated corpus (#192) is
 written alongside the existing ones, not over them.
