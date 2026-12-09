@@ -122,7 +122,7 @@ label, `geometry.is_periodic = 0 0 0` and the code triple `2 2 2`, and SHALL con
   (`prob_hi` − `prob_lo`) / `n_cell` is 0.125 on all three axes
 - **And** the block's pivot equals the manifest's `hinge`
 - **And** the requirement states the report's `outcome` and `tag`, and each of the report's three
-  choices as axis and label (for example y `isolated`)
+  choices as the axis followed by the label in backticks
 - **And** the requirement and the section each contain, after collapsing whitespace, the label
   `production_box_label(report["production_box"])` (a function of `boundary_pilot_report.py`)
 - **And** the section contains `geometry.is_periodic = 0 0 0` and `2 2 2`, both rendered from the

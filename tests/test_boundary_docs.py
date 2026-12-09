@@ -10,6 +10,11 @@ Two spec scenarios:
   tests": the old name for the y-periodic box (the pattern ``RETIRED`` below) is gone from every
   tracked text file, except the excluded paths and three decks that are exempt by name.
 
+It also holds the checks of the decision: "The decision is recorded consistently", and the two
+``coordinate-convention`` scenarios of the decided model ("The requirement, the section, the
+report and the confirmation decks agree" and "Every deck is listed, a study deck, or uses the
+decided box").
+
 Only ``git ls-files`` touches git, which works in CI's shallow checkout. Untracked files are not
 scanned until they are added.
 """
@@ -25,7 +30,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from _spec_claims import effective_text, requirement_blocks
+from _spec_claims import effective_block, effective_text, requirement_blocks
 
 from mosquito_cfd.benchmarks import boundary_pilot as bp
 from mosquito_cfd.benchmarks import boundary_pilot_report as rep
@@ -1144,3 +1149,658 @@ def test_decision_block_renders_a_box_without_distances_as_n_a():
     ]
     assert val_row.split(" | ")[5] == "n/a"
     assert "s55 inconclusive, worst n/a" in block
+
+
+# ---------------------------------------------------------------------------------------------
+# The decided boundary model in the coordinate-convention spec (task 8.3)
+# ---------------------------------------------------------------------------------------------
+
+CAPABILITY = "coordinate-convention"
+DECIDED_REQ = "Decided boundary model"
+NEW_DECK_REQ = "New flapping-wing decks use the decided box"
+POINTING_REQ = "Wing geometry, kinematics, and deck are expressed in the new convention"
+#: The sentence the section must contain (whitespace collapsed).
+DECIDED_SENTENCE = (
+    'New flapping-wing decks follow the requirement "Decided boundary model"'
+)
+MANIFEST = "examples/boundary_pilot/pilot_manifest.json"
+CONFIRM_DECKS = (
+    "examples/boundary_pilot/decks/inputs.3d.CONFIRM_s55",
+    "examples/boundary_pilot/decks/inputs.3d.CONFIRM_val",
+)
+
+#: The keys of the ``boundary-decided`` block, with the number of values each takes.
+BLOCK_ARITY: dict[str, int] = {
+    "geometry.prob_lo": 3,
+    "geometry.prob_hi": 3,
+    "geometry.is_periodic": 3,
+    "ns.lo_bc": 3,
+    "ns.hi_bc": 3,
+    "particle_inputs.x": 1,
+    "particle_inputs.y": 1,
+    "particle_inputs.z": 1,
+    "particle_inputs.hinge_x": 1,
+    "particle_inputs.hinge_y": 1,
+    "particle_inputs.hinge_z": 1,
+}
+DECK_ARITY: dict[str, int] = {**BLOCK_ARITY, "amr.n_cell": 3}
+#: Block key -> ``production_box`` key of the report.
+REPORT_KEYS = {
+    "geometry.prob_lo": "prob_lo",
+    "geometry.prob_hi": "prob_hi",
+    "geometry.is_periodic": "is_periodic",
+    "ns.lo_bc": "lo_bc",
+    "ns.hi_bc": "hi_bc",
+}
+HINGE_KEYS = tuple(f"particle_inputs.hinge_{a}" for a in "xyz")
+PILOT_SPACING = 0.125
+
+_DECIDED_BLOCK = re.compile(
+    r"^```boundary-decided[ \t]*\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL
+)
+
+#: Decks that predate the decision: path -> number of decks. The test's own copy of the table
+#: in the requirement ``NEW_DECK_REQ``; the two are compared.
+PRE_DECISION: dict[str, int] = {
+    "examples/flapping_wing/inputs.3d.validation": 1,
+    "examples/flapping_wing/inputs.3d.convergence_medium": 1,
+    "examples/flapping_wing/inputs.3d.convergence_fine": 1,
+    "examples/flapping_wing/inputs.3d.production": 1,
+    "examples/flapping_wing/inputs.3d.validation_v2": 1,
+    "examples/prelim_sweep/base_inputs.3d.validation": 1,
+    "examples/prelim_sweep/inputs/": 27,
+    "examples/prelim_sweep_fine/inputs/": 27,
+    "examples/prelim_sweep_fine_pilot/base_inputs.3d.fine": 1,
+    "examples/prelim_sweep_fine_pilot/inputs/": 3,
+    "examples/settling_check/coarse/": 4,
+    "examples/settling_check/fine/": 4,
+}
+#: Paths of boundary-study decks, which the rule for new decks does not check.
+STUDY_PATHS: tuple[str, ...] = ("examples/boundary_pilot/",)
+
+
+def collapse(text: str) -> str:
+    """``text`` with every run of whitespace as one space."""
+    return " ".join(text.split())
+
+
+def deck_keys(text: str) -> dict[str, str]:
+    """Every ``key = value`` of a deck, comments stripped; a repeated key keeps its last value."""
+    kv = {}
+    for line in text.splitlines():
+        key, sep, value = line.split("#", 1)[0].partition("=")
+        if sep:
+            kv[key.strip()] = value.strip()
+    return kv
+
+
+def read_keys(
+    kv: dict[str, str], arity: dict[str, int]
+) -> tuple[dict[str, tuple[float, ...]], list[str]]:
+    """The numeric values of the keys in ``arity``, and a problem line for each unreadable key."""
+    values: dict[str, tuple[float, ...]] = {}
+    problems: list[str] = []
+    for key, n in arity.items():
+        if key not in kv:
+            problems.append(f"{key}: missing")
+            continue
+        tokens = kv[key].split()
+        if len(tokens) != n:
+            problems.append(f"{key}: {len(tokens)} values, expected {n}")
+            continue
+        try:
+            values[key] = tuple(float(t) for t in tokens)
+        except ValueError:
+            problems.append(f"{key}: not a number")
+    return values, problems
+
+
+def decided_block(requirement: str) -> str:
+    """The body of the one fenced ``boundary-decided`` block of ``requirement``."""
+    found = _DECIDED_BLOCK.findall(requirement)
+    if len(found) != 1:
+        raise ValueError(f"{len(found)} boundary-decided blocks, expected one")
+    return found[0]
+
+
+def decided_model_failures(
+    requirement: str,
+    section_body: str,
+    report: dict,
+    manifest: dict,
+    decks: dict[str, str],
+) -> list[str]:
+    """Each disagreement between the sources of the decided model, as ``source: key``."""
+    failures: list[str] = []
+    block, problems = read_keys(deck_keys(decided_block(requirement)), BLOCK_ARITY)
+    failures += [f"block: {p}" for p in problems]
+    box = report["production_box"]
+    n_cell = tuple(float(n) for n in box["n_cell"])
+    for name, text in decks.items():
+        values, problems = read_keys(deck_keys(text), DECK_ARITY)
+        failures += [f"{name}: {p}" for p in problems]
+        for key in BLOCK_ARITY:
+            if key in values and key in block and values[key] != block[key]:
+                failures.append(f"{name}: {key}")
+        if "amr.n_cell" in values and values["amr.n_cell"] != n_cell:
+            failures.append(f"{name}: amr.n_cell")
+    for key, report_key in REPORT_KEYS.items():
+        if key in block and block[key] != tuple(float(v) for v in box[report_key]):
+            failures.append(f"report: {report_key}")
+    if "geometry.prob_lo" in block and "geometry.prob_hi" in block:
+        lo, hi = block["geometry.prob_lo"], block["geometry.prob_hi"]
+        if any((hi[i] - lo[i]) / n_cell[i] != PILOT_SPACING for i in range(3)):
+            failures.append("report: spacing")
+    if all(k in block for k in HINGE_KEYS):
+        hinge = tuple(block[k][0] for k in HINGE_KEYS)
+        if hinge != tuple(float(v) for v in manifest["hinge"]):
+            failures.append("manifest: hinge")
+    prose = collapse(requirement)
+    if f"outcome is `{report['outcome']}`" not in prose:
+        failures.append("requirement: outcome")
+    if f"the tag `{report['tag']}`" not in prose:
+        failures.append("requirement: tag")
+    for axis in ("y", "z", "x"):
+        if f"{axis} `{report['choices'][axis]}`" not in prose:
+            failures.append(f"requirement: choice {axis}")
+    label = rep.production_box_label(box)
+    if label not in prose:
+        failures.append("requirement: box label")
+    body = collapse(section_body)
+    if label not in body:
+        failures.append("section: box label")
+    periodic = " ".join(str(v) for v in box["is_periodic"])
+    if f"`geometry.is_periodic = {periodic}`" not in body:
+        failures.append("section: is_periodic stated")
+    codes = {" ".join(str(v) for v in box[k]) for k in ("lo_bc", "hi_bc")}
+    if any(f"`{c}`" not in body for c in codes):
+        failures.append("section: codes stated")
+    if DECIDED_SENTENCE not in body:
+        failures.append("section: sentence")
+    return failures
+
+
+def is_flapping_wing_deck(path: str, text: str) -> bool:
+    """A file under ``examples/`` named ``*inputs.3d*`` that sets ``geometry_type = 4``."""
+    if not path.startswith("examples/") or "inputs.3d" not in path.rsplit("/", 1)[-1]:
+        return False
+    tokens = deck_keys(text).get("particle_inputs.geometry_type", "").split()
+    try:
+        return len(tokens) == 1 and float(tokens[0]) == 4
+    except ValueError:
+        return False
+
+
+def _under(path: str, entry: str) -> bool:
+    return path == entry or (entry.endswith("/") and path.startswith(entry))
+
+
+def deck_rule_failures(
+    tracked: list[str],
+    read,
+    block: dict[str, tuple[float, ...]],
+    listed: dict[str, int] | None = None,
+    study: tuple[str, ...] | None = None,
+) -> tuple[list[str], dict[str, int]]:
+    """Failures of the rule for every flapping-wing deck, and the decks found per listed path.
+
+    A deck under a ``study`` path is not checked. A deck under a ``listed`` path is counted, and
+    each count must equal the listed one. Every other deck must set the block's keys to the
+    block's values and have cubic cells on the production box (``amr.n_cell`` = 8k 12k 8k).
+    """
+    listed = PRE_DECISION if listed is None else listed
+    study = STUDY_PATHS if study is None else study
+    failures: list[str] = []
+    counts = dict.fromkeys(listed, 0)
+    for path in tracked:
+        if any(_under(path, s) for s in study):
+            continue
+        if (
+            not path.startswith("examples/")
+            or "inputs.3d" not in path.rsplit("/", 1)[-1]
+        ):
+            continue
+        text = read(path)
+        if not is_flapping_wing_deck(path, text):
+            continue
+        entries = [e for e in listed if _under(path, e)]
+        if entries:
+            for entry in entries:
+                counts[entry] += 1
+            continue
+        values, problems = read_keys(deck_keys(text), DECK_ARITY)
+        failures += [f"{path}: {p}" for p in problems]
+        for key in BLOCK_ARITY:
+            if key in values and values[key] != block[key]:
+                failures.append(f"{path}: {key}")
+        if "amr.n_cell" in values:
+            nx, ny, nz = values["amr.n_cell"]
+            k = nx / 8
+            if not (k >= 1 and k == int(k) and (nx, ny, nz) == (8 * k, 12 * k, 8 * k)):
+                failures.append(f"{path}: amr.n_cell: not cubic on the production box")
+    for entry, count in listed.items():
+        if counts[entry] != count:
+            failures.append(f"{entry}: {counts[entry]} decks, listed {count}")
+    return failures, counts
+
+
+def path_table(requirement: str, second: str) -> dict[str, str]:
+    """The rows of the requirement's table headed ``| path | <second> |``: path -> cell."""
+    lines = [ln.strip() for ln in requirement.splitlines()]
+    header = f"| path | {second} |"
+    if lines.count(header) != 1:
+        raise ValueError(f"{lines.count(header)} tables headed {header!r}")
+    rows: dict[str, str] = {}
+    for line in lines[lines.index(header) + 1 :]:
+        if not line.startswith("|"):
+            break
+        if _SEPARATOR.fullmatch(line):
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        (path,) = _TICKED.findall(cells[0])
+        if len(cells) != 2 or path in rows:
+            raise ValueError(f"bad row: {line!r}")
+        rows[path] = cells[1]
+    return rows
+
+
+def _decided_sources() -> dict:
+    return {
+        "requirement": effective_block(CAPABILITY, DECIDED_REQ),
+        "section_body": section(_read(CONVENTION), "## Boundary model"),
+        "report": _pilot_report(),
+        "manifest": json.loads(_read(MANIFEST)),
+        "decks": {d.rsplit(".", 1)[-1]: _read(d) for d in CONFIRM_DECKS},
+    }
+
+
+def _block_values() -> dict[str, tuple[float, ...]]:
+    values, problems = read_keys(
+        deck_keys(decided_block(effective_block(CAPABILITY, DECIDED_REQ))),
+        BLOCK_ARITY,
+    )
+    assert problems == []
+    return values
+
+
+def test_the_requirement_section_report_and_confirmation_decks_agree():
+    """Scenario: The requirement, the section, the report and the confirmation decks agree."""
+    sources = _decided_sources()
+    assert set(sources["decks"]) == {"CONFIRM_s55", "CONFIRM_val"}
+    assert decided_model_failures(**sources) == []
+    # The MODIFIED requirement points to this one, which exists in the effective spec.
+    assert f'"{DECIDED_REQ}"' in collapse(effective_block(CAPABILITY, POINTING_REQ))
+    assert set(deck_keys(decided_block(sources["requirement"]))) == set(BLOCK_ARITY)
+
+
+def _set_key(text: str, key: str, value: str) -> str:
+    """``text`` with the one uncommented ``key = ...`` line given ``value``."""
+    pattern = re.compile(rf"^(\s*{re.escape(key)}\s*=).*$", re.MULTILINE)
+    assert len(pattern.findall(text)) == 1, key
+    return pattern.sub(lambda m: f"{m.group(1)} {value}", text)
+
+
+_CHANGED = {
+    "geometry.prob_lo": "0. -3.875 0.",
+    "geometry.prob_hi": "8. 8. 8.125",
+    "geometry.is_periodic": "0 1 0",
+    "ns.lo_bc": "2 2 4",
+    "ns.hi_bc": "4 2 2",
+    "particle_inputs.x": "4.5",
+    "particle_inputs.y": "2.5",
+    "particle_inputs.z": "3.5",
+    "particle_inputs.hinge_x": "4.5",
+    "particle_inputs.hinge_y": "0.0",
+    "particle_inputs.hinge_z": "3.5",
+}
+
+
+@pytest.mark.parametrize("key", list(BLOCK_ARITY))
+def test_a_changed_block_value_fails_naming_the_key(key):
+    assert set(_CHANGED) == set(BLOCK_ARITY)
+    sources = _decided_sources()
+    sources["requirement"] = _set_key(sources["requirement"], key, _CHANGED[key])
+    failures = decided_model_failures(**sources)
+    expected = [f"CONFIRM_s55: {key}", f"CONFIRM_val: {key}"]
+    if key in REPORT_KEYS:
+        expected.append(f"report: {REPORT_KEYS[key]}")
+    if key in ("geometry.prob_lo", "geometry.prob_hi"):
+        expected.append("report: spacing")
+    if key in HINGE_KEYS:
+        expected.append("manifest: hinge")
+    assert failures == expected
+
+
+@pytest.mark.parametrize("deck", ["CONFIRM_s55", "CONFIRM_val"])
+@pytest.mark.parametrize("key", list(DECK_ARITY))
+def test_a_changed_confirmation_deck_fails_naming_the_deck(deck, key):
+    sources = _decided_sources()
+    value = "64 96 128" if key == "amr.n_cell" else _CHANGED[key]
+    sources["decks"][deck] = _set_key(sources["decks"][deck], key, value)
+    assert decided_model_failures(**sources) == [f"{deck}: {key}"]
+
+
+def test_an_unreadable_block_or_deck_key_is_named():
+    sources = _decided_sources()
+    sources["requirement"] = sources["requirement"].replace("ns.lo_bc = 2 2 2\n", "")
+    assert "block: ns.lo_bc: missing" in decided_model_failures(**sources)
+    sources = _decided_sources()
+    text = _set_key(sources["decks"]["CONFIRM_val"], "amr.n_cell", "64 96")
+    sources["decks"]["CONFIRM_val"] = text
+    assert decided_model_failures(**sources) == [
+        "CONFIRM_val: amr.n_cell: 2 values, expected 3"
+    ]
+    with pytest.raises(ValueError, match="0 boundary-decided blocks"):
+        decided_block("no block")
+    twice = "```boundary-decided\na = 1\n```\n" * 2
+    with pytest.raises(ValueError, match="2 boundary-decided blocks"):
+        decided_block(twice)
+    assert decided_block("x\n```boundary-decided  \na = 1\n```\ny\n") == "a = 1\n"
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "expected"),
+    [
+        (("production_box", "prob_lo"), [0, -3, 0], ["report: prob_lo"]),
+        (("production_box", "prob_hi"), [8, 8, 9], ["report: prob_hi"]),
+        (("production_box", "is_periodic"), [0, 1, 0], ["report: is_periodic"]),
+        (("production_box", "lo_bc"), [2, 2, 4], ["report: lo_bc"]),
+        (("production_box", "hi_bc"), [2, 4, 2], ["report: hi_bc"]),
+        (
+            ("production_box", "n_cell"),
+            [64, 96, 128],
+            ["CONFIRM_s55: amr.n_cell", "CONFIRM_val: amr.n_cell", "report: spacing"],
+        ),
+        (("outcome",), "UNDECIDED", ["requirement: outcome"]),
+        (("tag",), "fallback_to_confirmed", ["requirement: tag"]),
+        (("choices", "y"), "periodic", ["requirement: choice y"]),
+        (("choices", "z"), "wall_current", ["requirement: choice z"]),
+        (("choices", "x"), "far", ["requirement: choice x"]),
+    ],
+)
+def test_a_changed_report_fails_naming_the_key(path, value, expected):
+    sources = _decided_sources()
+    node = sources["report"]
+    for step in path[:-1]:
+        node = node[step]
+    assert node[path[-1]] != value
+    node[path[-1]] = value
+    failures = decided_model_failures(**sources)
+    # A changed box also changes the label and the values the section must state.
+    core = [
+        f
+        for f in failures
+        if not f.endswith(("box label", "is_periodic stated", "codes stated"))
+    ]
+    assert core == expected
+    if path[0] == "production_box" and path[1] in ("prob_lo", "prob_hi", "n_cell"):
+        assert "requirement: box label" in failures
+        assert "section: box label" in failures
+    if path == ("production_box", "is_periodic"):
+        assert "section: is_periodic stated" in failures
+    if path[-1] in ("lo_bc", "hi_bc"):
+        assert "section: codes stated" in failures
+
+
+def test_a_changed_manifest_requirement_prose_or_section_fails():
+    def failures(**changed):
+        return decided_model_failures(**{**_decided_sources(), **changed})
+
+    base = _decided_sources()
+    manifest = dict(base["manifest"], hinge=[4.0, 2.0, 4.0])
+    assert failures(manifest=manifest) == ["manifest: hinge"]
+    req = base["requirement"]
+    label = rep.production_box_label(base["report"]["production_box"])
+    for old, new, expected in (
+        ("`DECIDED`", "`UNDECIDED`", "requirement: outcome"),
+        ("`confirmed`", "`fallback_to_confirmed`", "requirement: tag"),
+        ("y `isolated`", "y `periodic`", "requirement: choice y"),
+        ("z `outflow_current`", "z `wall_current`", "requirement: choice z"),
+        ("x `current`", "x `far`", "requirement: choice x"),
+        ("64 × 96 × 64 cells", "64 × 32 × 64 cells", "requirement: box label"),
+    ):
+        assert req.count(old) == 1, old
+        assert failures(requirement=req.replace(old, new)) == [expected], old
+    body = base["section_body"]
+    assert collapse(body).count(label) == 1
+    for old, new, expected in (
+        ("64 × 96 × 64 cells", "64 × 32 × 64 cells", "section: box label"),
+        (
+            "`geometry.is_periodic = 0 0 0`",
+            "`geometry.is_periodic = 0 1 0`",
+            "section: is_periodic stated",
+        ),
+        ("`2 2 2`", "`2 2 4`", "section: codes stated"),
+        ('"Decided boundary model"', '"Decided model"', "section: sentence"),
+    ):
+        assert body.count(old) == 1, old
+        assert failures(section_body=body.replace(old, new)) == [expected], old
+    # The label and the sentence are found across a line break.
+    wrapped = body.replace("64 × 96 × 64 cells", "64 × 96 ×\n64 cells")
+    assert failures(section_body=wrapped) == []
+
+
+def test_the_pointing_requirement_and_both_lists_match_the_spec():
+    requirement = effective_block(CAPABILITY, NEW_DECK_REQ)
+    listed = path_table(requirement, "decks")
+    assert {p: int(n) for p, n in listed.items()} == PRE_DECISION
+    assert sum(PRE_DECISION.values()) == 72
+    assert "closed list of 72 decks" in collapse(requirement)
+    assert tuple(path_table(requirement, "study")) == STUDY_PATHS
+    rows = boundary_table(section(_read(CONVENTION), "## Boundary model"))
+    tokens = {t for row in rows for t in row["decks"]}
+    assert set(PRE_DECISION) <= tokens
+    with pytest.raises(ValueError, match="0 tables"):
+        path_table(requirement, "nothing")
+    with pytest.raises(ValueError, match="bad row"):
+        path_table("| path | decks |\n|---|---|\n| `a/` | 1 |\n| `a/` | 2 |", "decks")
+    assert path_table(
+        "| path | decks |\n|---|---|\n| `a/` | 1 |\n\n| `b/` | 2 |", "decks"
+    ) == {"a/": "1"}
+
+
+def test_every_deck_is_listed_a_study_deck_or_uses_the_decided_box():
+    """Scenario: Every deck is listed, a study deck, or uses the decided box."""
+    failures, counts = deck_rule_failures(tracked_files(), _read, _block_values())
+    assert failures == []
+    assert counts == PRE_DECISION
+
+
+def _confirm(**changes: str) -> str:
+    text = _read(CONFIRM_DECKS[1])
+    for key, value in changes.items():
+        text = _set_key(text, key.replace("__", "."), value)
+    return text
+
+
+def _check(decks: dict[str, str], listed=None, study=None) -> list[str]:
+    """The failures of injected decks alone (nothing is written to the repository)."""
+    failures, _ = deck_rule_failures(
+        list(decks),
+        decks.__getitem__,
+        _block_values(),
+        listed={} if listed is None else listed,
+        study=STUDY_PATHS if study is None else study,
+    )
+    return failures
+
+
+NEW = "examples/new_corpus/inputs/inputs.3d.a"
+
+
+def test_a_new_deck_in_the_decided_box_is_accepted():
+    assert is_flapping_wing_deck(NEW, _confirm())
+    assert _check({NEW: _confirm()}) == []
+    assert _check({NEW: _confirm(amr__n_cell="256 384 256")}) == []
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({"geometry__is_periodic": "0 1 0"}, ["geometry.is_periodic"]),
+        *[
+            (
+                {f"ns__{side}_bc": " ".join(code if j == i else "2" for j in range(3))},
+                [f"ns.{side}_bc"],
+            )
+            for side in ("lo", "hi")
+            for i in range(3)
+            for code in ("3", "4")
+        ],
+        *[
+            (
+                {
+                    "geometry__prob_lo": " ".join(
+                        str(v - (dx if j == i else 0))
+                        for j, v in enumerate((0.0, -4.0, 0.0))
+                    ),
+                    "amr__n_cell": n,
+                },
+                ["geometry.prob_lo"],
+            )
+            for dx, n in ((0.125, "64 96 64"), (0.03125, "256 384 256"))
+            for i in range(3)
+        ],
+        *[
+            (
+                {
+                    "geometry__prob_hi": " ".join(
+                        str(v + (dx if j == i else 0))
+                        for j, v in enumerate((8.0, 8.0, 8.0))
+                    ),
+                    "amr__n_cell": n,
+                },
+                ["geometry.prob_hi"],
+            )
+            for dx, n in ((0.125, "64 96 64"), (0.03125, "256 384 256"))
+            for i in range(3)
+        ],
+        ({"particle_inputs__y": "2.5"}, ["particle_inputs.y"]),
+        ({"particle_inputs__x": "3.0"}, ["particle_inputs.x"]),
+        ({"particle_inputs__z": "3.0"}, ["particle_inputs.z"]),
+        ({"particle_inputs__hinge_x": "3.0"}, ["particle_inputs.hinge_x"]),
+        ({"particle_inputs__hinge_y": "0.25"}, ["particle_inputs.hinge_y"]),
+        ({"particle_inputs__hinge_z": "3.0"}, ["particle_inputs.hinge_z"]),
+        ({"amr__n_cell": "64 64 64"}, ["amr.n_cell: not cubic on the production box"]),
+        ({"amr__n_cell": "64 96 128"}, ["amr.n_cell: not cubic on the production box"]),
+        ({"amr__n_cell": "60 90 60"}, ["amr.n_cell: not cubic on the production box"]),
+        ({"amr__n_cell": "0 0 0"}, ["amr.n_cell: not cubic on the production box"]),
+        ({"amr__n_cell": "64 96"}, ["amr.n_cell: 2 values, expected 3"]),
+        ({"ns__lo_bc": "2 2 2 2"}, ["ns.lo_bc: 4 values, expected 3"]),
+        ({"ns__hi_bc": "2 two 2"}, ["ns.hi_bc: not a number"]),
+        (
+            {"particle_inputs__hinge_y": "0.5 0.5"},
+            ["particle_inputs.hinge_y: 2 values, expected 1"],
+        ),
+        (
+            {
+                "geometry__is_periodic": "0 1 0",
+                "ns__lo_bc": "2 0 2",
+                "ns__hi_bc": "2 0 2",
+            },
+            ["geometry.is_periodic", "ns.lo_bc", "ns.hi_bc"],
+        ),
+    ],
+)
+def test_a_new_deck_that_departs_is_refused_for_exactly_that(changes, expected):
+    assert _check({NEW: _confirm(**changes)}) == [f"{NEW}: {e}" for e in expected]
+
+
+@pytest.mark.parametrize("key", list(DECK_ARITY))
+def test_a_new_deck_that_lacks_a_key_is_refused_naming_it(key):
+    text = _confirm()
+    pattern = re.compile(rf"^\s*{re.escape(key)}\s*=.*\n", re.MULTILINE)
+    assert len(pattern.findall(text)) == 1
+    assert _check({NEW: pattern.sub("", text)}) == [f"{NEW}: {key}: missing"]
+
+
+def test_comments_and_repeated_keys_in_a_deck():
+    # A key on a commented line is not read; a repeated key keeps its last value.
+    text = _confirm() + "# geometry.is_periodic = 0 1 0\n"
+    assert _check({NEW: text}) == []
+    text = _confirm() + "geometry.is_periodic = 0 1 0\n"
+    assert _check({NEW: text}) == [f"{NEW}: geometry.is_periodic"]
+    text = _confirm(geometry__is_periodic="0 1 0") + "geometry.is_periodic = 0 0 0\n"
+    assert _check({NEW: text}) == []
+    assert _check({NEW: _confirm(ns__lo_bc="2 2 2  # 2 0 4")}) == []
+    assert deck_keys("  a.b = 1 2 # c\n# d = 3\ne=4\ne = 5\n") == {
+        "a.b": "1 2",
+        "e": "5",
+    }
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "is_deck"),
+    [
+        (NEW, "particle_inputs.geometry_type = 4\n", True),
+        (NEW, "  particle_inputs.geometry_type=4 # wing\n", True),
+        (NEW, "particle_inputs.geometry_type = 4.0\n", True),
+        (NEW, "# particle_inputs.geometry_type = 4\n", False),
+        (NEW, "particle_inputs.geometry_type = 2\n", False),
+        (NEW, "particle_inputs.geometry_type = four\n", False),
+        (NEW, "particle_inputs.geometry_type =\n", False),
+        (NEW, "particle_inputs.hinge_y = 0.5\n", False),
+        ("examples/new/deck.in", "particle_inputs.geometry_type = 4\n", False),
+        (
+            "examples/inputs.3d.dir/notes.txt",
+            "particle_inputs.geometry_type = 4\n",
+            False,
+        ),
+        ("tests/fixtures/inputs.3d.a", "particle_inputs.geometry_type = 4\n", False),
+        ("examples_2/inputs.3d.a", "particle_inputs.geometry_type = 4\n", False),
+    ],
+)
+def test_what_counts_as_a_flapping_wing_deck(path, text, is_deck):
+    assert is_flapping_wing_deck(path, text) is is_deck
+
+
+def test_decks_outside_the_rule_are_not_checked():
+    bad = _confirm(geometry__is_periodic="0 1 0")
+    # A study path is skipped; a path that only starts like one is not.
+    assert _check({"examples/boundary_pilot/decks/inputs.3d.a": bad}) == []
+    other = "examples/boundary_pilot_2/decks/inputs.3d.a"
+    assert _check({other: bad}) == [f"{other}: geometry.is_periodic"]
+    assert _check({other: bad}, study=()) == [f"{other}: geometry.is_periodic"]
+    pilot = "examples/boundary_pilot/decks/inputs.3d.a"
+    assert _check({pilot: bad}, study=()) == [f"{pilot}: geometry.is_periodic"]
+    # Not a flapping-wing deck: never read as one.
+    assert _check({"examples/new/deck.in": bad, "tests/inputs.3d.a": bad}) == []
+    not_wing = bad.replace(
+        "particle_inputs.geometry_type = 4", "particle_inputs.geometry_type = 2"
+    )
+    assert not_wing != bad
+    assert _check({NEW: not_wing}) == []
+
+
+def test_the_listed_paths_are_closed_and_counted():
+    bad = _confirm(geometry__is_periodic="0 1 0")
+    listed = {"examples/old/inputs/": 2, "examples/old/base_inputs.3d.v": 1}
+    decks = {
+        "examples/old/inputs/inputs.3d.a": bad,
+        "examples/old/inputs/deep/er/inputs.3d.b": bad,
+        "examples/old/base_inputs.3d.v": bad,
+    }
+    failures, counts = deck_rule_failures(
+        list(decks), decks.__getitem__, _block_values(), listed=listed, study=()
+    )
+    assert failures == [] and counts == listed
+    # One more deck under a listed directory is refused, even in the decided box.
+    more = {**decks, "examples/old/inputs/inputs.3d.c": _confirm()}
+    assert _check(more, listed=listed) == ["examples/old/inputs/: 3 decks, listed 2"]
+    # A removed deck is reported too.
+    fewer = {k: v for k, v in decks.items() if not k.endswith(".a")}
+    assert _check(fewer, listed=listed) == ["examples/old/inputs/: 1 decks, listed 2"]
+    gone = {k: v for k, v in decks.items() if "base" not in k}
+    assert _check(gone, listed=listed) == [
+        "examples/old/base_inputs.3d.v: 0 decks, listed 1"
+    ]
+    # A file path is not a prefix: a longer name is a new deck.
+    longer = {**decks, "examples/old/base_inputs.3d.v2": bad}
+    assert _check(longer, listed=listed) == [
+        "examples/old/base_inputs.3d.v2: geometry.is_periodic"
+    ]
+    # The real list: a 28th deck under the coarse corpus, in the decided box.
+    tracked = [*tracked_files(), "examples/prelim_sweep/inputs/inputs.3d.extra"]
+    read = lambda p: _confirm() if p.endswith(".extra") else _read(p)  # noqa: E731
+    failures, _ = deck_rule_failures(tracked, read, _block_values())
+    assert failures == ["examples/prelim_sweep/inputs/: 28 decks, listed 27"]

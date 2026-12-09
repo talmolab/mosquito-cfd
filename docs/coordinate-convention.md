@@ -335,6 +335,10 @@ chose y `isolated`, z `outflow_current` and x `current`, confirmed in its own ru
 box is x [0, 8], y [-4, 8], z [0, 8], 64 × 96 × 64 cells at dx = 0.125, with
 `geometry.is_periodic = 0 0 0` and
 `2 2 2` (outflow) on every face. The record, its evidence and what it does not establish are in
-[`examples/boundary_pilot/DECISION.md`](../examples/boundary_pilot/DECISION.md). The decks in the
-table above are unchanged: they keep the boundaries described here until they are regenerated
-(#192, #204).
+[`examples/boundary_pilot/DECISION.md`](../examples/boundary_pilot/DECISION.md).
+
+New flapping-wing decks follow the requirement "Decided boundary model" of the
+`coordinate-convention` spec: apart from registered boundary-study decks, a deck added under
+`examples/` uses the production box, and gets its own row in the table above. The decks already
+in the table are unchanged and keep the boundaries described here. A regenerated corpus (#192) is
+written alongside the existing ones, not over them.
