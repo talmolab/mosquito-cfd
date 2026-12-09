@@ -1290,3 +1290,511 @@ def test_the_first_record_is_the_first_launched_not_the_first_built():
         )
         == []
     )
+
+
+# ------------------------------------------------------------------ Confirmation decks (7.4)
+
+# The fixture's decided choices; their production box matches no box already run.
+FIXTURE_CHOICES = ("half_model", "wall_current", "current")
+DECIDED_CHOICES = ("isolated", "outflow_current", "current")  # the pilot, 2026-12-08
+PILOT_DECKS_REL = Path("examples") / "boundary_pilot" / "decks"
+_PLAIN: dict[str, bytes] = {}
+
+
+def _plain_files():
+    """The generated pilot files without any confirmation (built once; never mutated)."""
+    if not _PLAIN:
+        _PLAIN.update(bp.build_pilot_files(REPO))
+    return dict(_PLAIN)
+
+
+def _confirm_files(choices=FIXTURE_CHOICES):
+    files = rep.add_confirmation_decks(_plain_files(), REPO, choices)
+    return files, json.loads(files[bp.MANIFEST_NAME])
+
+
+def test_confirmation_decks_run_the_production_box():
+    """Scenario: Confirmation decks -- one CONFIRM deck per kinematics, of the production box."""
+    plain = _plain_files()
+    files, manifest = _confirm_files()
+    box = bp.production_box(dict(zip(bp.AXES, FIXTURE_CHOICES)))
+    entries = [e for e in manifest["decks"] if e["kind"] == "confirm"]
+    assert [e["run"] for e in entries] == ["CONFIRM_s55", "CONFIRM_val"]
+    assert manifest["confirm"] == list(FIXTURE_CHOICES)
+    for entry in entries:
+        assert entry["confirms"] == list(FIXTURE_CHOICES)
+        assert entry["box"] == bp.CONFIRM and entry["host_class"] == "a5000"
+        assert entry["n_cell"] == list(box.n_cell) and entry["cells"] == box.cells
+        data = files[entry["path"]]
+        assert hashlib.sha256(data).hexdigest() == entry["sha256"]
+        deck = dict(bp._deck_items(data.decode()))
+        for key, value in bp.box_deck_values(box).items():
+            assert deck[key] == value, key
+        kin = bp.read_kinematics(entry["kinematics"], repo_root=REPO)
+        base = dict(bp._deck_items((REPO / kin.base_deck).read_text(encoding="utf-8")))
+        differing = {k for k in set(deck) | set(base) if deck.get(k) != base.get(k)}
+        assert differing <= set(bp.DECLARED_KEYS)
+        assert deck["max_step"] == str(bp.max_step_for(kin.f_star))
+        assert entry["max_step"] == bp.max_step_for(kin.f_star)
+        assert set(entry["margins_cells"]) == set(bp.FACES)
+    # Every other file and manifest entry is unchanged.
+    plain_manifest = json.loads(plain[bp.MANIFEST_NAME])
+    assert [e for e in manifest["decks"] if e["kind"] != "confirm"] == plain_manifest[
+        "decks"
+    ]
+    assert {k: v for k, v in manifest.items() if k not in ("decks", "confirm")} == {
+        k: v for k, v in plain_manifest.items() if k != "decks"
+    }
+    assert {k: v for k, v in files.items() if k != bp.MANIFEST_NAME} == {
+        **{k: v for k, v in plain.items() if k != bp.MANIFEST_NAME},
+        **{e["path"]: files[e["path"]] for e in entries},
+    }
+
+
+def test_the_decided_confirmation_decks():
+    """The pilot's decision (2026-12-08): isolated y, outflow z, current x; 64 x 96 x 64."""
+    _, manifest = _confirm_files(DECIDED_CHOICES)
+    entry = next(e for e in manifest["decks"] if e["run"] == "CONFIRM_s55")
+    assert entry["n_cell"] == [64, 96, 64]
+    assert bp.match_box(bp.production_box(dict(zip(bp.AXES, DECIDED_CHOICES)))) is None
+
+
+@pytest.mark.parametrize(
+    ("choices", "match"),
+    [
+        (("isolated", "wall_current", "far"), "equals Z_WALL,"),  # a box already run
+        (("isolated", "outflow_far", "far"), "equals R,"),
+        (("current", "outflow_current", "current"), "not an option"),
+        (("isolated", "outflow_current"), "three"),
+        (("outflow_current", "isolated", "current"), "not an option"),
+    ],
+)
+def test_confirmation_decks_are_refused(choices, match):
+    with pytest.raises(ValueError, match=match):
+        rep.add_confirmation_decks(_plain_files(), REPO, choices)
+
+
+def test_confirmation_decks_are_refused_in_fallback_mode():
+    with pytest.raises(ValueError, match="fallback"):
+        rep.add_confirmation_decks(
+            bp.build_pilot_files(REPO, fallback=True), REPO, FIXTURE_CHOICES
+        )
+
+
+def test_parse_confirmation_choices():
+    assert rep.parse_confirmation("half_model,wall_current,current") == FIXTURE_CHOICES
+    assert rep.parse_confirmation(" half_model , wall_current,current ") == (
+        FIXTURE_CHOICES
+    )
+    for bad in ("half_model,wall_current", "", "a,b,c,d", "half_model,,current"):
+        with pytest.raises(ValueError, match="three choices"):
+            rep.parse_confirmation(bad)
+
+
+def _confirm_case():
+    """The fixture plus CONFIRM records on the confirmation decks, with R's waveforms."""
+    _, manifest = _confirm_files()
+    recs = fx.records()
+    tab = fx.table()
+    rows = []
+    for k in bp.KINEMATICS:
+        entry = next(e for e in manifest["decks"] if e["run"] == f"CONFIRM_{k}")
+        recs[f"CONFIRM_{k}"] = {
+            **fx.record(f"R_{k}", "full"),
+            "run": f"CONFIRM_{k}",
+            "box": bp.CONFIRM,
+            "kind": "confirm",
+            "confirms": list(FIXTURE_CHOICES),
+            "deck_sha256": entry["sha256"],
+            "command": fx.command(entry["path"], "confirm"),
+            "gpu_model": "NVIDIA RTX A5000",
+            "host": "gh-04",
+        }
+        rows.append(tab[tab["run"] == f"R_{k}"].assign(run=f"CONFIRM_{k}"))
+    return manifest, recs, pd.concat([tab, *rows], ignore_index=True)
+
+
+def test_confirm_records_on_the_confirmation_decks_are_accepted():
+    manifest, recs, _ = _confirm_case()
+    assert rep.check_records(recs, repo_root=REPO, manifest=manifest, **OK) == []
+    other = copy.deepcopy(recs)
+    other["CONFIRM_s55"]["confirms"] = list(DECIDED_CHOICES)
+    problems = rep.check_records(other, repo_root=REPO, manifest=manifest, **OK)
+    assert any("CONFIRM_s55" in p and "confirmation deck" in p for p in problems)
+    # A confirmation deck runs only as the confirm record of its own kinematics.
+    wrong = copy.deepcopy(recs)
+    wrong["CONFIRM_val"]["deck_sha256"] = recs["CONFIRM_s55"]["deck_sha256"]
+    wrong["CONFIRM_val"]["command"] = recs["CONFIRM_s55"]["command"]
+    problems = rep.check_records(wrong, repo_root=REPO, manifest=manifest, **OK)
+    assert any("CONFIRM_val" in p and "CONFIRM_<k>" in p for p in problems)
+
+
+def test_the_confirmation_path_decides_end_to_end():
+    """Confirm records that match R confirm the production box (tag ``confirmed``)."""
+    manifest, recs, tab = _confirm_case()
+    report = rep.build_report(tab, recs, repo_root=REPO, manifest=manifest, **OK)
+    assert report["outcome"] == "DECIDED"
+    assert report["choices"] == dict(zip(bp.AXES, FIXTURE_CHOICES))
+    assert report["tag"] == "confirmed" and report["confirmation_needed"] is True
+    box = bp.production_box(report["choices"])
+    for key in ("n_cell", "lo_bc", "hi_bc", "is_periodic"):
+        assert report["production_box"][key] == list(getattr(box, key)), key
+    for k in bp.KINEMATICS:
+        assert report["boxes"][bp.CONFIRM][k]["verdict"] == "doesnt_matter", k
+    assert report["boxes"][bp.CONFIRM]["pooled"] == "doesnt_matter"
+
+
+def _pilot_copy_without_confirmation(tmp_path):
+    """A copy of ``examples/boundary_pilot`` as it was before any confirmation."""
+    import shutil
+
+    copy_dir = tmp_path / "boundary_pilot"
+    shutil.copytree(REPO / "examples" / "boundary_pilot", copy_dir)
+    path = copy_dir / bp.MANIFEST_NAME
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest.pop("confirm", None)
+    manifest["decks"] = [e for e in manifest["decks"] if e["kind"] != "confirm"]
+    path.write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
+    for deck in (copy_dir / "decks").glob("inputs.3d.CONFIRM_*"):
+        deck.unlink()
+    return copy_dir
+
+
+def _snapshot(folder):
+    return {
+        p.relative_to(folder).as_posix(): p.read_bytes()
+        for p in sorted(folder.rglob("*"))
+        if p.is_file()
+    }
+
+
+def test_the_decks_cli_confirmation_sequence(tmp_path, capsys):
+    """Scenario: Confirmation decks -- from scratch, then ``decks``/``--check`` keep them."""
+    copy_dir = _pilot_copy_without_confirmation(tmp_path)
+    cli = _cli()
+    args = ["decks", "--pilot-dir", str(copy_dir)]
+    choices = ",".join(DECIDED_CHOICES)
+    assert cli.main([*args, "--check"]) == 0  # the plain pilot regenerates
+    assert cli.main([*args, "--check", "--confirm", choices]) == 1  # decks missing
+    assert not (copy_dir / "decks" / "inputs.3d.CONFIRM_s55").exists()
+    assert cli.main([*args, "--confirm", choices]) == 0
+    # The same bytes as the committed confirmation.
+    assert _snapshot(copy_dir / "decks") == _snapshot(REPO / PILOT_DECKS_REL)
+    assert (copy_dir / bp.MANIFEST_NAME).read_bytes() == (
+        REPO / "examples" / "boundary_pilot" / bp.MANIFEST_NAME
+    ).read_bytes()
+    assert cli.main([*args, "--check"]) == 0
+    (copy_dir / "decks" / "inputs.3d.CONFIRM_val").unlink()
+    assert cli.main([*args, "--check"]) == 1  # the confirmation decks are expected
+    assert cli.main(args) == 0  # and plain `decks` regenerates them
+    assert cli.main([*args, "--check"]) == 0
+    capsys.readouterr()
+    before = _snapshot(copy_dir)
+    # A second, different confirmation is refused and changes nothing.
+    assert cli.main([*args, "--confirm", ",".join(FIXTURE_CHOICES)]) == 1
+    assert "already confirms" in capsys.readouterr().err
+    # A mistyped choice is named as such, not as a second confirmation.
+    assert cli.main([*args, "--confirm", "Isolated,outflow_current,current"]) == 1
+    assert "not an option of axis y" in capsys.readouterr().err
+    # An empty --confirm is refused, not read as "no confirmation".
+    assert cli.main([*args, "--confirm", ""]) == 1
+    assert "three choices" in capsys.readouterr().err
+    assert _snapshot(copy_dir) == before
+    assert cli.main([*args, "--confirm", choices]) == 0  # the same one is accepted
+    assert _snapshot(copy_dir) == before
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "isolated,outflow_current,current",
+        [],
+        ["isolated", "current"],
+        [1, 2, 3],
+        # Three valid options as keys: a dict is not a list of choices.
+        {"isolated": 1, "outflow_current": 2, "current": 3},
+    ],
+)
+def test_the_decks_cli_refuses_a_malformed_committed_confirmation(
+    tmp_path, capsys, value
+):
+    copy_dir = _pilot_copy_without_confirmation(tmp_path)
+    path = copy_dir / bp.MANIFEST_NAME
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["confirm"] = value
+    path.write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
+    before = _snapshot(copy_dir)
+    assert _cli().main(["decks", "--pilot-dir", str(copy_dir)]) == 1
+    assert "confirm" in capsys.readouterr().err
+    assert _snapshot(copy_dir) == before
+
+
+def test_a_confirm_record_on_the_committed_confirmation_decks(tmp_path):
+    """``build_record`` on CONFIRM_<k>: box CONFIRM, confirms kept, accepted with the rest."""
+    existing = fx.records()
+    for k, f_star in (("s55", 1.15), ("val", 1.0)):
+        run = f"CONFIRM_{k}"
+        rec = _build(
+            tmp_path / k,
+            run=run,
+            kind="confirm",
+            confirms=list(DECIDED_CHOICES),
+            run_dir=_run_dir(tmp_path / k, f_star=f_star, deck=run),
+        )
+        assert (rec["box"], rec["kind"], rec["confirms"]) == (
+            bp.CONFIRM,
+            "confirm",
+            list(DECIDED_CHOICES),
+        )
+        assert (rec["vv_peaks"] is not None) == (k == "val")
+        pins = {f: existing["R_s55"][f] for f in ("gated_sha256", "dependency_sha256")}
+        rec = {
+            **_from_commit(rec, fx.START, rec["launched_at"], rec["recorded_at"]),
+            **pins,
+            "image_digest": fx.IMAGE,
+            "iamrex_label": fx.IAMREX,
+            "python_minor": "3.11",
+        }
+        assert rep.check_new_record(run, rec, existing, repo_root=REPO, **OK) == []
+        existing[run] = rec
+
+
+def test_the_record_cli_strips_the_confirms(tmp_path, monkeypatch):
+    """``record --confirms "a, b, c"`` passes the stripped choices, as ``decks --confirm``."""
+    cli = _cli()
+    seen = {}
+
+    def fake_build(**kw):
+        seen.update(kw)
+        raise SystemExit(0)
+
+    monkeypatch.setattr(cli.rep, "build_record", fake_build)
+    records = tmp_path / "records_dir"
+    records.mkdir()
+    (records / "launch.json").write_text("{}", encoding="utf-8")
+    argv = [
+        "record",
+        "--records-dir",
+        str(records),
+        "--run",
+        "CONFIRM_s55",
+        "--kind",
+        "confirm",
+        "--run-dir",
+        str(tmp_path),
+        "--deck",
+        "x",
+        "--gpu-model",
+        "NVIDIA RTX A5000",
+        "--host",
+        "gh-04",
+        "--image-digest",
+        fx.IMAGE,
+        "--confirms",
+        " isolated, outflow_current ,current",
+    ]
+    with pytest.raises(SystemExit):
+        cli.main(argv)
+    assert seen["confirms"] == list(DECIDED_CHOICES)
+    seen.clear()
+    with pytest.raises(SystemExit):
+        cli.main(argv[:-2])
+    assert seen["confirms"] is None
+
+
+def test_the_record_cli_refuses_malformed_confirms(tmp_path, capsys):
+    records = tmp_path / "records_dir"
+    records.mkdir()
+    (records / "launch.json").write_text("{}", encoding="utf-8")
+    code = _cli().main(
+        [
+            "record",
+            "--records-dir",
+            str(records),
+            "--run",
+            "CONFIRM_s55",
+            "--kind",
+            "confirm",
+            "--run-dir",
+            str(tmp_path),
+            "--deck",
+            "x",
+            "--gpu-model",
+            "NVIDIA RTX A5000",
+            "--host",
+            "gh-04",
+            "--image-digest",
+            fx.IMAGE,
+            "--confirms",
+            "isolated,,current",
+        ]
+    )
+    assert code == 1 and "three choices" in capsys.readouterr().err
+
+
+def test_a_failed_confirmation_falls_back_through_the_report():
+    """CONFIRM waveforms that differ from R: the report falls back (fallback_to_confirmed)."""
+    manifest, recs, tab = _confirm_case()
+    rows = tab["run"] == "CONFIRM_s55"
+    tab.loc[rows, "CF_z"] = tab.loc[rows, "CF_z"] * 1.5
+    report = rep.build_report(tab, recs, repo_root=REPO, manifest=manifest, **OK)
+    assert (report["tag"], report["box"]) == ("fallback_to_confirmed", "Z_WALL")
+    assert report["confirmation_needed"] is True
+    assert report["boxes"][bp.CONFIRM]["s55"]["verdict"] == "matters"
+    assert report["boxes"][bp.CONFIRM]["val"]["verdict"] == "doesnt_matter"
+
+
+def test_a_half_recorded_confirmation_is_refused_by_the_report():
+    """One CONFIRM record without the other is a missing record, not a failed confirmation."""
+    manifest, recs, tab = _confirm_case()
+    del recs["CONFIRM_val"]
+    tab = tab[tab["run"] != "CONFIRM_val"]
+    assert rep.check_records(recs, repo_root=REPO, manifest=manifest, **OK) == []
+    with pytest.raises(rep.RecordsRefused, match="CONFIRM_val"):
+        rep.build_report(tab, recs, repo_root=REPO, manifest=manifest, **OK)
+
+
+def test_a_confirmation_of_other_choices_is_refused_by_the_report():
+    """Confirm records of choices other than the decided ones: a refusal, not a crash."""
+    manifest, recs, tab = _confirm_case()
+    for k in bp.KINEMATICS:
+        recs[f"CONFIRM_{k}"]["confirms"] = list(DECIDED_CHOICES)
+        entry = next(e for e in manifest["decks"] if e["run"] == f"CONFIRM_{k}")
+        entry["confirms"] = list(DECIDED_CHOICES)
+    with pytest.raises(rep.RecordsRefused, match="but the decision is"):
+        rep.build_report(tab, recs, repo_root=REPO, manifest=manifest, **OK)
+
+
+def test_the_report_cli_prints_a_refusal_not_a_traceback(tmp_path, monkeypatch, capsys):
+    cli = _cli()
+    monkeypatch.setattr(cli.rep, "check_records", lambda *a, **k: [])
+    monkeypatch.setattr(cli.pd, "read_parquet", lambda *a, **k: pd.DataFrame())
+
+    def refuse(*a, **k):
+        raise rep.RecordsRefused(["CONFIRM_val: no record"])
+
+    monkeypatch.setattr(cli.rep, "build_report", refuse)
+    records = tmp_path / "records"
+    records.mkdir()
+    out = tmp_path / "report.json"
+    code = cli.main(
+        ["report", "--records-dir", str(records), "--table", "t", "--out", str(out)]
+    )
+    assert code == 1 and not out.exists()
+    assert "refused" in capsys.readouterr().err
+
+
+# The manifest the pilot was launched with (de701e5, launch of 2026-12-07).
+LAUNCH_MANIFEST_SHA256 = (
+    "1e105aaa1d97a10e0c6d37f3e564a10f3f3041748f98f30ee9f9b8cf9c6f3eae"
+)
+
+
+def test_a_confirmation_of_undecided_choices_is_refused_when_the_box_is_matched():
+    """Confirm records when the decided box matches a box already run: refused, not shown.
+
+    The fixture's Y_HALF and X_TIGHT are made to matter, so the decision becomes the matched
+    Z_WALL; confirm records of the fixture's former choices confirm nothing decided.
+    """
+    manifest, recs, tab = _confirm_case()
+    rows = tab["run"].str.startswith(("Y_HALF_", "X_TIGHT_"))
+    tab.loc[rows, "CF_z"] = tab.loc[rows, "CF_z"] * 1.5
+    plain = {n: r for n, r in recs.items() if r["kind"] != "confirm"}
+    plain_tab = tab[~tab["run"].str.startswith("CONFIRM_")]
+    report = rep.build_report(plain_tab, plain, repo_root=REPO, manifest=manifest, **OK)
+    assert (report["tag"], report["box"]) == ("matched", "Z_WALL")
+    with pytest.raises(rep.RecordsRefused, match="matched to Z_WALL"):
+        rep.build_report(tab, recs, repo_root=REPO, manifest=manifest, **OK)
+    # Even confirm records of exactly the decided choices: a matched box needs none. (Only a
+    # hand-edited manifest has such decks; `decks --confirm` refuses a matched box.)
+    decided = [report["choices"][x] for x in bp.AXES]
+    for k in bp.KINEMATICS:
+        recs[f"CONFIRM_{k}"]["confirms"] = decided
+        entry = next(e for e in manifest["decks"] if e["run"] == f"CONFIRM_{k}")
+        entry["confirms"] = decided
+    assert rep.check_records(recs, repo_root=REPO, manifest=manifest, **OK) == []
+    with pytest.raises(rep.RecordsRefused, match="no confirmation needed"):
+        rep.build_report(tab, recs, repo_root=REPO, manifest=manifest, **OK)
+
+
+def test_a_c1_failure_with_confirm_records_still_stops():
+    """A stop has no choices to compare a confirmation with; it is reported, not refused."""
+    manifest, recs, tab = _confirm_case()
+    recs["CUR_WALL_s55"]["controls"]["C1"]["passed"] = False
+    report = rep.build_report(tab, recs, repo_root=REPO, manifest=manifest, **OK)
+    assert report["outcome"] == "CONTROL_FAILED" and report["choices"] is None
+
+
+@pytest.mark.parametrize("bad_run", [None, ["CONFIRM_val"]])
+def test_a_malformed_confirm_record_is_refused_not_raised(bad_run):
+    manifest, recs, tab = _confirm_case()
+    if bad_run is None:
+        del recs["CONFIRM_val"]["run"]
+    else:
+        recs["CONFIRM_val"]["run"] = bad_run
+    with pytest.raises(rep.RecordsRefused):
+        rep.build_report(tab, recs, repo_root=REPO, manifest=manifest, **OK)
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [("", "three choices"), ("foo,bar,baz", "not an option of axis y")],
+)
+def test_the_record_cli_refuses_empty_or_invalid_confirms(
+    tmp_path, capsys, value, message
+):
+    records = tmp_path / "records_dir"
+    records.mkdir()
+    (records / "launch.json").write_text("{}", encoding="utf-8")
+    argv = [
+        "record",
+        "--records-dir",
+        str(records),
+        "--run",
+        "CONFIRM_s55",
+        "--kind",
+        "confirm",
+        "--run-dir",
+        str(tmp_path),
+        "--deck",
+        "x",
+        "--gpu-model",
+        "NVIDIA RTX A5000",
+        "--host",
+        "gh-04",
+        "--image-digest",
+        fx.IMAGE,
+        "--confirms",
+        value,
+    ]
+    assert _cli().main(argv) == 1
+    assert message in capsys.readouterr().err
+
+
+def test_the_manifest_deviation_names_the_current_manifest():
+    """The latest deviations.json entry for the manifest names the committed manifest's sha256.
+
+    ``report`` enforces deviations only for gated and pinned items; this keeps the manifest's
+    entry, a record of the post-launch change, from going stale.
+    """
+    pilot = REPO / "examples" / "boundary_pilot"
+    path = pilot / "deviations.json"
+    manifest_rel = f"examples/boundary_pilot/{bp.MANIFEST_NAME}"
+    entries = (
+        [
+            e
+            for e in json.loads(path.read_text(encoding="utf-8"))
+            if e["item"] == manifest_rel
+        ]
+        if path.is_file()
+        else []
+    )
+    current = hashlib.sha256((pilot / bp.MANIFEST_NAME).read_bytes()).hexdigest()
+    if not entries:  # the manifest is unchanged since the first launch
+        assert current == LAUNCH_MANIFEST_SHA256
+        return
+    assert entries[0]["old_sha256"] == LAUNCH_MANIFEST_SHA256
+    assert entries[-1]["new_sha256"] == current
+    assert all(str(e.get("reason", "")).strip() and e.get("pr") for e in entries)
+    for older, newer in zip(entries, entries[1:], strict=False):
+        assert newer["old_sha256"] == older["new_sha256"]

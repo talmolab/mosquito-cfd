@@ -14,6 +14,7 @@ read through an injectable provider, so tests never edit repository files.
 from __future__ import annotations
 
 import ast
+import dataclasses
 import hashlib
 import importlib
 import inspect
@@ -471,6 +472,105 @@ def deck_entry(manifest: Mapping, deck_sha256: str) -> dict | None:
     )
 
 
+# --------------------------------------------------------------------------- confirmation decks
+
+
+def parse_confirmation(text: str) -> tuple[str, str, str]:
+    """The ``y,z,x`` choices of ``decks --confirm`` as a tuple, in :data:`bp.AXES` order.
+
+    Raises:
+        ValueError: Unless there are exactly three comma-separated choices.
+    """
+    parts = [p.strip() for p in str(text).split(",")]
+    if len(parts) != len(bp.AXES) or not all(parts):
+        raise ValueError(
+            f"a confirmation takes three choices, y,z,x (in that order); got {text!r}"
+        )
+    y, z, x = parts
+    return y, z, x
+
+
+def check_confirmation_choices(choices: object) -> tuple[str, str, str]:
+    """``choices`` as a (y, z, x) tuple, each an option of its axis.
+
+    Raises:
+        ValueError: Unless ``choices`` is a list or tuple of three strings, each an option
+            of its axis in :data:`bp.AXES` order.
+    """
+    if not isinstance(choices, list | tuple) or len(choices) != len(bp.AXES):
+        raise ValueError(
+            f"a confirmation needs three choices (y, z, x), not {choices!r}"
+        )
+    for axis, choice in zip(bp.AXES, choices, strict=True):
+        if not isinstance(choice, str) or choice not in bp.AXIS_OPTIONS[axis]:
+            raise ValueError(
+                f"{choice!r} is not an option of axis {axis} "
+                f"({', '.join(bp.AXIS_OPTIONS[axis])})"
+            )
+    y, z, x = choices
+    return y, z, x
+
+
+def add_confirmation_decks(
+    files: Mapping[str, bytes], repo_root: Path | str, choices: Iterable[str]
+) -> dict[str, bytes]:
+    """``files`` plus one ``CONFIRM_<k>`` deck per kinematics, of the production box of ``choices``.
+
+    Task 7.4 of decide-boundary-model: the confirmation runs the spec requires when the decided
+    production box matches no box already run. The decks are rendered with the gated module's
+    own functions (box values, run settings, gate, header and manifest entry), so the gated file
+    is unchanged. The entries go into the manifest's ``decks`` list (the list the gated decision
+    reads), with ``kind`` ``confirm`` and ``confirms`` the choices; the manifest's ``confirm``
+    key records the choices, so that a later ``decks`` regenerates them.
+
+    Raises:
+        ValueError: If ``choices`` are not three options of their axes (y, z, x), if their
+            production box equals a box already run (no confirmation is needed), or if
+            ``files`` are fallback files (fallback-mode confirmation is not supported).
+    """
+    choices = check_confirmation_choices(tuple(choices))
+    manifest = json.loads(files[bp.MANIFEST_NAME])
+    if manifest.get("fallback"):
+        # A fallback is triggered by R or R2 before any decision, so a fallback pilot that
+        # also needs a confirmation has not happened; its R′ production box would need its own
+        # deck rules. Refuse rather than guess.
+        raise ValueError(
+            "confirmation decks for a fallback (R′) pilot are not supported; "
+            "it needs the user's decision first"
+        )
+    by_axis = dict(zip(bp.AXES, choices, strict=True))
+    production = bp.production_box(by_axis)
+    matched = bp.match_box(production)
+    if matched is not None:
+        raise ValueError(
+            f"the production box of {choices} equals {matched}, a box already run; "
+            "it needs no confirmation run"
+        )
+    box = dataclasses.replace(production, name=bp.CONFIRM)
+    root = Path(repo_root)
+    markers = bp.rest_markers(repo_root=root)
+    out = dict(files)
+    entries = []
+    for k in bp.KINEMATICS:
+        kin = bp.read_kinematics(k, repo_root=root)
+        base_bytes = (root / kin.base_deck).read_bytes()
+        run = f"{bp.CONFIRM}_{k}"
+        margins = bp.gate(box, bp.posed_extent(markers, kin))
+        text = bp.render_deck(
+            base_bytes.decode("utf-8"),
+            bp.deck_overrides(box, kin),
+            header=bp._header(run, kin, bp._sha256_bytes(base_bytes)),
+        )
+        path, entry = bp._deck_entry(run, box, kin, "confirm", text, margins)
+        entry["confirms"] = list(choices)
+        out[path] = text.encode("utf-8")
+        entries.append(entry)
+    manifest["decks"] = [*manifest["decks"], *entries]
+    manifest["confirm"] = list(choices)
+    out[bp.MANIFEST_NAME] = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
+    return dict(sorted(out.items()))
+
+
 def _comparison(result) -> dict:
     return {
         "passed": bool(result.passed),
@@ -886,6 +986,25 @@ def _set_problems(
     return out
 
 
+def confirmation_problems(records: Mapping[str, Mapping]) -> list[str]:
+    """A confirmation is recorded for every kinematics, or for none (a report-time rule).
+
+    The decision counts a missing ``CONFIRM_<k>`` as "matters", so a forgotten record would
+    read as a failed confirmation. A failed run is recorded too (inadmissible), so every
+    kinematics of a confirmation has a record. Not part of :func:`check_records`, which also
+    checks each new record while the others are still running.
+    """
+    recorded = {r["run"] for r in records.values() if r.get("kind") == "confirm"}
+    if not recorded:
+        return []
+    return [
+        f"CONFIRM_{k}: no record, but {', '.join(sorted(recorded))} is recorded; "
+        "a confirmation has a record per kinematics (a failed run is recorded too)"
+        for k in bp.KINEMATICS
+        if f"CONFIRM_{k}" not in recorded
+    ]
+
+
 def current_pins(
     repo_root: Path | str, *, source: SourceProvider = module_source
 ) -> dict:
@@ -1113,6 +1232,8 @@ def build_report(
         is_ancestor=is_ancestor,
         python_minor=python_minor,
     )
+    if not problems:  # on records whose fields are already checked
+        problems = confirmation_problems(records)
     if problems:
         raise RecordsRefused(problems)
     by_run = {
@@ -1126,6 +1247,27 @@ def build_report(
     )
     c1, c2, c4 = inputs.controls["C1"], inputs.controls["C2"], inputs.controls["C4"]
     confirms = m.confirmation
+    if confirms is not None:
+        # Confirm records must confirm the decided, unmatched production box. `decide` checks
+        # this only for an unmatched box (and raises); for a matched one it ignores them. The
+        # decision without them has the same choices (CONFIRM never enters the factor boxes).
+        plain = bp.decide(
+            dataclasses.replace(m, confirmation=None), fallback_mode=fallback_mode
+        )
+        if plain.outcome == "DECIDED":
+            decided = tuple(plain.choices[x] for x in bp.AXES)
+            if tuple(confirms) != decided or plain.tag == "matched":
+                raise RecordsRefused(
+                    [
+                        f"the confirm records confirm {list(confirms)}, but the decision is "
+                        f"{list(decided)}"
+                        + (
+                            f", matched to {plain.box_name} (no confirmation needed)"
+                            if plain.tag == "matched"
+                            else ""
+                        )
+                    ]
+                )
     d = bp.decide(m, fallback_mode=fallback_mode)
     a = d.assessment or bp.assess(m)
     r_peaks = {
