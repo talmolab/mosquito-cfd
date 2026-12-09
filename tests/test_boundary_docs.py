@@ -975,6 +975,8 @@ def test_decision_block_refuses_an_undecided_report():
     # The outcome alone refuses, even with a production box left in the report.
     with pytest.raises(ValueError, match="UNDECIDED"):
         rep.decision_block(dict(report, outcome="UNDECIDED"))
+    with pytest.raises(ValueError, match="no production box"):
+        rep.decision_block(dict(report, production_box={}))
 
 
 def test_write_decision_block_replaces_only_the_block(tmp_path):
@@ -1017,6 +1019,9 @@ def test_the_decision_cli_refuses_cleanly(tmp_path, capsys):
         err = capsys.readouterr().err
         assert code == 1 and "CONTROL_FAILED" in err, argv
     assert (pilot / "DECISION.md").read_bytes() == before
+    (pilot / "pilot_report.json").write_text("[1, 2]", encoding="utf-8")
+    code = cli.main(["decision", "--pilot-dir", str(pilot)])
+    assert code == 1 and capsys.readouterr().err.startswith("refused:")
 
 
 def _decision_cli():
@@ -1050,7 +1055,7 @@ DECISION_MUST_SAY = (
     "4 beats",
     "One factor at a time",
     "Two kinematics only",
-    "K",
+    "ε\\* = K · d1",
     "9d2ed8a8",
     "371bcfd0",
     "records/CONFIRM_s55.json",
@@ -1103,4 +1108,8 @@ def test_production_box_label():
     assert (
         rep.production_box_label(box)
         == "x [0, 8], y [-4, 8], z [0, 8], 64 × 96 × 64 cells at dx = 0.125"
+    )
+    uneven = dict(box, n_cell=[64, 48, 64])
+    assert rep.production_box_label(uneven).endswith(
+        "64 × 48 × 64 cells at dx, dy, dz = 0.125, 0.25, 0.125"
     )

@@ -323,8 +323,8 @@ decks uses z slip walls, `2 0 4`. Those three use z outflow, `2 0 2`. So the van
 setup whose z boundary differs from the one the surrogates train on
 ([#248](https://github.com/talmolab/mosquito-cfd/issues/248)). On the coarse grid the pilot found
 that neither z treatment matters: slip walls and outflow at the current z faces are both within
-the threshold of the far-field box. The difference between the two families comes from the span
-period they share.
+the threshold of the far-field box. Both families differ from the far-field box because of the
+span period they share; the two families were not compared with each other directly.
 
 **Before T2a.** Until T2a (#1, PR #38) the validation deck used the old span-along-z wing, with
 `2 0 4` and y periodic: the slip walls were beyond the wing's span ends, not in its lift direction.

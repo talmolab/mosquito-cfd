@@ -116,15 +116,17 @@ confirmation then ran:
   [`records/CONFIRM_val.json`](records/CONFIRM_val.json).
 
 The `CONFIRM` row of the block is that result: worst D 1.02% (s55) and 0.99% (val), and worst
-bound D + ε\* 1.68% (s55) and 1.24% (val), against the 2% threshold. Because the confirmation box
-changes all three axes at once, it is also the check on interactions between the choices, for the
-chosen box only.
+bound D + ε\* 1.68% (s55) and 1.24% (val), against the 2% threshold. The confirmation box
+differs from R in x and z at once; its y extent and treatment are R's. So it also checks how the
+x and z choices interact, for the chosen box only. No run tests an interaction with the span
+treatment.
 
 **Cost.** The production box has 3 × the cells of the current corpus box (8 × 4 × 8, 64 × 32 × 64
 at this spacing), at any grid spacing. Measured on the same A5000, a CONFIRM step took 0.145 s
 against 0.092 s for `CUR_WALL`, about 1.6 × per step. At the fine spacing the production box is
 256 × 384 × 256 = 25.2M cells. The fine-grid pilot's arena peaked at 7,998 MiB for 8.39M cells,
-so by that scaling the box needs about 24 GiB: an A40 or A100, not the A5000.
+so by that scaling the box needs about 23.4 GiB, which leaves no headroom on the 24 GB A5000; it
+fits an A40 or A100.
 
 **The current boxes.** The current corpus box (`CUR_WALL`: y periodic, z slip walls) matters for
 both kinematics: its worst D is 4.83% (s55) and 5.88% (val). The current validation-demo box
@@ -159,10 +161,10 @@ immersed-boundary wing. It was rejected on its forces and moments, not on stabil
 - **Coarse grid only.** Every box uses dx = 0.125 (the 64-cell-per-8-chord coarse grid). Nothing
   here is measured at 256³ or 512³. The proposal assumes a coarse-grid boundary effect carries to
   the fine grid; that is a stated assumption, not a result. The 2% thresholds also sit below the
-  coarse grid's own error (the normal peak moves −11.7% from coarse to medium and −14.5% from
-  coarse to fine), so the verdicts compare boxes on one grid, not against the true flow.
+  coarse grid's own error (relative to the coarse value, the normal peak moves −10.5% to the
+  medium grid and −14.5% to the fine grid), so the verdicts compare boxes on one grid, not against the true flow.
 - **One factor at a time.** Each factor box changes one axis against R. Interactions between the
-  axes are seen only through the confirmation box, and only for the chosen box.
+  axes are seen only through the confirmation box: x with z, and only for the chosen box.
 - **Two kinematics only:** s55 (`s55_f115_p30`, the corpus case) and val (the validation demo).
 - **R's error is estimated, not measured directly.** ε\* comes from K, which is extrapolated from
   R, R2 and R3, or takes the fallback described above.
@@ -182,7 +184,7 @@ immersed-boundary wing. It was rejected on its forces and moments, not on stabil
   checked for this purpose.
 - **#40 / #219 (chordwise force):** the current validation-demo box (`CUR_OUT`) matters, but
   through CF_z (its worst coefficient), not the chord peak. Its van Veen chord shift S against R
-  is 1.18% (1.29% with R's error), against the 10% chord threshold. So the boundaries do not
+  is 1.18% (1.30% with R's error), against the 10% chord threshold. So the boundaries do not
   explain the chord excess.
 - **#211 (sphere confinement):** noted only. The pilot measured the flapping wing, not the sphere
   array.

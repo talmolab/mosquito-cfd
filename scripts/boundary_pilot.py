@@ -288,7 +288,11 @@ def _git_head(repo_root: str) -> str | None:
 
 
 def _read_report(pilot_dir: Path) -> dict:
-    return json.loads((pilot_dir / "pilot_report.json").read_text(encoding="utf-8"))
+    path = pilot_dir / "pilot_report.json"
+    report = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(report, dict) or not isinstance(report.get("runs"), dict):
+        raise ValueError(f"{path} is not a pilot report (an object with a runs object)")
+    return report
 
 
 def cmd_slice(args: argparse.Namespace) -> int:

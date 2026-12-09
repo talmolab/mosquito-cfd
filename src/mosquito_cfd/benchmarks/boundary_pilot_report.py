@@ -1626,10 +1626,24 @@ def run_box(run: str, report: Mapping) -> bp.Box:
     if box == bp.CONFIRM:
         p = report.get("production_box")
         fields = ("prob_lo", "prob_hi", "is_periodic", "lo_bc", "hi_bc", "n_cell")
-        if not isinstance(p, Mapping) or any(f not in p for f in fields):
+        if not isinstance(p, Mapping) or not all(_triple(p.get(f)) for f in fields):
             raise SliceRefused(f"{run}: the report has no complete production_box")
         return bp.Box(name=bp.CONFIRM, **{f: tuple(p[f]) for f in fields})
     raise SliceRefused(f"{run}: no box named {box!r}")
+
+
+def _triple(value: object) -> bool:
+    """Three numbers, as every per-axis field of a box is."""
+    return (
+        isinstance(value, (list, tuple))
+        and len(value) == 3
+        and all(isinstance(e, (int, float)) and not isinstance(e, bool) for e in value)
+    )
+
+
+def _centres(box: bp.Box, axis: int) -> np.ndarray:
+    h = box.spacing(axis)
+    return box.prob_lo[axis] + (np.arange(box.n_cell[axis]) + 0.5) * h
 
 
 def omega_x(y, z, v, w, *, periodic_y: bool) -> np.ndarray:
@@ -1721,16 +1735,27 @@ def read_hinge_slice(
     )
     check_slice_time(run, float(snap.time), f_star)
     x = np.asarray(snap.x, dtype=float)
-    if len(x) != 2 or not abs(x.mean() - bp.HINGE[0]) < box.spacing(0) / 4:
+    h = box.spacing(0)
+    straddle = np.array([bp.HINGE[0] - h / 2, bp.HINGE[0] + h / 2])
+    if x.shape != (2,) or not np.allclose(x, straddle, rtol=0, atol=h / 4):
         raise SliceRefused(
             f"{run}: expected 2 x cells either side of the hinge, read {x.tolist()}"
         )
     y, z = np.asarray(snap.y, dtype=float), np.asarray(snap.z, dtype=float)
+    for axis, got in ((1, y), (2, z)):
+        want = _centres(box, axis)
+        if got.shape != want.shape or not np.allclose(
+            got, want, rtol=0, atol=box.spacing(axis) / 4
+        ):
+            raise SliceRefused(
+                f"{run}: the plotfile's {'xyz'[axis]} grid ({got.size} cells) is not "
+                f"the {box.name} box's ({want.size} cells from {box.prob_lo[axis]:g})"
+            )
     v = np.asarray(snap.arrays["v"]).mean(axis=0)
     w = np.asarray(snap.arrays["w"]).mean(axis=0)
     omega = omega_x(y, z, v, w, periodic_y=bool(box.is_periodic[1]))
-    if omega.size == 0 or not np.all(np.isfinite(omega)):
-        raise SliceRefused(f"{run}: ω_x at the hinge is empty or not finite")
+    if not np.all(np.isfinite(omega)):
+        raise SliceRefused(f"{run}: ω_x at the hinge is not finite")
     cell_h = path / "Level_0" / "Cell_H"
     if not cell_h.is_file():
         raise SliceRefused(f"{run}: {path.name} has no Level_0/Cell_H")
@@ -1989,9 +2014,11 @@ def production_box_label(box: Mapping) -> str:
         f"{a} [{box['prob_lo'][i]:g}, {box['prob_hi'][i]:g}]"
         for i, a in enumerate("xyz")
     )
-    dx = (box["prob_hi"][0] - box["prob_lo"][0]) / box["n_cell"][0]
+    h = [(box["prob_hi"][i] - box["prob_lo"][i]) / box["n_cell"][i] for i in range(3)]
     cells = " × ".join(str(n) for n in box["n_cell"])
-    return f"{extents}, {cells} cells at dx = {dx:g}"
+    if len(set(h)) == 1:
+        return f"{extents}, {cells} cells at dx = {h[0]:g}"
+    return f"{extents}, {cells} cells at dx, dy, dz = " + ", ".join(f"{s:g}" for s in h)
 
 
 def _percent(value: float | None) -> str:
@@ -2053,11 +2080,13 @@ def decision_block(report: Mapping) -> str:
     Raises:
         ValueError: If the report's outcome is not ``DECIDED`` (nothing to record).
     """
-    if report.get("outcome") != "DECIDED" or not report.get("production_box"):
+    if report.get("outcome") != "DECIDED":
         raise ValueError(
             f"the report's outcome is {report.get('outcome')!r}; only a DECIDED report "
-            "with a production box is recorded"
+            "is recorded"
         )
+    if not report.get("production_box"):
+        raise ValueError("the DECIDED report has no production box")
     prod = report["production_box"]
     cells = math.prod(prod["n_cell"])
     corpus_cells = bp.BOXES["CUR_WALL"].cells

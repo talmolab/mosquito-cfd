@@ -1088,7 +1088,9 @@ def test_find_plotfile_takes_the_last_plotfile(tmp_path):
     # Past step 99999 the name grows a digit: the step number orders, not the name.
     wide = _plot_tree(tmp_path / "b", "R_val", steps=(99999, 100000))
     assert rep.find_plotfile("R_val", [wide]) == wide / "R_val" / "plt100000"
-    # The same plot directory spelled twice is one directory.
+    # The same plot directory spelled twice is one directory (``x`` exists, so the second
+    # spelling is a real path on POSIX too).
+    (root / "x").mkdir()
     assert rep.find_plotfile("R_s55", [root, root / "x" / ".."]) == (
         root / "R_s55" / "plt06957"
     )
@@ -1188,8 +1190,8 @@ def test_read_hinge_slice(tmp_path, report, monkeypatch):
     with pytest.raises(rep.SliceRefused, match="CUR_WALL_s55.*2 x cells"):
         rep.read_hinge_slice("CUR_WALL_s55", [root], report, repo_root=REPO)
 
-    # Two cells beside the hinge, not either side of it; and four cells centred on it.
-    for x in ([4.0625, 4.1875], [3.8125, 3.9375, 4.0625, 4.1875]):
+    # Two cells beside the hinge, two cells a cell apart around it, and four cells centred on it.
+    for x in ([4.0625, 4.1875], [3.8125, 4.1875], [3.8125, 3.9375, 4.0625, 4.1875]):
         monkeypatch.setattr(
             "mosquito_cfd.field_surrogate.snapshot.read_field_snapshot",
             lambda path, x=x, **kw: _Snap(box, bp.N_BEATS / f_star, x=x),
@@ -1222,9 +1224,34 @@ def test_the_slice_figure_refuses_a_fallback_report(report):
         rep.slice_runs(fallback)
 
 
+def test_a_slice_on_another_box_grid_is_refused(tmp_path, report, monkeypatch):
+    """A plotfile whose y–z cells are not the run's box (a wrong or truncated file) is refused."""
+    root = _plot_tree(tmp_path / "a", "R_s55")
+    f_star = bp.read_kinematics("s55", repo_root=REPO).f_star
+    # CUR_WALL differs in y and z, Z_WALL only in z, and R cut to one y cell only in y.
+    for other in (bp.BOXES["CUR_WALL"], bp.BOXES["Z_WALL"], bp.BOXES["R"]):
+        snap = _Snap(other, bp.N_BEATS / f_star)
+        if other is bp.BOXES["R"]:
+            snap.y, snap.z = snap.y[:1], snap.z  # one y cell: no derivative to take
+            snap.arrays = {k: a[:, :1] for k, a in snap.arrays.items()}
+        monkeypatch.setattr(
+            "mosquito_cfd.field_surrogate.snapshot.read_field_snapshot",
+            lambda path, snap=snap, **kw: snap,
+        )
+        with pytest.raises(rep.SliceRefused, match="R_s55.*grid"):
+            rep.read_hinge_slice("R_s55", [root], report, repo_root=REPO)
+
+
 def test_a_confirm_run_needs_the_production_box(report):
     rpt = _with_confirm(report)
-    for broken in (None, {"prob_lo": [0, -4, 0]}):
+    good = rpt["production_box"]
+    for broken in (
+        None,
+        {"prob_lo": [0, -4, 0]},
+        dict(good, prob_lo=[0, -4]),
+        dict(good, n_cell="abc"),
+        dict(good, is_periodic=None),
+    ):
         changed = dict(rpt, production_box=broken)
         with pytest.raises(rep.SliceRefused, match="CONFIRM_s55.*production_box"):
             rep.run_box("CONFIRM_s55", changed)
@@ -1238,6 +1265,14 @@ def test_the_slice_cli_refuses_a_missing_report_cleanly(tmp_path, capsys):
     )
     err = capsys.readouterr().err
     assert code == 1 and err.startswith("refused:") and "Traceback" not in err
+    # A report that is JSON but not a report object.
+    for text in ("[1, 2]", '{"runs": []}'):
+        (pilot / "pilot_report.json").write_text(text, encoding="utf-8")
+        code = _cli().main(
+            ["slice", "--pilot-dir", str(pilot), "--plot-dir", str(tmp_path)]
+        )
+        err = capsys.readouterr().err
+        assert code == 1 and err.startswith("refused:"), text
 
 
 def test_the_slice_cli_refuses_a_missing_run(tmp_path, report, capsys):

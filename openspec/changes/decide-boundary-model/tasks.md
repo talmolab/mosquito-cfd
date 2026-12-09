@@ -557,7 +557,7 @@ entry (`report` accepted all 47 records against the current pins). Interpretatio
   the data commit, which keeps every commit green.
 - **Review fixes (pre-PR `/review-pr`).**
   - The slice figure refuses a fallback report and a CONFIRM run without a complete production
-    box; it refuses tied plotfile steps, the same folder given twice, a non-finite or empty ω_x,
+    box; it refuses tied plotfile steps, the same folder given twice, a non-finite ω_x,
     a missing `Level_0/Cell_H`, and x cells that do not straddle the hinge.
   - The sidecar names plotfiles relative to their `--plot-dir`, not as absolute paths, and adds
     the sha256 of `Level_0/Cell_H`. The `Header` hash alone does not tell runs apart: boxes that
@@ -567,8 +567,20 @@ entry (`report` accepted all 47 records against the current pins). Interpretatio
   - The decision block defines D and S and their thresholds, splits the pooled verdict into its
     own table, adds the choices in words, and states the grid spacing with the box. It refuses an
     undecided report, and the CLI refuses one cleanly.
-  - `report` reads the parquet and never writes it; only `table` does. The 10.2 MB file is
-    committed again only when its rows change, not after a rerun of `table` on the same raw data.
+- **Re-review fixes (by reproduction).**
+  - The slice reader checks the plotfile's y and z cell centres against the run's box, so a file
+    from another box, or a truncated one, is refused instead of drawn or crashing; the x cells
+    must be the two either side of the hinge, not just centred on it.
+  - `run_box` needs every production-box field to be three numbers; the CLI refuses a report that
+    is not a report object.
+  - The box label gives dx, dy and dz when they differ.
+  - DECISION.md: the confirmation box changes x and z (its y is R's), so it checks only the x–z
+    interaction; grid errors are relative to the coarse value; 1.30%; the memory estimate leaves
+    no headroom on an A5000 rather than exceeding it.
+  - The duplicate-directory test creates the directory it walks through, so it tests the same
+    thing on POSIX CI as on Windows.
+- **The parquet.** `report` reads it and never writes it; only `table` does. The 10.2 MB file is
+  committed again only when its rows change, not after a rerun of `table` on the same raw data.
 
 - [ ] 8.3 In a separate commit:
   - update the coordinate-convention delta;
