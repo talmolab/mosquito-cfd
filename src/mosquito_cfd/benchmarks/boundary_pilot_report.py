@@ -1887,3 +1887,211 @@ def write_slice_figure(
         },
     )
     return {"png": out, "metrics": metrics_path, "run_metadata": meta_path}
+
+
+# --------------------------------------------------------------------------- decision record
+#
+# Spec requirement "The boundary decision is recorded". DECISION.md holds a block generated from
+# pilot_report.json between these markers; a test checks it, so its numbers cannot drift.
+
+DECISION_START = "<!-- boundary-decision:start -->"
+DECISION_END = "<!-- boundary-decision:end -->"
+# What each factor box changes, against R.
+FACTOR_LABELS: dict[str, str] = {
+    "Y_PER": "y periodic (period 4)",
+    "Y_HALF": "y half model (symmetry plane at y = 0)",
+    "Z_WALL": "z slip walls at the current faces",
+    "Z_OUT": "z outflow at the current faces",
+    "X_TIGHT": "x at the current faces",
+    "CUR_WALL": "the current corpus box",
+    "CUR_OUT": "the current validation-demo box",
+    "CONFIRM": "the decided production box (confirmation)",
+}
+
+
+def production_box_label(box: Mapping) -> str:
+    """``x [lo, hi], y [lo, hi], z [lo, hi], nx × ny × nz cells``."""
+    extents = ", ".join(
+        f"{a} [{box['prob_lo'][i]:g}, {box['prob_hi'][i]:g}]"
+        for i, a in enumerate("xyz")
+    )
+    return f"{extents}, {' × '.join(str(n) for n in box['n_cell'])} cells"
+
+
+def _percent(value: float | None) -> str:
+    return "n/a" if value is None else f"{100 * value:.2f}%"
+
+
+def _worst(section: Mapping) -> str:
+    worst = section.get("worst")
+    if not worst:
+        return "n/a"
+    return f"{_percent(worst['D'])} (beat {worst['beat']}, {worst['coefficient']})"
+
+
+def _defaulted(entry: Mapping) -> str:
+    if not entry["defaulted"]:
+        return "not defaulted"
+    return "defaulted " + " and ".join(f"by {g}" for g in entry["by"])
+
+
+def _worst_of(values: Mapping) -> str:
+    cells = [
+        (v, int(b), c)
+        for b, row in values.items()
+        for c, v in row.items()
+        if v is not None
+    ]
+    if not cells:
+        return "n/a"
+    v, b, c = max(cells)
+    return f"{_percent(v)} (beat {b}, {c})"
+
+
+def _bound(section: Mapping, eps: Mapping) -> str:
+    """The worst D + ε* over beats and coefficients: the upper end of the measured interval."""
+    values = section.get("D")
+    if not values:
+        return "n/a"
+    cells = [
+        (v + eps[b][c], int(b), c)
+        for b, row in values.items()
+        for c, v in row.items()
+        if v is not None and eps[b][c] is not None
+    ]
+    if not cells:
+        return "n/a"
+    v, b, c = max(cells)
+    return f"{_percent(v)} (beat {b}, {c})"
+
+
+def _shift(s: Mapping | None) -> str:
+    if not s:
+        return "—"
+    return f"{_percent(s['normal'])}, {_percent(s['chord'])}"
+
+
+def decision_block(report: Mapping) -> str:
+    """The generated part of DECISION.md, from ``pilot_report.json`` alone."""
+    prod = report["production_box"]
+    cells = math.prod(prod["n_cell"])
+    corpus_cells = bp.BOXES["CUR_WALL"].cells
+    lines = [
+        DECISION_START,
+        "```",
+        f"outcome = {report['outcome']}",
+        f"tag = {report['tag']}",
+    ]
+    lines += [
+        f"{axis} = {choice} ({_defaulted(report['defaulted'][axis])})"
+        for axis, choice in report["choices"].items()
+    ]
+    lines += [
+        f"production box = {production_box_label(prod)}",
+        f"cells = {cells} ({cells / corpus_cells:g} × the current corpus box)",
+        f"adequacy = {'holds' if report['adequacy']['holds'] else 'fails'}",
+        "flags = "
+        + (
+            "none"
+            if not any(report["flags"].values())
+            else json.dumps(report["flags"], sort_keys=True)
+        ),
+        "```",
+        "",
+        "Per factor box, against R over beats 1–4 and the six coefficients (fractions of R's "
+        f"peak; threshold {_percent(bp.TAU_FORCE)} for forces, {_percent(bp.TAU_MOMENT)} for "
+        "moments): the worst distance D, and the worst bound D + ε\\*, where ε\\* is R's own "
+        "error. S is the van Veen shift (normal, chord), val only. The last column names the "
+        "coefficient groups whose values fail with ε\\* but pass on noise alone.",
+        "",
+        "| box | changes | kinematics | verdict | worst D | worst D + ε\\* | S | pooled | "
+        "ε\\*-only groups |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for box, sec in report["boxes"].items():
+        for k in bp.KINEMATICS:
+            ks = sec.get(k) or {}
+            lines.append(
+                f"| `{box}` | {FACTOR_LABELS.get(box, box)} | {k} | {ks.get('verdict', 'n/a')} | "
+                f"{_worst(ks)} | {_bound(ks, report['eps'][k])} | {_shift(ks.get('S'))} | "
+                f"{sec['pooled']} | {', '.join(sec['default_groups']) or '—'} |"
+            )
+    lines += [
+        "",
+        "Inflation factor K of R's error, per coefficient, shared by every factor box "
+        "(`measured` from R, R2 and R3; otherwise a fallback, with its reason):",
+        "",
+        "| kinematics | " + " | ".join(bp.COEFFICIENTS) + " |",
+        "|---|" + "---|" * len(bp.COEFFICIENTS),
+    ]
+    for k in bp.KINEMATICS:
+        ref = report["reference"][k]
+        lines.append(
+            f"| {k} | "
+            + " | ".join(
+                f"{ref[c]['K']:.3g} ({ref[c]['reason']})" for c in bp.COEFFICIENTS
+            )
+            + " |"
+        )
+    vv = report["reference"]["vv"]
+    lines += [
+        "",
+        "van Veen terms: "
+        + ", ".join(f"{q} K {vv[q]['K']:.3g} ({vv[q]['reason']})" for q in vv)
+        + ".",
+        "",
+        "Y_HALF − R (the half model against the reference): "
+        + "; ".join(
+            f"{k} {sec.get('verdict', 'n/a')}, worst {_worst_of(sec['D'])}"
+            for k, sec in report["y_half_minus_r"].items()
+        )
+        + ".",
+        "",
+        "Statements about existing data:",
+        "",
+    ]
+    for st in report["statements"].values():
+        lines.append(
+            f"- `{st['box']}` ({st['kinematics']}), for {st['data']}: "
+            + ("withheld" if st["withheld"] else st["verdict"])
+            + "."
+        )
+    controls = report["controls"]
+    lines += [
+        "",
+        "Controls: "
+        + ", ".join(
+            f"{name} {'passed' if controls[name].get('passed') else 'failed'}"
+            for name in ("C1", "C2", "C4")
+            if name in controls
+        )
+        + "; C3 measured the noise D_noise.",
+        DECISION_END,
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def decision_region(text: str) -> str:
+    """The text from ``DECISION_START`` through ``DECISION_END`` and its newline."""
+    if text.count(DECISION_START) != 1 or text.count(DECISION_END) != 1:
+        raise ValueError(
+            "DECISION.md needs exactly one pair of boundary-decision markers"
+        )
+    start, end = text.index(DECISION_START), text.index(DECISION_END)
+    if end < start:
+        raise ValueError(
+            "the boundary-decision end marker comes before the start marker"
+        )
+    return text[start : end + len(DECISION_END)] + "\n"
+
+
+def write_decision_block(path: Path | str, report: Mapping) -> bool:
+    """Replace the generated block of ``path``; return whether it changed."""
+    path = Path(path)
+    text = path.read_text(encoding="utf-8")
+    old = decision_region(text)
+    new = decision_block(report)
+    if old == new:
+        return False
+    path.write_bytes(text.replace(old, new, 1).encode("utf-8"))
+    return True

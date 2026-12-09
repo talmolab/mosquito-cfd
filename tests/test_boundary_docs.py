@@ -16,6 +16,8 @@ scanned until they are added.
 
 from __future__ import annotations
 
+import copy
+import json
 import os
 import posixpath
 import re
@@ -24,6 +26,8 @@ from pathlib import Path
 
 import pytest
 from _spec_claims import effective_text, requirement_blocks
+
+from mosquito_cfd.benchmarks import boundary_pilot_report as rep
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -877,3 +881,97 @@ def test_row_for_prefers_the_most_specific_path():
         row_for("z/c.inputs.3d", rows)
     with pytest.raises(LookupError):
         row_for("a/c", rows + [{"family": "dup", "decks": ["a/"]}])
+
+
+# ---------------------------------------------------------------------------------------------
+# The boundary decision is recorded (PR 2)
+# ---------------------------------------------------------------------------------------------
+
+DECISION = "examples/boundary_pilot/DECISION.md"
+PILOT_REPORT = "examples/boundary_pilot/pilot_report.json"
+PROJECT = "openspec/project.md"
+
+
+def _pilot_report() -> dict:
+    return json.loads(_read(PILOT_REPORT))
+
+
+def test_the_decision_is_recorded_consistently():
+    """Scenario: The decision is recorded consistently."""
+    report = _pilot_report()
+    assert report["outcome"] == "DECIDED"
+    # DECISION.md: its generated block (choices, defaults by force and by moment, tables) is
+    # exactly what the report renders to.
+    assert rep.decision_region(_read(DECISION)) == rep.decision_block(report)
+    box = rep.production_box_label(report["production_box"])
+    body = section(_read(CONVENTION), "## Boundary model")
+    assert links_to(CONVENTION, body, DECISION, ""), (
+        "section has no link to DECISION.md"
+    )
+    assert box in body
+    for axis, choice in report["choices"].items():
+        assert f"{axis} `{choice}`" in body, (axis, choice)
+    assert "undecided" not in body.lower()
+    # project.md may not restate BC words (the z choice is `outflow_current`), so its one line
+    # names the production box, which fixes all three choices, and links to the record.
+    line = section(_read(PROJECT), "## Flapping-wing boundary model")
+    assert links_to(PROJECT, line, DECISION, ""), (
+        "project.md has no link to DECISION.md"
+    )
+    assert box in line
+    assert "undecided" not in line.lower()
+
+
+def test_decision_block_states_choices_and_how_each_was_defaulted():
+    report = _pilot_report()
+    block = rep.decision_block(report)
+    for axis, choice in report["choices"].items():
+        assert f"{axis} = {choice} (not defaulted)" in block
+    for by, text in (
+        (["force"], "defaulted by force"),
+        (["moment"], "defaulted by moment"),
+        (["force", "moment"], "defaulted by force and by moment"),
+    ):
+        changed = copy.deepcopy(report)
+        changed["defaulted"]["z"] = {"defaulted": True, "by": by}
+        assert f"z = {report['choices']['z']} ({text})" in rep.decision_block(changed)
+
+
+def test_decision_block_names_every_factor_box_and_statement():
+    report = _pilot_report()
+    block = rep.decision_block(report)
+    for box in report["boxes"]:
+        assert f"| `{box}` |" in block, box
+    assert "Y_HALF − R" in block
+    for key in ("corpus", "validation"):
+        assert report["statements"][key]["data"] in block
+
+
+def test_a_hand_edit_of_the_decision_block_is_caught():
+    report = _pilot_report()
+    text = _read(DECISION)
+    edited = text.replace("y = isolated", "y = periodic", 1)
+    assert edited != text
+    assert rep.decision_region(edited) != rep.decision_block(report)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "no markers",
+        f"{rep.DECISION_START}\nx\n",
+        f"{rep.DECISION_START}\nx\n{rep.DECISION_END}\n{rep.DECISION_START}\n{rep.DECISION_END}",
+        f"{rep.DECISION_END}\nx\n{rep.DECISION_START}",
+    ],
+)
+def test_decision_region_needs_one_pair_of_markers(text):
+    with pytest.raises(ValueError, match="marker"):
+        rep.decision_region(text)
+
+
+def test_production_box_label():
+    box = {"prob_lo": [0, -4, 0], "prob_hi": [8, 8, 8], "n_cell": [64, 96, 64]}
+    assert (
+        rep.production_box_label(box)
+        == "x [0, 8], y [-4, 8], z [0, 8], 64 × 96 × 64 cells"
+    )

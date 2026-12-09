@@ -35,6 +35,10 @@ r"""The boundary pilot's command line (OpenSpec change decide-boundary-model; #2
     ``boundary_pilot_slices.png`` (ω_x on the y–z plane at the hinge) with its two sidecars.
     Report-only: it never changes ``pilot_report.json``.
 
+``decision [--check]``
+    Rewrites the generated block of ``DECISION.md`` from ``pilot_report.json``. ``--check``
+    writes nothing and exits 1 when the block differs.
+
 Every CFD launch needs the user's go-ahead. Usage, from the repository root::
 
     uv run python scripts/boundary_pilot.py decks --check
@@ -310,6 +314,29 @@ def cmd_slice(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_decision(args: argparse.Namespace) -> int:
+    """Rewrite (or check) the generated block of DECISION.md."""
+    pilot_dir = Path(args.pilot_dir) if args.pilot_dir else _pilot_dir(args)
+    report = json.loads((pilot_dir / "pilot_report.json").read_text(encoding="utf-8"))
+    path = pilot_dir / "DECISION.md"
+    try:
+        current = rep.decision_region(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
+    if args.check:
+        if current != rep.decision_block(report):
+            print(
+                f"{path}: the generated block differs from the report", file=sys.stderr
+            )
+            return 1
+        print(f"{path}: the generated block matches the report")
+        return 0
+    changed = rep.write_decision_block(path, report)
+    print(f"{'wrote' if changed else 'unchanged'} {path}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The argument parser with every subcommand."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
@@ -388,6 +415,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     slices.add_argument("--pilot-dir", default=None, help=argparse.SUPPRESS)
     slices.set_defaults(func=cmd_slice)
+
+    decision = sub.add_parser(
+        "decision", help="rewrite the generated block of DECISION.md"
+    )
+    decision.add_argument(
+        "--check",
+        action="store_true",
+        help="exit 1 when the block differs; write nothing",
+    )
+    decision.add_argument("--pilot-dir", default=None, help=argparse.SUPPRESS)
+    decision.set_defaults(func=cmd_decision)
     return parser
 
 
