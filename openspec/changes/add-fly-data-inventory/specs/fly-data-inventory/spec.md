@@ -891,9 +891,9 @@ its own fields only and SHALL raise `ValueError` for any breach of:
   `unit_quote` (verbatim, non-empty, at most 240 characters) SHALL say where the unit or the unit
   system is stated. An empty unit is allowed only with basis `printed` for a dimensionless
   quantity. A non-empty unit SHALL be one the alias table `UNIT_ALIASES` knows, and its
-  dimension SHALL be the quantity's. An angle counts as dimensionless for this rule, so an
-  angular and a cyclic frequency unit have one dimension; angular and cyclic units still never
-  alias;
+  dimension SHALL be the quantity's. In that comparison of dimensions only, an angle counts as
+  dimensionless, so an angular and a cyclic frequency unit have one dimension; an angle entry
+  still needs its unit and convention, and angular and cyclic units still never alias;
 - `convention`, required when the unit is an angle (`°`, `deg`, `rad` and their spellings), with
   a value in {`peak-to-peak`, `half-amplitude`, `absolute`, `error magnitude`, `mean`}, or a
   frequency or rate (`Hz`, `s^-1`, `rad/s`, `fps` and their spellings), with a value in
@@ -922,8 +922,11 @@ its own fields only and SHALL raise `ValueError` for any breach of:
   `list_start + of_length ≤ len(numbers_in(quote))`;
 - `quote`, verbatim, at most 240 characters, required when `value` is not `None`. With `element`
   set, `numbers_in(quote)[element]` SHALL equal the value; otherwise the quote SHALL contain the
-  value as a number token and, for basis `printed` with a non-empty unit, the unit directly
-  after it (with or without a space between) as a whole unit. A unit is whole where it is not
+  value as a number token and, for basis `printed` with a non-empty unit, the unit as a whole
+  unit directly after the value, or directly after the entry's spread or upper bound where
+  that number is printed between the value and the unit (a value, `±`, its spread, then the
+  unit; a range whose unit follows its upper bound). Directly after means with nothing between
+  or with one space, no-break space or thin space between. A unit is whole where it is not
   directly preceded by a letter and not directly followed by a letter or a digit; this is the
   meaning of "whole" for a unit everywhere in this capability. A range's quote SHALL contain
   both bounds;
@@ -1007,9 +1010,13 @@ resolution chose another member.
 #### Scenario: The quote holds the value with its unit
 
 - **GIVEN** a printed unit `furlong`, a value `-0.7525`, and quotes `length -0.7525 furlong`,
-  `-0.7525furlong`, `-0.7525 widgets, 3 furlong`, `-0.7525 furlongs` and `-0.7525 furlong2`
+  `-0.7525furlong`, `-0.7525 furlong` with a no-break space, `-0.7525 widgets, 3 furlong`,
+  `-0.7525 furlongs` and `-0.7525 furlong2`; the same entry with spread `0.125` and the quote
+  `-0.7525 ± 0.125 furlong`; and a range from `-3.5` to `-2.5` with the quote
+  `from -3.5 to -2.5 furlong`
 - **WHEN** each entry is constructed
-- **THEN** the first two are accepted and the other three refused
+- **THEN** the first three are accepted, the next three refused, and the spread and range
+  entries accepted
 
 #### Scenario: An unknown value with a note is allowed
 
@@ -1139,15 +1146,17 @@ review (see "Heuristic checks list items for review and fail nothing").
 
 - **GIVEN** an entry with basis `implied by unit system`, unit `widget/furlong^3` and a unit quote,
   with a main read whose unit is empty and a `#unit` read stating `widget` and `furlong` with the
-  unit quote; then the same entry with its unit written `widget·furlong^-3`, `widget furlong^-3`
-  and `1/furlong`, and with the `#unit` read stating `widgets` where the alias table gives
-  `widgets` for `widget`; then the first entry with the `#unit` read stating only `widget`, with
+  unit quote; then the same entry with its unit written `widget·furlong^-3` and
+  `widget furlong^-3`; then an entry of a quantity whose dimension is that of `1/furlong`, with
+  unit `1/furlong` and the same `#unit` read; then the first entry with the `#unit` read stating
+  `widgets` and `furlong`, where the alias table gives `widget` for `widgets`; then the first
+  entry with the `#unit` read stating only `widget`, with
   a `#unit` quote sharing no eight-word run with the unit quote, with the `#unit` read missing,
   and with the main read giving a unit; then an entry with basis `documented elsewhere` and unit
   `furlong` whose `#unit` read states `widget`
 - **WHEN** the check runs on each
-- **THEN** it reports nothing for the first and for each spelling variant, and the entry for
-  each of the others
+- **THEN** it reports nothing for the first, for each spelling variant, for the `1/furlong`
+  entry and for the `widgets` read, and the entry for each of the others
 
 #### Scenario: An unknown value must be read as unknown
 
@@ -1408,7 +1417,9 @@ The three heuristic checks SHALL list items for a person to read and SHALL fail 
 are: entries that may disagree without a conflict group, second-read prompts that may give the
 reader the answer, and fly documents that may restate a registry value. Each SHALL be a function over explicit inputs that returns a list of review items. It
 SHALL raise nothing, and no test SHALL fail because the committed data gives an item; the tests
-of these functions assert which items synthetic input gives. There SHALL be no acknowledgement
+of these functions assert which items synthetic input gives. The only test the committed items
+affect is the generated-block check, which fails while the committed `review` block differs
+from its rendering and passes once the page is rewritten. There SHALL be no acknowledgement
 or exemption list for them. The registry check, the second-read checks and `value()` SHALL NOT
 depend on them.
 
@@ -1421,11 +1432,14 @@ An item of the first kind SHALL be a pair of `SOURCED` entries with one `quantit
 `side`, `species` and `condition`, both with a value, both with qualifier `=`, both of kind
 `primary`, both with `effective` `in effect` or `not applicable`, not sharing both `source_id`
 and `locator`, with no shared `conflict_group`, and either one unit after the alias table and
-different values, or different units. A different-unit pair is marked `units differ`, since
+different values, or units that differ after the alias table. A different-unit pair is marked `units differ`, since
 nothing is converted. A pair is unordered and listed once, its names sorted.
 
 An item of the second kind SHALL name a read key, the part of the prompt that matched
-(`description`, `question` or `locator`) and the kind of match, never the matched text:
+(`description`, `question` or `locator`) and the kind of match, never the matched text. There
+SHALL be one item for each distinct read key, part and kind of match, so a second kind of match
+in a prompt already listed adds an item. For a statement prompt both the question and the
+locator are read. The matches are:
 - for a `FlyValue` prompt, in the description: a number equal to the value (`value`), any run of
   five words of the quote (`quote words`), the unit when not empty (`unit`), or any value of the
   convention allowlists or a qualifier other than `=` (`convention or qualifier`), the words
@@ -1487,7 +1501,8 @@ for review".
   `review`, the items of the three heuristic checks under one heading each: entries that may
   disagree (both names, and `units differ` where marked), prompts that may give the answer (read
   key, part, kind of match) and possible restatements (path or finding id, line number, entry
-  name). The block prints no registry value.
+  name). The block prints no registry value. Items under each heading are sorted, and a path
+  is relative to the repository root with forward slashes.
 
 Rendering SHALL follow these rules:
 - archive members that share a structure render once, headed "N files with this structure" with

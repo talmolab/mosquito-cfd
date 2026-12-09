@@ -69,8 +69,9 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   restatement allowlist are removed; `side`, `not stated` statements, base units of implied
   units, list windows, whole units and override locators are tightened.
 - [x] 0.6 `openspec validate add-fly-data-inventory --strict`; the full suite with the files staged.
-- [ ] 0.7 The revision is checked once against the third re-review; the user approves the
-  proposal. Push and open PR 1 when told.
+- [x] 0.7 The revision is checked once against the third re-review, and the wording problems
+  that check found are fixed; the user approves the proposal.
+- [ ] 0.8 Push and open PR 1 when told.
 
 ## PR 2: tooling (branch `add-fly-data-inventory-tooling`, from main after PR 1 merges)
 
