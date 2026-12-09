@@ -1661,7 +1661,7 @@ def test_a_confirmation_of_other_choices_is_refused_by_the_report():
         recs[f"CONFIRM_{k}"]["confirms"] = list(DECIDED_CHOICES)
         entry = next(e for e in manifest["decks"] if e["run"] == f"CONFIRM_{k}")
         entry["confirms"] = list(DECIDED_CHOICES)
-    with pytest.raises(rep.RecordsRefused, match="not the decided"):
+    with pytest.raises(rep.RecordsRefused, match="but the decision is"):
         rep.build_report(tab, recs, repo_root=REPO, manifest=manifest, **OK)
 
 
@@ -1684,6 +1684,93 @@ def test_the_report_cli_prints_a_refusal_not_a_traceback(tmp_path, monkeypatch, 
     assert "refused" in capsys.readouterr().err
 
 
+# The manifest the pilot was launched with (de701e5, launch of 2026-12-07).
+LAUNCH_MANIFEST_SHA256 = (
+    "1e105aaa1d97a10e0c6d37f3e564a10f3f3041748f98f30ee9f9b8cf9c6f3eae"
+)
+
+
+def test_a_confirmation_of_undecided_choices_is_refused_when_the_box_is_matched():
+    """Confirm records when the decided box matches a box already run: refused, not shown.
+
+    The fixture's Y_HALF and X_TIGHT are made to matter, so the decision becomes the matched
+    Z_WALL; confirm records of the fixture's former choices confirm nothing decided.
+    """
+    manifest, recs, tab = _confirm_case()
+    rows = tab["run"].str.startswith(("Y_HALF_", "X_TIGHT_"))
+    tab.loc[rows, "CF_z"] = tab.loc[rows, "CF_z"] * 1.5
+    plain = {n: r for n, r in recs.items() if r["kind"] != "confirm"}
+    plain_tab = tab[~tab["run"].str.startswith("CONFIRM_")]
+    report = rep.build_report(plain_tab, plain, repo_root=REPO, manifest=manifest, **OK)
+    assert (report["tag"], report["box"]) == ("matched", "Z_WALL")
+    with pytest.raises(rep.RecordsRefused, match="matched to Z_WALL"):
+        rep.build_report(tab, recs, repo_root=REPO, manifest=manifest, **OK)
+    # Even confirm records of exactly the decided choices: a matched box needs none. (Only a
+    # hand-edited manifest has such decks; `decks --confirm` refuses a matched box.)
+    decided = [report["choices"][x] for x in bp.AXES]
+    for k in bp.KINEMATICS:
+        recs[f"CONFIRM_{k}"]["confirms"] = decided
+        entry = next(e for e in manifest["decks"] if e["run"] == f"CONFIRM_{k}")
+        entry["confirms"] = decided
+    assert rep.check_records(recs, repo_root=REPO, manifest=manifest, **OK) == []
+    with pytest.raises(rep.RecordsRefused, match="no confirmation needed"):
+        rep.build_report(tab, recs, repo_root=REPO, manifest=manifest, **OK)
+
+
+def test_a_c1_failure_with_confirm_records_still_stops():
+    """A stop has no choices to compare a confirmation with; it is reported, not refused."""
+    manifest, recs, tab = _confirm_case()
+    recs["CUR_WALL_s55"]["controls"]["C1"]["passed"] = False
+    report = rep.build_report(tab, recs, repo_root=REPO, manifest=manifest, **OK)
+    assert report["outcome"] == "CONTROL_FAILED" and report["choices"] is None
+
+
+@pytest.mark.parametrize("bad_run", [None, ["CONFIRM_val"]])
+def test_a_malformed_confirm_record_is_refused_not_raised(bad_run):
+    manifest, recs, tab = _confirm_case()
+    if bad_run is None:
+        del recs["CONFIRM_val"]["run"]
+    else:
+        recs["CONFIRM_val"]["run"] = bad_run
+    with pytest.raises(rep.RecordsRefused):
+        rep.build_report(tab, recs, repo_root=REPO, manifest=manifest, **OK)
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [("", "three choices"), ("foo,bar,baz", "not an option of axis y")],
+)
+def test_the_record_cli_refuses_empty_or_invalid_confirms(
+    tmp_path, capsys, value, message
+):
+    records = tmp_path / "records_dir"
+    records.mkdir()
+    (records / "launch.json").write_text("{}", encoding="utf-8")
+    argv = [
+        "record",
+        "--records-dir",
+        str(records),
+        "--run",
+        "CONFIRM_s55",
+        "--kind",
+        "confirm",
+        "--run-dir",
+        str(tmp_path),
+        "--deck",
+        "x",
+        "--gpu-model",
+        "NVIDIA RTX A5000",
+        "--host",
+        "gh-04",
+        "--image-digest",
+        fx.IMAGE,
+        "--confirms",
+        value,
+    ]
+    assert _cli().main(argv) == 1
+    assert message in capsys.readouterr().err
+
+
 def test_the_manifest_deviation_names_the_current_manifest():
     """The latest deviations.json entry for the manifest names the committed manifest's sha256.
 
@@ -1704,8 +1791,9 @@ def test_the_manifest_deviation_names_the_current_manifest():
     )
     current = hashlib.sha256((pilot / bp.MANIFEST_NAME).read_bytes()).hexdigest()
     if not entries:  # the manifest is unchanged since the first launch
-        assert not json.loads((pilot / bp.MANIFEST_NAME).read_text()).get("confirm")
+        assert current == LAUNCH_MANIFEST_SHA256
         return
+    assert entries[0]["old_sha256"] == LAUNCH_MANIFEST_SHA256
     assert entries[-1]["new_sha256"] == current
     assert all(str(e.get("reason", "")).strip() and e.get("pr") for e in entries)
     for older, newer in zip(entries, entries[1:], strict=False):

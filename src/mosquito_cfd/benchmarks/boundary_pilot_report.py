@@ -1232,7 +1232,8 @@ def build_report(
         is_ancestor=is_ancestor,
         python_minor=python_minor,
     )
-    problems += confirmation_problems(records)
+    if not problems:  # on records whose fields are already checked
+        problems = confirmation_problems(records)
     if problems:
         raise RecordsRefused(problems)
     by_run = {
@@ -1246,10 +1247,28 @@ def build_report(
     )
     c1, c2, c4 = inputs.controls["C1"], inputs.controls["C2"], inputs.controls["C4"]
     confirms = m.confirmation
-    try:
-        d = bp.decide(m, fallback_mode=fallback_mode)
-    except ValueError as exc:  # confirm records of choices other than the decided ones
-        raise RecordsRefused([str(exc)]) from exc
+    if confirms is not None:
+        # Confirm records must confirm the decided, unmatched production box. `decide` checks
+        # this only for an unmatched box (and raises); for a matched one it ignores them. The
+        # decision without them has the same choices (CONFIRM never enters the factor boxes).
+        plain = bp.decide(
+            dataclasses.replace(m, confirmation=None), fallback_mode=fallback_mode
+        )
+        if plain.outcome == "DECIDED":
+            decided = tuple(plain.choices[x] for x in bp.AXES)
+            if tuple(confirms) != decided or plain.tag == "matched":
+                raise RecordsRefused(
+                    [
+                        f"the confirm records confirm {list(confirms)}, but the decision is "
+                        f"{list(decided)}"
+                        + (
+                            f", matched to {plain.box_name} (no confirmation needed)"
+                            if plain.tag == "matched"
+                            else ""
+                        )
+                    ]
+                )
+    d = bp.decide(m, fallback_mode=fallback_mode)
     a = d.assessment or bp.assess(m)
     r_peaks = {
         k: _peaks(coefficients[f"R_{k}"].beats)

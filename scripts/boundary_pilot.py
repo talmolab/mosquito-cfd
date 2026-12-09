@@ -154,9 +154,11 @@ def cmd_record(args: argparse.Namespace) -> int:
     """Build, validate and write one run record."""
     records_dir = Path(args.records_dir)
     try:
-        # Parsed as `decks --confirm` parses its choices (spaces stripped).
+        # Parsed and checked as `decks --confirm` parses its choices (spaces stripped).
         confirms = (
-            list(rep.parse_confirmation(args.confirms)) if args.confirms else None
+            list(rep.check_confirmation_choices(rep.parse_confirmation(args.confirms)))
+            if args.confirms is not None
+            else None
         )
     except ValueError as exc:
         print(f"refused: --confirms: {exc}", file=sys.stderr)
