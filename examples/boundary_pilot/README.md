@@ -24,6 +24,7 @@ a far-field reference box R and changes one factor at a time.
 | `pilot_coefficients.parquet` | `table` | PR 2 |
 | `pilot_report.json` | `report` | PR 2 |
 | `boundary_pilot_figure.png` and its `_metrics.json` / `_run_metadata.json` | `figure` | PR 2 |
+| `boundary_pilot_slices.png` and its `_metrics.json` / `_run_metadata.json` | `slice` | PR 2; ω_x at the hinge per run, read from plotfiles; report-only |
 | `deviations.json` | authored | when a gated or pinned item, or the manifest, changes after the first launch. `report` enforces the gated and pinned entries; a test checks that the latest manifest entry names the committed manifest |
 | `DECISION.md` | authored | PR 2 |
 
@@ -84,8 +85,10 @@ Every CFD launch, local, on gh-04 or on the cluster, needs the user's go-ahead.
    `CONFIRM_val` on gh-04. Record both with `--kind confirm --confirms y,z,x`; a failed run is
    recorded too, as an inadmissible run. `report` refuses a confirmation recorded for only one
    kinematics, and a confirmation of other choices than the decided ones.
-7. **Table, report, figure** (PR 2): copy the records into `examples/boundary_pilot/records/`,
-   then run `table`, `report` (with `--raw-dir` while the raw CSVs are at hand) and `figure`.
+7. **Table, report, figures** (PR 2): copy the records into `examples/boundary_pilot/records/`,
+   then run `table`, `report` (with `--raw-dir` while the raw CSVs are at hand), `figure`, and
+   `slice --plot-dir <DIR>` (repeat `--plot-dir` when the plotfiles are in several folders; each
+   run's `<run>/plt<step>` must be in exactly one).
    `report` refuses a record whose pins differ from the current code unless `deviations.json`
    lists the change.
 

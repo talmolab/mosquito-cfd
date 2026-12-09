@@ -1558,3 +1558,332 @@ def write_figure(
         },
     )
     return {"png": out, "metrics": metrics_path, "run_metadata": meta_path}
+
+
+# --------------------------------------------------------------------------- slice figure
+#
+# Report-only (user, 2026-12-04): the y–z plane at the hinge for every full and confirmation run.
+# It reads the runs' plotfiles, never changes pilot_report.json and never enters a verdict.
+
+SLICE_KINDS = ("full", "confirm")
+SLICE_FIELDS = ("v", "w")
+# Every panel shows R's y–z extent, so the boxes are compared in one frame.
+SLICE_WINDOW = (
+    (bp.BOXES["R"].prob_lo[1], bp.BOXES["R"].prob_hi[1]),
+    (bp.BOXES["R"].prob_lo[2], bp.BOXES["R"].prob_hi[2]),
+)
+# The last plotfile must be at the end of the last beat (t = N_BEATS / f*), within two steps.
+SLICE_TIME_TOL = 1e-3
+# The wing at phi = 0, drawn schematically: root to tip along y at the hinge height.
+SLICE_WING_Y = (0.525, 3.475)
+SLICE_PERCENTILE = 99.5
+SLICE_PANEL = (2.3, 3.0)  # inches per panel
+_PLOTFILE = re.compile(r"plt(\d+)")
+
+
+class SliceRefused(ValueError):
+    """The slice figure cannot be drawn from these plotfiles or slices."""
+
+
+def _split_run(run: str) -> tuple[str, str]:
+    box, _, k = run.rpartition("_")
+    return box, k
+
+
+def slice_runs(report: Mapping) -> list[str]:
+    """The report's full and confirmation runs, by kinematics, then box order (C3 is a control)."""
+    order = [*bp.BOXES, bp.CONFIRM]
+    kins = list(bp.KINEMATICS)
+
+    def key(run: str) -> tuple[int, int, str]:
+        box, k = _split_run(run)
+        return (
+            kins.index(k) if k in kins else len(kins),
+            order.index(box) if box in order else len(order),
+            run,
+        )
+
+    return sorted(
+        (run for run, e in report["runs"].items() if e["kind"] in SLICE_KINDS), key=key
+    )
+
+
+def run_box(run: str, report: Mapping) -> bp.Box:
+    """The box ``run`` ran in: a pilot box, or the report's production box for ``CONFIRM_<k>``."""
+    box, _ = _split_run(run)
+    if box in bp.BOXES:
+        return bp.BOXES[box]
+    if box == bp.CONFIRM:
+        p = report["production_box"]
+        return bp.Box(
+            bp.CONFIRM,
+            *(
+                tuple(p[f])
+                for f in (
+                    "prob_lo",
+                    "prob_hi",
+                    "is_periodic",
+                    "lo_bc",
+                    "hi_bc",
+                    "n_cell",
+                )
+            ),
+        )
+    raise SliceRefused(f"{run}: no box named {box!r}")
+
+
+def omega_x(y, z, v, w, *, periodic_y: bool) -> np.ndarray:
+    """Streamwise vorticity ω_x = ∂w/∂y − ∂v/∂z on a y–z plane; ``v``, ``w`` are ``(ny, nz)``.
+
+    Central differences inside; in y, periodic across the seam for a y-periodic box, one-sided at
+    the faces otherwise. z is never periodic in the pilot.
+    """
+    v, w = np.asarray(v, dtype=float), np.asarray(w, dtype=float)
+    dy, dz = float(y[1] - y[0]), float(z[1] - z[0])
+    if periodic_y:
+        dwdy = (np.roll(w, -1, axis=0) - np.roll(w, 1, axis=0)) / (2 * dy)
+    else:
+        dwdy = np.gradient(w, dy, axis=0)
+    return dwdy - np.gradient(v, dz, axis=1)
+
+
+def find_plotfile(run: str, plot_dirs: Iterable[Path | str]) -> Path:
+    """The last ``plt<step>`` under ``<dir>/<run>/``; exactly one plot directory may hold ``run``."""
+    found = [Path(d) / run for d in plot_dirs if (Path(d) / run).is_dir()]
+    if len(found) > 1:
+        raise SliceRefused(
+            f"{run}: found under two plot directories: "
+            + ", ".join(p.as_posix() for p in found)
+        )
+    plots = (
+        [p for p in found[0].iterdir() if p.is_dir() and _PLOTFILE.fullmatch(p.name)]
+        if found
+        else []
+    )
+    if not plots:
+        raise SliceRefused(f"{run}: no plotfile under any plot directory")
+    return max(plots, key=lambda p: int(p.name[3:]))
+
+
+def check_slice_time(run: str, time: float, f_star: float) -> None:
+    """Refuse a plotfile that is not at the end of the last beat (phi = 0)."""
+    target = bp.N_BEATS / f_star
+    if not abs(time - target) <= SLICE_TIME_TOL:
+        raise SliceRefused(
+            f"{run}: the last plotfile is at t = {time}, not at the end of beat "
+            f"{bp.N_BEATS} (t = {target})"
+        )
+
+
+def read_hinge_slice(
+    run: str, plot_dirs: Iterable[Path | str], report: Mapping, *, repo_root: Path | str
+) -> dict:
+    """Read ``run``'s last plotfile and return its ω_x on the y–z plane at the hinge.
+
+    The plane x = hinge_x is a cell face, so v and w are averaged over the two cells either side.
+    """
+    from mosquito_cfd.field_surrogate import snapshot
+
+    path = find_plotfile(run, plot_dirs)
+    box = run_box(run, report)
+    _, k = _split_run(run)
+    f_star = bp.read_kinematics(k, repo_root=repo_root).f_star
+    half = box.spacing(0) / 2
+    snap = snapshot.read_field_snapshot(
+        path,
+        lo=(bp.HINGE[0] - half, box.prob_lo[1], box.prob_lo[2]),
+        hi=(bp.HINGE[0] + half, box.prob_hi[1], box.prob_hi[2]),
+        fields=SLICE_FIELDS,
+    )
+    check_slice_time(run, float(snap.time), f_star)
+    if len(snap.x) != 2:
+        raise SliceRefused(
+            f"{run}: expected 2 x cells at the hinge, read {len(snap.x)}"
+        )
+    y, z = np.asarray(snap.y, dtype=float), np.asarray(snap.z, dtype=float)
+    v = np.asarray(snap.arrays["v"]).mean(axis=0)
+    w = np.asarray(snap.arrays["w"]).mean(axis=0)
+    return {
+        "y": y,
+        "z": z,
+        "omega_x": omega_x(y, z, v, w, periodic_y=bool(box.is_periodic[1])),
+        "plotfile": path.as_posix(),
+        "step": int(path.name[3:]),
+        "time": float(snap.time),
+        "header_sha256": _sha256_file(path / "Header"),
+    }
+
+
+def _check_slice_set(slices: Mapping[str, Mapping], report: Mapping) -> list[str]:
+    runs = slice_runs(report)
+    missing = [r for r in runs if r not in slices]
+    extra = sorted(r for r in slices if r not in runs)
+    problems = [f"{r}: no slice for a run in the report" for r in missing]
+    problems += [
+        f"{r}: a slice for a run that is not a full or confirmation run" for r in extra
+    ]
+    if problems:
+        raise SliceRefused("; ".join(problems))
+    return runs
+
+
+def _color_limits(slices: Mapping[str, Mapping], runs: list[str]) -> dict[str, float]:
+    """Per kinematics: the 99.5th percentile of |ω_x| in R's slice (all runs without R)."""
+    out = {}
+    for k in bp.KINEMATICS:
+        ref = (
+            [f"R_{k}"]
+            if f"R_{k}" in slices
+            else [r for r in runs if _split_run(r)[1] == k]
+        )
+        values = np.concatenate(
+            [np.abs(slices[r]["omega_x"]).ravel() for r in ref] or [[0.0]]
+        )
+        values = values[np.isfinite(values)]
+        lim = float(np.percentile(values, SLICE_PERCENTILE)) if values.size else 0.0
+        out[k] = lim if lim > 0 else 1.0
+    return out
+
+
+def _face_style(periodic: int, code: int) -> dict:
+    if periodic:
+        return {"color": "0.25", "ls": ":", "lw": 1.0}
+    # 3 symmetry, 4 slip wall: drawn heavy; 2 outflow: thin.
+    return {"color": "k", "ls": "-", "lw": 2.5 if code in (3, 4) else 1.0}
+
+
+def render_slice_figure(slices: Mapping[str, Mapping], report: Mapping):
+    """One ω_x panel per run: rows are kinematics, columns are boxes."""
+    from matplotlib.figure import Figure
+
+    runs = _check_slice_set(slices, report)
+    boxes = list(dict.fromkeys(_split_run(r)[0] for r in runs))
+    kins = [k for k in bp.KINEMATICS if any(_split_run(r)[1] == k for r in runs)]
+    limits = _color_limits(slices, runs)
+    figure = Figure(
+        figsize=(SLICE_PANEL[0] * len(boxes) + 1, SLICE_PANEL[1] * len(kins) + 0.8),
+        layout="constrained",
+    )
+    axes = np.atleast_2d(figure.subplots(len(kins), len(boxes), squeeze=False))
+    (ylo, yhi), (zlo, zhi) = SLICE_WINDOW
+    mesh = {}
+    for i, k in enumerate(kins):
+        for j, name in enumerate(boxes):
+            ax, run = axes[i, j], f"{name}_{k}"
+            if run not in slices:
+                ax.set_axis_off()
+                continue
+            s, box = slices[run], run_box(run, report)
+            period = box.prob_hi[1] - box.prob_lo[1]
+            shifts = (
+                range(
+                    math.floor((ylo - box.prob_hi[1]) / period) + 1,
+                    math.ceil((yhi - box.prob_lo[1]) / period),
+                )
+                if box.is_periodic[1]
+                else range(1)
+            )
+            for n in shifts:
+                mesh[k] = ax.pcolormesh(
+                    np.asarray(s["y"]) + n * period,
+                    s["z"],
+                    np.asarray(s["omega_x"]).T,
+                    shading="nearest",
+                    cmap="PuOr",
+                    vmin=-limits[k],
+                    vmax=limits[k],
+                )
+                style = "k-" if n == 0 else "k--"
+                ax.plot(
+                    [y + n * period for y in SLICE_WING_Y],
+                    [bp.HINGE[2]] * 2,
+                    style,
+                    lw=2,
+                )
+            ax.plot(bp.HINGE[1], bp.HINGE[2], "ko", ms=3)
+            for side, y in ((0, box.prob_lo[1]), (1, box.prob_hi[1])):
+                code = (box.lo_bc, box.hi_bc)[side][1]
+                ax.axvline(y, **_face_style(box.is_periodic[1], code))
+            for side, z in ((0, box.prob_lo[2]), (1, box.prob_hi[2])):
+                code = (box.lo_bc, box.hi_bc)[side][2]
+                ax.axhline(z, **_face_style(box.is_periodic[2], code))
+            ax.set_xlim(ylo, yhi)
+            ax.set_ylim(zlo, zhi)
+            ax.set_aspect("equal")
+            ax.set_gid("slice")
+            ax.set_label(run)
+            ax.set_title(f"{name} {k}", fontsize=9)
+            ax.tick_params(labelsize=7)
+            if i == len(kins) - 1:
+                ax.set_xlabel("y (span)", fontsize=8)
+            if j == 0:
+                ax.set_ylabel("z", fontsize=8)
+        if k in mesh:
+            bar = figure.colorbar(mesh[k], ax=list(axes[i]), shrink=0.8, pad=0.01)
+            bar.set_label(f"ω_x ({k}, ±{limits[k]:.3g})", fontsize=8)
+    figure.suptitle(
+        f"ω_x on the y–z plane at the hinge (x = {bp.HINGE[0]:g}), end of beat {bp.N_BEATS} "
+        "(φ = 0). Solid line: the wing; dashed: its periodic copies. Box faces: thin = "
+        "outflow, heavy = slip wall or symmetry, dotted = periodic. Report-only.",
+        fontsize=10,
+    )
+    return figure
+
+
+def write_slice_figure(
+    slices: Mapping[str, Mapping],
+    report: Mapping,
+    out: Path | str,
+    *,
+    repo_root: Path | str,
+    git_commit: str,
+    timestamp: str | None = None,
+) -> dict[str, Path]:
+    """Write the slice figure with its ``<stem>_metrics.json`` and ``<stem>_run_metadata.json``."""
+    out = Path(out)
+    figure = render_slice_figure(slices, report)
+    runs = slice_runs(report)
+    limits = _color_limits(slices, runs)
+    figure.savefig(out, dpi=FIGURE_DPI)
+    metrics_path = out.with_name(f"{out.stem}_metrics.json")
+    meta_path = out.with_name(f"{out.stem}_run_metadata.json")
+    per_run = {}
+    for run in runs:
+        s, box = slices[run], run_box(run, report)
+        omega = np.asarray(s["omega_x"], dtype=float)
+        per_run[run] = {
+            "box": dataclasses.asdict(box),
+            "step": s["step"],
+            "time": s["time"],
+            "header_sha256": s["header_sha256"],
+            "omega_x_min": _finite_or_none(float(np.nanmin(omega))),
+            "omega_x_max": _finite_or_none(float(np.nanmax(omega))),
+        }
+    write_json(
+        metrics_path,
+        {
+            "field": "omega_x",
+            "plane": {"x": bp.HINGE[0], "averaged_cells": 2},
+            "beat_end": bp.N_BEATS,
+            "window": {"y": list(SLICE_WINDOW[0]), "z": list(SLICE_WINDOW[1])},
+            "color_limits": limits,
+            "color_percentile": SLICE_PERCENTILE,
+            "runs": per_run,
+            "note": "report-only; not part of any verdict",
+        },
+    )
+    write_json(
+        meta_path,
+        {
+            "git_commit": git_commit,
+            "report_sha256": _sha256_text(canonical_json(report)),
+            "plotfiles": {run: slices[run]["plotfile"] for run in runs},
+            "png_sha256": _sha256_file(out),
+            "renderer_sha256": {
+                rel: _sha256_file(Path(repo_root) / rel)
+                for rel in ("src/mosquito_cfd/benchmarks/boundary_pilot_report.py",)
+            },
+            "timestamp": timestamp or datetime.now(UTC).isoformat(timespec="seconds"),
+        },
+    )
+    return {"png": out, "metrics": metrics_path, "run_metadata": meta_path}

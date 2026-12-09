@@ -819,6 +819,13 @@ With raw CSVs present, the writer SHALL check each CSV's sha256 against its reco
 against the CSV-derived coefficients. A figure SHALL be written with the `<stem>_metrics.json` and
 `<stem>_run_metadata.json` sidecars.
 
+A slice figure, `boundary_pilot_slices.png`, SHALL show the streamwise vorticity ω_x on the y–z
+plane at the hinge (x = 4), at the end of the last beat (φ = 0), for every full and confirmation
+run in the report, both kinematics. Every panel SHALL use the same y–z window (R's extent), draw
+its own box's faces, and tile a y-periodic box over the window. It SHALL be written with both
+sidecars, which name each run's plotfile, step and time and the sha256 of its `Header`. The slice
+figure is report-only: it SHALL NOT change `pilot_report.json` or enter any verdict.
+
 #### Scenario: Report regenerates
 
 - **Given** the fixture table and records in `tests/fixtures/boundary_pilot/`
@@ -838,6 +845,17 @@ against the CSV-derived coefficients. A figure SHALL be written with the `<stem>
 - **Given** a synthetic report
 - **When** the figure is written
 - **Then** both sidecars exist, and the figure has one line per box per kinematics
+
+#### Scenario: Per-box slice figure
+
+- **Given** a synthetic report and a synthetic hinge slice for every full and confirmation run in it
+- **When** the slice figure is written
+- **Then** both sidecars exist, the figure has one panel per run, and the metrics name each run's
+  step, time and `Header` sha256
+- **And** the report is unchanged
+- **And** a y-periodic slice's ω_x uses a periodic y derivative
+- **And** a run with no plotfile, a run found under two plot directories, and a last plotfile that
+  is not at the end of the last beat are each refused, naming the run
 
 ### Requirement: One canonical description of the flapping-wing boundaries
 

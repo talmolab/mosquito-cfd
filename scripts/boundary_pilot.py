@@ -30,6 +30,11 @@ r"""The boundary pilot's command line (OpenSpec change decide-boundary-model; #2
 ``figure``
     Writes ``boundary_pilot_figure.png`` with its two sidecars.
 
+``slice --plot-dir DIR [--plot-dir DIR ...]``
+    Reads each full and confirmation run's last plotfile from ``DIR/<run>/plt<step>`` and writes
+    ``boundary_pilot_slices.png`` (ω_x on the y–z plane at the hinge) with its two sidecars.
+    Report-only: it never changes ``pilot_report.json``.
+
 Every CFD launch needs the user's go-ahead. Usage, from the repository root::
 
     uv run python scripts/boundary_pilot.py decks --check
@@ -271,6 +276,40 @@ def cmd_figure(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_slice(args: argparse.Namespace) -> int:
+    """Draw the per-run hinge slice figure from the runs' plotfiles."""
+    pilot_dir = Path(args.pilot_dir) if args.pilot_dir else _pilot_dir(args)
+    report = json.loads((pilot_dir / "pilot_report.json").read_text(encoding="utf-8"))
+    try:
+        slices = {
+            run: rep.read_hinge_slice(
+                run, args.plot_dir, report, repo_root=args.repo_root
+            )
+            for run in rep.slice_runs(report)
+        }
+    except rep.SliceRefused as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=args.repo_root, capture_output=True, text=True
+    )
+    if head.returncode != 0 or not head.stdout.strip():
+        print(
+            "refused: git rev-parse HEAD failed; the sidecar needs the commit",
+            file=sys.stderr,
+        )
+        return 1
+    paths = rep.write_slice_figure(
+        slices,
+        report,
+        pilot_dir / "boundary_pilot_slices.png",
+        repo_root=args.repo_root,
+        git_commit=head.stdout.strip(),
+    )
+    print("wrote " + ", ".join(str(p) for p in paths.values()))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The argument parser with every subcommand."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
@@ -337,6 +376,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     figure = sub.add_parser("figure", help="draw the figure and its sidecars")
     figure.set_defaults(func=cmd_figure)
+
+    slices = sub.add_parser(
+        "slice", help="draw the per-run hinge slice figure (report-only)"
+    )
+    slices.add_argument(
+        "--plot-dir",
+        action="append",
+        required=True,
+        help="a folder holding <run>/plt<step> (repeat for several)",
+    )
+    slices.add_argument("--pilot-dir", default=None, help=argparse.SUPPRESS)
+    slices.set_defaults(func=cmd_slice)
     return parser
 
 
