@@ -63,6 +63,7 @@
         "image": "deck/1-equation.png",
         "runs": [
           {
+            "math": true,
             "text": "$C_L = 1.2\\,\\sin^2(2\\pi\\tau)$"
           }
         ],
@@ -78,7 +79,14 @@
         "image": "deck/1-key.png",
         "runs": [
           {
-            "text": "Peak lab-frame $C_L = 1.2$, twice per beat"
+            "text": "Peak lab-frame "
+          },
+          {
+            "math": true,
+            "text": "$C_L = 1.2$"
+          },
+          {
+            "text": ", twice per beat"
           }
         ],
         "source": "Peak lab-frame $C_L = 1.2$, twice per beat"
@@ -93,13 +101,20 @@
           "url": "https://github.com/talmolab/mosquito-cfd/issues/237"
         }
       ],
-      "notes": "WHAT TO SAY\n1. Why: Test fixture: a synthetic lift-like curve that exercises the figure slide and the notes.\n2. Result: Lab-frame C_L (–), normalized by F_ref, peaks at 1.2 twice per beat over 101 phase samples; its RMSE against the analytic curve is 0.0 (1 seed); grid uncertainty unknown.\n3. Conclusion: The curve is synthetic, so it supports no physical claim.\n\nIN PLAIN TERMS\nThe number is the typical gap between two curves; a gap above 0.1 would mean the plot is wrong.\n\nTHE ERROR, DEFINED\nRMSE is the root-mean-square difference between the plotted and the analytic C_L over the 101 phase samples, in units of C_L.\n\nDETAILS IF ASKED\nLab-frame lift over one beat, normalized by F_ref.\nfile: figures/lift.png\norigin: generated\nsha256: 49a86117e791b7cdc065026f6b5c7e051d20052834c7874bbcb9fa8d665a9a3d\nscript: scripts/lift.py\n\nSOURCES\nmerged_pr #231: https://github.com/talmolab/mosquito-cfd/pull/231",
+      "notes": "WHAT TO SAY\n1. Why: Test fixture: a synthetic lift-like curve that exercises the figure slide and the notes.\n2. Result: Lab-frame C_L (–), normalized by F_ref, peaks at 1.2 twice per beat over 101 phase samples; its RMSE against the analytic curve is 0.0 (1 seed); grid uncertainty unknown.\n3. Conclusion: The curve is synthetic, so it supports no physical claim.\n\nIN PLAIN TERMS\nThe number is the typical gap between two curves; a gap above 0.1 would mean the plot is wrong.\n\nTHE ERROR, DEFINED\nRMSE is the root-mean-square difference between the plotted and the analytic C_L over the 101 phase samples, in units of C_L.\n\nDETAILS IF ASKED\nLab-frame lift over one beat, normalized by F_ref.\nfile: figures/lift.png\norigin: generated\nsha256: 0a82cd4d7a1d268a939ff607fd8b4978d84adc506cd78d855737f66069de81dd\nscript: scripts/lift.py\n\nSOURCES\nmerged_pr #231: https://github.com/talmolab/mosquito-cfd/pull/231",
       "panel": [
         {
           "image": "deck/1-panel-1.png",
           "runs": [
             {
-              "text": "RMSE $0.0$ against the analytic curve (1 seed)"
+              "text": "RMSE "
+            },
+            {
+              "math": true,
+              "text": "$0.0$"
+            },
+            {
+              "text": " against the analytic curve (1 seed)"
             }
           ],
           "source": "RMSE $0.0$ against the analytic curve (1 seed)"
@@ -118,7 +133,18 @@
         "image": "deck/1-symbols.png",
         "runs": [
           {
-            "text": "$\\tau$ phase in the beat; $C_L$ lift coefficient"
+            "math": true,
+            "text": "$\\tau$"
+          },
+          {
+            "text": " phase in the beat; "
+          },
+          {
+            "math": true,
+            "text": "$C_L$"
+          },
+          {
+            "text": " lift coefficient"
           }
         ],
         "source": "$\\tau$ phase in the beat; $C_L$ lift coefficient"

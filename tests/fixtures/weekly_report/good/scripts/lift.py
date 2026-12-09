@@ -34,7 +34,7 @@ with report_style():
     ax = fig.add_subplot()
     ax.plot(phase, lift)
     ax.set_xlabel("Time (wingbeats)")
-    ax.set_ylabel("lab-frame C_L (–)")
+    ax.set_ylabel(r"lab-frame $C_L$ (–)")
     ax.set_title("Lift over one beat")
     fig.tight_layout()
 save_report_figure(

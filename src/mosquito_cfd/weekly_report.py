@@ -677,7 +677,11 @@ def _font_problems(fig) -> list[str]:
 
 
 def _ascii_math_problems(fig) -> list[str]:
-    """Non-ASCII characters inside the mathtext of any visible text (Figure Lint)."""
+    """Math written wrongly in any visible text (Figure Lint).
+
+    Non-ASCII characters inside a math span, and ``_`` or ``^`` outside every math span (they
+    would show as text, as ``Re_P`` did on the rejected deck).
+    """
     from matplotlib.text import Text
 
     problems: list[str] = []
@@ -685,8 +689,15 @@ def _ascii_math_problems(fig) -> list[str]:
         text = artist.get_text()
         if not artist.get_visible() or not text.strip():
             continue
+        outside = text
         for span in math_spans(text):
             problems += [f"figure: {p}" for p in math_ascii_problems(span)]
+            outside = outside.replace(span, " ", 1)
+        if "_" in outside or "^" in outside:
+            problems.append(
+                f"figure: {text!r} shows '_' or '^' as text; write the symbol in $…$ "
+                "(for example $C_L$)"
+            )
     return list(dict.fromkeys(problems))
 
 

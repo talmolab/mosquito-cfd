@@ -133,7 +133,8 @@ def test_math_lines_get_an_image_path(tmp_path):
     _, plan = _plan(tmp_path, md=md.replace(old, item + old))
     second = plan["items"][1]
     assert second["key"]["image"] == "deck/2-key.png"
-    assert second["key"]["runs"] == [{"text": second["key"]["source"]}]
+    assert second["key"]["runs"][0] == {"text": "A. coluzzii", "italic": True}
+    assert {"text": r"$\mathrm{Re}_P = 118.6$", "math": True} in second["key"]["runs"]
     assert [p["image"] for p in second["panel"]] == [None, None]
     assert second["scope"]["image"] == "deck/2-scope.png"
     first = plan["items"][0]
@@ -416,6 +417,65 @@ def test_italic_runs_on_a_math_line_become_mathit():
         deck._mathtext_source(r"*A. coluzzii* $\mathrm{Re}_P$ costs \$5")
         == r"$\mathit{A.\ coluzzii}$ $\mathrm{Re}_P$ costs \$5"
     )
+
+
+def test_math_line_runs_keep_italics_and_math(tmp_path):
+    """Slide Plan: a math line's runs keep its italic and math runs (the image is drawn from them)."""
+    line = deck._line(r"*A. coluzzii* $k = 0.988$, more", "deck/1-key.png")
+    assert line["runs"] == [
+        {"text": "A. coluzzii", "italic": True},
+        {"text": " "},
+        {"text": "$k = 0.988$", "math": True},
+        {"text": ", more"},
+    ]
+    assert line["source"] == "A. coluzzii $k = 0.988$, more"
+    assert (
+        deck._mathtext_source(line["runs"])
+        == r"$\mathit{A.\ coluzzii}$ $k = 0.988$, more"
+    )
+
+
+def test_math_lines_wrap_to_the_panel_width(tmp_path, stand_in):
+    """Math Lines: a line wider than its box wraps between words; it is never shrunk."""
+    from PIL import Image
+
+    text = (
+        r"$\bar{c}$ mean chord, $\Phi = 2\phi_0$ total stroke (rad), "
+        r"$r_2$ radius of gyration"
+    )
+    narrow = tmp_path / "narrow.png"
+    wide = tmp_path / "wide.png"
+    deck.render_math_line(
+        text, narrow, role="symbols", max_width_in=deck.PANEL_WIDTH_IN
+    )
+    deck.render_math_line(text, wide, role="symbols", max_width_in=deck.WIDE_WIDTH_IN)
+    with Image.open(narrow) as a, Image.open(wide) as b:
+        assert a.size[0] <= deck.PANEL_WIDTH_IN * deck.MATH_DPI + 0.1 * deck.MATH_DPI
+        assert a.size[1] > 1.5 * b.size[1]  # wrapped onto more lines
+        assert b.size[0] > a.size[0]
+
+
+def test_math_image_widths_follow_the_layout(tmp_path, monkeypatch, stand_in):
+    """Math Lines: panel lines wrap at the panel width beside a figure, else at the full width."""
+    seen = {}
+
+    def record(text, path, *, role, max_width_in):
+        # The image is drawn from the plan runs (italics kept), not the flat source text.
+        assert isinstance(text, list) and all(isinstance(r, dict) for r in text), text
+        seen[Path(path).name] = max_width_in
+        Path(path).write_bytes(b"png")
+        return Path(path)
+
+    monkeypatch.setattr(deck, "render_math_line", record)
+    folder = _copy_good(tmp_path)
+    plan = deck.build_plan(folder, _spec(), window=WINDOW)
+    plan["items"][0]["scope"]["image"] = "deck/1-scope.png"
+    deck.write_math_images(folder, plan)
+    assert seen["1-key.png"] == deck.PANEL_WIDTH_IN  # the first item has a figure
+    assert seen["1-scope.png"] == deck.WIDE_WIDTH_IN
+    plan["items"][0]["figure"] = None
+    deck.write_math_images(folder, plan)
+    assert seen["1-key.png"] == deck.WIDE_WIDTH_IN
 
 
 def test_refuses_without_the_text_font(tmp_path):

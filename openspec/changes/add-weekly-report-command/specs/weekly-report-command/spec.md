@@ -914,6 +914,9 @@ The rules:
 
   For example, `cmr10` has no en dash as text, and the Computer Modern math set has no `₀`
   (write `$\phi_0$`).
+- **No `_` or `^` as text.** A `_` or `^` outside every math span of a visible text is a
+  problem naming the text: it would show as an underscore or caret, the look the user rejected
+  (`Re_P`). Write the symbol in math (`$C_L$`, `mm$^4$`).
 - **ASCII inside math.** A non-ASCII character inside a mathtext span is a problem naming it,
   with the same hints as `check_math` (Math Lines). Computer Modern's math fonts map some Latin-1
   characters to other glyphs without any warning: `$45°$` draws as "45γ", and `²`, `³`, `±` and
@@ -1006,6 +1009,13 @@ control it explicitly, and a test behaves the same in both places:
   comes from `cmmi10.ttf`), and the formatters keep their power limits; the `"0.5"` figure and
   the `LogitFormatter` figure return a tick problem with `$\mathrm{…}$`; the `$10^{-2}$` figure
   returns none; a categorical axis with labels `lab` and `wing` returns none
+
+#### Scenario: Underscore or caret shown as text
+
+- **WHEN** a label reads `lab-frame C_L (–)`, `Speed v_tip (m/s)` or `Area x^2 (mm)`; and
+  others read `lab-frame $C_L$ (–)` and `Second moment (mm$^4$)`
+- **THEN** each of the first three returns a problem naming the label and `'_' or '^'`; the
+  last two return none
 
 #### Scenario: Non-ASCII inside figure math
 
@@ -1381,9 +1391,11 @@ problem when the list is non-empty.
 A **line** is `{"source", "runs", "image"}`:
 
 - `source` is the rendered text, math spans included with their dollars;
-- `runs` is the text as `[{"text", "url"?, "italic"?}]`, from the inline subset below, with
-  adjacent runs of the same kind merged. For a line with an image, `runs` is a single run of
-  `source` and is used only as the picture's alt text; such a line holds no link (Report Lint);
+- `runs` is the text as `[{"text", "url"?, "italic"?, "math"?}]`, from the inline subset
+  below, with adjacent runs of the same kind merged (a math run keeps its dollars). For a line
+  with an image, the helper uses `source` only as the picture's alt text,
+  and Math Lines draws the image from `runs`, so an italic species name stays italic; such a
+  line holds no link (Report Lint);
 - `image` is `null` when the line has no math span. Otherwise it is the path, relative to
   `folder`, of the PNG that Math Lines renders for the whole line: `deck/<n>-<role>.png`, or
   `deck/<n>-panel-<k>.png`, with `n` the 1-based item number, `role` one of `key`, `equation`,
@@ -1429,8 +1441,9 @@ name is in the vault helper.
 
 - **WHEN** item 2 has Key `*A. coluzzii* $\mathrm{Re}_P = 118.6$`, Panel `Corpus spans
   42.6–90.5; no CFD`, and Scope `27 configurations at $\nu^* = 0.115$`
-- **THEN** `key.image` is `deck/2-key.png` and `key.runs` is one run of its `source`, both panel
-  lines have `image` `null`, and `scope.image` is `deck/2-scope.png`
+- **THEN** `key.image` is `deck/2-key.png` and `key.runs` holds an italic run
+  `A. coluzzii` and a math run `$\mathrm{Re}_P = 118.6$`, both panel lines have `image` `null`,
+  and `scope.image` is `deck/2-scope.png`
 
 #### Scenario: Plan holds no machine path or person
 
@@ -1488,8 +1501,13 @@ registration of `report_style()` (Figure Lint). `check_math` and `ROLE_STYLE` li
     `…Exception:` line) and for each missing glyph, captured as in Figure Lint;
   - every problem is a single line. It needs no text font, so it runs in CI. `lint_report` calls
     it for every math span.
-- **`render_math_line(source, path, *, role)`** renders a whole line, words and math together,
-  to a transparent PNG:
+- **`render_math_line(line, path, *, role, max_width_in=WIDE_WIDTH_IN)`** renders a whole
+  line, words and math together, to a transparent PNG. `line` is the label's Markdown text or
+  its plan `runs`:
+  - a line wider than `max_width_in` wraps between words (a math span, or a word touching one,
+    is never split), so the helper never has to shrink it; the missing-glyph check runs before
+    the wrapping measures anything, because matplotlib reports a missing glyph only the first
+    time a string is laid out;
   - words in `REPORT_TEXT_FONT` (read from `mosquito_cfd.weekly_report` at call time), bold
     when the role is bold; math in `cm`; an `*italic*` run outside math (ASCII letters, `.` and
     spaces only, per Report Lint) is drawn as `\mathit{…}` with its spaces kept as `\ `, so a
@@ -1501,11 +1519,29 @@ registration of `report_style()` (Figure Lint). `check_math` and `ROLE_STYLE` li
     machine without Calibri it refuses rather than falling back.
 - **`write_math_images(folder, plan) -> list[Path]`** creates `folder/deck/` if needed, removes
   the `*.png` files directly in it, and nothing else, so a removed line leaves no stale image,
-  and renders every line whose `image` is set to that path. Each PNG is written through a
-  temporary file and `os.replace`; on failure the temporary file is removed.
+  and renders every line whose `image` is set to that path, from its `runs`. A panel line (key,
+  panel, equation, symbols) wraps at `PANEL_WIDTH_IN` (2.95) beside a figure and at
+  `WIDE_WIDTH_IN` (9.2) in an item without one; the scope line always wraps at
+  `WIDE_WIDTH_IN`. Each PNG is written through a temporary file and `os.replace`; on failure
+  the temporary file is removed.
 
 The helper places each image at its natural size (pixels / 300 in), so its text matches the
 size of the text lines around it.
+
+#### Scenario: Math lines wrap to their box
+
+- **WHEN** the line `$\bar{c}$ mean chord, $\Phi = 2\phi_0$ total stroke (rad), $r_2$ radius of
+  gyration` is rendered as `symbols` at `PANEL_WIDTH_IN` and at `WIDE_WIDTH_IN`; and
+  `write_math_images` runs on the `good/` plan with `render_math_line` recorded
+- **THEN** the panel-width image is at most 2.95 in (plus padding) wide and more than 1.5 times
+  as tall as the wide one; the first item's key wraps at `PANEL_WIDTH_IN`, its scope at
+  `WIDE_WIDTH_IN`, and with the figure removed its key wraps at `WIDE_WIDTH_IN`
+
+#### Scenario: Italic and math runs drawn from the plan
+
+- **WHEN** the plan line for `*A. coluzzii* $k = 0.988$, more` is built and drawn
+- **THEN** its runs are an italic run, a plain space, a math run and a plain run, and the drawn
+  string is `$\mathit{A.\ coluzzii}$ $k = 0.988$, more`
 
 #### Scenario: Math checks
 
@@ -1630,7 +1666,9 @@ that a change to the helper is a vault commit recorded in every later report's m
   `Physics surrogates for flapping-wing CFD` (36 pt bold white), `Weekly update` (24 pt, accent
   soft), `Elizabeth Berrigan  |  Talmo Lab subgroup  |  <title_slide.date>` (14 pt, muted light).
   No window line.
-- **Item slide:** the claim at (0.4, 0.22) in, 9.2 × 0.7 in, 26 pt bold primary; the accent rule
+- **Item slide:** the claim at (0.4, 0.22) in, 9.2 × 0.7 in, bold primary, bottom-aligned: 26 pt
+  when it fits on one line, else 22 pt, and a claim too long for one line at 22 pt takes two
+  lines in a box from y = 0.1 in, 0.82 in high, which still ends above the rule; the accent rule
   at (0.4, 0.95) in, 0.7 × 0.04 in; the link line to its right, 11 pt accent, each link a
   hyperlink; the figure fitted into (0.4, 1.15) in, 6.0 × 3.8 in, keeping its aspect ratio; the
   panel from (6.65, 1.45) in, 2.95 in wide: key, then panel lines, then the equation, then
@@ -1639,8 +1677,8 @@ that a change to the helper is a vault commit recorded in every later report's m
   where `<n>` counts content slides from 1 (the title slide is unnumbered, as in
   `make_subgroup.js`).
   Without a figure, the panel starts at x = 0.4 in and is 9.2 in wide. A text line uses its
-  role's style; an image line is placed at its natural size, shrunk only to fit the panel
-  width.
+  role's style; an image line is placed at its natural size (Math Lines has already wrapped it
+  to the panel width), shrunk only as a last resort.
 - **Closing slide:** title `Also this week, and next`; `Also` and `Next` as two labelled lists at
   16 pt with 10 pt after each bullet, links as hyperlinks. With no Also line, only `Next`.
 - **Deviations from `make_subgroup.js`**, so a reader does not expect an exact copy: the title

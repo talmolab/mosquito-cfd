@@ -311,7 +311,8 @@ def test_micro_sign_unit_triggers_the_force_backstop():
 def test_framed_force_accepted():
     """Scenario: Framed force accepted."""
     problems = _label_problems(
-        "wing-frame C_F,normal on wing (–)", "Normal force, normalized by F_ref."
+        r"wing-frame $C_{F,\mathrm{normal}}$ on wing (–)",
+        "Normal force, normalized by F_ref.",
     )
     assert not _has(problems, "frame") and not _has(problems, "normaliz"), problems
 
@@ -331,7 +332,8 @@ def test_dimensional_force_needs_no_normalization():
 def test_moment_normalized_by_m_ref_accepted():
     """Scenario: Moment normalized by M_ref accepted."""
     problems = _label_problems(
-        "lab-frame C_M,y (–)", "Pitch moment, normalized by M_ref, about the hinge."
+        r"lab-frame $C_{M,y}$ (–)",
+        "Pitch moment, normalized by M_ref, about the hinge.",
     )
     assert problems == [], problems
 
@@ -880,6 +882,22 @@ def test_non_ascii_inside_figure_math(label, codepoint, hint):
     """Scenario: Non-ASCII inside figure math (drawn as a wrong glyph with no warning)."""
     problems = _label_problems(label)
     assert _has(problems, codepoint) and _has(problems, hint), problems
+
+
+@pytest.mark.parametrize(
+    "label", ["lab-frame C_L (–)", "Speed v_tip (m/s)", "Area x^2 (mm)"]
+)
+def test_underscore_or_caret_as_text_rejected(label):
+    """Figure Lint: '_' or '^' outside math shows as text (write the symbol in $…$)."""
+    problems = _label_problems(label, "x, normalized by F_ref.")
+    assert _has(problems, "'_' or '^'") and _has(problems, label), problems
+
+
+def test_underscore_inside_math_accepted():
+    """Figure Lint: subscripts written in math draw as math, not as text."""
+    problems = _label_problems(r"lab-frame $C_L$ (–)", "x, normalized by F_ref.")
+    assert not _has(problems, "'_' or '^'"), problems
+    assert not _has(_label_problems("Second moment (mm$^4$)"), "'_' or '^'")
 
 
 def test_ascii_math_and_unicode_text_accepted():
