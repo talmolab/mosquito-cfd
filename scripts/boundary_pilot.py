@@ -287,6 +287,13 @@ def _git_head(repo_root: str) -> str | None:
     return head.stdout.strip() if head.returncode == 0 and head.stdout.strip() else None
 
 
+def _refusal(exc: Exception) -> str:
+    """The message for a refusal; a KeyError names the missing report entry."""
+    if isinstance(exc, KeyError):
+        return f"the report has no {exc.args[0]!r} entry"
+    return str(exc)
+
+
 def _read_report(pilot_dir: Path) -> dict:
     path = pilot_dir / "pilot_report.json"
     report = json.loads(path.read_text(encoding="utf-8"))
@@ -322,8 +329,9 @@ def cmd_slice(args: argparse.Namespace) -> int:
             git_commit=commit,
         )
     except (ValueError, OSError, KeyError) as exc:
-        where = "" if run is None or str(exc).startswith(run) else f"{run}: "
-        print(f"refused: {where}{exc}", file=sys.stderr)
+        message = _refusal(exc)
+        where = "" if run is None or message.startswith(run) else f"{run}: "
+        print(f"refused: {where}{message}", file=sys.stderr)
         return 1
     print("wrote " + ", ".join(str(p) for p in paths.values()))
     return 0
@@ -348,7 +356,7 @@ def cmd_decision(args: argparse.Namespace) -> int:
             return 0
         changed = rep.write_decision_block(path, report)
     except (ValueError, OSError, KeyError) as exc:
-        print(f"refused: {exc}", file=sys.stderr)
+        print(f"refused: {_refusal(exc)}", file=sys.stderr)
         return 1
     print(f"{'wrote' if changed else 'unchanged'} {path}")
     return 0

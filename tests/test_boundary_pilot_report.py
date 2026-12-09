@@ -1228,12 +1228,21 @@ def test_a_slice_on_another_box_grid_is_refused(tmp_path, report, monkeypatch):
     """A plotfile whose y–z cells are not the run's box (a wrong or truncated file) is refused."""
     root = _plot_tree(tmp_path / "a", "R_s55")
     f_star = bp.read_kinematics("s55", repo_root=REPO).f_star
-    # CUR_WALL differs in y and z, Z_WALL only in z, and R cut to one y cell only in y.
-    for other in (bp.BOXES["CUR_WALL"], bp.BOXES["Z_WALL"], bp.BOXES["R"]):
+    r = bp.BOXES["R"]
+    # CUR_WALL differs in y and z, Z_WALL only in z, R cut to one y cell only in y, and R
+    # shifted half a cell in y has R's cell count but not its cells.
+    for other, change in (
+        (bp.BOXES["CUR_WALL"], None),
+        (bp.BOXES["Z_WALL"], None),
+        (r, "one y cell"),
+        (r, "half-cell shift"),
+    ):
         snap = _Snap(other, bp.N_BEATS / f_star)
-        if other is bp.BOXES["R"]:
-            snap.y, snap.z = snap.y[:1], snap.z  # one y cell: no derivative to take
+        if change == "one y cell":
+            snap.y = snap.y[:1]  # no derivative to take
             snap.arrays = {k: a[:, :1] for k, a in snap.arrays.items()}
+        elif change == "half-cell shift":
+            snap.y = snap.y + r.spacing(1) / 2
         monkeypatch.setattr(
             "mosquito_cfd.field_surrogate.snapshot.read_field_snapshot",
             lambda path, snap=snap, **kw: snap,
@@ -1260,6 +1269,7 @@ def test_a_kinematics_without_a_run_leaves_its_panel_empty(report):
     assert "CONFIRM_s55" in {
         a.get_label() for a in figure.axes if a.get_gid() == "slice"
     }
+    assert len([a for a in figure.axes if not a.axison]) == 1  # the blank CONFIRM_val
 
 
 def test_a_confirm_run_needs_the_production_box(report):
@@ -1271,6 +1281,13 @@ def test_a_confirm_run_needs_the_production_box(report):
         dict(good, prob_lo=[0, -4]),
         dict(good, n_cell="abc"),
         dict(good, is_periodic=None),
+        dict(good, n_cell=["64", 96, 64]),
+        dict(good, is_periodic=[True, 0, 0]),
+        dict(good, prob_lo=[float("nan"), -4, 0]),
+        dict(good, lo_bc=[float("nan"), 2, 2]),
+        dict(good, n_cell=[64, 0, 64]),
+        dict(good, n_cell=[64.5, 96, 64]),
+        dict(good, prob_hi=good["prob_lo"]),
     ):
         changed = dict(rpt, production_box=broken)
         with pytest.raises(rep.SliceRefused, match="CONFIRM_s55.*production_box"):
@@ -1285,8 +1302,8 @@ def test_the_slice_cli_refuses_a_missing_report_cleanly(tmp_path, capsys):
     )
     err = capsys.readouterr().err
     assert code == 1 and err.startswith("refused:") and "Traceback" not in err
-    # A report that is JSON but not a report object.
-    for text in ("[1, 2]", '{"runs": []}'):
+    # JSON that is not a report object, has no runs, or has a run that is not an entry.
+    for text in ("[1, 2]", '{"runs": []}', '{"runs": {}}', '{"runs": {"R_s55": 1}}'):
         (pilot / "pilot_report.json").write_text(text, encoding="utf-8")
         code = _cli().main(
             ["slice", "--pilot-dir", str(pilot), "--plot-dir", str(tmp_path)]
@@ -2339,3 +2356,9 @@ def test_the_committed_figures_match_the_committed_report(committed_report):
             / bp.read_kinematics(run.rpartition("_")[2], repo_root=REPO).f_star,
             abs=rep.SLICE_TIME_TOL,
         ), run
+
+
+@pytest.mark.parametrize("runs", [{}, {"R_s55": 1}, {"R_s55": {}}])
+def test_slice_runs_refuses_empty_or_malformed_runs(runs):
+    with pytest.raises(rep.SliceRefused, match="empty or not run entries"):
+        rep.slice_runs({"runs": runs})

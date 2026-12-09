@@ -1022,6 +1022,12 @@ def test_the_decision_cli_refuses_cleanly(tmp_path, capsys):
     (pilot / "pilot_report.json").write_text("[1, 2]", encoding="utf-8")
     code = cli.main(["decision", "--pilot-dir", str(pilot)])
     assert code == 1 and capsys.readouterr().err.startswith("refused:")
+    # A DECIDED report with a missing entry names the entry.
+    broken = {k: v for k, v in _pilot_report().items() if k != "tag"}
+    (pilot / "pilot_report.json").write_text(json.dumps(broken), encoding="utf-8")
+    code = cli.main(["decision", "--pilot-dir", str(pilot)])
+    err = capsys.readouterr().err
+    assert code == 1 and "the report has no 'tag' entry" in err
 
 
 def _decision_cli():
@@ -1109,6 +1115,9 @@ def test_production_box_label():
         rep.production_box_label(box)
         == "x [0, 8], y [-4, 8], z [0, 8], 64 × 96 × 64 cells at dx = 0.125"
     )
+    # Spacings equal up to round-off are one spacing.
+    tenths = {"prob_lo": [0, 0, 0], "prob_hi": [0.7, 1.1, 0.7], "n_cell": [7, 11, 7]}
+    assert rep.production_box_label(tenths).endswith("7 × 11 × 7 cells at dx = 0.1")
     uneven = dict(box, n_cell=[64, 48, 64])
     assert rep.production_box_label(uneven).endswith(
         "64 × 48 × 64 cells at dx, dy, dz = 0.125, 0.25, 0.125"

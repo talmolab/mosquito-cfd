@@ -1613,9 +1613,12 @@ def slice_runs(report: Mapping) -> list[str]:
             run,
         )
 
-    return sorted(
-        (run for run, e in report["runs"].items() if e["kind"] in SLICE_KINDS), key=key
-    )
+    runs = report["runs"]
+    if not runs or not all(
+        isinstance(e, Mapping) and "kind" in e for e in runs.values()
+    ):
+        raise SliceRefused("the report's runs are empty or not run entries")
+    return sorted((run for run, e in runs.items() if e["kind"] in SLICE_KINDS), key=key)
 
 
 def run_box(run: str, report: Mapping) -> bp.Box:
@@ -1626,18 +1629,26 @@ def run_box(run: str, report: Mapping) -> bp.Box:
     if box == bp.CONFIRM:
         p = report.get("production_box")
         fields = ("prob_lo", "prob_hi", "is_periodic", "lo_bc", "hi_bc", "n_cell")
-        if not isinstance(p, Mapping) or not all(_triple(p.get(f)) for f in fields):
+        if (
+            not isinstance(p, Mapping)
+            or not all(_triple(p.get(f)) for f in fields)
+            or not all(isinstance(n, int) and n > 0 for n in p["n_cell"])
+            or not all(hi > lo for lo, hi in zip(p["prob_lo"], p["prob_hi"]))
+        ):
             raise SliceRefused(f"{run}: the report has no complete production_box")
         return bp.Box(name=bp.CONFIRM, **{f: tuple(p[f]) for f in fields})
     raise SliceRefused(f"{run}: no box named {box!r}")
 
 
 def _triple(value: object) -> bool:
-    """Three numbers, as every per-axis field of a box is."""
+    """Three finite numbers, as every per-axis field of a box is."""
     return (
         isinstance(value, (list, tuple))
         and len(value) == 3
-        and all(isinstance(e, (int, float)) and not isinstance(e, bool) for e in value)
+        and all(
+            isinstance(e, (int, float)) and not isinstance(e, bool) and math.isfinite(e)
+            for e in value
+        )
     )
 
 
@@ -1717,8 +1728,9 @@ def read_hinge_slice(
     minima and maxima: the ``Header`` alone is equal for boxes that differ only in BC codes.
 
     Raises:
-        SliceRefused: If the plotfile is missing, not at the end of the last beat, not two x
-            cells wide at the hinge, or its ω_x is empty or not finite.
+        SliceRefused: If the plotfile is missing, not at the end of the last beat, not the
+            two x cells either side of the hinge, not on the run's y–z grid, or its ω_x is not
+            finite.
     """
     from mosquito_cfd.field_surrogate import snapshot
 
@@ -2016,7 +2028,7 @@ def production_box_label(box: Mapping) -> str:
     )
     h = [(box["prob_hi"][i] - box["prob_lo"][i]) / box["n_cell"][i] for i in range(3)]
     cells = " × ".join(str(n) for n in box["n_cell"])
-    if len(set(h)) == 1:
+    if all(math.isclose(s, h[0], rel_tol=1e-9) for s in h):
         return f"{extents}, {cells} cells at dx = {h[0]:g}"
     return f"{extents}, {cells} cells at dx, dy, dz = " + ", ".join(f"{s:g}" for s in h)
 
