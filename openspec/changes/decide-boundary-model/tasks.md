@@ -195,7 +195,7 @@ Co-Authored-By line.
 - [x] 5.2 Run the checks.
 - [x] 5.3 Reconcile the implementation with the proposal and design. Record any deviation as
   `### Why N instead of M?` here.
-- [ ] 5.4 Run `/pre-merge-check`, then open PR 1a. State in the body that the gated files are frozen
+- [x] 5.4 Run `/pre-merge-check`, then open PR 1a. State in the body that the gated files are frozen
   at merge.
 
 ### Reconciliation of PR 1a with the proposal (task 5.3)
@@ -477,10 +477,10 @@ the large boxes). Whichever of #253 and PR 1b merges second adds those rows.
 
 ## Between PRs: runs (each step needs the user's go-ahead)
 
-- [ ] 7.1 On gh-04, set up a clean checkout of main that contains PR 1a. Pull the image by digest
+- [x] 7.1 On gh-04, set up a clean checkout of main that contains PR 1a. Pull the image by digest
   and check that its IAMReX label matches `docker/build-args.env`. Use a records directory outside
   the checkout.
-- [ ] 7.1a Cluster path for R3 and the C4 probe:
+- [x] 7.1a Cluster path for R3 and the C4 probe:
   1. From a clean launch checkout in WSL, run `boundary_pilot.py launch`. The records directory
      is outside the repository.
   2. Copy `decks/` and `wing.vertex` to the NFS pilot directory (no provisioning), and check
@@ -497,15 +497,15 @@ the large boxes). Whichever of #253 and PR 1b merges second adds those rows.
   5. Check the workflows with `monitor_workflow.sh get`, not the CLI exit code. Do a mid-run
      check of the R3 CSV (rows and `dt_min`).
   6. Build each record with `record` from the copied CSV, `run.log` and `run_metadata.json`.
-- [ ] 7.2 Run probes of all 22 runs (`max_step=400`), with the two R3 probes on the A40, plus the
+- [x] 7.2 Run probes of all 22 runs (`max_step=400`), with the two R3 probes on the A40, plus the
   C4 probe. Check C1 and C4 over 400 steps. C4 is decided here, before R3 is launched. Report to the
   user: the measured seconds per step, the projected cost, `dt_min` and any instability.
-- [ ] 7.3 Run R, R2, both `CUR_WALL` runs and both C3 runs on gh-04, with R3 on the cluster in
+- [x] 7.3 Run R, R2, both `CUR_WALL` runs and both C3 runs on gh-04, with R3 on the cluster in
   parallel. If R or R2 fails to finish, propose
   the fallback R′ and wait.
-- [ ] 7.4 Run the remaining boxes, then build the table and the report. Ask before any
+- [x] 7.4 Run the remaining boxes, then build the table and the report. Ask before any
   confirmation run.
-- [ ] 7.4a (user go-ahead 2026-12-08) The preview report decides y `isolated`, z
+- [x] 7.4a (user go-ahead 2026-12-08) The preview report decides y `isolated`, z
   `outflow_current`, x `current`. Its production box, 64 × 96 × 64 with outflow on every face,
   matches no box already run. Add `decks --confirm`, generate `CONFIRM_s55` and `CONFIRM_val`,
   and add a `deviations.json` entry for the manifest. After the merge, launch again from the
@@ -513,15 +513,46 @@ the large boxes). Whichever of #253 and PR 1b merges second adds those rows.
 
 ## PR 2: results and decision
 
-- [ ] 8.0 **Test first** (user, 2026-12-04): the per-box y–z slice figure at the hinge, report
+- [x] 8.0 **Test first** (user, 2026-12-04): the per-box y–z slice figure at the hinge, report
   only. Add its scenario to the spec delta first.
-- [ ] 8.1 Copy the records into the branch. Commit the records, the parquet, the report, the figure
+- [x] 8.1 Copy the records into the branch. Commit the records, the parquet, the report, the figure
   and its sidecars, and `deviations.json`, as a data-only commit. The regeneration test passes on
   the real data.
-- [ ] 8.2 **Test first: "The decision is recorded consistently".** Then:
+- [x] 8.2 **Test first: "The decision is recorded consistently".** Then:
   - write `DECISION.md`;
   - add the decision to the `## Boundary model` section and to the `openspec/project.md` link line;
   - update the `docs/future-work.md` item (#222).
+### Reconciliation of PR 2 (tasks 8.0–8.2) with the proposal
+
+No rule changed; the gated files and the decks are byte-identical, and `deviations.json` has no new
+entry (`report` accepted all 47 records against the current pins). Interpretations:
+
+- **The slice figure** (`slice`, ungated) shows ω_x, not w, on the plane x = 4 (the mean of the
+  two cells either side), at the last plotfile, which must be at the end of beat 4 (φ = 0) within
+  two steps. It has one panel per full and confirmation run: R, R2, R3, the 7 factor and current
+  boxes, and CONFIRM, for both kinematics. C3 is left out: it is a control, in CUR_WALL's box.
+  Every panel shows R's y–z extent, draws its box's faces, and tiles a y-periodic box. Colour
+  limits are per kinematics, from R's slice. It reads plotfiles from `--plot-dir` folders; a run
+  found in two of them is refused.
+- **DECISION.md's numbers are a generated block.** The spec lists what DECISION.md states. The
+  block (`decision_block`, between `boundary-decision` markers) renders all of it from
+  `pilot_report.json`, and a test checks the committed block. `decision --check` does the same
+  from the command line. The "bound measured for every factor" is given as the worst D and the
+  worst D + ε\* per box and kinematics. K is per coefficient and shared by every factor box, so
+  it is one table.
+- **`openspec/project.md` names the box, not the z label.** The z choice is `outflow_current`,
+  and project.md may not contain the word "outflow" (the "do not restate the BC values" guard).
+  Its line names the production box (extents and grid), which fixes all three choices, and links
+  to DECISION.md. The convention section names the three choices and the box.
+- **`Y_HALF − R`** is the `Y_HALF` row: every factor box is compared with R.
+- **`confirmation_needed` stays `true`** in a confirmed report: it means the production box
+  matched no table box. The report's `box` is `null`; the CONFIRM records are the evidence.
+- **The parquet is 10.2 MB**, not the 7–8 MB estimated: 179,484 rows with the default
+  compression.
+- **The data commit carries two test rows.** `test_provenance_missing_dirty.py` needs a row for
+  every tracked `*run_metadata*.json`, so the two figure sidecars' rows (`no git object`) are in
+  the data commit, which keeps every commit green.
+
 - [ ] 8.3 In a separate commit:
   - update the coordinate-convention delta;
   - add a "Decided boundary model" requirement;
