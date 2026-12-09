@@ -51,10 +51,10 @@ The spec delta owns the behaviour; `tasks.md` owns the steps, tests and commit b
 ### This is stage 0a, not all of stage 0
 
 Stage 0 of the design has two halves. This change does the first: it records what the downloaded
-files contain and what the papers say, without reading any array into the project. The second
-half is a separate change, `add-fly-data-loaders`: code that loads the data and converts units.
-It is planned after this one, because what the loaders look like depends on what the files turn
-out to hold.
+files contain and what the papers say, without loading array contents into the project beyond
+summary statistics. The second half is a separate change, `add-fly-data-loaders`: code that loads
+the data and converts units. It is planned after this one, because what the loaders look like
+depends on what the files turn out to hold.
 
 ### Delivered in three pull requests
 

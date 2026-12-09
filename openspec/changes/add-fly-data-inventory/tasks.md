@@ -39,8 +39,9 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   repository root. No code from a cloned repository is run.
 - **Numbers.** No literature or dataset value is typed into this file, the proposal, the spec,
   the plan or a page. Values enter the registry from the source and pages render them. Synthetic
-  test values in the change's files are ones no source can print (negative frequencies and
-  lengths, impossible masses, made-up units), because the restatement scan reads these files.
+  values that sit beside a unit or a quantity keyword in the change's files are ones no source
+  can print (negative frequencies and lengths, impossible masses, made-up units), because the
+  restatement scan reads these files.
 - **Do not edit** the mosquito files listed in the proposal ("Nothing of the mosquito's is
   edited").
 - **Commit messages** are short and neutral, carry no sizes, counts or values, and end with the
@@ -56,8 +57,11 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   and the design's stage 0 split, value class, unit rule and evaluation count.
 - [x] 0.3 Revise after the re-review: statements as a third evidence kind, element indexing,
   implied-unit reads, registry rules, scan rules, merged scenarios.
-- [ ] 0.4 `openspec validate add-fly-data-inventory --strict`; the full suite with the files staged.
-- [ ] 0.5 `/review-openspec` passes; the user approves the proposal. Push and open PR 1 when told.
+- [x] 0.4 Revise after the second re-review: construction checks form only and the registry
+  check holds every cross-record rule; implied-unit reads by unit quote; `not stated`
+  statements; acknowledgement lists for the heuristic checks; members for documents in archives.
+- [ ] 0.5 `openspec validate add-fly-data-inventory --strict`; the full suite with the files staged.
+- [ ] 0.6 `/review-openspec` passes; the user approves the proposal. Push and open PR 1 when told.
 
 ## PR 2: tooling (branch `add-fly-data-inventory-tooling`, from main after PR 1 merges)
 
@@ -193,13 +197,16 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   recorded separately", "Statements printed only in prose are recorded and second-read"): one test
   per scenario on synthetic entries, the construction-refusal scenarios parametrised with each
   case asserting the field named, plus the committed-registry tests calling the same check
-  functions. `REQUIRED_NAMES` is a constant in the test, empty in this PR. The code-quote check
+  functions. Construction tests cover the form of one record only; every manifest, inventory and
+  file membership rule is tested through the registry check on a synthetic manifest and
+  inventory, since the committed manifest is empty in this PR. `REQUIRED_NAMES` is a constant in the test, empty in this PR. The code-quote check
   runs on a git repository built in `tmp_path`; `quote_at_line` on a synthetic README text. Run;
   expect failure.
 - [ ] 6.3 Implement `fly/numbers.py` (`numbers_in`) and `fly/registry.py`: `QUANTITIES` (each with
-  its dimensionless flag and keywords), `UNIT_ALIASES`, the allowlists, `FlyValue`, `FieldUnit`,
+  its dimension and keywords), `UNIT_ALIASES` (each unit with its dimension; tests that use
+  made-up units patch it), the allowlists, `FlyValue`, `FieldUnit`,
   `DocumentStatement`, `SOURCED = {}`, `FIELD_UNITS = {}`, `STATEMENTS = {}`, `TOTALS = {}`,
-  `CONFLICT_RESOLUTIONS = {}`, `value`, the prompt templates, the second-read loader (a missing
+  `CONFLICT_RESOLUTIONS = {}`, `UNGROUPED_ACKNOWLEDGED = {}`, `LEAK_ACKNOWLEDGED = {}`, `value`, the prompt templates, the second-read loader (a missing
   `examples/fly_data/second_reads/` means no reads), `quote_at_line`, the code-quote check, and
   the check functions.
 - [ ] 6.4 Run; expect pass.
@@ -207,7 +214,9 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   position check replaced by "any number" (the list-element test fails); the `list_start` bound
   removed (its case fails); the `effective` check removed from `value()` (the `overridden` case
   fails); the thousands rule removed (its `numbers_in` cases fail); the hyphen-after-digit rule
-  removed (the `0 0 -12` case fails); the statement reading comparison removed (its case fails).
+  removed (the `0 0 -12` case fails); the statement reading comparison removed (its case fails);
+  the base-unit comparison of `#unit` reads removed (the `widget` only case fails); the read
+  `position` comparison removed (the position case fails).
 - [ ] 6.6 Gate. Commit `feat(fly): add registry of sourced fly values with second-read check`.
 
 ### 7. Pages, restatement scan, project docs and PR 2 wrap-up
@@ -239,7 +248,8 @@ take a path or text from their callers, who name files).
 - [ ] 7.3 Run; expect pass.
 - [ ] 7.4 Mutations, one at a time: no-break-space handling removed from the scan (its control
   fails); keyword matching made a substring match (the `reruns` control fails); list-item labels
-  kept (the label control fails); the escaping of `|` removed (the table test fails).
+  kept (the label control fails); identifier spans dropped from keyword matching too (the
+  backticked `step_dt` control fails); the escaping of `|` removed (the table test fails).
 - [ ] 7.5 Gate. Commit `feat(fly): render fly data and value pages from committed inputs`.
 - [ ] 7.6 Project docs, each as a small hunk: `openspec/project.md` (the `fly` group beside `train`
   and `viz`, the local install line `uv sync --frozen --group viz --group fly`, the new
@@ -363,9 +373,11 @@ Statements to make (`DocumentStatement`, no numbers):
 
 Units the files do not state but their documentation does go in `FIELD_UNITS`.
 
-- [ ] 10.0 Tests first: set `REQUIRED_NAMES` to the entry, field-unit and statement names above
-  and fill `TOTALS` for each printed total with its printed parts; run the registry tests and see
-  the required-names and species-statement tests fail (entries missing).
+- [ ] 10.0 Tests first: set `REQUIRED_NAMES` to the entry and statement names above (the names
+  in `SOURCED`, `FIELD_UNITS` and `STATEMENTS` together must equal it) and fill `TOTALS` for each
+  printed total with its printed parts; run the registry tests and see the required-names and
+  species-statement tests fail (entries missing). Field-unit names are added to `REQUIRED_NAMES`
+  as each is found in 10.1, before its entry.
 - [ ] 10.1 First read: for each entry and statement, open the source, find it, and draft it with
   every field and a verbatim quote, in a scratch file outside the repository.
 - [ ] 10.2 Write each entry's second-read prompt (name, one-line description or question and
@@ -377,6 +389,9 @@ Units the files do not state but their documentation does go in `FIELD_UNITS`.
   misparses becomes a `tests/test_fly_numbers.py` case first.
 - [ ] 10.4 Add the entries to `SOURCED`, the documented units to `FIELD_UNITS` and the statements
   to `STATEMENTS`, and any `CONFLICT_RESOLUTIONS` with the finding or entry that justifies each.
+  A pair the ungrouped-disagreement check reports that is not a disagreement, and a prompt the
+  leak check reports that cannot be reworded, go in `UNGROUPED_ACKNOWLEDGED` or
+  `LEAK_ACKNOWLEDGED` with the reason; list them in the PR description.
 - [ ] 10.5 Run the registry tests with `FLY_DATA_ROOT` set; the code-quote and text-line tests run
   and pass. Mutation: change one committed statement read's `reading` to another option; the
   statement-read test fails; restore. Run `tests/_fly_blocks.py`. The restatement test passes only
