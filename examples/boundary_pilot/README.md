@@ -5,11 +5,11 @@ stays periodic (#247) and whether the lift direction (z) uses slip walls or outf
 a far-field reference box R and changes one factor at a time.
 
 - The rules (boxes, metric, verdicts, decision, controls, fallback) are in the spec capability
-  `flapping-wing-boundary-model`. Until the change is archived, that is
-  [`openspec/changes/decide-boundary-model/specs/flapping-wing-boundary-model/spec.md`](../../openspec/changes/decide-boundary-model/specs/flapping-wing-boundary-model/spec.md);
-  afterwards, `openspec/specs/flapping-wing-boundary-model/spec.md`. The record, report and
-  manifest schemas are defined there too.
-- The reasons are in the change's [`design.md`](../../openspec/changes/decide-boundary-model/design.md).
+  `flapping-wing-boundary-model`:
+  [`openspec/specs/flapping-wing-boundary-model/spec.md`](../../openspec/specs/flapping-wing-boundary-model/spec.md).
+  The record, report and manifest schemas are defined there too.
+- The reasons are in the archived change's
+  [`design.md`](../../openspec/changes/archive/2026-12-10-decide-boundary-model/design.md).
 - [`PREREGISTRATION.md`](PREREGISTRATION.md) is the frozen copy of the rules for the runs.
 
 ## Files
