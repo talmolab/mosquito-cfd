@@ -990,3 +990,95 @@ Three reviewers: opus (commit and test plan), opus (math and numbers, by experim
 `openspec validate add-weekly-report-command --strict` passes. The revision goes to the user for
 approval.
 
+
+## Round 11: the definitions-slides revision (2026-12-09)
+
+Five reviewers (sonnet spec quality, opus TDD, sonnet docs, sonnet git, opus math and physics);
+CI/CD skipped (no repo CI, Docker, `pyproject.toml` or `uv.lock` change; `jszip` is a vault
+helper dependency). The user approved fixing every blocking and important finding before
+approval (2026-12-09).
+
+- **Verdict: BLOCKED**, 7 blocking, all fixed below.
+
+### BLOCKING
+
+| ID | Finding | Where addressed |
+|---|---|---|
+| R11-B1 | `math_symbols` stripped whitespace and braces before reading commands, so `\Phi r_2` became `\Phir_2` and `\bar{c}` became `\barc`, contradicting its own table. | S Report Lint "Symbol atoms": tokens first, then rewrites, command classes and one canonical form; 24 known-answer rows. |
+| R11-B2 | A symbol written as plain text (`φ₀`, `ν*`) on a slide escaped the check. | S Content rules "Every symbol is defined"; S Report Lint "Plain-text symbols", its problem and scenario. |
+| R11-B3 | The definitions slide overflowed at the caps (6 × 20 words), and the #231 item needed 7 entries. | S Content rules and Report Lint: 8 entries of at most 14 words; S House Style Deck: 8 pt spacing, `TERMS_WIDTH_IN`, fit stated; T 8.4 negative check. |
+| R11-B4 | The panel example called a measured *Culex* value φ₀, wrote φ₀ as text and lost the comparison. | S Content rules "Panel sentences": the two-sentence example against our smallest φ₀ of 35° (force-surrogate grid levels 35, 45, 55°); D "Why panel lines are sentences"; T 6.1. |
+| R11-B5 | The pinned anchor "each click adds one line" does not occur in the question "Does each click add one line". | S CI-Enforced Command Structure and T 8.8: "each click add one line". |
+| R11-B6 | The figure rule breaks about 70 existing lint tests that use figureless items; 8b2 could not be green. | T commit 8b1b: `_spec_for` helper and the named call sites; the `Symbols` migration listed in 8.3a. |
+| R11-B7 | Task 6.1 still described one slide per item and had no checks for clicks, definitions, `no_figure` or #224. | T 6.1 second attempt and its record list. |
+
+### IMPORTANT (addressed)
+
+- Symbol collisions: `R^2` kept whole; units only after a number or another unit; `\text`,
+  `\operatorname`, `\overline`, `\boldsymbol` normalised; `\mathsf`, `\mathcal`, `\mathbb` and
+  any unknown command are problems; a head with no atom is a problem; coverage is per item.
+- Equation and Terms join the trigger text and the seed scan; Terms text outside math is traced
+  to the notes.
+- Physics wording: the corpus is 27 configurations (21 training, 6 held out), not "27 training";
+  Φ is the total stroke angle in radians inside k, equal to 2φ₀; φ₀ is quoted in degrees; Re_P
+  names its speed (peak, at mid-span) and length (maximum chord).
+- Figure search reuses Step 3's paginated file list (not `gh pr view --json files`, cut at 100),
+  looks on `origin/main`, applies the reuse, provisional-PR and mosquito-claims rules to found
+  figures and captions; the review gate lists every `no_figure` reason; deck-check question 8 on
+  figure labels.
+- Edge cases: builds without panel or Also, text-only Terms entries and the term image index;
+  `EQUATION` and `NO FIGURE` notes conditions; malformed `builds` rows; effect type and duration
+  read back and compared; `no_figure` type and duplicate checks; Terms parsing (first `: `
+  outside a code span, empty entry); problem prefixes `terms:` and `figure:`.
+- Commit plan: 8b1a (drop the panel budget) and 8b1b (figure rule) split out of 8b2; 8c waits
+  for the user's OK of the helper; a PR comment lists the commits after 8-1; 8.2 and 8.3 marked
+  as done under the 2026-12-08 grammar; 8.8 points at 8.3b.
+- Stale pointers in proposal.md (superseded click builds and "a figure on most items") and the
+  D3 heading date.
+
+`openspec validate add-weekly-report-command --strict` passes. A narrow re-review follows.
+
+## Round 12: narrow re-review of the round-11 fixes (2026-12-09)
+
+Three reviewers: opus (symbol checker and physics, by experiment: a literal `math_symbols` from
+the spec text, run on every known-answer row; 47 of 48 spans passed), opus (commit and test
+plan against the real code and tests), sonnet (cross-file consistency; no blocking or
+important findings, every R11 entry present).
+
+- **Verdict: NEEDS REVISION**, 2 blocking, all fixed below. No question for the user.
+
+### BLOCKING
+
+| ID | Finding | Where addressed |
+|---|---|---|
+| R12-B1 | Letters inside `\frac` and `\sqrt` arguments were never atoms ("one ASCII letter outside every command argument"), so `\frac{F}{q S}` left q and S unchecked. | S "Symbol atoms" step 4: groups other than font, accent and subscript arguments are read again for atoms, recursively; rows for `\frac`, `\sqrt` and the `\frac` form of k. |
+| R12-B2 | 8b1b was not green: `test_math_lines_get_an_image_path` inserts a figureless item and builds a plan; the two sites cited instead build no SPEC (they are `Symbols` sites). | T 8b1b: that test named; `_spec_for` replaces every `EMPTY_SPEC` call site; the two `Symbols` sites moved to 8.3a. |
+
+### IMPORTANT (addressed)
+
+- `$40\,\mu\mathrm{m}$` gave `\mu`: `\mu` between a number and a unit is now a unit prefix.
+- Other superscripts (`x^n`, `A^T`) are powers whose contents are read for atoms; `R^2` stays
+  whole only without a subscript (`r_2^2` gives `r_2`); the wing length squared is `(R)^2`.
+- `\sin`, `\cos`, `\tan`, `\exp`, `\log`, `\ln`, `\max`, `\min`, `\nabla`, `\ldots`, `\cdots`,
+  `\quad` are non-symbols, so the stroke law can be written; a bad accent argument is a problem;
+  the dead `\bm` and `\textrm` rewrites are gone.
+- The 8.3a `Symbols` migration list is complete (source and tests); 8.9 has 8b2-plan and 8f
+  entries; the example plain-terms scenario asserts a glossary problem, not a non-empty list.
+- D3's example and the 8b2 worked example define ν* when the scope line shows it.
+- The definitions-slide fit is restated from rendered sizes (entries end near y = 5.1 in), and
+  Math Lines refuses a term image that wraps.
+- Φ reads "equal to 2φ₀ in radians"; citation years are not traced, code-span numbers are.
+- Nits: a plan-scenario panel made a sentence; a wrapped paragraph reflowed; "Step 3's file
+  list" written in the spec's prose; 6.1 writes φ₀ = 35° as math; staging by name and the
+  not-usable note cover 8b1a to 8b2.
+
+
+A re-run of the literal `math_symbols` on the revised text passed all 57 known-answer spans.
+Its remaining points were also fixed: a font argument that is not letters (`\mathbf{F_x}`) is a
+problem; rows for `\Delta\mathrm{Re}` and `10^{n}`; a superscript on a number follows the power
+rule; the citation-year exemption is the pattern `et al\.,? \(?(\d{4})\)?` only; the
+contradictory "centred at y = 1.3 in" is gone; and every Terms entry, text-only included, is
+measured for wrapping in `write_math_images`.
+
+`openspec validate add-weekly-report-command --strict` passes. The revision goes to the user for
+approval.

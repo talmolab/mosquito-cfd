@@ -497,7 +497,9 @@ Also, for every commit in this section:
 - record the commit's mutation list (8.9) in the PR description under that commit.
 
 `/weekly-report` is not usable between commit 8b and commit 8f, because the command text still
-describes the python-pptx deck. Commits 8b to 8e say so in their body. The branch is a draft PR,
+describes the python-pptx deck. Commits 8b to 8e say so in their body. So do 8b1a, 8b1b and 8b2. In every
+commit of this section, files are staged by name, and `scripts/weekly_report_deck_check.ps1`
+stays untracked until 8c. The branch is a draft PR,
 so nothing on `main` is affected.
 
 Before commit 8-0: check that HEAD is `cddb63a` (the last python-pptx version), then push it.
@@ -552,7 +554,8 @@ Commit 8b: `feat(weekly-report): slide plan and math replace the python-pptx dec
 the python-pptx builder through the lint breaks, so the lint and the builder change together. The
 mutation pass is recorded in two parts (lint, plan).
 
-- [x] 8.2 Lint. Write first, and watch fail: one test per new or revised Report Lint scenario
+- [x] 8.2 Lint (done under the 2026-12-08 grammar; 8b1a and 8b2 revise parts of it). Write
+  first, and watch fail: one test per new or revised Report Lint scenario
   (Word caps; Word caps at the boundary; Title link group; Slide labels in order; Math placement,
   parametrized over every location it names; Math that does not typeset; Slide numbers traced to
   the notes, with every row of the known-answer table; Seed count on the slide; Panel budget with
@@ -562,7 +565,8 @@ mutation pass is recorded in two parts (lint, plan).
   a Panel; every `check_math` problem is one line. Then implement the grammar, `slide_numbers`,
   the math rules, the seed rule on slide lines, the trigger normalisation, the math-span
   exemption from the raw-HTML rule, `ROLE_STYLE` and `check_math`, all in `weekly_report.py`.
-- [x] 8.3 Plan. Write first, in `tests/test_weekly_report_deck.py` (replacing the python-pptx
+- [x] 8.3 Plan (done under the 2026-12-08 grammar; 8b2 revises parts of it). Write first, in
+  `tests/test_weekly_report_deck.py` (replacing the python-pptx
   tests): one test per Slide Plan scenario (including Plan holds no machine path or person),
   Math Lines render scenario (Line rendered with the stand-in; Role errors and missing word
   glyphs; Refuses without the text font; Stale images removed) and Deck Speaker Notes scenario;
@@ -594,7 +598,7 @@ mutation pass is recorded in two parts (lint, plan).
   - rewrite the worked example in the command's `## Content rules` to the new grammar, so the
     example test stays green: it names *A. coluzzii*, labels which range is Re_P and which is
     k, and its Symbols line reads `$\bar{c}$ mean chord, $\Phi = 2\phi_0$ total stroke (rad),
-    $r_2$ radius of gyration`;
+    $r_2$ radius of gyration` (replaced by a Terms line in 8b2);
   - generate the golden `good/deck.json`, review it field by field against the spec, record the
     review in the PR description, and name the regeneration command in the test docstring;
   - run `uv remove --group dev python-pptx` with uv 0.8.11; the lock diff must drop exactly
@@ -604,12 +608,96 @@ mutation pass is recorded in two parts (lint, plan).
   - update the docstrings of `weekly_report.py`, `weekly_report_deck.py` and
     `scripts/weekly_report.py` (subcommands and flags).
 
+Commit 8-1: `docs(openspec): definitions slides, click builds and a figure on every item
+(advances #257)`. It holds the 2026-12-09 revision of proposal, design, tasks and spec, and
+`review-reconciliation.md` with review round 11 and its re-review, after the user's approval,
+and runs `openspec validate --strict` first. The body says the code still has the 2026-12-08
+grammar until commit 8b2. After pushing it, post a PR comment on #257 listing the planned
+commits 8b1a, 8b1b, 8b2, the 8.4 helper gate, and 8c to 8f, so reviewers can follow the order.
+`scripts/weekly_report_deck_check.ps1` stays untracked until 8c; stage files by name.
+
+Commit 8b1a: `refactor(weekly-report): drop the equation-and-panel budget rule (advances #257)`.
+
+- [ ] 8.3.0 Delete the "Panel budget with an equation" test and the rule in `weekly_report.py`
+  (the equation leaves the item slide in 8b2). The suite stays green; the mutation list is empty
+  (a deletion), recorded as such.
+
+Commit 8b1b: `feat(weekly-report): every item has a figure or a no_figure reason (advances
+#257)`.
+
+- [ ] 8.3.1 Figure rule. Write first, and watch fail: Every item has a figure (every case,
+  including two `no_figure` entries for one item and the `figure:` prefix with no "math"); the
+  metadata `no_figure` validation (not a list; an entry not an object; `item_title` or `reason`
+  missing, not a string or blank; a duplicate `item_title`). Then implement the check in `lint_report` and the validation
+  in `build_metadata`. In the same commit, so CI stays green, migrate every test that lints a
+  figureless item (about 70):
+  - add a `_spec_for(report_md, **overrides)` helper in `tests/test_weekly_report_report.py` that
+    adds a `no_figure` entry (`reason` `test item without a figure`) for each item with no image
+    line, unless the test passes `no_figure` itself. Rewrite every `lint_report` call site that
+    passes `EMPTY_SPEC` or an inline `{**EMPTY_SPEC, ...}` dict (about 66, plus `_lint_item`) to
+    `_spec_for(md, ...)`, so neither the `== []` tests fail nor the `_has` tests silently pick up
+    figure problems;
+  - `test_math_lines_get_an_image_path` (`tests/test_weekly_report_deck.py`, about lines
+    120–143), which inserts a figureless `### Second item` into the good report: add a
+    `no_figure` entry for it to the SPEC it passes;
+  - the worked-example test (`tests/test_weekly_report_command.py` `_example_spec`), with
+    `no_figure` naming the example's item;
+  - `good/spec.json`: a `no_figure` entry for the decision item, then regenerate the golden
+    `good/deck.json` (its notes gain nothing yet; `NO FIGURE` arrives in 8b2) and confirm it is
+    byte-unchanged or review the diff.
+
+Commit 8b2: `feat(weekly-report): terms, definitions slides and builds (advances #257)`. One
+commit, because the Terms grammar breaks the plan tests and the golden plan together.
+
+- [ ] 8.3a Lint. Write first, and watch fail: one test per new or revised Report Lint scenario
+  (Symbol atoms, every row of the known-answer table, including the unknown-command row through
+  `lint_report`; Every symbol defined, including the second item that lacks `k`; Terms entry
+  forms, every case; Plain-text symbols, every location; Terms numbers traced; the revised Word
+  caps, Word caps at the boundary and Slide labels in order, with a test that fails when the
+  `**Equation:**`-requires-`**Terms:**` check is removed) and the revised content-rules example
+  scenarios (Worked example passes the lint; Example without its Terms line fails). Then
+  implement `math_symbols` (tokens first, then rewrites, the command classes and the canonical
+  form), the Terms grammar, coverage per item, the plain-text symbol rule, Terms and Equation in
+  the trigger text and the seed rule, tracing of Terms text outside math, the panel 6–20 bounds
+  and the 8-entry, 14-word Terms caps, in `weekly_report.py`. In the same commit, migrate every
+  `**Symbols:**` use, so that `rg -n -i "symbols" src/mosquito_cfd/weekly_report*.py
+  tests/test_weekly_report_*.py` lists only the retired-label check, its test and prose about
+  symbols:
+  - `weekly_report.py`: `ROLE_STYLE["symbols"]`, `SLIDE_LABELS`, `_MAX_SYMBOLS_WORDS`, the label
+    order message, the Equation-and-Symbols pairing and the cap loop;
+  - `weekly_report_deck.py`: `_ROLES`, the plan's `symbols`, the image-role loop and the module
+    docstring;
+  - tests: `_item` in `tests/test_weekly_report_report.py` (about lines 44–75) and its Symbols
+    tests (about lines 601–623, 644, 695, 747); `item["symbols"]` in
+    `tests/test_weekly_report_cli.py` (about line 396); `role="symbols"` in
+    `tests/test_weekly_report_deck.py` (about lines 449–451).
+- [ ] 8.3b Plan. Write first, and watch fail: the revised Slide Plan scenarios (Plan shape;
+  Builds, with the no-panel, no-Also and text-only-term cases), Math Lines (Math lines wrap to
+  their box, with `TERMS_WIDTH_IN`; `ROLE_STYLE` with `equation` 24 pt and `term`), Deck Speaker
+  Notes (Notes on every slide; Optional blocks, with `NO FIGURE` and the `EQUATION` condition).
+  Then implement `definitions`, `builds`, `no_figure` in the plan, schema version 2, the `term`
+  images and `TERMS_WIDTH_IN`, and the notes. In the same commit:
+  - rewrite `good/report.md`: the figure item gets a Terms line of at least three entries
+    (one a term entry with no math) and keeps its equation; its panel parts become sentences of
+    6 to 20 words; the Also line keeps two parts and Next one bullet, matching the Builds
+    scenario;
+  - rewrite the command's worked example to the new grammar (Terms with the Re_P, Φ and φ₀
+    wording of Every symbol defined, plus a `$\nu^*$` entry while its scope line names ν*;
+    sentence panels), so the example test stays green;
+  - regenerate the golden `good/deck.json`, review it field by field against the spec, and
+    record the review in the PR description;
+  - the vault helper does not read schema 2 until 8.4, so `deck` without `--plan-only` still
+    exits with the interim message.
+
 Vault, no repo commit:
 
 - [ ] 8.4 Helper. Draft `scripts/weekly_report_deck_check.ps1` in the worktree first
-  (uncommitted; it is committed unchanged in 8c, or recaptured if it changes). Then, in the real
-  vault, write `deck-style/` (`house_style.js`, `package.json` with exact `pptxgenjs` and
-  `image-size` versions and `"engines": {"node": "22.x"}`, `.gitattributes` of `* -text`, and a
+  (uncommitted; it is committed unchanged in 8c, or recaptured if it changes). It reads
+  `TimeLine.MainSequence` into `builds`, with each effect's shape, trigger, exit flag,
+  `EffectType` and `Timing.Duration`. Then, in the real vault, write `deck-style/`
+  (`house_style.js` with the definitions slide, one shape per panel line, Terms entry and closing
+  bullet, and the `jszip` timing pass; `package.json` with exact `pptxgenjs`, `image-size` and
+  `jszip` versions and `"engines": {"node": "22.x"}`, `.gitattributes` of `* -text`, and a
   `README.md` with the API, the `npm ci --ignore-scripts` step, the plan schema version, and
   the note that a helper change is a vault commit recorded in every later report), as House Style
   Deck states. Run `npm install --ignore-scripts` there to create `package-lock.json`, then
@@ -619,12 +707,22 @@ Vault, no repo commit:
     the deck with that `make_deck.js`, read it back with the drafted script, and export the
     slides. Look at every slide; fix the helper until no slide is
     crowded, overflows or shows `_` as text. Check that `φ₀` and `–` in the notes survive the
-    read-back.
+    read-back. Run Slide Show once and confirm each click reveals the next line in order, and
+    that the read-back `builds` match the plan (Fade, 0.3 s).
+  - Negative checks of the helper: a plan whose `builds` names a missing shape, and one with two
+    shapes of the same name, each make `buildWeeklyDeck` throw; a plan with `schema_version` 3
+    throws; a definitions slide with 8 entries of 14 words under an equation ends above the
+    footer.
+  - Paste a definitions slide and its item slide into a copy of the 2026-11-24 lab-meeting deck
+    and confirm the builds survive.
   - Run the drafted script with another presentation already open in PowerPoint, and confirm it
     stays open.
-  - Show the user the exported slides of `good/` and of the 2026-12-07 report (6.1 draft), with
-    the helper's diff. Commit the helper only after the user's explicit OK, as its own
-    `deck-style:` commit (Vault Commit Gate), never pushed.
+  - Show the user the exported slides of `good/` and of the 2026-12-07 report (6.1 draft, redone
+    to the 2026-12-09 rules: figures for #242, #255 and #226, #224 as its own item, definitions
+    slides, sentence panels; #242's figure is generated from data in hand or the item gets a
+    `no_figure` reason), with the helper's diff. Commit the helper only after the user's
+    explicit OK, as its own `deck-style:` commit (Vault Commit Gate), never pushed. Commit 8c
+    waits for that OK, because `observed.json` is captured from the committed helper.
   - Save the read-back JSON of the `good/` deck as `tests/fixtures/weekly_report/good/observed.json`,
     after checking that it holds no absolute path or user name.
 
@@ -672,19 +770,23 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
 
 - [ ] 8.8 Command. First update `tests/test_weekly_report_command.py` to the revised
   CI-Enforced Command Structure, and watch it fail:
-  - the new Content-rules anchors ("never shows `_` or `^` as text", "Give most items a figure",
-    "only ASCII is allowed", "also appears, with the same sign, digits and exponent", "copied
-    into lab-meeting decks without its notes");
-  - the new deck-check anchors, the expected set (`deck.json`, `make_deck.js`, `.gitattributes`),
-    the helper anchors (`deck_style_state`, `deck-style:`), and the Prerequisites anchors;
-  - the forbidden `STIX`, `python-pptx`, `MainSequence` and `on its own click`, with a
-    `STIX Two Text` case added to the retired-output test.
+  - the new Content-rules anchors ("never shows `_` or `^` as text", "Every item has a figure",
+    the definitions, panel and Also rules, "only ASCII is allowed", "also appears, with the same
+    sign, digits and exponent", "copied into lab-meeting decks without its notes");
+  - the new deck-check anchors (including "each click add one line", "outside the project",
+    "figure's labels" and "`no_figure` entry"), the expected set (`deck.json`, `make_deck.js`,
+    `.gitattributes`), the helper anchors (`deck_style_state`, `deck-style:`), the Step 4
+    figure-search anchors ("Step 3's file list", `no_figure`), the Step 5 anchors
+    (`**Terms:**`, "result PRs"), and the Prerequisites anchors;
+  - the forbidden `STIX`, `python-pptx` and `**Symbols:**`, with a `STIX Two Text` case added to
+    the retired-output test.
 
   Then revise the command: Prerequisites (Calibri, Node, PowerPoint, the helper and `npm ci
   --ignore-scripts`; PowerPoint is required, not optional); Content rules (the new rules, the
-  worked example from 8.3, and no "deck font has no ≈" sentence); Step 4 (`report_style()`,
-  `apply_report_ticks`, Calibri and Computer Modern, ASCII-only math; no STIX wording); Step 5
-  (the new labels, a figure on most items, math in `$…$`, the link group, one figure per item);
+  worked example from 8.3b, and no "deck font has no ≈" sentence); Step 4 (`report_style()`,
+  `apply_report_ticks`, Calibri and Computer Modern, ASCII-only math; the figure search order
+  and `no_figure`; no STIX wording); Step 5 (the new labels including Terms, a figure on every
+  item, sentence panels, results as items, math in `$…$`, the link group, one figure per item);
   Step 6 (`deck` with its preview folder); Step 7 (the numbered deck check in Slide Show); Step 8
   (expected set, helper check, helper commit); Step 9 unchanged. Update the
   `openspec/project.md` pointer to name the slide plan and the vault helper.
@@ -706,13 +808,34 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     from IHDR; the caption as `alt`; `style` from `ROLE_STYLE`; the date format; each notes block
     and its condition; `render_math_line`'s font refusal and role check; italic runs as
     `\mathit`; stale-image removal limited to `deck/*.png`; atomic plan and image writes.
-  - **8c, compare.** Each `compare_deck` rule; each malformed-input branch; CR, CRLF and U+000B
+  - **8b1b, figure rule.** Each `no_figure` lint check (missing entry, unknown title, entry on
+    an item with a figure, blank reason, duplicate); each metadata validation branch.
+  - **8b2, lint and plan.** Each `math_symbols` step against the known-answer table (tokens
+    before atoms, each rewrite, the unknown-command problem, the unit rule's "after a number"
+    condition, `\mu` prefix, `\Delta` joining, digit-superscript drop and the `R^2` exception,
+    `\pi` exclusion, the canonical subscript braces, reading inside `\frac`, `\sqrt` and bare
+    groups, the power-superscript rule and `r_2^2`, the operator non-symbols, the bad accent
+    argument); the term-line wrap refusal; the citation-year exemption; coverage over each location (Key, Panel,
+    Scope, Equation, Terms meanings) and per item; the head taken from the first atom and the
+    no-atom head; the defined-twice check; each Terms entry form, the empty entry and the
+    code-span `: `; the plain-text symbol rule and each location; Terms and Equation in the
+    trigger and seed scans; Terms tracing outside math; the 8-entry and 14-word caps; the panel
+    lower bound; the `**Equation:**`-requires-`**Terms:**` check; `definitions` set only with
+    Terms; each `builds` list and edge case; the definitions, `EQUATION` and `NO FIGURE` notes
+    blocks and their conditions; `TERMS_WIDTH_IN`.
+  - **8b2, plan.** The plan's `no_figure` field and `figure` `null` for a `no_figure` item.
+  - **8c, compare.** Each `compare_deck` rule, including the definitions slide's position, title,
+    links and pictures and each `builds` check (name, order, click, entrance, effect, duration
+    tolerance); each malformed-input branch, including malformed `builds` rows; CR, CRLF and U+000B
     normalisation in the notes compare; extra slides reported, not failed.
   - **8d, build.** The preflight checks; the temporary-deck removal; the `.pptx` suffix; the
     timeouts; `make_deck.js` not overwritten; `shell=False`, `NODE_PATH` and the `which` checks.
   - **8e, metadata.** Each new `outputs` entry; each `tool_versions` key and the name-record
     fallback; `deck_style` dirty with an untracked file and clean with an ignored one; the unborn
     repo; `deck_style` validation; each `run-copy` check; the vault-dirty helper exclusion.
+  - **8f, command.** On a copy of the command file, deleting each new anchor ("each click add one
+    line", "figure's labels", "`no_figure` entry", "Step 3's file list", `**Terms:**`, "result
+    PRs") and reintroducing `**Symbols:**` each fail `tests/test_weekly_report_command.py`.
 - [ ] 8.10 Review. Run `/review-pr` rounds on #257 as before, and give the reviewers the vault
   helper's path and commit to review with the repo code. Blocking findings in the helper block
   marking #257 ready, like the repo code.
@@ -737,13 +860,16 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
   could not cite a run recorded only on the cluster share or a lab machine (now `run-copy`), and
   that runs launched on the meeting day fall in the next week's window (design D8).
 
-  **Second attempt, after section 8:** as below, with these changes:
+  **Second attempt, after section 8 (rules of 2026-12-09):** as below, with these changes:
   - **Scratch repo.** It also holds a copy of the committed `deck-style/` helper, committed in
     the scratch repo, so `deck` finds it at the scratch root.
-  - **Content.** Rewrite the draft to the new grammar: one slide per item, a figure on the
-    Re–k item, math in `$…$` on the slide labels, and the notes labels unchanged in substance.
-    Include at least one `run-copy` reference (a run recorded only on the cluster share or
-    gh-04), so the expected set holds `runs/<name>.json`.
+  - **Content.** Rewrite the draft to the new grammar: an item slide per item, with a
+    definitions slide before each item whose slide lines hold math; a figure on every item
+    (#255's and #226's own figures, the Re–k figure, and a generated figure or a `no_figure`
+    reason for #242); the surrogate comparison bench (#224) as its own item, not an Also part;
+    sentence panels; math in `$…$` on the slide labels; and the notes labels unchanged in
+    substance. Include at least one `run-copy` reference (a run recorded only on the cluster
+    share or gh-04), so the expected set holds `runs/<name>.json`.
   - **Helper commit flow.** Make one small helper change during the run and commit it through
     the helper's own gate (`deck-style:` commit, only helper paths staged, no `node_modules/`),
     then rebuild.
@@ -755,8 +881,11 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     its 9 distinct (Re_P, k) points, labelled "27 configurations (α₀ does not enter)", not as a
     filled box: two corners of the box are not in the corpus.
   - **Content.** Cut every item to the caps without dropping a qualifier. Item 2 names male
-    *Culex quinquefasciatus* as the species Bomphrey et al. 2017 measured, and says "half-amplitude
-    about 19.5°", not φ₀: φ₀ names our configuration parameter, not a measured Culex value.
+    *Culex quinquefasciatus* as the species Bomphrey et al. 2017 measured, and says "a
+    half-amplitude of 19.5°", compared with our smallest `$\phi_0 = 35^\circ$` (φ₀ defined in
+    Terms; as plain text on a slide line it would fail the plain-text symbol rule), never "φ₀ of
+    19.5°": φ₀
+    names our configuration parameter, not a measured Culex value (the spec's panel example).
     Item 1 has a `**Defined:**` line that names Re_P as Definition P and k as Definition L, and
     says that Re_P differs from Re_L.
 
@@ -767,6 +896,13 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     `**Defined:**` line wherever the trigger fires;
   - `deck` wrote `report.pptx` through the helper, and `compare_deck` returned no problems;
   - the preview images were looked at;
+  - every item has a figure or a `no_figure` reason, and each reason was listed at the review
+    gate;
+  - every item with math has a definitions slide, and the lint's coverage check passed with no
+    symbol written as plain text;
+  - #224 is an item;
+  - in Slide Show each click revealed one line in reading order, and the read-back `builds`
+    matched the plan (Fade, 0.3 s);
   - the user confirmed the Deck Check Before Approval items, and the command's summary records
     the answer;
   - after the OK, `git -C <scratch root> show --name-only --format= HEAD` lists exactly the

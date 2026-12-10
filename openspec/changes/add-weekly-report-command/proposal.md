@@ -62,14 +62,16 @@ scientific audience.
 - **Never drop a qualifier.** An item that does not fit the caps is split, or loses the number.
 - **CI.** The uv and lock gap is filed as #259, not fixed here.
 - *Superseded on 2026-12-08:* the slide design (click builds, one slide per figure, verbatim
-  bullets), the STIX Two Text font and the python-pptx engine.
+  bullets), the STIX Two Text font and the python-pptx engine. Click builds came back on
+  2026-12-09, written by the vault helper (below).
 
 2026-12-08, after the acceptance run's deck check failed (task 6.1):
 
 - **Look.** The deck follows the user's own subgroup and lab-meeting style, so its slides can be
   copied into a lab-meeting deck as they are.
 - **Fewer slides.** A short summary: clear, pedagogical where needed, with a figure on most
-  items.
+  items. *Revised 2026-12-09:* every item has a figure unless SPEC says why, and items with math
+  get a definitions slide, so a week has more, emptier slides.
 - **Math.** Variables, equations and numbers are rendered in a LaTeX style, never as `Re_P`.
   Tick numbers in figures are in Computer Modern too.
 - **Spacing.** Bullets and lines get more space between them; nothing crowds the top of a slide.
@@ -81,6 +83,44 @@ scientific audience.
 
 - A proposal-only PR counts as a doc PR and is not linked. Its decision can still appear through
   its issue. (Accepted with the proposal, 2026-12-04.)
+
+## Revision of 2026-12-09: definitions slides, click builds, a figure on every item
+
+The user looked at the house-style preview of the real 2026-12-07 report
+(`weekly-reports-drafts/2026-12-07/house-style-preview/` in the vault) and asked for five
+changes (2026-12-09):
+
+1. Every equation and variable is defined explicitly. Lab meetings are prepared separately and
+   can take definition slides along, and the slides must not be crowded, so the definitions go on
+   a slide of their own, just before each item that needs one (`**Terms:**` replaces
+   `**Symbols:**`; `**Equation:**` moves there).
+2. Items without figures get figures. Two of the three figureless items had PRs that added
+   figures. Every item now has a figure unless SPEC's `no_figure` states why.
+3. Panel text must make sense to an outsider. Each panel part is one full sentence of 6 to 20
+   words.
+4. The surrogate comparison bench (#224) gets its own slide. A PR that reports a result is an
+   item; the Also line is for tooling, provenance, refactors and process.
+5. Animation wherever it guides the viewer, so a slide is not crowded with everything at once.
+   This reverses the 2026-12-08 "no click animations" decision. Lines appear one click at a time,
+   as the plan's `builds` order. The vault helper writes them, and the PowerPoint read-back
+   checks them.
+
+Spec changes: Report Content Rules, Report Lint (Terms, `math_symbols` and coverage, the figure
+rule, caps), Slide Plan (schema version 2: `definitions`, `builds`, `no_figure`), Math Lines
+(roles `equation` and `term`), Deck Speaker Notes (definitions notes, `NO FIGURE`), House Style
+Deck (definitions slide, builds through `jszip`, `compare_deck` and the check script read
+builds), Report Provenance Metadata and Report CLI (`no_figure` in SPEC), Deck Check Before
+Approval (questions on clicks and outsiders), and CI-Enforced Command Structure (new anchors;
+`MainSequence` is no longer forbidden in the command, `**Symbols:**` is). The reasons are in
+design D3. Commits 8b1a, 8b1b and 8b2 implement the repo side before the helper (8.4); 8.4 to
+8.10 change to match.
+
+Review round 11 (2026-12-09, `review-reconciliation.md`) tightened this revision before
+approval: the symbol checker reads LaTeX commands before anything else, fails closed on an
+unknown command and refuses plain-text Greek letters on slides; the Terms cap is 8 entries of 14
+words so the slide fits; the panel example no longer calls a *Culex* value φ₀; definitions,
+equations and `no_figure` reasons go through the same number, seed and review-gate checks as the
+rest; and the read-back checks that each build is a 0.3 s Fade.
 
 ## Revision of 2026-12-08: the house-style deck, built in the vault
 

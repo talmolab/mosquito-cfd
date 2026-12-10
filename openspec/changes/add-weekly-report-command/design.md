@@ -36,7 +36,7 @@ that decides what a slide says is on this side of the boundary; the vault side o
   `docs/` is real work.
 - **File lists at gh's limit are refused.** gh truncates file lists at 100.
 
-## D3. The deck, in the user's house style (revised 2026-12-08)
+## D3. The deck, in the user's house style (revised 2026-12-08 and 2026-12-09)
 
 ### Why the 2026-12-07 deck was replaced
 
@@ -57,30 +57,95 @@ Illustrative only; the normative layout is House Style Deck.
 
 1. **Title slide** on the primary (slate) background: project title, "Weekly update", and the
    presenter, group and date. The window is in its notes, not on the slide.
-2. **One slide per item** (at most 5):
+2. **Per item (at most 5): a definitions slide, then the item slide** (revised 2026-12-09).
+   The definitions slide comes only when the item has a Terms line, which it must have when any
+   slide line holds math:
 
    ```
    ┌────────────────────────────────────────────────────────────────┐
+   │ Terms and symbols                                              │  fixed title
+   │ ▬  #231                                                        │  PR links
+   │                  k = π c̄ / (2 Φ r₂)                            │  equation (image)
+   │   Re_P  peak stroke speed at mid-span × max chord / ν    click │  one entry per click
+   │   k     reduced frequency                                click │  (at most 8 entries of
+   │   c̄     mean chord                                       click │   14 words, one line
+   │   Φ     total stroke angle, peak to peak, 2φ₀ in radians click │   each)
+   │   φ₀    stroke half-amplitude, quoted in degrees         click │
+   │   r₂    radius of gyration of the wing                   click │
+   │   ν*    dimensionless viscosity of the corpus            click │
+   │ 1 | E. Berrigan | Talmo Lab | 2026-12-07                       │  footer
+   └────────────────────────────────────────────────────────────────┘
+   ┌────────────────────────────────────────────────────────────────┐
    │ The mosquito lies beyond the corpus in Reynolds number and k   │  claim title
    │ ▬  #231                                                        │  PR links
-   │ ┌──────────────────────────────────┐  A. coluzzii Re_P = 118.6 │  key line (math, drawn
-   │ │                                  │  and k = 0.988            │  as an image)
-   │ │            figure                │  Corpus Re_P 42.6–90.5,   │  panel lines
-   │ │         (about 60 %)             │  k 0.383–0.602            │
-   │ │                                  │  k = π c̄ / (2 Φ r₂)       │  equation (image)
-   │ │                                  │  c̄ mean chord, Φ = 2φ₀ …  │  symbols
+   │ ┌──────────────────────────────────┐  A. coluzzii Re_P = 118.6 │  key line  (click 1)
+   │ │                                  │  and k = 0.988            │
+   │ │            figure                │  Our 27 corpus configura- │  panel sentence
+   │ │         (about 60 %)             │  tions span Re_P 42.6–90.5│  (click 2)
+   │ │                                  │  and k 0.383–0.602.       │
+   │ │                                  │  …second sentence…        │  (click 3)
    │ └──────────────────────────────────┘                           │
    │ 27 configurations at ν* = 0.115; from kinematics, no CFD       │  scope line
-   │ 1 | E. Berrigan | Talmo Lab | 2026-12-07                       │  footer
+   │ 2 | E. Berrigan | Talmo Lab | 2026-12-07                       │  footer
    └────────────────────────────────────────────────────────────────┘
    ```
 
-   An item without a figure gives the panel the full width. The command asks for a figure on
-   most items, but the lint does not require one: a decision item (for example "stop") may have
-   nothing to plot.
-3. **One closing slide**: Also (each part with its PR links) and Next.
+   Every item has a figure unless SPEC's `no_figure` gives the reason, which the user sees.
+3. **One closing slide**: Also (each part with its PR links) and Next, one bullet per click.
 
-So a week with 4 items is 6 slides, against 8 before.
+So a week with 5 items, 4 of them with math, is 11 slides. That is more slides than the
+2026-12-08 design's 7, but each holds less: the user chose uncrowded slides over fewer slides
+(2026-12-09).
+
+### Why definitions get their own slide (revised 2026-12-09)
+
+The 2026-12-09 preview put the equation and a one-line symbols list in the panel column. The
+user's feedback: every equation and variable must be defined explicitly, and the slides must
+not be crowded. A full definition of every symbol does not fit in a 2.95 in column next to a key
+and two sentences, so the definitions move to a slide of their own, just before the item.
+
+- **Per item, not one deck-wide glossary.** Lab-meeting decks are prepared separately and can
+  take a definitions slide with its item slide, as a pair. A deck-wide glossary slide would
+  have to be cut apart for that. The cost is repetition: a symbol used on two items is defined
+  on both definitions slides.
+- **Checked, not trusted.** `math_symbols` lists the symbols of each math span, and the lint
+  requires every symbol on the item slide, in the equation and inside the definitions to be
+  defined, item by item. The hard parts are telling a symbol from a unit (`\mathrm{N}` after a
+  number is newtons, alone it is a symbol) and a power from a name (`x^2` is x, but `R^2` is the
+  fit score, not the square of the wing length `R`); a known-answer table pins those choices,
+  and an unknown command is a problem rather than skipped. A Greek letter or a Unicode
+  subscript written as plain text would escape the check, so the lint refuses it outside math.
+  A symbol only inside a figure is checked by eye at the deck check (question 8).
+- **Sized to fit.** At most 8 entries of at most 14 words, so each entry is one 16 pt line and
+  eight of them fit under the equation. The #231 item, the densest so far, needs 6.
+- **Terms in words too.** An entry may define a word (`slip wall: …`), so an outsider's term
+  that is not a symbol has a place on the slide, not only in the notes.
+
+### Why every item has a figure (revised 2026-12-09)
+
+In the 2026-12-07 preview, three of four items had no figure, though two of their PRs (#255,
+#226) had added figures. The rule "give most items a figure" let the drafter skip the search. Now
+the command searches in a fixed order (images in the item's own PRs, from the paginated file
+list Step 3 already fetched; then repo figures on `origin/main` its sources name; then a
+generated figure from data in hand), and the lint refuses a figureless item unless SPEC's
+`no_figure` states why. A found figure is a reused figure, so the reuse, provisional-PR and
+mosquito-claims rules apply to it and its caption. The reason is printed in that item's notes
+and listed at the review gate.
+
+### Why panel lines are sentences (revised 2026-12-09)
+
+"half-amplitude about 19.5°, below our φ₀ grid" was unreadable to an outsider. A panel part is
+now one full sentence of 6 to 20 words: what was measured, against what, and what it means. The
+lower bound is a nudge, not proof; readability is judged at the deck check (question 6). The
+spec's example pair, "Bomphrey et al. 2017 measured a 39° peak-to-peak stroke in male *Culex
+quinquefasciatus*." and "Halved, that is a half-amplitude of 19.5°, below our smallest stroke
+half-amplitude, φ₀ = 35°.", keeps φ₀ for our configuration parameter only (task 6.1's ruling).
+
+### Why results are items, not Also parts (revised 2026-12-09)
+
+The 2026-12-07 draft put the surrogate comparison bench (#224), a result with a figure, in the
+Also line. Also is now for tooling, provenance, refactors and process. This is a prompt rule; it
+is not machine-checked, because SPEC does not record what a PR is about.
 
 ### Why the PR links sit under the title
 
@@ -94,8 +159,8 @@ not hold a link.
 ### Why the slide carries few words and the notes carry the rest
 
 The house style puts one claim, the figure, 2 or 3 numbers and one scope line on a slide, and
-says everything else aloud. So an item's labels split into slide labels (Key, Panel, Equation,
-Symbols, Scope) and notes labels (Why, Result, Conclusion, In plain terms, Defined); the labels,
+says everything else aloud. So an item's labels split into slide labels (Key, Panel, Scope on
+the item slide; Equation and Terms on its definitions slide) and notes labels (Why, Result, Conclusion, In plain terms, Defined); the labels,
 their order, which are required and their caps are in Report Content Rules and Report Lint. The
 caps came from the box sizes in `make_subgroup.js` (26 pt title over 9.2 in, 20 pt key and 14 pt
 panel over 2.95 in). An item holds at most one figure, because the layout has room for one; a
@@ -160,9 +225,23 @@ How it is applied (rules in Report Content Rules, Report Lint and Math Lines):
 - **One style, two uses.** The helper's building blocks (title bar, figure-plus-panel, footer,
   scope line) are the ones the lab-meeting scripts already copy by hand.
 
-### Why no click animations and no byte determinism
+### Why click builds, and no byte determinism
 
-- The house style has no click builds, and the user presents by talking over the figure.
+- **Click builds (revised 2026-12-09).** The 2026-12-08 design had none, as the house style had
+  none. On the preview the user asked for animation wherever it guides the viewer, so a slide
+  does not show everything at once. The figure, title and scope are on screen from the start;
+  the key, each panel sentence, each definition and each closing bullet fade in on its own
+  click. The plan names the build order, so it is decided and tested in Python like the rest of
+  the content.
+- **How they are made.** pptxgenjs cannot write animations. The helper post-processes its own
+  output with `jszip`, inserting one `<p:timing>` per slide that refers to shapes by their
+  `objectName`. The alternative, a Python post-processor in this repo, would be CI-testable, but
+  the lab-meeting scripts, which use the helper directly, would then not get builds. The
+  read-back through PowerPoint (`TimeLine.MainSequence`) checks every build against the plan,
+  which catches XML that PowerPoint silently drops. The 2026-12-07 python-pptx builder already
+  wrote this kind of timing XML, so the pattern is known to open in PowerPoint.
+- **Copied slides keep their builds.** PowerPoint keeps a slide's animations when it is pasted
+  into another deck. Google Slides imports a fade entrance as a fade, but that is not checked.
 - pptxgenjs stamps the build time into the package, so `report.pptx` is not byte-reproducible.
   `deck.json` is byte-deterministic. The math PNGs are hashed, with the same version caveat as
   figures (D6). The metadata records the helper's commit and lock hash, the pptxgenjs and Node
@@ -342,5 +421,14 @@ is visible.
   builders unchanged.
 - **The allowlists may need new entries.** Each is a one-line change plus a test.
 - **The reuse rule regenerates more figures than strictly needed.** This is accepted.
+- **Symbol detection is heuristic** (2026-12-09). `math_symbols` can take a unit for a symbol
+  or a symbol for a unit in a case its table does not foresee. An unknown command fails closed,
+  so the remaining risk is a misread known form; it shows as a spurious missing definition (a
+  lint problem the drafter resolves) or, the other way, as a symbol nobody is asked to define,
+  which the deck check's questions 6 and 8 back up. New cases are added to the table.
+- **Hand-written timing XML.** A PowerPoint update could treat the inserted `<p:timing>`
+  differently. The read-back would show it as a `builds` problem, not a silent loss.
+- **More slides per week.** Definitions slides roughly double the item count of slides. The
+  presenter can skip a definitions slide in Slide Show; it is not hidden by default.
 - **CI's uv is unpinned and the lock is unchecked** (#259). This change edits the dependencies,
   so each dependency commit runs `uv lock --check` locally until #259 lands.

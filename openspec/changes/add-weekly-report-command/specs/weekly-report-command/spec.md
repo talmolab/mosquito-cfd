@@ -31,8 +31,9 @@ The acceptance run checks the rest by hand.
   - Required for every metric or term the audience may not know. It says what value would flip
     the conclusion.
   - It never claims more, or more widely, than the Conclusion.
-- **Mosquito claims.** No line of an item says anything about real mosquito flight unless the
-  values are mapped like-for-like through `docs/mosquito-flight-scale.md`. A claim made at a
+- **Mosquito claims.** No line of an item, no figure and no caption says anything about real
+  mosquito flight unless the values are mapped like-for-like through
+  `docs/mosquito-flight-scale.md`. A claim made at a
   matched Re states that the reduced frequency k is not matched. Real-flight lines name the
   species measured. The target species is *Anopheles coluzzii*; a value from another species
   (for example male *Culex quinquefasciatus* in Bomphrey et al. 2017) says so.
@@ -49,15 +50,45 @@ The acceptance run checks the rest by hand.
   words, not symbols ("Reynolds number"), and hold no `$`. A line with math holds no link; put
   links in the title's link group. The notes labels (Why, Result, Conclusion, In plain terms,
   Defined) hold no `$` and write symbols as text, for example `Re_P`.
-- **One slide per item.** The slide shows the claim title, its PR links, the figure, the key
-  line, up to 2 panel lines, an optional equation with its symbols line, and the scope line.
-  Everything else (Why, Result, Conclusion, In plain terms, Defined) goes in the notes. Give
-  most items a figure; an item without one is usually a decision.
+- **Every symbol is defined.** Every symbol on a slide is defined in the item's `**Terms:**` line,
+  which becomes the item's definitions slide, shown just before the item slide. Each entry is
+  the symbol in `$…$` followed by its meaning in words, with its unit where it has one
+  (`$\phi_0$ stroke half-amplitude, quoted in degrees`), or a term and its meaning (`slip wall: the flow
+  slides along the wall but not through it`). A symbol used inside a meaning is defined too. An
+  equation goes on the definitions slide (`**Equation:**`), never on the item slide. A symbol
+  used on several items is defined on each item's definitions slide, so a pair of slides can be
+  copied into a lab-meeting deck on its own. A symbol is never written as plain text on a slide
+  line: no Greek letter and no Unicode subscript or superscript outside `$…$`, so the check
+  sees every symbol. The rule covers the slide's text lines; labels inside a figure are checked
+  by Figure Lint and by eye at the deck check.
+- **Item slide and definitions slide.** The item slide shows the claim title, its PR links, the
+  figure, the key line, up to 2 panel sentences, and the scope line. The definitions slide shows
+  the equation, if any, and the Terms entries. Everything else (Why, Result, Conclusion, In plain
+  terms, Defined) goes in the notes. Every item has a figure: first look for an image the item's
+  own PRs added or changed (from Step 3's file list, which it already fetched, paginated, not
+  `gh pr view --json files`, which stops at 100 files), then for a repo figure on `origin/main`
+  that its sources name, and only then generate one from data in hand. A found figure is a reused
+  figure: the Reused Figure Policy, the provisional-PR rule and the mosquito-claims rule apply to
+  it and to its caption, as they do to a generated one. An item may go without a figure only
+  through a SPEC `no_figure` entry giving the reason; the review gate lists every such reason.
+- **Panel sentences.** Each panel part is one full sentence that a CFD scientist outside this
+  project can follow without the notes: it says what was measured, what it is compared with, and
+  what that means. No shorthand. Not "half-amplitude about 19.5°, below our φ₀ grid", but the
+  two sentences "Bomphrey et al. 2017 measured a 39° peak-to-peak stroke in male *Culex
+  quinquefasciatus*." and "Halved, that is a half-amplitude of 19.5°, below our smallest stroke
+  half-amplitude, `$\phi_0 = 35^\circ$`.", with φ₀ defined in Terms. φ₀ names our configuration
+  parameter only, never a measured value from another species.
+- **Items and Also.** A PR that reports a result (a measured number, or a figure of data) is an
+  item, not an Also part. The Also line is for tooling, provenance, refactors and process. With
+  more than 5 result PRs, merge related ones into one item, or ask the user which go to Also.
+- **Click builds.** The slides reveal their lines one click at a time, in reading order, so the
+  viewer sees one new line at a time. The drafter does not write builds; the plan sets them
+  (Slide Plan).
 - **Slide length.** The claim title is at most 12 words, the key line at most 10, each panel
-  part at most 12, the symbols line and the scope line at most 15 each, and a Next bullet at
-  most 15. The Also line has at most 4 parts, separated by `; `, of at most 20 words each. Why,
-  Result and Conclusion are each at most 30 words, and the three together at most 70, so each
-  item is said in about 20 seconds.
+  part 6 to 20 words, each Terms entry at most 14 words (at most 8 entries, one line each), the
+  scope line at most 15, and a Next bullet at most 15. The Also line has at most 4 parts,
+  separated by `; `, of at most 20 words each. Why, Result and Conclusion are each at most 30
+  words, and the three together at most 70, so each item is said in about 20 seconds.
 - **Numbers on the slide.** Every number in the key, panel and scope lines also appears, with
   the same sign, digits and exponent, in the Result or the Conclusion, where the Numbers rules
   bind it. The slide is copied into lab-meeting decks without its notes, so the scope line says
@@ -90,7 +121,10 @@ grammar.
   - *Anopheles coluzzii*;
   - the notation list;
   - the math rule ("never shows `_` or `^` as text");
-  - the one-slide rule ("Give most items a figure");
+  - the figure rule ("Every item has a figure");
+  - the definitions rule ("Every symbol on a slide is defined in the item's `**Terms:**` line");
+  - the panel rule ("one full sentence that a CFD scientist outside this project can follow");
+  - the Also rule ("The Also line is for tooling, provenance, refactors and process");
   - the slide-length rule (`30 words` and `70`);
   - the ASCII-math rule ("only ASCII is allowed");
   - the slide-number rule ("also appears, with the same sign, digits and exponent");
@@ -104,14 +138,21 @@ grammar.
 - **GIVEN** the first fenced block inside `## Content rules`, which is the worked example
 - **WHEN** it is wrapped as `## Example` + block + `## Next` + `- x`
 - **AND** it is linted with a SPEC whose `references` are the block's link URLs (kind
-  `merged_pr`, with `item_title` set to the block's `###` text) and whose `figures` and
-  `excluded_prs` are empty
+  `merged_pr`, with `item_title` set to the block's `###` text), whose `figures` and
+  `excluded_prs` are empty, and whose `no_figure` names the block's item (the example has no
+  image file to point at)
 - **THEN** `lint_report` returns `[]`
+
+#### Scenario: Example without its Terms line fails
+
+- **WHEN** the same test removes the example's `**Terms:**` line
+- **THEN** `lint_report` returns a terms problem (the example's key holds math)
 
 #### Scenario: Example without its plain-terms line fails
 
 - **WHEN** the same test removes the example's In plain terms line
-- **THEN** `lint_report` returns a problem
+- **THEN** `lint_report` returns a glossary problem naming the example's item (not merely a
+  non-empty list, so a wrong `no_figure` in the test's SPEC cannot make it pass)
 
 #### Scenario: Example without its definition fails
 
@@ -440,9 +481,10 @@ The grammar, in order:
    end of the line. The claim is the title without its link group.
 
    Within an item, label lines come in this order:
-   - **slide labels:** `**Key:**` (required), `**Panel:**`, `**Equation:**`, `**Symbols:**`,
-     `**Scope:**` (each optional; `**Equation:**` and `**Symbols:**` occur together or not at
-     all);
+   - **slide labels:** `**Key:**` (required), `**Panel:**`, `**Scope:**`, `**Equation:**`,
+     `**Terms:**` (each optional, except that `**Terms:**` is required when any slide label of
+     the item holds a math span, and `**Equation:**` requires `**Terms:**`). Key, Panel and
+     Scope are drawn on the item slide; Equation and Terms on its definitions slide;
    - **notes labels:** `**Why:**`, `**Result:**` and `**Conclusion:**` (required), then
      `**In plain terms:**` and `**Defined:**` (each optional).
 
@@ -502,11 +544,131 @@ Known answers:
 | `[#231](https://github.com/x/y/pull/231)`, `<https://github.com/x/y/pull/231>` | `[]` |
 | `118.60` | `["118.60"]` (which does not match `118.6`) |
 
+**Terms entries.** The Terms line is split into entries at each `; ` outside a math span or a
+code span. An empty entry (for example from a trailing `; `) is a problem. An entry is either:
+- a **symbol entry**: it starts with a math span, followed by at least one word; or
+- a **term entry**: `<term>: <meaning>`, split at the first `: ` outside a code span. The term
+  holds no `$` and no link, and the meaning holds at least one word.
+
+The **head** of a symbol entry is the first atom (below) of its first math span; a symbol entry
+whose first math span has no atom is a problem. The head of a term entry is the term,
+lower-cased.
+
+**Symbol atoms.** `math_symbols(span) -> list[str]` returns the symbols of one math span, in
+order, each in one canonical form, so that the same symbol written two ways compares equal. It
+reads the span in four steps.
+
+1. **Tokens.** The span is read left to right into tokens:
+   - a command: `\` and a run of ASCII letters, or `\` and one other character;
+   - a group `{…}` (balanced);
+   - `_`, `^` or `'`;
+   - an ASCII letter;
+   - a number (a digit run, with an optional `.` and digit run);
+   - any other single character.
+
+   Whitespace only separates tokens and is then dropped, so `\Phi r_2` is `\Phi`, `r`, `_`,
+   `2`, and `\Phir` is one (unknown) command. `\,`, `\;`, `\!` and `\ ` are dropped.
+2. **Rewrites.** Before atoms are read:
+   - `\text{…}` and `\operatorname{…}` become `\mathrm{…}`;
+   - `\boldsymbol{…}` becomes `\mathbf{…}`;
+   - `\overline{…}` becomes `\bar{…}`;
+   - `\left` and `\right` are dropped.
+3. **Commands.** Every command after the rewrites is one of:
+   - a **Greek or letter command**: `\alpha` … `\omega`, `\Gamma` … `\Omega`, `\varphi`,
+     `\vartheta`, `\varepsilon`, `\ell`;
+   - a **font command**: `\mathrm`, `\mathbf`, `\mathit`;
+   - an **accent**: `\bar`, `\hat`, `\tilde`, `\dot`, `\ddot`, `\vec`;
+   - a **non-symbol**, which is never an atom: `\pi`, `\times`, `\cdot`, `\approx`, `\sim`,
+     `\propto`, `\leq`, `\geq`, `\neq`, `\pm`, `\mp`, `\frac`, `\sqrt`, `\circ`, `\prime`,
+     `\infty`, `\partial`, `\nabla`, `\sum`, `\int`, `\to`, `\%`, `\sin`, `\cos`, `\tan`,
+     `\exp`, `\log`, `\ln`, `\max`, `\min`, `\ldots`, `\cdots`, `\quad`.
+
+   Any other command, including `\mathsf`, `\mathcal`, `\mathbb` and `\mathtt`, is a terms
+   problem naming the item and the command. The check fails closed: an unknown command is never
+   skipped.
+4. **Atoms.** An atom is a **base** with an optional subscript and superscript, in either order:
+   - **base**: a Greek or letter command; `\mathrm{L}`, `\mathbf{L}` or `\mathit{L}` with `L`
+     one or more ASCII letters (any other font argument, such as `\mathbf{F_x}`, is a terms
+     problem); an accent with its argument, which is one letter or one Greek
+     command (any other accent argument, such as `\hat{\mathbf{u}}`, is a terms problem); or one
+     ASCII letter. `\Delta` or `\delta` directly followed by a base is one base with it.
+   - **groups**: a group that is the argument of a font command, of an accent or of a subscript
+     is part of that base or subscript. Every other group (the arguments of `\frac` and
+     `\sqrt`, a bare `{…}`, and a superscript that is a power, below) is read again for atoms,
+     recursively, so `$\frac{F}{q S}$` gives `F`, `q` and `S`.
+   - **subscript**: `_` and the next token. Inside it, `\mathrm{…}` and `\text{…}` wrappers
+     around letters are removed, as are spaces. `_{P}` and `_P` are the same subscript.
+   - **superscript**: `^*`, `^\prime` and `'` are kept. A superscript of a number, of `-` and a
+     number, or of `\circ` is a power or a degree sign and is dropped (`x^2` gives `x`), except
+     that `R^2` and `r^2` with no subscript stay whole: the fit score is its own symbol, not the
+     square of `R` (wing length). A slide that needs the square of the wing length writes
+     `(R)^2`, where the power follows `)` and belongs to no atom. Any other superscript (`x^n`,
+     `A^T`, `x^{1/2}`) is a power: it is dropped from the atom and read again for atoms, so
+     `x^n` gives `x` and `n`, and `r_2^2` gives `r_2`. A superscript on a number or on `)`
+     follows the same rule: a number, `-` and a number, or `\circ` is dropped, anything else is
+     read again (`10^{n}` gives `n`).
+   - **unit**: a `\mathrm{U}` whose letters are one of `m`, `mm`, `cm`, `s`, `ms`, `Hz`, `kHz`,
+     `rad`, `deg`, `N`, `mN`, `Pa`, `kg`, `g`, `K`, `W`, `J`, `min`, `h`, `d` is a unit, not an
+     atom, only when it directly follows a number, `\mu` after a number, or another unit (with
+     `\,`, `\cdot`, `/` or a power between them). A `\mu` directly after a number and directly
+     before such a unit is a unit prefix, not an atom. So `$2\,\mathrm{N}$` and
+     `$40\,\mu\mathrm{m}$` have no atom, and `$\mathrm{N}$` alone is the atom `\mathrm{N}`.
+
+   **Canonical form.** The base as written after the rewrites, with an accent's argument in
+   braces (`\bar{c}`) and `\Delta` and its base separated by one space (`\Delta t`); then a
+   subscript as `_X` when it is one character and `_{X}` otherwise (`r_2`, `C_{F,z}`,
+   `u_{\infty}`); then a superscript as `^*`, `'` or `^2`.
+
+Known answers:
+
+| Span | `math_symbols` |
+|---|---|
+| `$\mathrm{Re}_P = 118.6$`, `$\mathrm{Re}_{P}$`, `$\text{Re}_P$`, `$\operatorname{Re}_{\mathrm{P}}$` | `["\mathrm{Re}_P"]` |
+| `$k = \pi \bar{c} / (2 \Phi r_2)$`, `$k=\pi\bar c/(2\Phi r_{2})$` | `["k", "\bar{c}", "\Phi", "r_2"]` |
+| `$\overline{c}$` | `["\bar{c}"]` |
+| `$\nu^* = 0.115$`, `$\nu^{*}$` | `["\nu^*"]` |
+| `$\phi_0 = 45^\circ$`, `$\phi_{0}$`, `$\phi_0=35^{\circ}$` | `["\phi_0"]` |
+| `$\varphi$` | `["\varphi"]` |
+| `$R^2 = 0.91$`, `$R^{2}$` | `["R^2"]` |
+| `$R = 3\,\mathrm{mm}$` | `["R"]` |
+| `$x^2 + y^{-1}$` | `["x", "y"]` |
+| `$C_{F,z} = -0.5$`, `$C_{F, z}$` | `["C_{F,z}"]` |
+| `$C_{\mathrm{L}}$`, `$C_L$` | `["C_L"]` |
+| `$u_\infty$`, `$u_{\infty}$` | `["u_{\infty}"]` |
+| `$\Delta t = 5\times10^{-4}\,\mathrm{s}$` | `["\Delta t"]` |
+| `$\Delta\phi$` | `["\Delta \phi"]` |
+| `$f'$`, `$f^\prime$` | `["f'"]` |
+| `$\mathbf{u}$`, `$\boldsymbol{u}$` | `["\mathbf{u}"]` |
+| `$m_j \times g_k$` | `["m_j", "g_k"]` |
+| `$\lambda N$` | `["\lambda", "N"]` |
+| `$\ell$` | `["\ell"]` |
+| `$N = 27$`, `$F = 2\,\mathrm{mN}$` | `["N"]`, `["F"]` |
+| `$\mathrm{N}$`, `$\mathrm{g}$` | `["\mathrm{N}"]`, `["\mathrm{g}"]` |
+| `$5\times10^{-4}$`, `$12\%$`, `$\mathbf{0.91}$`, `$\frac{1}{2}$`, `$\pi$` | `[]` |
+| `$40\,\mu\mathrm{m}$`, `$200\,\mathrm{Hz}$`, `$3\,\mathrm{mm}^4$`, `$9.8\,\mathrm{m}\,\mathrm{s}^{-2}$` | `[]` |
+| `$\frac{F}{q S}$`, `$\sqrt{q S}^{-1} F$` | `["F", "q", "S"]`, `["q", "S", "F"]` |
+| `$k = \frac{\pi\bar{c}}{2\Phi r_2}$` | `["k", "\bar{c}", "\Phi", "r_2"]` |
+| `$x^n$`, `$r_2^2$`, `$\rho U^2 (R)^2$` | `["x", "n"]`, `["r_2"]`, `["\rho", "U", "R"]` |
+| `$\phi_0 \sin 2\pi\tau$`, `$c_{\max}$` | `["\phi_0", "\tau"]`, `["c_{\max}"]` |
+| `$\Delta\mathrm{Re}$`, `$10^{n}$` | `["\Delta \mathrm{Re}"]`, `["n"]` |
+| `$\mathsf{F}$`, `$\mathcal{L}$`, `$\foo$`, `$\hat{\mathbf{u}}$`, `$\mathbf{F_x}$` | a terms problem naming the command (or the accent or font command) |
+
+**Symbol coverage.** Within each item, every atom of the Key, Panel, Scope and Equation math
+spans, and every atom of the Terms entries other than each symbol entry's head, SHALL equal the
+head of some symbol entry of the same item. A head defined twice in one item is a problem.
+Coverage is per item: a head on another item's definitions slide does not count.
+
+**Plain-text symbols.** A Greek letter (U+0370–U+03FF, U+1F00–U+1FFF, and the micro sign U+00B5)
+or a Unicode subscript or superscript (U+00B2, U+00B3, U+00B9, U+2070–U+209F) outside every math
+span and code span is a problem on a slide label line, in a title's claim, in an Also part and
+in a Next bullet, naming the item (or the bullet) and the character, with the hint to write it
+in `$…$`. The notes labels may hold them (`φ₀` in a Why line is fine).
+
 **Image references.** `report_image_refs(report_md) -> list[str]` returns the path of every image
 line, in order, as written and percent-decoded. `build_plan` uses the same function.
 
 **Trigger text.** The `**Defined:**` trigger below is matched on the rendered text of Key,
-Panel, Scope, Result, Conclusion and In plain terms, with every link and autolink URL removed,
+Panel, Scope, Equation, Terms, Result, Conclusion and In plain terms, with every link and autolink URL removed,
 and with math normalised, in order: `\mathrm{X}`, `\mathbf{X}` and `{X}` around a single letter
 become `X`; `\,`, `\;`, `\!` and spaces inside `^{…}` are removed; `^{2}` becomes `^2`; `\%`
 becomes `%`; `\times` becomes `×`, except in a power of ten (`\times 10^`); and `$` is removed.
@@ -521,14 +683,27 @@ N ≥ 5, or `(N seed)` or `(N seeds)` in parentheses for any N.
 Items are named in problems by their `###` text. `lint_report` SHALL report each of these:
 
 - any grammar violation (wrong title count, no items, missing `## Next`, a missing, duplicate,
-  out-of-order or unknown label, `**Equation:**` without `**Symbols:**` or the reverse, a second
-  image line in an item);
+  out-of-order or unknown label, `**Equation:**` without `**Terms:**`, a missing `**Terms:**`
+  when a slide label holds math, a second image line in an item, a retired `**Symbols:**`
+  label);
+- **terms:** an empty Terms entry; a Terms entry that is neither a symbol entry nor a term
+  entry; a symbol entry whose first math span has no atom; more than 8 entries; a link or
+  autolink in the Terms line; an unknown command in a math span of a slide label line (Symbol
+  atoms, step 3), naming the item and the command; an atom not covered (Symbol coverage), naming
+  the item and the atom; a head defined twice in one item; a plain-text symbol (Plain-text
+  symbols), naming the item (or the bullet) and the character. Problems in this group start with
+  `terms:`;
+- **figure:** an item without an image line that no SPEC `no_figure` entry names; a `no_figure`
+  entry whose `item_title` matches no item, or matches an item that has an image line; a blank
+  `reason`; two `no_figure` entries for one item. Problems in this group start with `figure:`,
+  never with the word "math";
 - more than 5 items;
 - more than 3 Next bullets;
 - a Panel with more than 2 parts, split at each `; ` outside a Markdown link, an autolink or a
   math span;
-- a title, label, panel part, bullet or Also part over its Slide length cap (Report Content
-  Rules), naming the item (or the bullet) and the count. Also parts are split at each `; `
+- a title, label, panel part, Terms entry, bullet or Also part over its Slide length cap
+  (Report Content Rules), and a panel part under 6 words, naming the item (or the bullet) and the
+  count. The Terms line as a whole has no cap; each entry has. Also parts are split at each `; `
   outside a Markdown link or autolink, and an empty Also line is a problem. In plain terms and
   `**Defined:**` have no cap;
 - **math placement:**
@@ -545,15 +720,17 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
     become a prime, a minus or a parse error);
 - a math span that `check_math` (Math Lines) reports, naming the item and the span. This
   includes any non-ASCII character inside the span;
-- a number from `slide_numbers` of Key, Panel or Scope that is not in `slide_numbers` of the
-  Result or the Conclusion, naming the item and the number;
-- an item whose Key or Panel holds a number and that has no Scope. Equation and Symbols are not
-  traced (their constants, such as the `2` of `2\Phi`, are part of a definition);
-- an item whose Key, Panel or Scope holds a seed metric while none of those three lines holds a
-  seed count. The slide must state the seed count itself, because it is shown without its notes;
-- an item that has an Equation and more than one Panel part. At the caps, a key, two panel parts,
-  an equation and a symbols line overflow the panel column, which only a visual check would
-  catch;
+- a number from `slide_numbers` of Key, Panel or Scope, or of the Terms text outside its math
+  spans, that is not in `slide_numbers` of the Result or the Conclusion, naming the item and the
+  number. The math spans of Equation and Terms are not traced: their numbers are constants of a
+  definition, such as the `2` of `2\Phi`. A citation year is not traced: four digits matching
+  `et al\.,? \(?(\d{4})\)?`, as in `Bomphrey et al. 2017`, `et al., 2017` and
+  `et al. (2017)`. A single-author citation is not exempt; its year goes in the Result too.
+  A code span's numbers are traced (`` `ns.cfl: 0.6` `` gives `0.6`);
+- an item whose Key or Panel holds a number and that has no Scope;
+- an item whose Key, Panel, Scope, Equation or Terms holds a seed metric while none of Key,
+  Panel and Scope holds a seed count. The item slide must state the seed count itself, because
+  it is shown without its notes;
 - an item without a `**Defined:**` line whose trigger text contains an error, metric or
   definition-dependent quantity. This means any of:
   - case-sensitive
@@ -649,14 +826,15 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
 #### Scenario: Word caps
 
 - **WHEN** a Result has 31 words, or Why + Result + Conclusion total 71 words, or a claim has 13
-  words, or a Key has 11, a Panel part 13, a Symbols or Scope line 16, or a Next bullet 16
+  words, or a Key has 11, a Panel part 21 or 5, a Terms entry 15, a Scope line 16, or a Next
+  bullet 16
 - **THEN** a length problem naming the item (or the bullet) and the count is returned
 
 #### Scenario: Word caps at the boundary
 
 - **WHEN** a Result has exactly 30 words, the three labels total exactly 70 words, a claim has 12
-  words followed by a link group of three links, a Key has 10, each of two Panel parts 12, the
-  Symbols and Scope lines 15 each, and a Next bullet 15
+  words followed by a link group of three links, a Key has 10, the two Panel parts 20 and 6, each
+  of eight Terms entries 14, the Scope line 15, and a Next bullet 15
 - **THEN** no length problem is returned
 
 #### Scenario: Title link group
@@ -668,9 +846,10 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
 
 #### Scenario: Slide labels in order
 
-- **WHEN** an item has no `**Key:**`; or `**Scope:**` before `**Panel:**`; or `**Equation:**`
-  without `**Symbols:**`; or two image lines; or a Panel with 3 parts; or a Key holding `118.6`
-  and no Scope
+- **WHEN** an item has no `**Key:**`; or `**Scope:**` before `**Panel:**`; or `**Terms:**`
+  before `**Equation:**`; or `**Equation:**` without `**Terms:**`; or a Key with math and no
+  `**Terms:**`; or a `**Symbols:**` line; or two image lines; or a Panel with 3 parts; or a Key
+  holding `118.6` and no Scope
 - **THEN** a problem naming the item is returned for each; a `; ` inside `$…$` does not split a
   Panel part
 
@@ -712,10 +891,58 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
   and with `(3 seeds)` none; Keys holding `$r^2 = 0.91$`, `$\mathrm{R}^2 = 0.91$`, `MAE 0.2`
   or `Skill 0.62` with no seed count each return one
 
-#### Scenario: Panel budget with an equation
+#### Scenario: Symbol atoms
 
-- **WHEN** an item has an Equation, a Symbols line and two Panel parts
-- **THEN** a problem naming the item is returned; with one Panel part, none is
+- **WHEN** `math_symbols` reads each span of the known-answer table
+- **THEN** it returns the listed atoms, and for the last row `lint_report` returns a terms
+  problem naming the command when the span is on a Key line
+
+#### Scenario: Every symbol defined
+
+- **WHEN** an item has Key `Mosquito $\mathrm{Re}_P = 118.6$, $k = 0.988$`, Equation
+  `$k = \pi \bar{c} / (2 \Phi r_2)$`, and Terms
+  `$\mathrm{Re}_{P}$ peak stroke speed at mid-span times maximum chord, over kinematic viscosity; $k$ reduced frequency; $\bar{c}$ mean chord; $\Phi$ total stroke angle, peak to peak, equal to $2\phi_0$ in radians; $r_2$ radius of gyration of the wing`
+- **THEN** a terms problem naming the item and `\phi_0` is returned and no other; adding
+  `; $\phi_0$ stroke half-amplitude, quoted in degrees` clears it. Removing the `$k$` entry
+  returns a problem naming `k`; a second `$k$` entry returns a defined-twice problem. A second
+  item whose Key holds `$k = 0.9$` and whose Terms lack `$k$` returns a problem naming that item
+  and `k`, although the first item defines it. (In these last cases `\phi_0` is still reported
+  too; the tests assert that the named problem is contained.)
+
+#### Scenario: Terms entry forms
+
+- **WHEN** a Terms line holds `slip wall: the flow slides along it but not through it`, and
+  another holds `the flow slides along it`, `$k$`, `slip $k$: a term`, and an entry with a link
+- **THEN** the first passes; each of the others returns a terms problem naming the item. A `; `
+  inside a math span does not split an entry; a term entry `` `ns.cfl: 0.6`: the solver's CFL
+  cap`` splits at the `: ` outside the code span; a trailing `; ` returns an empty-entry problem;
+  an entry `$^\circ$ degrees` returns a no-atom problem; 9 entries return a count problem and 8
+  pass
+
+#### Scenario: Plain-text symbols
+
+- **WHEN** a Key reads `Stroke φ₀ is 35 degrees`, a Panel holds `R² of 0.91`, a Scope holds
+  `40 µm`, a claim holds `ν*`, or a Next bullet holds `φ₀`
+- **THEN** a terms problem naming the item (or the bullet) and the character is returned for
+  each; `$\phi_0$` on the Key, `φ₀` in a Why line, and `ν` inside a code span raise none
+
+#### Scenario: Terms numbers traced
+
+- **WHEN** a Terms entry reads `$N$ number of corpus configurations, 27 in all` and neither the
+  Result nor the Conclusion states 27
+- **THEN** a problem naming the item and `27` is returned; `$\Phi$ total stroke angle, equal to
+  $2\phi_0$ in radians` raises none for its `2`, and `measured by Bomphrey et al. 2017` none for
+  `2017`. A Terms entry `$R^2$ coefficient of determination` on an
+  item with no seed count on Key, Panel or Scope returns a seeds problem
+
+#### Scenario: Every item has a figure
+
+- **WHEN** an item has no image line and SPEC has no `no_figure`; then SPEC's `no_figure` names
+  it with reason `literature correction, nothing to plot`; then the reason is blank; then
+  `no_figure` names an item that has an image line, or a title that matches no item
+- **THEN** the first returns a figure problem naming the item; the second none; the third, fourth
+  and fifth a figure problem naming the entry. Two `no_figure` entries for one item return a
+  figure problem; every figure problem starts with `figure:` and holds no "math"
 
 #### Scenario: Metric on the slide needs a definition
 
@@ -1370,23 +1597,41 @@ problem when the list is non-empty.
 
 **The plan** is a dict with these keys:
 
-- `schema_version`: `1`; `report_date`.
+- `schema_version`: `2`; `report_date`.
 - `style`: the role table of Math Lines (`ROLE_STYLE`), as `{role: {"pt", "color", "bold"}}`
-  for `key`, `panel`, `equation`, `symbols` and `scope`, so the helper takes text sizes and
+  for `key`, `panel`, `scope`, `equation` and `term`, so the helper takes text sizes and
   colours from the plan rather than repeating them.
 - `title_slide`: `{"date", "notes"}`, where `date` is the meeting day written `D Month YYYY`
   with English month names and no leading zero (`7 December 2026`), independent of locale.
 - `items`, one per report item, in order. Each has:
   - `claim`: the title's claim, rendered;
   - `links`: the title's link group as `[{"text", "url"}]`, in order (empty without a group);
-  - `key`: a line; `panel`: a list of 0 to 2 lines; `equation`, `symbols` and `scope`: a line or
-    `null`;
+  - `key`: a line; `panel`: a list of 0 to 2 lines; `scope`: a line or `null`;
   - `figure`: `null`, or `{"file", "width_px", "height_px", "alt"}`, where `file` is the image
     line's resolved path relative to `folder`, the sizes come from the PNG's IHDR, and `alt` is
-    the matching `figures[].caption`;
-  - `notes` (Deck Speaker Notes).
-- `closing`: `{"also": [<line>], "next": [<line>], "notes"}`, with one line per Also part and per
-  Next bullet. `also` is empty without an Also line.
+    the matching `figures[].caption`; and `no_figure`: the SPEC reason, or `null`;
+  - `definitions`: `null` without a Terms line, else `{"equation": <line> | null, "terms":
+    [<line>], "builds", "notes"}`, one line per Terms entry. The helper draws it as the slide
+    just before the item slide;
+  - `builds` and `notes` (Deck Speaker Notes).
+- `closing`: `{"also": [<line>], "next": [<line>], "builds", "notes"}`, with one line per Also
+  part and per Next bullet. `also` is empty without an Also line.
+
+**Builds.** `builds` is the list of shape names that appear one per click, in click order; every
+other shape on the slide is visible from the start. The names are the pptxgenjs `objectName`s
+the helper gives those shapes:
+
+| Slide | Visible from the start | `builds` |
+|---|---|---|
+| Item | claim, rule, link line, figure, scope, footer | `key`, then `panel-1`, `panel-2` (as many as there are panel lines) |
+| Definitions | title, rule, link line, equation, footer | `term-1` … `term-<n>` |
+| Closing | title, the `Also` and `Next` headings, footer | `also-1` … `also-<n>`, then `next-1` … `next-<m>` |
+
+The title slide has no builds. An item without panel lines has `builds` `["key"]`; a closing
+slide without an Also line builds only `next-1` … `next-<m>`. A Terms entry with no math is
+still a build (`term-k`), drawn as text; its `image` is `null`. The `k` of `term-k`, of
+`deck/<n>-term-<k>.png` and of the plan's `terms` list is the same 1-based entry index, so a
+text-only entry leaves a gap in the image names, never a shift.
 
 A **line** is `{"source", "runs", "image"}`:
 
@@ -1398,8 +1643,8 @@ A **line** is `{"source", "runs", "image"}`:
   line holds no link (Report Lint);
 - `image` is `null` when the line has no math span. Otherwise it is the path, relative to
   `folder`, of the PNG that Math Lines renders for the whole line: `deck/<n>-<role>.png`, or
-  `deck/<n>-panel-<k>.png`, with `n` the 1-based item number, `role` one of `key`, `equation`,
-  `symbols` and `scope`, and `k` the 1-based panel part.
+  `deck/<n>-panel-<k>.png` or `deck/<n>-term-<k>.png`, with `n` the 1-based item number,
+  `role` one of `key`, `scope` and `equation`, and `k` the 1-based panel part or Terms entry.
 
 **Inline Markdown.** Only these forms are recognised: `[text](url)` and `<https://…>` (a run with
 `url`), `*text*` (an italic run), `` `code` `` (an upright run without the backticks) and `$…$`
@@ -1428,8 +1673,21 @@ name is in the vault helper.
 
 - **WHEN** the `good/` plan is read
 - **THEN** it has one entry in `items` per report item, in order; the item with an image line
-  has a `figure` whose sizes equal the PNG's IHDR and whose `alt` is its caption; the item
-  without one has `figure` `null`; and `closing.also` has one line per Also part
+  has a `figure` whose sizes equal the PNG's IHDR and whose `alt` is its caption; the `no_figure`
+  item has `figure` `null` and its reason in `no_figure`; the item with a Terms line has
+  `definitions` with one line per entry and its equation; the item without has `definitions`
+  `null`; and `closing.also` has one line per Also part
+
+#### Scenario: Builds
+
+- **WHEN** the `good/` plan is read
+- **THEN** the item with a key and two panel lines has `builds` `["key", "panel-1", "panel-2"]`;
+  its definitions with three entries `["term-1", "term-2", "term-3"]`; and the closing slide
+  with two Also parts and one Next bullet `["also-1", "also-2", "next-1"]`. With the panel
+  removed the item's `builds` is `["key"]`; with the Also line removed the closing's is
+  `["next-1"]`; and when the second Terms entry is a term entry with no math, its line has
+  `image` `null`, `builds` is still `["term-1", "term-2", "term-3"]`, and the third entry's image
+  is `deck/<n>-term-3.png`
 
 #### Scenario: Title split
 
@@ -1439,8 +1697,9 @@ name is in the vault helper.
 
 #### Scenario: Math lines get an image path, text lines do not
 
-- **WHEN** item 2 has Key `*A. coluzzii* $\mathrm{Re}_P = 118.6$`, Panel `Corpus spans
-  42.6–90.5; no CFD`, and Scope `27 configurations at $\nu^* = 0.115$`
+- **WHEN** item 2 has Key `*A. coluzzii* $\mathrm{Re}_P = 118.6$`, Panel `Our corpus spans
+  Reynolds numbers from 42.6 to 90.5 at one viscosity; This comparison uses the kinematics
+  only and runs no CFD`, and Scope `27 configurations at $\nu^* = 0.115$`
 - **THEN** `key.image` is `deck/2-key.png` and `key.runs` holds an italic run
   `A. coluzzii` and a math run `$\mathrm{Re}_P = 118.6$`, both panel lines have `image` `null`,
   and `scope.image` is `deck/2-scope.png`
@@ -1488,8 +1747,8 @@ registration of `report_style()` (Figure Lint). `check_math` and `ROLE_STYLE` li
 `write_math_images` live in `mosquito_cfd.weekly_report_deck`.
 
 - **`ROLE_STYLE`** is the one source of the slide roles' text style, carried into the plan
-  (Slide Plan) for the helper: `key` 20 pt `#0E7490` bold; `panel` 14 pt `#1E293B`; `equation`
-  20 pt `#1E293B`; `symbols` and `scope` 11 pt `#64748B`.
+  (Slide Plan) for the helper: `key` 20 pt `#0E7490` bold; `panel` 14 pt `#1E293B`; `scope`
+  11 pt `#64748B`; `equation` 24 pt `#1E293B`; `term` 16 pt `#1E293B`.
 - **`check_math(span) -> list[str]`** checks one math span (with its dollars):
   - each non-ASCII character in the span is a problem naming it as `U+XXXX`, because Computer
     Modern draws some of them as other glyphs without any warning. The problem carries a hint
@@ -1519,10 +1778,15 @@ registration of `report_style()` (Figure Lint). `check_math` and `ROLE_STYLE` li
     machine without Calibri it refuses rather than falling back.
 - **`write_math_images(folder, plan) -> list[Path]`** creates `folder/deck/` if needed, removes
   the `*.png` files directly in it, and nothing else, so a removed line leaves no stale image,
-  and renders every line whose `image` is set to that path, from its `runs`. A panel line (key,
-  panel, equation, symbols) wraps at `PANEL_WIDTH_IN` (2.95) beside a figure and at
-  `WIDE_WIDTH_IN` (9.2) in an item without one; the scope line always wraps at
-  `WIDE_WIDTH_IN`. Each PNG is written through a temporary file and `os.replace`; on failure
+  and renders every line whose `image` is set to that path, from its `runs`. A key or panel line
+  wraps at `PANEL_WIDTH_IN` (2.95) beside a figure and at `WIDE_WIDTH_IN` (9.2) in an item
+  without one; the scope line and the definitions slide's equation always wrap at
+  `WIDE_WIDTH_IN`, and its term lines at `TERMS_WIDTH_IN` (8.8), the width of their box on the
+  definitions slide. `write_math_images` measures every Terms entry, with or without math, by
+  laying it out with the same renderer at `TERMS_WIDTH_IN` (a text-only entry is measured
+  only, never written). An entry that would wrap to a second line raises a `ValueError` naming
+  the item and the entry, writing nothing, because the definitions slide has room for one line
+  per entry (House Style Deck); the drafter shortens the entry. Each PNG is written through a temporary file and `os.replace`; on failure
   the temporary file is removed.
 
 The helper places each image at its natural size (pixels / 300 in), so its text matches the
@@ -1530,12 +1794,13 @@ size of the text lines around it.
 
 #### Scenario: Math lines wrap to their box
 
-- **WHEN** the line `$\bar{c}$ mean chord, $\Phi = 2\phi_0$ total stroke (rad), $r_2$ radius of
-  gyration` is rendered as `symbols` at `PANEL_WIDTH_IN` and at `WIDE_WIDTH_IN`; and
+- **WHEN** the line `Mosquito $\mathrm{Re}_P = 118.6$ and $k = 0.988$ against a corpus at
+  $\nu^* = 0.115$` is rendered as `panel` at `PANEL_WIDTH_IN` and at `WIDE_WIDTH_IN`; and
   `write_math_images` runs on the `good/` plan with `render_math_line` recorded
 - **THEN** the panel-width image is at most 2.95 in (plus padding) wide and more than 1.5 times
-  as tall as the wide one; the first item's key wraps at `PANEL_WIDTH_IN`, its scope at
-  `WIDE_WIDTH_IN`, and with the figure removed its key wraps at `WIDE_WIDTH_IN`
+  as tall as the wide one; the first item's key wraps at `PANEL_WIDTH_IN`, its scope and
+  equation at `WIDE_WIDTH_IN`, its term lines at `TERMS_WIDTH_IN`, and with the figure removed
+  its key wraps at `WIDE_WIDTH_IN`
 
 #### Scenario: Italic and math runs drawn from the plan
 
@@ -1598,7 +1863,8 @@ rendered to plain text, and a link is written as `text (url)`.
 | Slide | Blocks, in order |
 |---|---|
 | Title | `WHAT TO SAY` (`This covers <start> to <end>, Pacific time. Work on the meeting day itself goes in next week's report.`, then the claims numbered); `EXCLUDED PRS` (one line per `excluded_prs` entry, `#<n> <title>: <reason>, <url>`, or `None.`) |
-| Item | `WHAT TO SAY` (`1. Why: …`, `2. Result: …`, `3. Conclusion: …`); `IN PLAIN TERMS`, only when that label is present; `THE ERROR, DEFINED`, only when `**Defined:**` is present; `DETAILS IF ASKED`, only when the item has a figure (the caption; `file`, `origin`, `sha256`; for a generated figure `script` and each input by file name and `commit` or `sha256`; for a reused figure `source_path` at `source_commit`, and `provisional_pr` when set); `SOURCES` (one line per `references` entry whose `item_title` is this item: `<kind> <ref>: <url>`, or, without a URL, each `sources` entry as `mosquito-cfd <path> @ <commit>`, `vault @ <commit>` with no path, or `run copy <path> sha256 <sha256>, from <location>`) |
+| Item | `WHAT TO SAY` (`1. Why: …`, `2. Result: …`, `3. Conclusion: …`); `IN PLAIN TERMS`, only when that label is present; `THE ERROR, DEFINED`, only when `**Defined:**` is present; `NO FIGURE`, only with a `no_figure` reason (the reason); `DETAILS IF ASKED`, only when the item has a figure (the caption; `file`, `origin`, `sha256`; for a generated figure `script` and each input by file name and `commit` or `sha256`; for a reused figure `source_path` at `source_commit`, and `provisional_pr` when set); `SOURCES` (one line per `references` entry whose `item_title` is this item: `<kind> <ref>: <url>`, or, without a URL, each `sources` entry as `mosquito-cfd <path> @ <commit>`, `vault @ <commit>` with no path, or `run copy <path> sha256 <sha256>, from <location>`) |
+| Definitions | `WHAT TO SAY` (`Each click adds one term. Read each symbol and its meaning aloud.`); `TERMS` (each entry numbered, as its source with every `$` removed, so a symbol reads as its LaTeX source, for example `\phi_0 stroke half-amplitude, quoted in degrees`); `EQUATION`, only with an equation (its source without `$`) |
 | Closing | `WHAT TO SAY` (`Also:` and the parts numbered, then `Next:` and the bullets numbered); `SOURCES` (each link or autolink in the Also line as `text: url`, or `None.`) |
 
 The notes name no vault path: vault entries give only their commit, figure inputs only their
@@ -1607,14 +1873,18 @@ file name, and run copies their path inside the report folder.
 #### Scenario: Notes on every slide
 
 - **WHEN** the `good/` plan is read
-- **THEN** the title, every item and the closing slide have non-empty notes, and every reference
-  URL of an item appears in that item's notes
+- **THEN** the title, every item, every definitions slide and the closing slide have non-empty
+  notes, and every reference URL of an item appears in that item's notes; the definitions notes
+  list every Terms entry in order, and the `no_figure` item's notes have `NO FIGURE` with its
+  reason
 
 #### Scenario: Optional blocks
 
 - **WHEN** one item has In plain terms, `**Defined:**` and a figure, and another has none of them
 - **THEN** the first item's notes have `IN PLAIN TERMS`, `THE ERROR, DEFINED` and
-  `DETAILS IF ASKED`, in that order, before `SOURCES`; the second's have none of those three
+  `DETAILS IF ASKED`, in that order, before `SOURCES`; the second's have none of those three,
+  and have `NO FIGURE` with its reason between `WHAT TO SAY` and `SOURCES`. A definitions slide
+  with an equation has `EQUATION` after `TERMS`; one without has no `EQUATION` block
 
 #### Scenario: Title notes
 
@@ -1643,12 +1913,12 @@ PowerPoint. CI runs neither Node nor PowerPoint. `compare_deck` and its fixtures
 the helper is exercised by task 8.4, the acceptance run and every deck check.
 
 **What is machine-checked.** `compare_deck` checks structure only: slide count, titles, links,
-pictures, notes and fonts. The geometry, colours, sizes and spacing below are not machine-checked;
+pictures, notes, fonts and click builds. The geometry, colours, sizes and spacing below are not machine-checked;
 they are accepted by the user's visual check (Deck Check Before Approval).
 
 **The helper** is the folder `<git -C FOLDER rev-parse --show-toplevel>/deck-style/`, or the
 folder given with `deck --deck-style`. It holds `house_style.js`, `package.json` (exact versions
-of `pptxgenjs` and `image-size`, and `"engines": {"node": "22.x"}`), `package-lock.json`,
+of `pptxgenjs`, `image-size` and `jszip`, and `"engines": {"node": "22.x"}`), `package-lock.json`,
 `.gitattributes` (`* -text`) and `README.md`. `node_modules/` comes from `npm ci --ignore-scripts` and is not committed.
 `house_style.js` exports `buildWeeklyDeck(planPath, outPath)` and the building blocks
 lab-meeting scripts can share: the title slide, the content slide (title, accent rule, footer),
@@ -1661,7 +1931,14 @@ that a change to the helper is a vault commit recorded in every later report's m
 
 - 16:9, 10 × 5.625 in; every text run in Calibri; palette primary `#334155`, accent `#0E7490`,
   accent soft `#CCFBF1`, text `#1E293B`, muted `#64748B`, muted light `#CBD5E1`; white slides;
-  no animations.
+  no slide transitions.
+- **Click builds.** Each shape a slide's `builds` names gets a Fade entrance effect of 0.3 s,
+  triggered on click, in `builds` order, one shape per click; no other shape is animated.
+  pptxgenjs has no animation API, so `buildWeeklyDeck` writes the deck to a buffer, opens it
+  with `jszip`, and inserts a `<p:timing>` element into each slide's XML (after `p:clrMapOvr`
+  and any `p:transition`, before `p:extLst`), finding each shape's `id` by its `name`. It throws
+  when a named shape is missing or its name is not unique on the slide. The exported preview
+  PNGs show every shape, as PowerPoint draws a slide in edit view.
 - **Title slide** (as in `make_subgroup.js`): primary background;
   `Physics surrogates for flapping-wing CFD` (36 pt bold white), `Weekly update` (24 pt, accent
   soft), `Elizabeth Berrigan  |  Talmo Lab subgroup  |  <title_slide.date>` (14 pt, muted light).
@@ -1671,21 +1948,32 @@ that a change to the helper is a vault commit recorded in every later report's m
   lines in a box from y = 0.1 in, 0.82 in high, which still ends above the rule; the accent rule
   at (0.4, 0.95) in, 0.7 × 0.04 in; the link line to its right, 11 pt accent, each link a
   hyperlink; the figure fitted into (0.4, 1.15) in, 6.0 × 3.8 in, keeping its aspect ratio; the
-  panel from (6.65, 1.45) in, 2.95 in wide: key, then panel lines, then the equation, then
-  symbols, with 8 pt after each line; the scope line at (0.4, 5.02) in, 9.2 × 0.28 in; the
+  panel from (6.65, 1.45) in, 2.95 in wide: key, then panel lines, with 10 pt after each line,
+  each line its own shape; the scope line at (0.4, 5.02) in, 9.2 × 0.28 in; the
   footer `<n>  |  E. Berrigan  |  Talmo Lab  |  <report_date>` at (0.4, 5.36) in, 8 pt muted,
   where `<n>` counts content slides from 1 (the title slide is unnumbered, as in
   `make_subgroup.js`).
   Without a figure, the panel starts at x = 0.4 in and is 9.2 in wide. A text line uses its
   role's style; an image line is placed at its natural size (Math Lines has already wrapped it
   to the panel width), shrunk only as a last resort.
-- **Closing slide:** title `Also this week, and next`; `Also` and `Next` as two labelled lists at
-  16 pt with 10 pt after each bullet, links as hyperlinks. With no Also line, only `Next`.
+- **Definitions slide**, just before its item slide: title `Terms and symbols`, placed and sized
+  as an item claim; the accent rule; the item's link line; the equation, if any, at its natural
+  size; then the Terms entries from x = 0.6 in, `TERMS_WIDTH_IN`
+  (8.8 in) wide, starting 0.3 in below the equation (or at y = 1.35 in without one), 8 pt after
+  each, each entry its own shape (a text line in the `term` style, or its image); the footer.
+  The equation is centred horizontally, with its top at y = 1.3 in. At the caps, rendered as in
+  Math Lines (equation about 0.43 in high, 0.54 in as a `\frac`; each one-line entry 0.27 to
+  0.30 in; 8 entries with their spacing about 3.1 in), the entries end at about y = 5.1 in
+  (5.2 in under a `\frac`), above the footer at 5.36 in. A wrapped entry would not fit, so Math
+  Lines refuses any Terms entry that would wrap.
+- **Closing slide:** title `Also this week, and next`; `Also` and `Next` as two headed lists at
+  16 pt with 10 pt after each bullet, each bullet its own shape, links as hyperlinks. With no
+  Also line, only `Next`.
 - **Deviations from `make_subgroup.js`**, so a reader does not expect an exact copy: the title
   slide's second line reads `Weekly update` instead of `Progress update` (its positions are as
   in `make_subgroup.js`); the figure box is 3.8 in high instead of 4.05, to make room for the
   scope line; the panel flows line by line instead of fixed boxes; the link line, scope line,
-  equation and symbols roles, and the closing slide are new.
+  the definitions slide, the click builds and the closing slide are new.
 - Notes: each slide's `notes` from the plan, verbatim.
 
 **The week's script.** `deck` writes `folder/make_deck.js` only when it is missing. It is plain
@@ -1698,9 +1986,12 @@ through `json.dumps`. The user may add one-off slides by hand, after the plan's 
 never overwrites the file.
 
 **Shape order and names.** On an item slide the helper adds shapes in this order: claim (named
-`claim` with pptxgenjs `objectName`), accent rule, link line, figure, key, panel lines, equation,
-symbols, scope, footer. On the closing slide: title (named `claim`), the Also list, the Next
-list, footer. So shape order is reading order, and the check script can find the title by name.
+`claim` with pptxgenjs `objectName`), accent rule, link line, figure, key (`key`), panel lines
+(`panel-<k>`), scope, footer. On the definitions slide: title (`claim`), accent rule, link line,
+equation, the entries (`term-<k>`), footer. On the closing slide: title (`claim`), the `Also`
+heading, its bullets (`also-<k>`), the `Next` heading, its bullets (`next-<k>`), footer. So shape
+order is reading order, the check script can find the title by name, and the builds can find
+their shapes.
 
 **The check script** `scripts/weekly_report_deck_check.ps1 -Deck <pptx> -Out <json> -Preview
 <dir>` is ASCII-only and runs under Windows PowerShell 5.1. The CLI passes absolute paths.
@@ -1718,8 +2009,13 @@ list, footer. So shape order is reading order, and the check script can find the
 - The JSON written to `-Out` is a list with one object per slide:
   `{"index": <1-based>, "title": <text of the shape named claim, or "">, "hyperlinks": [<address>,
   ...], "pictures": <count>, "notes": <notes text>, "fonts": [<distinct font names of the slide's
-  text runs, sorted>]}`. Hyperlinks are listed by shape in z-order and, within a shape, in text
-  order. Every list is wrapped in `@(...)`.
+  text runs, sorted>], "builds": [{"shape": <name>, "click": <bool>, "entrance": <bool>,
+  "effect": <int>, "duration": <number>}, ...]}`.
+  Hyperlinks are listed by shape in z-order and, within a shape, in text order. `builds` lists
+  the slide's `TimeLine.MainSequence` effects in order: the effect's shape name, whether its
+  `Timing.TriggerType` is on-page-click (1), whether its `Exit` is false, its `EffectType`
+  (`msoAnimEffectFade` is 10) and its `Timing.Duration` in seconds. Every list is wrapped in
+  `@(...)`.
 - It writes the JSON with `ConvertTo-Json -Depth 10 -InputObject` and
   `[IO.File]::WriteAllText($Out, $json, [Text.UTF8Encoding]::new($false))`, so non-ASCII text
   survives; Python reads it as `utf-8-sig`, which accepts it with or without a BOM.
@@ -1733,12 +2029,20 @@ after the closing slide, which are hand-added and not problems. A malformed `obs
 list of slide objects, a missing key, or a scalar or `null` where a list belongs) returns one
 problem naming the slide and the key, never raising. It returns a problem, naming the slide, for:
 
-- fewer than `len(items) + 2` slides;
-- an item slide whose title text differs from `claim`;
+- fewer slides than the plan has: the title slide, then for each item its definitions slide
+  (when `definitions` is set) and its item slide, then the closing slide;
+- an item slide whose title text differs from `claim`, or a definitions slide whose title is not
+  `Terms and symbols`;
 - an item slide whose hyperlinks differ from its `links` URLs followed by every `url` in its
-  text lines' runs, in order; or a closing slide whose hyperlinks differ from the `url`s in
-  `also` and `next`, in order;
-- an item slide whose picture count differs from one per figure plus one per line image;
+  text lines' runs, in order; a definitions slide whose hyperlinks differ from its item's
+  `links` URLs; or a closing slide whose hyperlinks differ from the `url`s in `also` and `next`,
+  in order;
+- an item slide whose picture count differs from one per figure plus one per line image, or a
+  definitions slide whose picture count differs from one per line image;
+- a slide whose `builds` shape names differ from the plan's `builds`, in order, or with an
+  effect that is not on click, not an entrance, not a Fade (`effect` 10), or whose `duration`
+  is not 0.3 s within 0.01 s. A `builds` row that is not an object, lacks one of its five keys,
+  or holds a value of the wrong type is one problem naming the slide and `builds`;
 - notes that differ from the plan's after CR, CRLF and U+000B are normalised to LF and trailing
   whitespace is stripped from each line;
 - a font other than `Calibri` in any text run of a plan slide.
@@ -1763,6 +2067,10 @@ problem naming the slide and the key, never raising. It returns a problem, namin
 | the figure picture removed; a line-image picture removed | that slide and `pictures` |
 | a note changed | that slide and `notes` |
 | a run's font set to `STIX Two Text` | that slide and `STIX Two Text` |
+| the definitions slide removed; its title changed | the slide count; that slide and `title` |
+| a build removed; two builds swapped; a build's `click` false; a build's `entrance` false; a build's `effect` 2 (Fly); a build's `duration` 0.5 | that slide and `builds` |
+| a `builds` row a string; a row without `click`; a row whose `duration` is `"0.3"` | that slide and `builds` |
+| a build added on the title slide | the title slide and `builds` |
 | `hyperlinks` a string; `fonts` `null`; `notes` missing | that slide and the key |
 
 - **WHEN** `compare_deck` reads each changed copy
@@ -1777,8 +2085,9 @@ problem naming the slide and the key, never raising. It returns a problem, namin
 
 #### Scenario: Item without a figure
 
-- **WHEN** the plan's decision item has `figure` `null` and no math line
-- **THEN** its expected picture count is 0, and the `good/observed.json` slide for it has none
+- **WHEN** the plan's `no_figure` item has `figure` `null` and no math line
+- **THEN** its expected picture count is 0, it has no definitions slide, and the
+  `good/observed.json` slide for it has no picture
 
 #### Scenario: Week script
 
@@ -1794,7 +2103,7 @@ problem naming the slide and the key, never raising. It returns a problem, namin
 
 - **WHEN** `scripts/weekly_report_deck_check.ps1` is read
 - **THEN** it is ASCII, contains `$ErrorActionPreference = 'Stop'`, `GetTypeFromProgID`,
-  `-Depth 10` and `UTF8Encoding`; on Windows (skipped elsewhere) `powershell.exe` (5.1, not
+  `-Depth 10`, `UTF8Encoding` and `MainSequence`; on Windows (skipped elsewhere) `powershell.exe` (5.1, not
   `pwsh`) parses it with `[System.Management.Automation.Language.Parser]::ParseFile` without
   errors, which rejects the 7-only `??`, `?.`, `&&`, `||` and ternary operators
 
@@ -1861,6 +2170,8 @@ endings and a trailing newline. It contains:
   `source_commit`, plus an optional `provisional_pr`. A generated figure also has `script`
   (under `scripts/`), `script_sha256`, and `inputs`, each a path plus a full `commit` or a
   `sha256`.
+- `no_figure` (optional; absent means none): each has `item_title` (as in `references`) and a
+  non-blank `reason`, the user-visible reason the item has no figure.
 - **Supplied versus computed.** SPEC supplies every `figures` field. `sha256`, `script_sha256`
   and `dpi` are checked against the files. `tool_versions`, `generated_at`, `window` and `repos`
   are computed.
@@ -1869,6 +2180,8 @@ endings and a trailing newline. It contains:
 reference, and fill in no default, for each of:
 
 - a missing field, or a value outside its enum;
+- a `no_figure` that is not a list; an entry that is not an object, or whose `item_title` or
+  `reason` is missing, not a string, or blank; two entries with the same `item_title`;
 - a short SHA, or a non-`bool` `dirty`;
 - a naive `now`;
 - a blank caption;
@@ -2049,8 +2362,8 @@ stderr message and no traceback.
 - `window` and `init` require `--reports-dir` and `--date`.
 - `--date` is strict ISO `YYYY-MM-DD`.
 - No default reports path appears in `src/` or `scripts/`.
-- `SPEC.json` holds `report_date`, `references`, `excluded_prs` and `figures`. Everything else is
-  computed.
+- `SPEC.json` holds `report_date`, `references`, `excluded_prs`, `figures` and, optionally,
+  `no_figure`. Everything else is computed.
 - Each of these exits nonzero:
   - a `get_git_info` result with `error`, or without a `bool` `dirty` (the message names the
     repo);
@@ -2283,8 +2596,15 @@ approval to commit:
      2. Do variables and equations look like LaTeX, with no underscores?
      3. Click each PR link: does it open the PR?
      4. Does every slide have speaker notes?
-     5. Paste one item slide into a lab-meeting deck: do the title, rule, footer and fonts match
-        without edits?
+     5. Does each click add one line, in reading order, and is any slide still crowded?
+     6. Can someone outside the project read each panel sentence and each definition without
+        the notes?
+     7. Paste one definitions slide and its item slide into a lab-meeting deck: do the title,
+        rule, footer, fonts and clicks match without edits?
+     8. Is every symbol in a figure's labels either defined on the definitions slide or
+        explained in the caption?
+   - List every SPEC `no_figure` entry with its reason, and ask whether each item really has
+     nothing to show.
    - Say what the check is not: numbers, sources and links are checked by the lint and
      `compare_deck`, so the user is not asked to review content here.
 
@@ -2463,7 +2783,8 @@ Google Doc.
 - the deck-check anchors, in Step 7:
   - `file:///`, `slide-<n>.png`, "scratch folder", "crowding";
   - "Slide Show", "room between lines", "look like LaTeX", "open the PR", "speaker notes",
-    "lab-meeting deck";
+    "each click add one line", "outside the project", "lab-meeting deck", "figure's labels",
+    "`no_figure` entry";
   - "until the user has confirmed the deck check".
 
   Because the commit-OK anchor is pinned in Step 8, section order puts the deck check before the
@@ -2474,8 +2795,10 @@ Google Doc.
   Step 8; the step-4 window check ("rebuilt and checked again") and the helper check
   (`deck_style_state`), in Step 8; and the helper commit (`deck-style:`), in Step 8;
 - `Calibri`, `node`, `PowerPoint` and `deck-style`, in Prerequisites;
-- `report_style()`, in Step 4;
-- `**Defined:**`, in Step 5;
+- `report_style()`, "Step 3's file list" and `no_figure`, in Step 4 (the figure search order:
+  the item's own PRs, from the paginated list Step 3 fetched, then repo figures on `origin/main`
+  its sources name, then a generated figure);
+- `**Defined:**`, `**Terms:**` and "result PRs", in Step 5;
 - `advances #N`, in Step 9;
 - `git reset --soft HEAD~1`, `git update-ref -d HEAD` and `git rm -r --cached`, in Step 8;
 - the Figure Lint rule names, the open convention issues, and the `origin/main` requirement, in
@@ -2489,8 +2812,8 @@ Google Doc.
 
 `git add -A`, `git push`, `--amend` and `--no-verify` SHALL appear nowhere outside the never-rule
 sentence. Step 1 SHALL contain a `--reports-dir` example. The patterns `report.html`,
-`weekly_report.py render`, `import markdown`, `markdown>=`, `STIX`, `python-pptx`,
-`MainSequence` and `on its own click` SHALL appear nowhere in the command file, and it SHALL
+`weekly_report.py render`, `import markdown`, `markdown>=`, `STIX`, `python-pptx` and
+`**Symbols:**` SHALL appear nowhere in the command file, and it SHALL
 name no Google Docs or Google Drive tool (an `mcp__` name containing `Google`).
 
 #### Scenario: Deleted gate fails
