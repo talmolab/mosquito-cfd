@@ -7,8 +7,9 @@ configuration of one sweep, at the value the caller passes as `generate_sweep(nu
 defaults to the validated `VALIDATED_NU_STAR = 0.115`. The Reynolds number therefore varies as a
 deterministic function of the swept stroke amplitude and frequency. `generate_sweep` SHALL write
 that ν\* into every generated deck as `ns.vel_visc_coef` (through `render_inputs(nu_star=...)`),
-so the value the manifest records is the value the solver reads. At the default, every committed
-deck and manifest stays byte-identical, because the base decks already hold `0.115` and
+so the value the manifest records is the value the solver reads. `generate_sweep` SHALL validate
+`nu_star` before it prunes, creates or writes anything. At the default, writing ν\* changes no
+byte of any deck rendered from a committed base deck, because the base decks hold `0.115` and
 `str(float(0.115))` is `"0.115"`. `compute_reynolds` SHALL use
 the **midspan arm `r_mid = 1.5`** (the viscous-scaling arm), NOT the force-normalization tip arm
 `R_TIP = 3.0`, computing `Re = 2π · f* · radians(φ) · r_mid / ν*`. The per-configuration Reynolds
@@ -45,14 +46,24 @@ number SHALL be recorded in the sweep manifest.
 - **When** each generated input file is parsed
 - **Then** every file has `ns.vel_visc_coef = 0.05`, and the manifest records `nu_star = 0.05` at
   the top level and for each config, with `reynolds` equal to `compute_reynolds` at `0.05`
-- **And** `generate_sweep` raises `ValueError` for `nu_star <= 0`, or for a `nu_star` that is not a
-  finite number, before any file is written
+- **And** `generate_sweep` raises `ValueError` for `nu_star` in {0, −1, inf, nan}; an output
+  directory that already held a stale deck and manifest still holds them byte for byte, and an
+  output directory that did not exist has not been created
 
 #### Scenario: The committed corpora regenerate byte-identically at the default
 
-- **Given** the committed coarse, fine and fine-pilot corpora
+- **Given** the committed coarse and fine corpora
 - **When** each is regenerated with its committed arguments and the default `nu_star`
 - **Then** every deck and every `sweep_manifest.json` is byte-identical to the committed file
+- **And** the fine-grid pilot is not in this scenario, because its base deck was edited after its
+  decks were generated (`examples/prelim_sweep_fine_pilot/sweep_provenance.json`)
+
+#### Scenario: The default ν\* is byte-neutral on every base deck
+
+- **Given** each committed base deck under `examples/`
+- **When** `render_inputs` is called on it once with `nu_star = VALIDATED_NU_STAR` and once
+  without `nu_star`, with the same other arguments
+- **Then** the two outputs are byte-identical
 
 ### Requirement: Force-only input generation with minimal diff
 
@@ -250,8 +261,11 @@ generated `frequency` block of `docs/mosquito-flight-scale.md` (requirement "Equ
 table" of `mosquito-flight-scale`). That block is the one place a deck frequency is converted to
 hertz, under the length and fluid it states, and its text is fixed by its rendering test. Every
 other rule still applies inside it. The exemption SHALL be found by the block's exact marker lines
-in that one file. A second pair of the same markers in that file, markers in any other file, or a
-begin marker without its end marker SHALL make the guard fail rather than widen the exemption.
+in that one file; a marker counts only as a whole line, and a scan unit that runs across a marker
+line is split there, so text outside the block is scanned with every rule. The guard SHALL fail
+rather than widen the exemption when that file holds a second pair of the markers, when any other
+file holds a marker pair or either marker alone, when an end marker comes before its begin marker
+or has none, or when a begin marker has no end marker.
 
 For each rule the tests SHALL include a sentence that violates only that rule and makes exactly
 that rule fire, and the corrected text this change writes, which no rule may fire on.
@@ -302,12 +316,22 @@ that rule fire, and the corrected text this change writes, which no rule may fir
 
 - **Given** the page with its generated `frequency` block, and copies of it with the same
   converted-frequency sentence placed (a) just above the begin marker, (b) just below the end
-  marker, (c) in another file, (d) inside a second pair of the block's markers, and (e) after a
-  begin marker that has no end marker
+  marker, (c) in another file, (d) inside a second pair of the block's markers, (e) after a
+  begin marker that has no end marker, (f) inside a full marker pair in another file, (g) between
+  an end marker and a later begin marker, (h) after an end marker with no begin marker, and (i) on
+  the line directly above the begin marker with no blank line between them
 - **When** the guard runs on each
-- **Then** the page as generated passes, and each of (a)–(e) fails, (a)–(c) on the frequency rule
-  and (d)–(e) as a malformed exemption
-- **And** a species name placed inside the block still fails on the species rule
+- **Then** the page as generated passes; (a)–(c) and (i) fail on the frequency rule; (d)–(h) fail
+  as a malformed exemption
+- **And** a species name, and an anchor phrase, placed inside the block still fail on their rules
+
+#### Scenario: The roadmap links to the table and converts no deck frequency
+
+- **Given** the "Sweep design" section of `docs/force_surrogate/roadmap.md`
+- **When** it is read
+- **Then** it links to the `frequency` table of `docs/mosquito-flight-scale.md`, the guard's
+  frequency rule fires on no unit of the section, and the only value in hertz in the section is
+  the cited measurement of Bomphrey et al. 2017
 
 #### Scenario: Every listed degree sign is recognised in the scan
 
