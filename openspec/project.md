@@ -78,9 +78,9 @@ mosquito-cfd/
   - Two optional dependency groups exist beyond the base set above: `train` (documented only in
     `pyproject.toml`'s own comment, no dedicated section here) and `viz` (`scipy`,
     `scikit-image`, `imageio-ffmpeg`; installed in CI — see "Visualization Tooling" below)
-- **Dev Dependencies**:
-  - `pytest>=9.0.2` - Testing
-  - `ruff>=0.15.1` - Linting and formatting
+- **Dev Dependencies**: the `dev` group under `[dependency-groups]` in `pyproject.toml`
+  is the list (`uv sync` installs it). It is not copied here so it cannot go stale.
+  Opt-in groups such as `train` are documented next to their definitions there.
 
 ### Build & Runtime
 - **Build System**: GNU Make with CUDA 12.x
@@ -490,6 +490,11 @@ out of sync with it (its own `stability == "stable_at_5e-4"` check was unfalsifi
 `add-fine-corpus-run-verification` #93). Do not re-duplicate the procedure here; consult the
 runbook directly. Before submitting at all, also cluster-freely check wing geometry itself with
 `scripts/make_wing_phase_diagnostic.py` (no cluster run needed) as an even earlier, zero-cost gate.
+
+**Weekly subgroup report:** `/weekly-report` (`.claude/commands/weekly-report.md`) drafts the
+Monday report and builds its PowerPoint deck in the vault, with tested helpers in
+`src/mosquito_cfd/weekly_report.py`, `src/mosquito_cfd/weekly_report_deck.py` and
+`scripts/weekly_report.py`. The procedure lives in the command file only.
 
 ## References
 

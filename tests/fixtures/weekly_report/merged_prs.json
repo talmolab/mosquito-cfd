@@ -1,0 +1,982 @@
+[
+  {
+    "files": [
+      {
+        "path": "openspec/changes/archive/2026-11-30-add-settled-beat-corpus/design.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-11-30-add-settled-beat-corpus/proposal.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-11-30-add-settled-beat-corpus/review-reconciliation.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-11-30-add-settled-beat-corpus/specs/force-surrogate/spec.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-11-30-add-settled-beat-corpus/stage2-spec-draft.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-11-30-add-settled-beat-corpus/tasks.md",
+        "additions": 13,
+        "deletions": 11
+      },
+      {
+        "path": "openspec/specs/force-surrogate/spec.md",
+        "additions": 559,
+        "deletions": 0
+      },
+      {
+        "path": "tests/test_settling_results.py",
+        "additions": 13,
+        "deletions": 1
+      }
+    ],
+    "mergedAt": "2026-11-30T23:04:26Z",
+    "number": 229,
+    "title": "chore(openspec): archive add-settled-beat-corpus (#192)",
+    "url": "https://github.com/talmolab/mosquito-cfd/pull/229",
+    "expected": [
+      "exclude",
+      "archive"
+    ]
+  },
+  {
+    "files": [
+      {
+        "path": "openspec/changes/add-anopheles-flight-numbers/design.md",
+        "additions": 239,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/add-anopheles-flight-numbers/proposal.md",
+        "additions": 94,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/add-anopheles-flight-numbers/specs/mosquito-flight-scale/spec.md",
+        "additions": 391,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/add-anopheles-flight-numbers/tasks.md",
+        "additions": 193,
+        "deletions": 0
+      }
+    ],
+    "mergedAt": "2026-12-01T01:17:20Z",
+    "number": 230,
+    "title": "Propose sourced Anopheles coluzzii flight numbers and Re/k mapping (#217), PR 1 of 2",
+    "url": "https://github.com/talmolab/mosquito-cfd/pull/230",
+    "expected": [
+      "exclude",
+      "proposal"
+    ]
+  },
+  {
+    "files": [
+      {
+        "path": "docs/CHANGELOG.md",
+        "additions": 14,
+        "deletions": 0
+      },
+      {
+        "path": "docs/force_surrogate/roadmap.md",
+        "additions": 5,
+        "deletions": 0
+      },
+      {
+        "path": "docs/future-work.md",
+        "additions": 35,
+        "deletions": 23
+      },
+      {
+        "path": "docs/mosquito-flight-scale.md",
+        "additions": 231,
+        "deletions": 0
+      },
+      {
+        "path": "examples/prelim_sweep/README.md",
+        "additions": 2,
+        "deletions": 0
+      },
+      {
+        "path": "examples/prelim_sweep_fine/README.md",
+        "additions": 3,
+        "deletions": 0
+      },
+      {
+        "path": "examples/settling_check/DECISION.md",
+        "additions": 2,
+        "deletions": 1
+      },
+      {
+        "path": "openspec/changes/add-anopheles-flight-numbers/design.md",
+        "additions": 144,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/add-anopheles-flight-numbers/proposal.md",
+        "additions": 2,
+        "deletions": 1
+      },
+      {
+        "path": "openspec/changes/add-anopheles-flight-numbers/specs/mosquito-flight-scale/spec.md",
+        "additions": 44,
+        "deletions": 21
+      },
+      {
+        "path": "openspec/changes/add-anopheles-flight-numbers/tasks.md",
+        "additions": 29,
+        "deletions": 26
+      },
+      {
+        "path": "src/mosquito_cfd/flight_scale.py",
+        "additions": 938,
+        "deletions": 0
+      },
+      {
+        "path": "src/mosquito_cfd/force_surrogate/constants.py",
+        "additions": 3,
+        "deletions": 1
+      },
+      {
+        "path": "src/mosquito_cfd/geometry/parametric_planform.py",
+        "additions": 1,
+        "deletions": 1
+      },
+      {
+        "path": "tests/_flight_scale_blocks.py",
+        "additions": 520,
+        "deletions": 0
+      },
+      {
+        "path": "tests/fixtures/muijres_2017/README.md",
+        "additions": 61,
+        "deletions": 0
+      },
+      {
+        "path": "tests/fixtures/muijres_2017/databaseS2_FourierSeries.mat",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "tests/test_flight_scale.py",
+        "additions": 657,
+        "deletions": 0
+      },
+      {
+        "path": "tests/test_flight_scale_blocks.py",
+        "additions": 1061,
+        "deletions": 0
+      }
+    ],
+    "mergedAt": "2026-12-02T20:05:33Z",
+    "number": 231,
+    "title": "Sourced Anopheles coluzzii flight numbers and like-for-like Re/k mapping (#217), PR 2 of 2",
+    "url": "https://github.com/talmolab/mosquito-cfd/pull/231",
+    "expected": [
+      "include",
+      null
+    ]
+  },
+  {
+    "files": [
+      {
+        "path": ".gitignore",
+        "additions": 9,
+        "deletions": 0
+      },
+      {
+        "path": "docs/CHANGELOG.md",
+        "additions": 1,
+        "deletions": 0
+      },
+      {
+        "path": "examples/prelim_sweep/README.md",
+        "additions": 2,
+        "deletions": 1
+      },
+      {
+        "path": "openspec/changes/fix-git-dirty-untracked/design.md",
+        "additions": 182,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-git-dirty-untracked/proposal.md",
+        "additions": 62,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-git-dirty-untracked/reconciliation-round1.md",
+        "additions": 245,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-git-dirty-untracked/reconciliation-round2.md",
+        "additions": 67,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-git-dirty-untracked/reconciliation-round3.md",
+        "additions": 30,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-git-dirty-untracked/specs/run-metadata/spec.md",
+        "additions": 416,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-git-dirty-untracked/tasks.md",
+        "additions": 315,
+        "deletions": 0
+      },
+      {
+        "path": "src/mosquito_cfd/benchmarks/metadata.py",
+        "additions": 160,
+        "deletions": 9
+      },
+      {
+        "path": "tests/_comparison_guards.py",
+        "additions": 2,
+        "deletions": 2
+      },
+      {
+        "path": "tests/_git_fakes.py",
+        "additions": 24,
+        "deletions": 0
+      },
+      {
+        "path": "tests/test_benchmarks_metadata.py",
+        "additions": 81,
+        "deletions": 9
+      },
+      {
+        "path": "tests/test_git_dirty.py",
+        "additions": 793,
+        "deletions": 0
+      },
+      {
+        "path": "tests/test_metadata_capture.py",
+        "additions": 19,
+        "deletions": 8
+      },
+      {
+        "path": "tests/test_surrogate_bench_cli.py",
+        "additions": 35,
+        "deletions": 0
+      }
+    ],
+    "mergedAt": "2026-12-02T18:58:37Z",
+    "number": 232,
+    "title": "Count untracked and hidden files as a dirty tree in git provenance (#187)",
+    "url": "https://github.com/talmolab/mosquito-cfd/pull/232",
+    "expected": [
+      "include",
+      null
+    ]
+  },
+  {
+    "files": [
+      {
+        "path": "openspec/changes/archive/2026-12-02-fix-git-dirty-untracked/design.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-02-fix-git-dirty-untracked/proposal.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-02-fix-git-dirty-untracked/reconciliation-round1.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-02-fix-git-dirty-untracked/reconciliation-round2.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-02-fix-git-dirty-untracked/reconciliation-round3.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-02-fix-git-dirty-untracked/specs/run-metadata/spec.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-02-fix-git-dirty-untracked/tasks.md",
+        "additions": 3,
+        "deletions": 3
+      },
+      {
+        "path": "openspec/specs/run-metadata/spec.md",
+        "additions": 339,
+        "deletions": 9
+      }
+    ],
+    "mergedAt": "2026-12-02T19:43:00Z",
+    "number": 236,
+    "title": "chore(openspec): archive fix-git-dirty-untracked",
+    "url": "https://github.com/talmolab/mosquito-cfd/pull/236",
+    "expected": [
+      "exclude",
+      "archive"
+    ]
+  },
+  {
+    "files": [
+      {
+        "path": "openspec/changes/archive/2026-12-02-add-anopheles-flight-numbers/design.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-02-add-anopheles-flight-numbers/proposal.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-02-add-anopheles-flight-numbers/specs/mosquito-flight-scale/spec.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-02-add-anopheles-flight-numbers/tasks.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/specs/mosquito-flight-scale/spec.md",
+        "additions": 425,
+        "deletions": 0
+      },
+      {
+        "path": "tests/test_flight_scale.py",
+        "additions": 1,
+        "deletions": 1
+      }
+    ],
+    "mergedAt": "2026-12-02T23:01:35Z",
+    "number": 238,
+    "title": "chore(openspec): archive add-anopheles-flight-numbers",
+    "url": "https://github.com/talmolab/mosquito-cfd/pull/238",
+    "expected": [
+      "exclude",
+      "archive"
+    ]
+  },
+  {
+    "files": [
+      {
+        "path": "openspec/changes/fix-mosquito-anchor-claims/design.md",
+        "additions": 523,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-mosquito-anchor-claims/proposal.md",
+        "additions": 152,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-mosquito-anchor-claims/review-reconciliation.md",
+        "additions": 207,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-mosquito-anchor-claims/specs/arbitrary-geometry/spec.md",
+        "additions": 91,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-mosquito-anchor-claims/specs/force-surrogate/spec.md",
+        "additions": 299,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-mosquito-anchor-claims/specs/mosquito-flight-scale/spec.md",
+        "additions": 159,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-mosquito-anchor-claims/tasks.md",
+        "additions": 280,
+        "deletions": 0
+      }
+    ],
+    "mergedAt": "2026-12-03T18:49:20Z",
+    "number": 239,
+    "title": "Propose correcting the mosquito-anchor claims (#201, #237, #79), PR 1 of 2",
+    "url": "https://github.com/talmolab/mosquito-cfd/pull/239",
+    "expected": [
+      "exclude",
+      "proposal"
+    ]
+  },
+  {
+    "files": [
+      {
+        "path": "docs/CHANGELOG.md",
+        "additions": 1,
+        "deletions": 0
+      },
+      {
+        "path": "docs/iamrex-upstream-survey-2026-12.md",
+        "additions": 292,
+        "deletions": 0
+      }
+    ],
+    "mergedAt": "2026-12-04T19:53:52Z",
+    "number": 240,
+    "title": "docs: add IAMReX upstream survey snapshot (2026-12)",
+    "url": "https://github.com/talmolab/mosquito-cfd/pull/240",
+    "expected": [
+      "exclude",
+      "docs-only"
+    ]
+  },
+  {
+    "files": [
+      {
+        "path": "openspec/changes/fix-provenance-missing-dirty/design.md",
+        "additions": 221,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-provenance-missing-dirty/proposal.md",
+        "additions": 81,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-provenance-missing-dirty/reconciliation-round1.md",
+        "additions": 219,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-provenance-missing-dirty/reconciliation-round2.md",
+        "additions": 175,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-provenance-missing-dirty/reconciliation-round3.md",
+        "additions": 136,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-provenance-missing-dirty/specs/field-surrogate/spec.md",
+        "additions": 271,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-provenance-missing-dirty/specs/run-metadata/spec.md",
+        "additions": 288,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-provenance-missing-dirty/specs/surrogate-comparison-bench/spec.md",
+        "additions": 30,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-provenance-missing-dirty/tasks.md",
+        "additions": 266,
+        "deletions": 0
+      }
+    ],
+    "mergedAt": "2026-12-04T17:08:45Z",
+    "number": 241,
+    "title": "Propose: a missing git.dirty is clean only for a commit baked into the image (#234), PR 1 of 2",
+    "url": "https://github.com/talmolab/mosquito-cfd/pull/241",
+    "expected": [
+      "exclude",
+      "proposal"
+    ]
+  },
+  {
+    "files": [
+      {
+        "path": "README.md",
+        "additions": 1,
+        "deletions": 1
+      },
+      {
+        "path": "benchmarks/METHODS.md",
+        "additions": 1,
+        "deletions": 2
+      },
+      {
+        "path": "cluster/argo/scripts/submit_workflow.sh",
+        "additions": 1,
+        "deletions": 1
+      },
+      {
+        "path": "docs/CHANGELOG.md",
+        "additions": 10,
+        "deletions": 0
+      },
+      {
+        "path": "docs/coordinate-convention.md",
+        "additions": 5,
+        "deletions": 4
+      },
+      {
+        "path": "docs/field_surrogate/roadmap.md",
+        "additions": 1,
+        "deletions": 1
+      },
+      {
+        "path": "docs/force_surrogate/roadmap.md",
+        "additions": 35,
+        "deletions": 27
+      },
+      {
+        "path": "docs/future-work.md",
+        "additions": 4,
+        "deletions": 3
+      },
+      {
+        "path": "examples/heaving_ellipsoid/README.md",
+        "additions": 2,
+        "deletions": 7
+      },
+      {
+        "path": "examples/heaving_ellipsoid/RESULTS.md",
+        "additions": 3,
+        "deletions": 3
+      },
+      {
+        "path": "examples/prelim_sweep/README.md",
+        "additions": 12,
+        "deletions": 13
+      },
+      {
+        "path": "examples/prelim_sweep_fine/README.md",
+        "additions": 6,
+        "deletions": 4
+      },
+      {
+        "path": "examples/prelim_sweep_fine/generate_full_corpus.py",
+        "additions": 1,
+        "deletions": 1
+      },
+      {
+        "path": "openspec/changes/fix-mosquito-anchor-claims/design.md",
+        "additions": 18,
+        "deletions": 11
+      },
+      {
+        "path": "openspec/changes/fix-mosquito-anchor-claims/specs/force-surrogate/spec.md",
+        "additions": 16,
+        "deletions": 8
+      },
+      {
+        "path": "openspec/changes/fix-mosquito-anchor-claims/tasks.md",
+        "additions": 145,
+        "deletions": 26
+      },
+      {
+        "path": "openspec/project.md",
+        "additions": 3,
+        "deletions": 3
+      },
+      {
+        "path": "src/mosquito_cfd/flight_scale.py",
+        "additions": 11,
+        "deletions": 11
+      },
+      {
+        "path": "src/mosquito_cfd/force_surrogate/__init__.py",
+        "additions": 1,
+        "deletions": 1
+      },
+      {
+        "path": "src/mosquito_cfd/force_surrogate/constants.py",
+        "additions": 11,
+        "deletions": 11
+      },
+      {
+        "path": "src/mosquito_cfd/force_surrogate/sweep.py",
+        "additions": 17,
+        "deletions": 16
+      },
+      {
+        "path": "tests/test_flight_scale.py",
+        "additions": 28,
+        "deletions": 2
+      },
+      {
+        "path": "tests/test_flight_scale_blocks.py",
+        "additions": 13,
+        "deletions": 13
+      },
+      {
+        "path": "tests/test_force_surrogate_sweep.py",
+        "additions": 14,
+        "deletions": 5
+      },
+      {
+        "path": "tests/test_full_corpus_deck.py",
+        "additions": 1,
+        "deletions": 1
+      },
+      {
+        "path": "tests/test_grid_anchor_claims.py",
+        "additions": 1002,
+        "deletions": 0
+      },
+      {
+        "path": "tests/test_grid_anchor_tree.py",
+        "additions": 357,
+        "deletions": 0
+      },
+      {
+        "path": "tests/test_submit_workflow_smoke_guards.py",
+        "additions": 1,
+        "deletions": 1
+      }
+    ],
+    "mergedAt": "2026-12-04T19:40:56Z",
+    "number": 242,
+    "title": "Correct the mosquito-anchor claims and rename the grid constants (#201, #237, #79), PR 2 of 2",
+    "url": "https://github.com/talmolab/mosquito-cfd/pull/242",
+    "expected": [
+      "include",
+      null
+    ]
+  },
+  {
+    "files": [
+      {
+        "path": "docs/CHANGELOG.md",
+        "additions": 1,
+        "deletions": 0
+      },
+      {
+        "path": "docs/future-work.md",
+        "additions": 130,
+        "deletions": 7
+      }
+    ],
+    "mergedAt": "2026-12-04T20:06:03Z",
+    "number": 243,
+    "title": "docs(future-work): add section 6, manoeuvrability and a body that moves",
+    "url": "https://github.com/talmolab/mosquito-cfd/pull/243",
+    "expected": [
+      "exclude",
+      "docs-only"
+    ]
+  },
+  {
+    "files": [
+      {
+        "path": "docs/CHANGELOG.md",
+        "additions": 11,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-provenance-missing-dirty/design.md",
+        "additions": 79,
+        "deletions": 1
+      },
+      {
+        "path": "openspec/changes/fix-provenance-missing-dirty/specs/field-surrogate/spec.md",
+        "additions": 1,
+        "deletions": 1
+      },
+      {
+        "path": "openspec/changes/fix-provenance-missing-dirty/specs/run-metadata/spec.md",
+        "additions": 19,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/fix-provenance-missing-dirty/tasks.md",
+        "additions": 15,
+        "deletions": 15
+      },
+      {
+        "path": "openspec/project.md",
+        "additions": 6,
+        "deletions": 1
+      },
+      {
+        "path": "src/mosquito_cfd/_provenance.py",
+        "additions": 28,
+        "deletions": 6
+      },
+      {
+        "path": "src/mosquito_cfd/benchmarks/metadata.py",
+        "additions": 80,
+        "deletions": 18
+      },
+      {
+        "path": "src/mosquito_cfd/field_surrogate/corpus.py",
+        "additions": 2,
+        "deletions": 1
+      },
+      {
+        "path": "src/mosquito_cfd/field_surrogate/snapshot.py",
+        "additions": 6,
+        "deletions": 4
+      },
+      {
+        "path": "src/mosquito_cfd/force_surrogate/metadata_capture.py",
+        "additions": 5,
+        "deletions": 4
+      },
+      {
+        "path": "src/mosquito_cfd/surrogate_bench/runner.py",
+        "additions": 6,
+        "deletions": 1
+      },
+      {
+        "path": "tests/_git_fakes.py",
+        "additions": 8,
+        "deletions": 1
+      },
+      {
+        "path": "tests/_repo_guard.py",
+        "additions": 33,
+        "deletions": 0
+      },
+      {
+        "path": "tests/conftest.py",
+        "additions": 25,
+        "deletions": 0
+      },
+      {
+        "path": "tests/test_benchmarks_metadata.py",
+        "additions": 56,
+        "deletions": 2
+      },
+      {
+        "path": "tests/test_field_surrogate_corpus.py",
+        "additions": 140,
+        "deletions": 0
+      },
+      {
+        "path": "tests/test_git_dirty.py",
+        "additions": 413,
+        "deletions": 0
+      },
+      {
+        "path": "tests/test_provenance_missing_dirty.py",
+        "additions": 307,
+        "deletions": 0
+      },
+      {
+        "path": "tests/test_repo_guard.py",
+        "additions": 47,
+        "deletions": 0
+      },
+      {
+        "path": "tests/test_surrogate_bench_runner.py",
+        "additions": 19,
+        "deletions": 0
+      }
+    ],
+    "mergedAt": "2026-12-04T18:28:12Z",
+    "number": 246,
+    "title": "A missing git.dirty is clean only for a commit baked into the image (#234), PR 2 of 2",
+    "url": "https://github.com/talmolab/mosquito-cfd/pull/246",
+    "expected": [
+      "include",
+      null
+    ]
+  },
+  {
+    "files": [
+      {
+        "path": "openspec/changes/archive/2026-12-04-fix-provenance-missing-dirty/design.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-04-fix-provenance-missing-dirty/proposal.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-04-fix-provenance-missing-dirty/reconciliation-round1.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-04-fix-provenance-missing-dirty/reconciliation-round2.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-04-fix-provenance-missing-dirty/reconciliation-round3.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-04-fix-provenance-missing-dirty/specs/field-surrogate/spec.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-04-fix-provenance-missing-dirty/specs/run-metadata/spec.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-04-fix-provenance-missing-dirty/specs/surrogate-comparison-bench/spec.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-04-fix-provenance-missing-dirty/tasks.md",
+        "additions": 1,
+        "deletions": 1
+      },
+      {
+        "path": "openspec/specs/field-surrogate/spec.md",
+        "additions": 79,
+        "deletions": 3
+      },
+      {
+        "path": "openspec/specs/run-metadata/spec.md",
+        "additions": 155,
+        "deletions": 10
+      },
+      {
+        "path": "openspec/specs/surrogate-comparison-bench/spec.md",
+        "additions": 29,
+        "deletions": 0
+      }
+    ],
+    "mergedAt": "2026-12-04T18:39:48Z",
+    "number": 249,
+    "title": "chore(openspec): archive fix-provenance-missing-dirty (#234)",
+    "url": "https://github.com/talmolab/mosquito-cfd/pull/249",
+    "expected": [
+      "exclude",
+      "archive"
+    ]
+  },
+  {
+    "files": [
+      {
+        "path": "openspec/changes/archive/2026-12-04-fix-mosquito-anchor-claims/design.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-04-fix-mosquito-anchor-claims/proposal.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-04-fix-mosquito-anchor-claims/review-reconciliation.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-04-fix-mosquito-anchor-claims/specs/arbitrary-geometry/spec.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-04-fix-mosquito-anchor-claims/specs/force-surrogate/spec.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-04-fix-mosquito-anchor-claims/specs/mosquito-flight-scale/spec.md",
+        "additions": 0,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/archive/2026-12-04-fix-mosquito-anchor-claims/tasks.md",
+        "additions": 5,
+        "deletions": 4
+      },
+      {
+        "path": "openspec/specs/arbitrary-geometry/spec.md",
+        "additions": 31,
+        "deletions": 20
+      },
+      {
+        "path": "openspec/specs/force-surrogate/spec.md",
+        "additions": 249,
+        "deletions": 36
+      },
+      {
+        "path": "openspec/specs/mosquito-flight-scale/spec.md",
+        "additions": 6,
+        "deletions": 7
+      }
+    ],
+    "mergedAt": "2026-12-04T20:07:31Z",
+    "number": 250,
+    "title": "chore(openspec): archive fix-mosquito-anchor-claims (advances #201, #237, #79)",
+    "url": "https://github.com/talmolab/mosquito-cfd/pull/250",
+    "expected": [
+      "exclude",
+      "archive"
+    ]
+  },
+  {
+    "files": [
+      {
+        "path": "openspec/changes/decide-boundary-model/design.md",
+        "additions": 349,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/decide-boundary-model/proposal.md",
+        "additions": 158,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/decide-boundary-model/review-reconciliation.md",
+        "additions": 748,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/decide-boundary-model/specs/coordinate-convention/spec.md",
+        "additions": 58,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/decide-boundary-model/specs/flapping-wing-boundary-model/spec.md",
+        "additions": 886,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/decide-boundary-model/specs/force-surrogate/spec.md",
+        "additions": 32,
+        "deletions": 0
+      },
+      {
+        "path": "openspec/changes/decide-boundary-model/tasks.md",
+        "additions": 272,
+        "deletions": 0
+      }
+    ],
+    "mergedAt": "2026-12-04T20:10:12Z",
+    "number": 251,
+    "title": "docs(openspec): propose decide-boundary-model (advances #247, #248)",
+    "url": "https://github.com/talmolab/mosquito-cfd/pull/251",
+    "expected": [
+      "exclude",
+      "proposal"
+    ]
+  }
+]

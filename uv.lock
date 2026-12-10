@@ -1339,6 +1339,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
+    { name = "tzdata" },
 ]
 train = [
     { name = "nvidia-physicsnemo", marker = "sys_platform == 'linux'" },
@@ -1368,6 +1369,7 @@ dev = [
     { name = "pytest", specifier = ">=9.0.2" },
     { name = "pytest-cov", specifier = ">=5.0.0" },
     { name = "ruff", specifier = ">=0.15.1" },
+    { name = "tzdata", specifier = ">=2025.3" },
 ]
 train = [
     { name = "nvidia-physicsnemo", marker = "sys_platform == 'linux'" },

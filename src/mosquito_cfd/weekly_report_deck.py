@@ -1,0 +1,629 @@
+"""The ``/weekly-report`` slide plan (OpenSpec ``add-weekly-report-command``).
+
+``report.md`` is the checked source. This module turns it into what the vault's deck helper
+(``deck-style/house_style.js``) draws, so everything that decides what a slide says is tested
+here:
+
+- :func:`build_plan` / :func:`write_plan`: the slide plan ``deck.json`` (Slide Plan): one item
+  slide per item with its claim, PR links, key, panel, equation, symbols, scope and figure, a
+  title slide and a closing slide, and the speaker notes of every slide (Deck Speaker Notes);
+- :func:`render_math_line` / :func:`write_math_images`: each slide line that holds math,
+  rendered whole to a transparent PNG with Calibri words and Computer Modern math (Math Lines);
+- :func:`write_week_script`: the week's ``make_deck.js``, which calls the helper on the plan.
+
+matplotlib is imported only inside the functions that draw.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+import struct
+import tempfile
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from mosquito_cfd import weekly_report as wr
+
+PLAN_SCHEMA_VERSION = 1
+MATH_DPI = 300
+# The widths a math line wraps to (House Style Deck): the side panel beside a figure, and the
+# full content width for the scope line and for an item without a figure.
+PANEL_WIDTH_IN = 2.95
+WIDE_WIDTH_IN = 9.2
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+_MONTHS = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
+_ROLES = ("key", "panel", "equation", "symbols", "scope")
+
+
+# ---------------------------------------------------------------------------
+# Images
+# ---------------------------------------------------------------------------
+
+
+def _resolve_figure(folder: Path, ref: str) -> Path:
+    """The PNG inside ``folder`` that ``ref`` (already percent-decoded) names."""
+    if _SCHEME.match(ref) or ref.startswith(("/", "\\", "//")):
+        raise ValueError(
+            f"image {ref!r} is not a relative path inside the report folder"
+        )
+    root = folder.resolve()
+    target = (root / ref).resolve()
+    if target != root and root not in target.parents:
+        raise ValueError(f"image {ref!r} points outside the report folder")
+    if not target.is_file():
+        raise FileNotFoundError(f"image {ref!r} not found at {target}")
+    with target.open("rb") as handle:
+        head = handle.read(24)
+    if not head.startswith(_PNG_MAGIC):
+        raise ValueError(f"image {ref!r} is not a PNG")
+    return target
+
+
+def _png_size(path: Path) -> tuple[int, int]:
+    with path.open("rb") as handle:
+        head = handle.read(24)
+    width, height = struct.unpack(">II", head[16:24])
+    return width, height
+
+
+# ---------------------------------------------------------------------------
+# Lines and runs
+# ---------------------------------------------------------------------------
+
+
+def _runs(text: str) -> list[dict[str, Any]]:
+    """The inline runs of a line, merged where adjacent runs have the same kind.
+
+    A run is ``{"text"}`` plus ``"url"``, ``"italic": true`` or ``"math": true`` where they
+    apply; a math run keeps its dollars, so it never merges with plain text.
+    """
+    merged: list[dict[str, Any]] = []
+    for run in wr.inline_runs(text):
+        entry: dict[str, Any] = {"text": run.text}
+        if run.url:
+            entry["url"] = run.url
+        if run.italic:
+            entry["italic"] = True
+        if run.math:
+            entry["math"] = True
+        same_kind = merged and {k: v for k, v in merged[-1].items() if k != "text"} == {
+            k: v for k, v in entry.items() if k != "text"
+        }
+        if same_kind:
+            merged[-1]["text"] += entry["text"]
+        else:
+            merged.append(entry)
+    return merged
+
+
+def _line(text: str, image: str | None) -> dict[str, Any]:
+    return {"source": wr.render_inline(text), "runs": _runs(text), "image": image}
+
+
+def _image_name(number: int, role: str, part: int | None = None) -> str:
+    suffix = f"{role}-{part}" if part is not None else role
+    return f"deck/{number}-{suffix}.png"
+
+
+def _has_math(text: str) -> bool:
+    return bool(wr.math_spans(text))
+
+
+# ---------------------------------------------------------------------------
+# Notes (Deck Speaker Notes)
+# ---------------------------------------------------------------------------
+
+
+def _note_text(text: str) -> str:
+    """Plain text for the notes: a link as ``text (url)``, an autolink as its URL."""
+    out = []
+    for run in wr.inline_runs(text):
+        if run.url and run.text != run.url:
+            out.append(f"{run.text} ({run.url})")
+        else:
+            out.append(run.text)
+    return "".join(out)
+
+
+def _blocks(*blocks: tuple[str, Sequence[str]]) -> str:
+    return "\n\n".join(
+        "\n".join([heading, *lines]) for heading, lines in blocks if lines
+    )
+
+
+def _title_notes(
+    claims: Sequence[str], spec: Mapping[str, Any], window: wr.ReportWindow
+) -> str:
+    say = [
+        f"This covers {window.start} to {window.end}, Pacific time. Work on the meeting "
+        "day itself goes in next week's report."
+    ]
+    say += [f"{i}. {claim}" for i, claim in enumerate(claims, 1)]
+    excluded = [
+        f"#{pr.get('number')} {pr.get('title')}: {pr.get('reason')}, {pr.get('url')}"
+        for pr in spec.get("excluded_prs", [])
+    ] or ["None."]
+    return _blocks(("WHAT TO SAY", say), ("EXCLUDED PRS", excluded))
+
+
+def _source_line(ref: Mapping[str, Any]) -> str:
+    head = f"{ref.get('kind')} {ref.get('ref')}"
+    if ref.get("url"):
+        return f"{head}: {ref['url']}"
+    parts = []
+    for source in ref.get("sources", []):
+        repo = source.get("repo")
+        if repo == "vault":
+            parts.append(f"vault @ {source.get('commit')}")
+        elif repo == "run-copy":
+            parts.append(
+                f"run copy {source.get('path')} sha256 {source.get('sha256')}, "
+                f"from {source.get('location')}"
+            )
+        else:
+            parts.append(f"{repo} {source.get('path')} @ {source.get('commit')}")
+    return f"{head}: " + "; ".join(parts)
+
+
+def _figure_details(figure: Mapping[str, Any]) -> list[str]:
+    details = [
+        str(figure.get("caption", "")),
+        f"file: {figure.get('file')}",
+        f"origin: {figure.get('origin')}",
+        f"sha256: {figure.get('sha256')}",
+    ]
+    if figure.get("origin") == "generated":
+        details.append(f"script: {figure.get('script')}")
+        for source in figure.get("inputs", []):
+            name = Path(str(source.get("path", ""))).name
+            pin = source.get("commit") or source.get("sha256")
+            details.append(f"input: {name} {pin}")
+    else:
+        details.append(
+            f"source: {figure.get('source_path')} @ {figure.get('source_commit')}"
+        )
+        if figure.get("provisional_pr") is not None:
+            details.append(f"provisional_pr {figure['provisional_pr']}")
+    return details
+
+
+def _item_notes(
+    item: wr.ReportItem, spec: Mapping[str, Any], figure: Mapping[str, Any] | None
+) -> str:
+    labels = item.labels
+    say = [
+        f"{i}. {label}: {_note_text(labels.get(label, ''))}"
+        for i, label in enumerate(("Why", "Result", "Conclusion"), 1)
+    ]
+    blocks: list[tuple[str, Sequence[str]]] = [("WHAT TO SAY", say)]
+    if "In plain terms" in labels:
+        blocks.append(("IN PLAIN TERMS", [_note_text(labels["In plain terms"])]))
+    if "Defined" in labels:
+        blocks.append(("THE ERROR, DEFINED", [_note_text(labels["Defined"])]))
+    if figure is not None:
+        blocks.append(("DETAILS IF ASKED", _figure_details(figure)))
+    sources = [
+        _source_line(ref)
+        for ref in spec.get("references", [])
+        if ref.get("item_title") == item.title
+    ]
+    blocks.append(("SOURCES", sources or ["None listed."]))
+    return _blocks(*blocks)
+
+
+def _closing_notes(
+    parts: Sequence[str], bullets: Sequence[str], also: str | None
+) -> str:
+    say: list[str] = []
+    if parts:
+        say.append("Also:")
+        say += [f"{i}. {_note_text(part)}" for i, part in enumerate(parts, 1)]
+    say.append("Next:")
+    say += [f"{i}. {_note_text(bullet)}" for i, bullet in enumerate(bullets, 1)]
+    links = [
+        f"{run.text}: {run.url}" for run in wr.inline_runs(also or "") if run.url
+    ] or ["None."]
+    return _blocks(("WHAT TO SAY", say), ("SOURCES", links))
+
+
+# ---------------------------------------------------------------------------
+# The plan
+# ---------------------------------------------------------------------------
+
+
+def meeting_date(day) -> str:
+    """``D Month YYYY`` with English month names, independent of locale."""
+    return f"{day.day} {_MONTHS[day.month - 1]} {day.year}"
+
+
+def _figure_entry(
+    folder: Path, item: wr.ReportItem, spec: Mapping[str, Any]
+) -> tuple[dict[str, Any] | None, Mapping[str, Any] | None]:
+    if not item.images:
+        return None, None
+    ref = item.images[0]
+    target = _resolve_figure(folder, ref)
+    width, height = _png_size(target)
+    key = wr._figure_key(ref)
+    figure = next(
+        (
+            f
+            for f in spec.get("figures", [])
+            if wr._figure_key(f.get("file", "")) == key
+        ),
+        {},
+    )
+    rel = target.relative_to(folder.resolve()).as_posix()
+    entry = {
+        "file": rel,
+        "width_px": width,
+        "height_px": height,
+        "alt": str(figure.get("caption", "")),
+    }
+    return entry, figure
+
+
+def build_plan(
+    folder: Path | str, spec: Mapping[str, Any], *, window: wr.ReportWindow
+) -> dict[str, Any]:
+    """The slide plan for the report in ``folder`` (Slide Plan).
+
+    Args:
+        folder: The report folder, holding ``report.md`` and ``figures/``.
+        spec: The SPEC dict.
+        window: The report window (the CLI computes it; the builder never runs git).
+
+    Returns:
+        The plan as a dict, ready for :func:`write_plan`.
+
+    Raises:
+        ValueError: the report fails the lint (every problem listed), or an image line names a
+            remote, absolute, escaping or non-PNG path.
+        FileNotFoundError: an image line names a missing file.
+    """
+    folder = Path(folder)
+    text = wr._read_report(folder / "report.md")
+    problems = wr.lint_report(text, spec)
+    if problems:
+        raise ValueError("report.md fails the lint:\n- " + "\n- ".join(problems))
+    report = wr.parse_report(text)
+
+    items: list[dict[str, Any]] = []
+    claims: list[str] = []
+    for number, item in enumerate(report.items, 1):
+        labels = item.labels
+        claim, links = wr.split_title(item.title)
+        claim_text = wr.render_inline(claim)
+        claims.append(claim_text)
+
+        def line(
+            label: str, role: str, part: int | None = None, text: str = ""
+        ) -> dict:
+            value = text if part is not None else labels[label]
+            image = _image_name(number, role, part) if _has_math(value) else None
+            return _line(value, image)
+
+        panel = [
+            line("Panel", "panel", index, part)
+            for index, part in enumerate(wr.split_parts(labels.get("Panel", "")), 1)
+            if "Panel" in labels
+        ]
+        figure_entry, figure = _figure_entry(folder, item, spec)
+        items.append(
+            {
+                "claim": claim_text,
+                "links": [{"text": t, "url": u} for t, u in links],
+                "key": line("Key", "key"),
+                "panel": panel,
+                "equation": line("Equation", "equation")
+                if "Equation" in labels
+                else None,
+                "symbols": line("Symbols", "symbols") if "Symbols" in labels else None,
+                "scope": line("Scope", "scope") if "Scope" in labels else None,
+                "figure": figure_entry,
+                "notes": _item_notes(item, spec, figure if figure_entry else None),
+            }
+        )
+
+    parts = wr.split_also(report.also) if report.also else []
+    from datetime import date as _date
+
+    day = _date.fromisoformat(str(spec.get("report_date")))
+    return {
+        "schema_version": PLAN_SCHEMA_VERSION,
+        "report_date": day.isoformat(),
+        "style": copy.deepcopy(wr.ROLE_STYLE),
+        "title_slide": {
+            "date": meeting_date(day),
+            "notes": _title_notes(claims, spec, window),
+        },
+        "items": items,
+        "closing": {
+            "also": [_line(part, None) for part in parts],
+            "next": [_line(bullet, None) for bullet in report.bullets],
+            "notes": _closing_notes(parts, report.bullets, report.also),
+        },
+    }
+
+
+def plan_json(plan: Mapping[str, Any]) -> str:
+    """The plan as ``deck.json`` text: sorted keys, 2-space indent, UTF-8, trailing newline."""
+    return json.dumps(plan, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+
+
+def _write_bytes_atomic(path: Path, data: bytes) -> None:
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def write_plan(
+    folder: Path | str, spec: Mapping[str, Any], *, window: wr.ReportWindow
+) -> Path:
+    """Build the plan and write ``folder/deck.json`` atomically; return its path."""
+    folder = Path(folder)
+    plan = build_plan(folder, spec, window=window)
+    target = folder / "deck.json"
+    _write_bytes_atomic(target, plan_json(plan).encode("utf-8"))
+    return target
+
+
+# ---------------------------------------------------------------------------
+# Math lines (Math Lines)
+# ---------------------------------------------------------------------------
+
+
+def _run_tokens(runs: Sequence[Mapping[str, Any]]) -> list[str]:
+    r"""The line as matplotlib words.
+
+    Plain text is split at spaces with ``$`` escaped; a math run stays whole and joins the
+    word it touches; an italic run becomes ``\mathit{…}`` with its spaces kept as ``\ ``.
+    """
+    tokens: list[str] = []
+    current = ""
+    for run in runs:
+        text = run["text"]
+        if run.get("math"):
+            current += text
+        elif run.get("italic"):
+            current += "$\\mathit{" + text.replace(" ", "\\ ") + "}$"
+        else:
+            for piece in re.split(r"(\s+)", text):
+                if not piece:
+                    continue
+                if piece.isspace():
+                    if current:
+                        tokens.append(current)
+                    current = ""
+                else:
+                    current += piece.replace("$", "\\$")
+    if current:
+        tokens.append(current)
+    return tokens
+
+
+def _mathtext_source(line: str | Sequence[Mapping[str, Any]]) -> str:
+    r"""The line as one matplotlib string, from its Markdown text or its plan runs.
+
+    Plain text has its ``$`` escaped, math is kept, and ``*italic*`` becomes
+    ``\mathit{…}`` with its spaces kept as ``\ ``.
+    """
+    runs = _runs(line) if isinstance(line, str) else line
+    pieces: list[str] = []
+    for run in runs:
+        if run.get("math"):
+            pieces.append(run["text"])
+        elif run.get("italic"):
+            pieces.append("$\\mathit{" + run["text"].replace(" ", "\\ ") + "}$")
+        else:
+            pieces.append(run["text"].replace("$", "\\$"))
+    return "".join(pieces)
+
+
+def _wrapped(artist, tokens: Sequence[str], renderer, max_width_in: float) -> str:
+    """Join ``tokens`` with spaces, breaking lines so each fits in ``max_width_in``."""
+    lines: list[str] = []
+    current: list[str] = []
+    for token in tokens:
+        artist.set_text(" ".join([*current, token]))
+        width_in = artist.get_window_extent(renderer=renderer).width / artist.figure.dpi
+        if current and width_in > max_width_in:
+            lines.append(" ".join(current))
+            current = [token]
+        else:
+            current.append(token)
+    if current:
+        lines.append(" ".join(current))
+    return "\n".join(lines)
+
+
+def render_math_line(
+    line: str | Sequence[Mapping[str, Any]],
+    path: Path | str,
+    *,
+    role: str,
+    max_width_in: float = WIDE_WIDTH_IN,
+) -> Path:
+    """Render a whole slide line, words and math, to a transparent PNG (Math Lines).
+
+    ``line`` is the label's Markdown text or its plan runs. Words are set in
+    ``REPORT_TEXT_FONT`` (read when called), bold when the role is bold; math in Computer
+    Modern; size and colour from ``ROLE_STYLE``. A line wider than ``max_width_in`` wraps
+    between words, so the deck helper never shrinks it. 300 dpi, tight box.
+
+    Raises:
+        ValueError: an unknown role, a word font that does not resolve to
+            ``REPORT_TEXT_FONT_FILE`` (so a machine without Calibri refuses rather than
+            falling back), or a missing glyph. Nothing is written.
+    """
+    if role not in wr.ROLE_STYLE:
+        raise ValueError(
+            f"unknown slide line role {role!r}; one of {', '.join(_ROLES)}"
+        )
+    style = wr.ROLE_STYLE[role]
+    import matplotlib
+    from matplotlib import font_manager
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    runs = _runs(line) if isinstance(line, str) else list(line)
+    source = _mathtext_source(runs)
+    target = Path(path)
+    wr._register_bundled_fonts("cm*.ttf", "STIX*.ttf")
+    weight = "bold" if style["bold"] else "normal"
+    with matplotlib.rc_context(
+        {"font.family": [wr.REPORT_TEXT_FONT], "mathtext.fontset": "cm"}
+    ):
+        fig = Figure(figsize=(0.5, 0.5), dpi=MATH_DPI)
+        canvas = FigureCanvasAgg(fig)
+        artist = fig.text(
+            0,
+            0,
+            source,
+            fontsize=style["pt"],
+            color=style["color"],
+            fontweight=weight,
+        )
+        props = artist.get_fontproperties()
+        try:
+            resolved = Path(font_manager.findfont(props, fallback_to_default=False))
+        except ValueError as exc:
+            raise ValueError(
+                f"the slide text font {wr.REPORT_TEXT_FONT} is not installed: {exc}"
+            ) from exc
+        if not resolved.name.lower().startswith(wr.REPORT_TEXT_FONT_FILE):
+            raise ValueError(
+                f"slide line {source!r} would be drawn in {resolved.name}, not "
+                f"{wr.REPORT_TEXT_FONT}"
+            )
+        # Check the glyphs before measuring anything: matplotlib caches text metrics, so a
+        # missing glyph warns only the first time a string is laid out.
+        problems = wr._draw_and_collect_glyphs(fig)
+        if problems:
+            raise ValueError(
+                f"slide line {source!r}: "
+                + "; ".join(p.removeprefix("figure: ") for p in problems)
+            )
+        artist.set_text(
+            _wrapped(artist, _run_tokens(runs), canvas.get_renderer(), max_width_in)
+        )
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(
+            prefix=f".{target.name}.", suffix=".png", dir=target.parent
+        )
+        os.close(fd)
+        try:
+            fig.savefig(
+                tmp,
+                format="png",
+                dpi=MATH_DPI,
+                bbox_inches="tight",
+                pad_inches=0.04,
+                transparent=True,
+                metadata={"Software": None},
+            )
+            os.replace(tmp, target)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+    return target
+
+
+def _plan_lines(plan: Mapping[str, Any]):
+    """(role, line) of every slide line in the plan's items."""
+    for item in plan.get("items", []):
+        yield "key", item["key"]
+        for part in item.get("panel", []):
+            yield "panel", part
+        for role in ("equation", "symbols", "scope"):
+            if item.get(role) is not None:
+                yield role, item[role]
+
+
+def write_math_images(folder: Path | str, plan: Mapping[str, Any]) -> list[Path]:
+    """Render every plan line with an ``image`` to that path (Math Lines).
+
+    ``folder/deck/`` is created if needed, and its ``*.png`` files (only those) are removed
+    first, so a line that no longer holds math leaves no stale image. A panel line wraps at
+    ``PANEL_WIDTH_IN`` beside a figure and at ``WIDE_WIDTH_IN`` otherwise; the scope line
+    always spans ``WIDE_WIDTH_IN``.
+    """
+    folder = Path(folder)
+    deck_dir = folder / "deck"
+    deck_dir.mkdir(exist_ok=True)
+    for stale in deck_dir.glob("*.png"):
+        stale.unlink()
+    written: list[Path] = []
+    for item in plan.get("items", []):
+        panel_width = PANEL_WIDTH_IN if item.get("figure") else WIDE_WIDTH_IN
+        for role, line in _plan_lines({"items": [item]}):
+            if not line.get("image"):
+                continue
+            width = WIDE_WIDTH_IN if role == "scope" else panel_width
+            written.append(
+                render_math_line(
+                    line["runs"], folder / line["image"], role=role, max_width_in=width
+                )
+            )
+    return written
+
+
+# ---------------------------------------------------------------------------
+# The week's script
+# ---------------------------------------------------------------------------
+
+
+def week_script(folder: Path | str, helper_dir: Path | str) -> str:
+    """The text of ``make_deck.js`` for ``folder``, calling the helper in ``helper_dir``."""
+    helper = Path(helper_dir).resolve() / "house_style.js"
+    try:
+        rel = os.path.relpath(helper, Path(folder).resolve()).replace(os.sep, "/")
+        require = f"path.join(__dirname, {json.dumps(rel)})"
+    except ValueError:  # another drive: no relative path exists
+        require = json.dumps(helper.as_posix())
+    return (
+        "// The week's deck, built from deck.json by the vault helper. Written once by\n"
+        "// `weekly_report.py deck`, never overwritten: add one-off slides after the plan's.\n"
+        'const path = require("path");\n'
+        f"const {{ buildWeeklyDeck }} = require({require});\n"
+        "Promise.resolve(\n"
+        "  buildWeeklyDeck(\n"
+        '    path.join(__dirname, "deck.json"),\n'
+        '    process.argv[2] || path.join(__dirname, "report.pptx"),\n'
+        "  ),\n"
+        ").catch((error) => {\n"
+        "  console.error(error && error.stack ? error.stack : String(error));\n"
+        "  process.exit(1);\n"
+        "});\n"
+    )
+
+
+def write_week_script(folder: Path | str, helper_dir: Path | str) -> Path:
+    """Write ``folder/make_deck.js`` if it is missing; never overwrite it."""
+    target = Path(folder) / "make_deck.js"
+    if not target.exists():
+        _write_bytes_atomic(target, week_script(folder, helper_dir).encode("ascii"))
+    return target

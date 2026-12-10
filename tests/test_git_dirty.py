@@ -21,7 +21,11 @@ from pathlib import Path
 
 import pytest
 from _git_fakes import all_fail_run as _all_fail_run
+from _git_fakes import git as _git
 from _git_fakes import git_subcommand, text_mode
+from _git_fakes import isolate_git_env as _isolate_env
+from _git_fakes import make_repo as _make_repo
+from _git_fakes import write_file as _write
 
 from mosquito_cfd.benchmarks import metadata as mc
 
@@ -31,66 +35,6 @@ WINDOWS = sys.platform == "win32"
 posix_only = pytest.mark.skipif(
     WINDOWS, reason="file name not representable on Windows"
 )
-
-
-def _isolate_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Remove every GIT_* variable and point git's global/system config at nothing."""
-    for key in list(os.environ):
-        if key.upper().startswith("GIT_"):
-            monkeypatch.delenv(key, raising=False)
-    home = tmp_path / "_home"
-    (home / ".config").mkdir(parents=True, exist_ok=True)
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("USERPROFILE", str(home))
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-
-
-def _git(repo: Path, *args: str, check: bool = True) -> bytes:
-    """Run git in ``repo`` and return its stdout bytes."""
-    proc = subprocess.run(
-        ["git", "-C", str(repo), *args], capture_output=True, check=False
-    )
-    if check and proc.returncode != 0:
-        raise AssertionError(
-            f"git {' '.join(args)} failed ({proc.returncode}): {proc.stderr!r}"
-        )
-    return proc.stdout
-
-
-def _write(repo: Path, rel: str, data: bytes) -> Path:
-    path = repo / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
-    return path
-
-
-def _make_repo(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    files: dict[str, bytes] | None = None,
-    name: str = "repo",
-) -> Path:
-    """A committed repository on ``main`` holding ``files``, with isolated git config."""
-    _isolate_env(monkeypatch, tmp_path)
-    repo = tmp_path / name
-    repo.mkdir(parents=True)
-    # SHA-1 object ids are pinned: the golden diff_hash hashes index object ids, and git 3
-    # is expected to default new repositories to SHA-256.
-    _git(repo, "init", "-q", "-b", "main", "--object-format=sha1")
-    for key, value in (
-        ("user.name", "Test"),
-        ("user.email", "test@example.invalid"),
-        ("commit.gpgsign", "false"),
-        ("core.hooksPath", ""),
-        ("core.autocrlf", "false"),
-    ):
-        _git(repo, "config", key, value)
-    for rel, data in (files or {"a.txt": b"a\n", "sub/b.txt": b"b\n"}).items():
-        _write(repo, rel, data)
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-q", "-m", "fixture")
-    return repo
 
 
 # ---------------------------------------------------------------------------
