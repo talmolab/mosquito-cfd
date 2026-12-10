@@ -128,7 +128,7 @@ label, `geometry.is_periodic = 0 0 0` and the code triple `2 2 2`, and SHALL con
 - **And** the section contains `geometry.is_periodic = 0 0 0` and `2 2 2`, both rendered from the
   report, and the sentence above. These, and the label, are looked for outside the section's
   tables (with or without leading pipes), fenced and indented code, and HTML comments (closed or
-  not), with block-quote markers removed first, so a table row for a new deck does not stand in
+  not), inside a block quote as well as outside, so a table row for a new deck does not stand in
   for the statement
 - **And** a key set twice in the block is refused
 - **And** the effective text of "Wing geometry, kinematics, and deck are expressed in the new

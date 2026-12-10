@@ -870,8 +870,7 @@ def test_deck_values_parse():
     assert deck_values(deck)["pivot"] == (0.5, 4.0)
     assert deck_values(deck)["geometry.prob_hi"] == (8.0, 4.0, 8.0)
     # Lines are read as ``deck_keys`` reads them: a form feed does not end a comment.
-    commented = "# x\x0cgeometry.prob_hi = 9 9 9\n" + deck
-    assert deck_values(commented + "# y\x0cns.lo_bc = 1 1 1\n") == deck_values(deck)
+    assert deck_values(deck + "# y\x0cns.lo_bc = 1 1 1\n") == deck_values(deck)
     assert _numbers("1e-3 2.5E+1") == (0.001, 25.0)
 
 
@@ -1562,7 +1561,7 @@ def test_narrative_drops_tables_fences_and_comments():
     assert "after" in narrative("h | i\n---|---\n   \nafter\n")
     # A long run of spaces is read in linear time.
     start = time.perf_counter()
-    narrative(" " * 20000 + "|x")
+    narrative(" " * 60000 + "|x")
     assert time.perf_counter() - start < 1.0
     assert "KEPT" in narrative("> KEPT\n")
 

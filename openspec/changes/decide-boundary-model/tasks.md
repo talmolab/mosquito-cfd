@@ -733,9 +733,10 @@ weakened assertion on the clean repository as above.
 
 One reviewer re-ran that commit's fixes. Nothing blocking. Fixed:
 - **The quote-marker fix opened a new gap.** Quote markers were removed before fenced code was
-  found, so a quoted fence line inside a code block closed the fence early and the rest of the
-  block was read as the section's statement. Fenced code is now dropped once before the quote
-  markers are removed and once after.
+  found, so a quoted fence line inside an unquoted code block closed the fence early and the
+  rest of the block was read as the section's statement. Fenced code is now dropped once before
+  the quote markers are removed and once after. Fences nested in quotes are not covered (see the
+  third re-review below).
 - **Test gaps:** an indent of spaces then a tab, a line of spaces ending a table, a delimiter
   row with spaces outside its pipes, and the table test's use of the shared line reader each
   have a case now. The delimiter-row match is linear on a long run of spaces.
@@ -743,15 +744,38 @@ One reviewer re-ran that commit's fixes. Nothing blocking. Fixed:
 **Mutation check** (local, 23 mutants): 22 killed. The survivor adds optional spaces to a
 pattern whose input is already stripped, so it behaves the same.
 
-**Known and accepted** (these were so before the two re-reviews as well):
+**Known and accepted:**
 - Text inside raw HTML (`<table>`, `<pre>`, `<details>`), a link-reference definition or
-  struck-through text counts as the section's statement. The section has none of these.
+  struck-through text counts as the section's statement. The section has none of these. This was
+  so before the re-reviews as well.
 - A list continuation indented by four spaces, and a paragraph that touches a table with no
-  blank line, are dropped from the search, so the check fails rather than passes.
+  blank line, are dropped from the search, so the check fails rather than passes. This came in
+  with the first re-review's fix.
 - The confirmation decks' `amr.n_cell` is compared with the report as numbers, so `64.0` there
-  equals 64; the digits-only rule is the rule for new decks.
+  equals 64; the digits-only rule is the rule for new decks. This was so before the re-reviews.
 - The requirement's choices are looked for in the whole requirement text, tables and code
-  included.
+  included. This was so before the re-reviews.
+
+#### Third re-review, of the commit above, by reproduction (2026-12-10)
+
+One reviewer compared three versions of the section search (before the re-reviews, after the
+first fix, after the second) with a CommonMark/GFM parser on 90,000 generated inputs. The second
+fix keeps no hidden text that the version before it dropped. Nothing blocking. No parsing code
+was changed in this round; the wording was corrected (the scenario's "with block-quote markers
+removed first", the note above on the quoted fence, and the heading of the list above).
+
+**Known and accepted** (each lets hidden text count as the section's statement; the section has
+no quote, fence, comment or unusual line-break character):
+- A deeper-quoted fence line inside a quoted fence (`> > ```` inside `> ````) closes it early.
+- A fence in a quote is not ended by the end of that quote, so the next quote's opening fence is
+  read as its closer.
+- An unbalanced fence line inside an HTML comment, with a second `-->` after it, exposes the
+  code block that follows. The search before the re-reviews dropped this case.
+- A form feed, NEL or Unicode line separator ends a line for the fence scan, so a fence line
+  after one of them inside a fence closes it.
+
+After an unclosed quoted fence, a later unquoted fence and the prose after it are dropped, so
+the check fails rather than passes.
 
 - [x] 8.4 Draft comments for #192, #204 (including the particle-radius note), #220, #142, #40,
   #219, #211, #247 and #248. Show them to the user before posting.
