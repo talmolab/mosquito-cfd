@@ -1,0 +1,828 @@
+"""Tests for ``mosquito_cfd.fly.inventory`` (add-fly-data-inventory, group 5).
+
+Spec requirements: "Inventories are built only from verified files", "Inventory text is canonical
+and deterministic", "Committed inventories are consistent with the manifest" and "Inventories can
+be queried and regenerated". Every source here is synthetic and built in ``tmp_path``, except the
+golden source, whose fixed bytes are committed under ``tests/fixtures/fly/``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+import h5py
+import numpy as np
+import pytest
+import scipy.io
+
+from mosquito_cfd.fly import inventory as inv
+from mosquito_cfd.fly import sources
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+GOLDEN_SOURCE = REPO_ROOT / "tests" / "fixtures" / "fly" / "golden_source"
+GOLDEN_INVENTORY = REPO_ROOT / "tests" / "fixtures" / "fly" / "golden_inventory.json"
+
+# Every source id this change expects, obtained or not. Empty in the tooling pull request; the
+# data pull request sets it to the ids it downloads or records as not obtained.
+EXPECTED_SOURCE_IDS: tuple[str, ...] = ()
+
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+def _entry(path: Path) -> dict:
+    data = path.read_bytes()
+    return {
+        "name": path.name,
+        "bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "publisher_checksum": "",
+        "checksum_note": "synthetic",
+        "url": "https://example.invalid/" + path.name,
+    }
+
+
+def _record(source_id: str, kind: str, files: list[dict]) -> dict:
+    return {
+        "id": source_id,
+        "kind": kind,
+        "citation": "synthetic",
+        "doi": "" if kind == "git" else "10.0000/synthetic",
+        "licence": "none stated",
+        "landing_url": "https://example.invalid/landing",
+        "retrieved": "2026-12-08",
+        "files": files,
+        "commit": COMMIT if kind == "git" else "",
+        "note": "",
+    }
+
+
+def _manifest(
+    records: list[dict], not_obtained: dict[str, str] | None = None
+) -> sources.Manifest:
+    document = {
+        "schema": 1,
+        "sources": records,
+        "not_obtained": [
+            {"id": k, "reason": v} for k, v in (not_obtained or {}).items()
+        ],
+    }
+    return sources.parse_sources(json.dumps(document))
+
+
+def _source(source_dir: Path, kind: str = "dataset") -> sources.Source:
+    """A manifest source listing exactly the files now in ``source_dir``."""
+    files = [_entry(path) for path in sorted(source_dir.iterdir()) if path.is_file()]
+    return _manifest([_record(source_dir.name, kind, files)])[source_dir.name]
+
+
+def _listing(directory: Path) -> list[str]:
+    return sorted(p.relative_to(directory).as_posix() for p in directory.rglob("*"))
+
+
+def _h5(path: Path, **datasets) -> Path:
+    with h5py.File(path, "w") as handle:
+        for name, value in datasets.items():
+            dataset = handle.create_dataset(name, data=value)
+            if name == "x":
+                dataset.attrs["units"] = "furlong"
+    return path
+
+
+def _zip(path: Path, members: list[tuple[str, bytes]]) -> Path:
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in members:
+            archive.writestr(
+                zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0)), data
+            )
+    return path
+
+
+def _mat_bytes(tmp: Path, **variables) -> bytes:
+    scipy.io.savemat(tmp / "_tmp.mat", variables)
+    data = (tmp / "_tmp.mat").read_bytes()
+    (tmp / "_tmp.mat").unlink()
+    return data
+
+
+@pytest.fixture
+def demo(tmp_path):
+    """A dataset directory with one HDF5 file and a zip of two MATLAB v5 files."""
+    work = tmp_path / "work"
+    work.mkdir()
+    source_dir = tmp_path / "root_dir_name" / "demo"
+    source_dir.mkdir(parents=True)
+    _h5(source_dir / "main.h5", x=np.arange(6.0).reshape(2, 3))
+    b = _mat_bytes(work, b=np.arange(3.0))
+    a = _mat_bytes(work, a=np.arange(4.0))
+    _zip(source_dir / "data.zip", [("runs/b.mat", b), ("runs/a.mat", a)])
+    scratch = tmp_path / "scratch_dir_name"
+    scratch.mkdir()
+    return _source(source_dir), source_dir, scratch
+
+
+# ----------------------------------------------------------------------------------------------
+# Inventories are built only from verified files
+# ----------------------------------------------------------------------------------------------
+
+
+def test_files_and_members_are_listed(demo):
+    source, source_dir, scratch = demo
+    built = inv.build_inventory(source, source_dir, scratch)
+    assert set(built) == {"schema", "tool", "source_id", "files"}
+    assert (built["schema"], built["tool"], built["source_id"]) == (
+        inv.SCHEMA,
+        inv.TOOL,
+        "demo",
+    )
+    assert [f["name"] for f in built["files"]] == ["data.zip", "main.h5"]
+    archive, main = built["files"]
+    assert set(archive) == {"name", "bytes", "sha256", "kind", "members"}
+    assert archive["kind"] == "zip"
+    assert [m["path"] for m in archive["members"]] == ["runs/a.mat", "runs/b.mat"]
+    for member in archive["members"]:
+        assert set(member) == {"path", "kind", "nodes", "structure"}
+        assert member["kind"] == "mat5"
+        assert member["structure"] == inv.structure_signature(member["nodes"])
+    assert archive["members"][0]["nodes"][0]["path"] == "/a"
+    assert set(main) == {"name", "bytes", "sha256", "kind", "nodes", "structure"}
+    assert main["kind"] == "hdf5"
+    assert main["structure"] == inv.structure_signature(main["nodes"])
+    assert len(main["structure"]) == 64
+    for record in built["files"]:
+        listed = source.file(record["name"])
+        assert (record["bytes"], record["sha256"]) == (listed.bytes, listed.sha256)
+
+
+def test_every_file_is_verified_before_any_is_described(demo, monkeypatch):
+    source, source_dir, scratch = demo
+    # Same size, different bytes, in the file that sorts last.
+    data = bytearray((source_dir / "main.h5").read_bytes())
+    data[-1] ^= 0xFF
+    (source_dir / "main.h5").write_bytes(bytes(data))
+    calls = []
+    monkeypatch.setattr(inv, "describe_file", lambda path: calls.append(path))
+    monkeypatch.setattr(inv, "safe_extract", lambda *args: calls.append(args))
+    with pytest.raises(ValueError, match="sha256"):
+        inv.build_inventory(source, source_dir, scratch)
+    assert calls == []
+
+
+def _link_directory(link: Path, target: Path) -> None:
+    try:
+        os.symlink(target, link, target_is_directory=True)
+    except OSError:
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+
+
+@pytest.mark.parametrize("kind", ["dataset", "paper"])
+@pytest.mark.parametrize("extra", ["file", "subdirectory", "link"])
+def test_anything_the_manifest_does_not_list_is_refused(tmp_path, kind, extra):
+    source_dir = tmp_path / "demo"
+    source_dir.mkdir()
+    (source_dir / "paper.pdf").write_bytes(b"%PDF-1.7\n%synthetic\n")
+    source = _source(source_dir, kind)
+    if extra == "file":
+        (source_dir / "stray.txt").write_bytes(b"x")
+    elif extra == "subdirectory":
+        (source_dir / "stray").mkdir()
+    else:
+        (tmp_path / "elsewhere").mkdir()
+        _link_directory(source_dir / "stray", tmp_path / "elsewhere")
+    with pytest.raises(ValueError, match="stray"):
+        inv.build_inventory(source, source_dir, tmp_path / "scratch")
+
+
+def test_a_listed_name_that_is_a_symlink_is_refused(tmp_path):
+    source_dir = tmp_path / "demo"
+    source_dir.mkdir()
+    (source_dir / "a.txt").write_bytes(b"content\n")
+    source = _source(source_dir)
+    (source_dir / "a.txt").rename(tmp_path / "real.txt")
+    try:
+        os.symlink(tmp_path / "real.txt", source_dir / "a.txt")
+    except OSError as error:
+        pytest.skip(f"cannot create symlinks in this environment: {error}")
+    with pytest.raises(ValueError, match="a.txt"):
+        inv.build_inventory(source, source_dir, tmp_path / "scratch")
+
+
+def test_a_missing_file_names_its_path(demo):
+    source, source_dir, scratch = demo
+    (source_dir / "main.h5").unlink()
+    with pytest.raises(FileNotFoundError) as caught:
+        inv.build_inventory(source, source_dir, scratch)
+    assert str(source_dir / "main.h5") in str(caught.value)
+
+
+def _git(repo: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.strip()
+
+
+@pytest.fixture
+def clone(tmp_path):
+    repo = tmp_path / "code"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "model.xml").write_text("<x/>\n", encoding="utf-8", newline="\n")
+    _git(repo, "add", "model.xml")
+    _git(repo, "commit", "-q", "-m", "one")
+    (repo / "untracked.txt").write_text("x\n", encoding="utf-8")
+    return repo, _git(repo, "rev-parse", "HEAD")
+
+
+def _git_source(commit: str) -> sources.Source:
+    record = _record("code", "git", [])
+    record["commit"] = commit
+    return _manifest([record])["code"]
+
+
+def test_git_clone_is_checked_by_its_commit(clone, tmp_path):
+    repo, head = clone
+    built = inv.build_inventory(_git_source(head), repo, tmp_path / "scratch")
+    assert built == {
+        "schema": inv.SCHEMA,
+        "tool": inv.TOOL,
+        "source_id": "code",
+        "files": [],
+    }
+    assert inv.check_git_head(_git_source(head), repo) == []
+    problems = inv.check_git_head(_git_source(COMMIT), repo)
+    assert len(problems) == 1
+    assert "code" in problems[0] and head in problems[0] and COMMIT in problems[0]
+
+
+def test_git_head_is_read_detached_and_from_packed_refs(clone):
+    repo, head = clone
+    _git(repo, "pack-refs", "--all")
+    assert inv.read_git_head(repo) == head
+    _git(repo, "checkout", "-q", "--detach", head)
+    assert inv.read_git_head(repo) == head
+
+
+def test_a_missing_clone_is_reported(tmp_path):
+    (tmp_path / "code").mkdir()
+    for directory in (tmp_path / "code", tmp_path / "absent"):
+        problems = inv.check_git_head(_git_source(COMMIT), directory)
+        assert (
+            len(problems) == 1 and "'code'" in problems[0] and "no clone" in problems[0]
+        )
+
+
+def test_extraction_happens_in_scratch(demo):
+    source, source_dir, scratch = demo
+    before = _listing(source_dir.parent)
+    inv.build_inventory(source, source_dir, scratch)
+    assert _listing(source_dir.parent) == before
+    assert _listing(scratch) == []
+
+
+def test_extraction_is_given_a_directory_under_scratch(demo, monkeypatch):
+    source, source_dir, scratch = demo
+    destinations = []
+    real = inv.safe_extract
+
+    def spy(archive, dest):
+        destinations.append(Path(dest))
+        return real(archive, dest)
+
+    monkeypatch.setattr(inv, "safe_extract", spy)
+    inv.build_inventory(source, source_dir, scratch)
+    assert len(destinations) == 1
+    assert destinations[0].parent == scratch
+
+
+def test_papers_and_git_sources_are_listed_only(tmp_path):
+    source_dir = tmp_path / "paper"
+    source_dir.mkdir()
+    (source_dir / "main.pdf").write_bytes(b"%PDF-1.7\n%synthetic\n")
+    _zip(source_dir / "supplement.zip", [("a.txt", b"x")])
+    built = inv.build_inventory(
+        _source(source_dir, "paper"), source_dir, tmp_path / "scratch"
+    )
+    assert [set(f) for f in built["files"]] == [{"name", "bytes", "sha256", "kind"}] * 2
+    assert [(f["name"], f["kind"]) for f in built["files"]] == [
+        ("main.pdf", "pdf"),
+        ("supplement.zip", "zip"),
+    ]
+    assert not (tmp_path / "scratch").exists()
+    git = inv.build_inventory(
+        _git_source(COMMIT), tmp_path / "absent", tmp_path / "scratch"
+    )
+    assert git["files"] == []
+
+
+def _node(path="/x", node="dataset", dtype="float64", shape=(3,), **attrs) -> dict:
+    result = {"path": path, "node": node, "dtype": dtype, "shape": list(shape)}
+    if attrs:
+        result["attrs"] = attrs
+    return result
+
+
+def test_the_signature_ignores_length_but_not_type_or_units():
+    base = [_node(shape=(10, 3), units="furlong"), _node("/t", shape=(10,))]
+    longer = [_node("/t", shape=(99,)), _node(shape=(99, 3), units="furlong")]
+    assert inv.structure_signature(base) == inv.structure_signature(longer)
+    other_dtype = [
+        _node(shape=(10, 3), dtype="float32", units="furlong"),
+        _node("/t", shape=(10,)),
+    ]
+    other_units = [_node(shape=(10, 3), units="widget"), _node("/t", shape=(10,))]
+    other_rank = [_node(shape=(10,), units="furlong"), _node("/t", shape=(10,))]
+    other_node = [
+        _node(node="opaque", shape=(10, 3), units="furlong"),
+        _node("/t", shape=(10,)),
+    ]
+    other_attr = [_node(shape=(10, 3), Units="furlong"), _node("/t", shape=(10,))]
+    no_units = [_node(shape=(10, 3), scale="2"), _node("/t", shape=(10,))]
+    signatures = {
+        inv.structure_signature(nodes)
+        for nodes in (
+            base,
+            other_dtype,
+            other_units,
+            other_rank,
+            other_node,
+            other_attr,
+            no_units,
+        )
+    }
+    assert len(signatures) == 7
+    # An attribute that is not unit-like is not part of the structure.
+    assert inv.structure_signature(no_units) == inv.structure_signature(
+        [_node(shape=(10, 3), scale="3"), _node("/t", shape=(10,))]
+    )
+    expected = hashlib.sha256(
+        b"/t|dataset|float64|1|\n/x|dataset|float64|2|units=furlong"
+    )
+    assert inv.structure_signature(base) == expected.hexdigest()
+
+
+def test_signatures_of_real_files_ignore_length(tmp_path):
+    def signature(name, values, units="furlong"):
+        with h5py.File(tmp_path / name, "w") as handle:
+            handle.create_dataset("x", data=values).attrs["units"] = units
+        return inv._described(tmp_path / name)["structure"]
+
+    short = signature("a.h5", np.arange(3.0))
+    assert signature("b.h5", np.arange(30.0)) == short
+    assert signature("c.h5", np.arange(3.0, dtype="f4")) != short
+    assert signature("d.h5", np.arange(3.0), units="widget") != short
+
+
+# ----------------------------------------------------------------------------------------------
+# Inventory text is canonical and deterministic
+# ----------------------------------------------------------------------------------------------
+
+
+def test_keys_are_sorted_whatever_the_insertion_order():
+    inventory = {"tool": inv.TOOL, "source_id": "demo", "schema": 1}
+    inventory["files"] = [
+        {"sha256": "0" * 64, "name": "φ.txt", "kind": "text", "bytes": 1}
+    ]
+    text = inv.dumps(inventory)
+    assert (
+        text
+        == json.dumps(inventory, sort_keys=True, indent=1, ensure_ascii=False) + "\n"
+    )
+    assert "\r" not in text
+    assert text.endswith("}\n") and not text.endswith("\n\n")
+    assert "φ" in text
+    assert json.loads(text) == inventory
+    assert text.index('"files"') < text.index('"schema"') < text.index('"source_id"')
+
+
+def test_members_are_sorted_whatever_the_archive_order(demo, monkeypatch):
+    source, source_dir, scratch = demo
+    extract = inv.safe_extract
+    # The order the extracted files come back in is not relied on either.
+    monkeypatch.setattr(
+        inv, "safe_extract", lambda archive, dest: extract(archive, dest)[::-1]
+    )
+    with zipfile.ZipFile(source_dir / "data.zip") as archive:
+        assert archive.namelist() == ["runs/b.mat", "runs/a.mat"]
+    built = inv.build_inventory(source, source_dir, scratch)
+    assert [m["path"] for m in built["files"][0]["members"]] == [
+        "runs/a.mat",
+        "runs/b.mat",
+    ]
+
+
+def test_files_are_written_as_utf8_with_lf(tmp_path):
+    inventory = {
+        "schema": 1,
+        "tool": inv.TOOL,
+        "source_id": "demo",
+        "files": [{"name": "a.h5", "nodes": [{"path": "/φ", "node": "group"}]}],
+    }
+    path = inv.write_inventory(inventory, tmp_path / "inventory")
+    assert path == tmp_path / "inventory" / "demo.json"
+    assert path.read_bytes() == inv.dumps(inventory).encode("utf-8")
+    assert b"\r" not in path.read_bytes()
+    assert "φ".encode() in path.read_bytes()
+    assert inv.load_inventory("demo", tmp_path / "inventory") == inventory
+
+
+def test_load_inventory_names_a_missing_file(tmp_path):
+    with pytest.raises(FileNotFoundError, match="examples/fly_data") as caught:
+        inv.load_inventory("demo", tmp_path)
+    assert "demo.json" in str(caught.value)
+    assert inv.load_inventories(tmp_path / "absent") == {}
+
+
+def test_a_rerun_gives_the_same_bytes(demo, tmp_path):
+    source, source_dir, scratch = demo
+    first = inv.dumps(inv.build_inventory(source, source_dir, scratch))
+    second = inv.dumps(
+        inv.build_inventory(source, source_dir, tmp_path / "other_scratch")
+    )
+    assert first == second
+
+
+def test_the_golden_inventory_is_the_same_on_every_platform(tmp_path):
+    source_dir = tmp_path / "golden"
+    shutil.copytree(GOLDEN_SOURCE, source_dir)
+    assert sorted(p.name for p in source_dir.iterdir()) == [
+        "bundle.zip",
+        "notes.txt",
+        "table.npy",
+    ]
+    built = inv.build_inventory(_source(source_dir), source_dir, tmp_path / "scratch")
+    assert inv.dumps(built).encode("utf-8") == GOLDEN_INVENTORY.read_bytes()
+    kinds = {f["name"]: f["kind"] for f in built["files"]}
+    assert kinds == {"bundle.zip": "zip", "notes.txt": "text", "table.npy": "npy"}
+
+
+def test_no_local_path_leaks_into_an_inventory(demo):
+    source, source_dir, scratch = demo
+    text = inv.dumps(inv.build_inventory(source, source_dir, scratch))
+    root = source_dir.parent
+    for path in (root, source_dir, scratch):
+        for form in (str(path), json.dumps(str(path))[1:-1], path.as_posix()):
+            assert form not in text
+    for name in (root.name, scratch.name, root.parent.name):
+        assert name not in text
+
+
+# ----------------------------------------------------------------------------------------------
+# Committed inventories are consistent with the manifest
+# ----------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def committed(demo):
+    """A synthetic manifest and the canonical text of its one inventory."""
+    source, source_dir, scratch = demo
+    manifest = _manifest(
+        [_record("demo", "dataset", [_entry(p) for p in sorted(source_dir.iterdir())])],
+        {"gone": "behind a login"},
+    )
+    texts = {"demo": inv.dumps(inv.build_inventory(source, source_dir, scratch))}
+    return manifest, texts, source_dir
+
+
+def test_a_consistent_inventory_reports_nothing(committed):
+    manifest, texts, _ = committed
+    assert inv.consistency_problems(texts, manifest, ["demo", "gone"]) == []
+
+
+def test_inventory_files_match_the_manifests_ids(committed):
+    manifest, texts, _ = committed
+    extra = {**texts, "stray": texts["demo"].replace('"demo"', '"stray"')}
+    problems = inv.consistency_problems(extra, manifest, ["demo", "gone"])
+    assert any("stray" in p and "extra" in p for p in problems)
+    problems = inv.consistency_problems({}, manifest, ["demo", "gone"])
+    assert len(problems) == 1 and "demo" in problems[0] and "missing" in problems[0]
+
+
+def test_unobtained_sources_are_accounted_for(committed):
+    manifest, texts, _ = committed
+    problems = inv.consistency_problems(texts, manifest, ["gone", "wanted"])
+    assert len(problems) == 2
+    assert any("wanted" in p and "not_obtained" in p for p in problems)
+    assert any("demo" in p and "not expected" in p for p in problems)
+    # A not-obtained id that nobody expects is reported too.
+    problems = inv.consistency_problems(texts, manifest, ["demo"])
+    assert len(problems) == 1 and "gone" in problems[0]
+
+
+@pytest.mark.parametrize("field", ["bytes", "sha256", "name"])
+def test_file_identities_agree_with_the_manifest(committed, field):
+    manifest, texts, _ = committed
+    inventory = json.loads(texts["demo"])
+    entry = inventory["files"][1]
+    entry[field] = {
+        "bytes": entry["bytes"] + 1,
+        "sha256": "0" * 64,
+        "name": "other.h5",
+    }[field]
+    problems = inv.consistency_problems(
+        {"demo": inv.dumps(inventory)}, manifest, ["demo", "gone"]
+    )
+    assert len(problems) == 1
+    assert "manifest" in problems[0] and (
+        "main.h5" in problems[0] or "other.h5" in problems[0]
+    )
+
+
+def test_a_file_missing_from_the_inventory_is_reported(committed):
+    manifest, texts, _ = committed
+    inventory = json.loads(texts["demo"])
+    del inventory["files"][0]
+    problems = inv.consistency_problems(
+        {"demo": inv.dumps(inventory)}, manifest, ["demo", "gone"]
+    )
+    assert len(problems) == 1 and "data.zip" in problems[0]
+
+
+def _reordered(text: str) -> str:
+    inventory = json.loads(text)
+    reordered = {key: inventory[key] for key in reversed(list(inventory))}
+    return json.dumps(reordered, indent=1, ensure_ascii=False) + "\n"
+
+
+def _stale_node(text: str) -> str:
+    inventory = json.loads(text)
+    inventory["files"][1]["nodes"][-1]["dtype"] = "float32"
+    return inv.dumps(inventory)
+
+
+def _stale_member(text: str) -> str:
+    inventory = json.loads(text)
+    inventory["files"][0]["members"][0]["nodes"][0]["dtype"] = "float32"
+    return inv.dumps(inventory)
+
+
+@pytest.mark.parametrize(
+    ("edit", "named"),
+    [
+        (_reordered, "not canonical"),
+        (lambda text: text.replace("\n", "\r\n"), "not canonical"),
+        (lambda text: text + "\n", "not canonical"),
+        (lambda text: text.replace(" ", "  ", 1), "not canonical"),
+        (_stale_node, "stale"),
+        (_stale_member, "stale"),
+        (lambda text: text.replace(inv.TOOL, "some.other.tool/0"), "tool"),
+        (lambda text: text.replace('"schema": 1', '"schema": 2'), "schema"),
+        (
+            lambda text: text.replace('"source_id": "demo"', '"source_id": "dome"'),
+            "source_id",
+        ),
+    ],
+    ids=[
+        "reordered",
+        "crlf",
+        "extra-newline",
+        "indent",
+        "stale-node",
+        "stale-member",
+        "tool",
+        "schema",
+        "source-id",
+    ],
+)
+def test_a_hand_edit_is_caught_without_the_data(committed, edit, named):
+    manifest, texts, _ = committed
+    problems = inv.consistency_problems(
+        {"demo": edit(texts["demo"])}, manifest, ["demo", "gone"]
+    )
+    assert len(problems) == 1
+    assert named in problems[0] and "demo" in problems[0]
+
+
+def _with_node_change(text: str, change) -> str:
+    inventory = json.loads(text)
+    entry = inventory["files"][1]
+    change(entry["nodes"])
+    entry["structure"] = inv.structure_signature(entry["nodes"])
+    return inv.dumps(inventory)
+
+
+def _set_node(key, value):
+    def change(nodes):
+        target = next(node for node in nodes if "stats" in node)
+        if key in ("min", "nan"):
+            target["stats"][key] = value
+        else:
+            target[key] = value
+
+    return change
+
+
+MALFORMED_NODES = [
+    ("unknown type", _set_node("node", "blob"), "unknown node type"),
+    ("negative shape", _set_node("shape", [2, -3]), "shape"),
+    ("bool shape", _set_node("shape", [True, 3]), "shape"),
+    ("bad min", _set_node("min", "1.0000001x"), "min"),
+    ("unformatted min", _set_node("min", "1.0"), "min"),
+    ("float nan count", _set_node("nan", 1.0), "nan"),
+    ("negative nan count", _set_node("nan", -1), "nan"),
+    ("bad step", _set_node("step_min", "abc"), "step_min"),
+    ("out of order", lambda nodes: nodes.reverse(), "not sorted"),
+]
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [(c, n) for _, c, n in MALFORMED_NODES],
+    ids=[name for name, _, _ in MALFORMED_NODES],
+)
+def test_malformed_nodes_are_caught(committed, change, named):
+    manifest, texts, _ = committed
+    text = _with_node_change(texts["demo"], change)
+    problems = inv.consistency_problems({"demo": text}, manifest, ["demo", "gone"])
+    assert len(problems) == 1
+    assert named in problems[0]
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["none", "-12", "0.10000000000000001", format(1e300, ".17g"), "-2.5", "4.25e-17"],
+)
+def test_formatted_statistics_are_accepted(committed, value):
+    manifest, texts, _ = committed
+    text = _with_node_change(texts["demo"], _set_node("min", value))
+    assert inv.consistency_problems({"demo": text}, manifest, ["demo", "gone"]) == []
+
+
+def test_a_paper_inventory_holds_identities_only(tmp_path):
+    source_dir = tmp_path / "paper"
+    source_dir.mkdir()
+    (source_dir / "main.pdf").write_bytes(b"%PDF-1.7\n%synthetic\n")
+    manifest = _manifest([_record("paper", "paper", [_entry(source_dir / "main.pdf")])])
+    built = inv.build_inventory(manifest["paper"], source_dir, tmp_path / "scratch")
+    assert (
+        inv.consistency_problems({"paper": inv.dumps(built)}, manifest, ["paper"]) == []
+    )
+    built["files"][0]["nodes"] = []
+    problems = inv.consistency_problems(
+        {"paper": inv.dumps(built)}, manifest, ["paper"]
+    )
+    assert len(problems) == 1 and "paper file" in problems[0]
+
+
+def test_the_committed_inventories_are_consistent():
+    manifest = sources.load_sources()
+    problems = inv.consistency_problems(
+        inv.inventory_texts(), manifest, EXPECTED_SOURCE_IDS
+    )
+    assert problems == []
+
+
+def test_the_rebuild_reports_a_missing_source_directory(committed, tmp_path):
+    manifest, texts, source_dir = committed
+    root = source_dir.parent
+    problems, rebuilt = inv.rebuild_problems(texts, manifest, root, tmp_path / "s1")
+    assert (problems, rebuilt) == ([], 1)
+    changed = {"demo": texts["demo"].replace("float64", "float32")}
+    problems, rebuilt = inv.rebuild_problems(changed, manifest, root, tmp_path / "s2")
+    assert rebuilt == 1 and len(problems) == 1 and "differs" in problems[0]
+    shutil.rmtree(source_dir)
+    problems, rebuilt = inv.rebuild_problems(texts, manifest, root, tmp_path / "s3")
+    assert rebuilt == 0
+    assert len(problems) == 1 and "demo" in problems[0] and "missing" in problems[0]
+
+
+def test_the_committed_inventories_rebuild_from_the_data(fly_data_root, tmp_path):
+    manifest = sources.load_sources()
+    texts = inv.inventory_texts()
+    problems, rebuilt = inv.rebuild_problems(
+        texts, manifest, fly_data_root, tmp_path / "scratch"
+    )
+    report = f"{rebuilt} of {len(texts)} committed inventories rebuilt"
+    print(report)
+    assert problems == [], f"{report}: {problems}"
+    assert rebuilt == len(texts), report
+
+
+def test_every_git_source_is_at_its_commit(fly_data_root):
+    manifest = sources.load_sources()
+    problems = []
+    for source in manifest.values():
+        if source.kind == "git":
+            problems += inv.check_git_head(source, fly_data_root / source.id)
+    assert problems == []
+
+
+# ----------------------------------------------------------------------------------------------
+# Inventories can be queried and regenerated
+# ----------------------------------------------------------------------------------------------
+
+
+def test_fields_are_found_where_they_are():
+    def described(*node_paths):
+        return {"nodes": [{"path": path, "node": "dataset"} for path in node_paths]}
+
+    inventory = {
+        "files": [
+            {
+                "name": "data.zip",
+                "kind": "zip",
+                "members": [
+                    {"path": "runs/a.mat", **described("/a")},
+                    {"path": "runs/b.mat", **described("/b")},
+                ],
+            },
+            {"name": "main.h5", "kind": "hdf5", **described("/", "/g", "/g/x")},
+        ]
+    }
+    assert inv.has_field(inventory, "main.h5", "/g/x")
+    assert not inv.has_field(inventory, "main.h5", "/g/missing")
+    assert inv.has_field(inventory, "data.zip", "/a", member="runs/a.mat")
+    assert not inv.has_field(inventory, "data.zip", "/a")
+    assert not inv.has_field(inventory, "data.zip", "/a", member="runs/b.mat")
+    assert not inv.has_field(inventory, "data.zip", "/a", member="runs/c.mat")
+    assert not inv.has_field(inventory, "main.h5", "/g/x", member="runs/a.mat")
+    assert not inv.has_field(inventory, "other.h5", "/g/x")
+
+
+@pytest.fixture
+def cli(tmp_path, monkeypatch, no_repo_above):
+    """A synthetic manifest and data root, with the committed paths patched to ``tmp_path``."""
+    root = tmp_path / "root"
+    for source_id in ("alpha", "beta"):
+        (root / source_id).mkdir(parents=True)
+        (root / source_id / "notes.txt").write_bytes(f"notes of {source_id}\n".encode())
+    records = [
+        _record(source_id, "dataset", [_entry(root / source_id / "notes.txt")])
+        for source_id in ("alpha", "beta")
+    ]
+    manifest_path = tmp_path / "sources.json"
+    document = {"schema": 1, "sources": records, "not_obtained": []}
+    manifest_path.write_text(json.dumps(document), encoding="utf-8", newline="\n")
+    monkeypatch.setattr(sources, "MANIFEST_PATH", manifest_path)
+    monkeypatch.setattr(inv, "INVENTORY_DIR", tmp_path / "inventory")
+    monkeypatch.setenv("FLY_DATA_ROOT", str(root))
+    return root, tmp_path / "inventory"
+
+
+def test_the_command_line_names_what_is_missing(cli, monkeypatch, capsys):
+    root, out = cli
+    monkeypatch.delenv("FLY_DATA_ROOT")
+    assert inv.main(["--all"]) != 0
+    assert "FLY_DATA_ROOT" in capsys.readouterr().err
+    monkeypatch.setenv("FLY_DATA_ROOT", str(root))
+    assert inv.main(["alpha", "nosuch"]) != 0
+    assert "nosuch" in capsys.readouterr().err
+    shutil.rmtree(root / "beta")
+    assert inv.main(["--all"]) != 0
+    assert str(root / "beta") in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_the_command_line_writes_inventories(cli, capsys):
+    root, out = cli
+    assert inv.main(["--all"]) == 0
+    assert sorted(p.name for p in out.iterdir()) == ["alpha.json", "beta.json"]
+    for source_id in ("alpha", "beta"):
+        loaded = inv.load_inventory(source_id)
+        assert loaded["source_id"] == source_id
+        assert loaded["files"][0]["kind"] == "text"
+        assert (out / f"{source_id}.json").read_bytes() == inv.dumps(loaded).encode(
+            "utf-8"
+        )
+    manifest = sources.load_sources()
+    assert (
+        inv.consistency_problems(inv.inventory_texts(), manifest, ["alpha", "beta"])
+        == []
+    )
+    shutil.rmtree(out)
+    assert inv.main(["beta"]) == 0
+    assert [p.name for p in out.iterdir()] == ["beta.json"]
+
+
+def test_the_command_line_needs_ids_or_all(cli):
+    with pytest.raises(SystemExit) as caught:
+        inv.main([])
+    assert caught.value.code != 0
+    with pytest.raises(SystemExit):
+        inv.main(["--all", "alpha"])
+
+
+def test_the_module_runs_isolated(tmp_path):
+    env = {k: v for k, v in os.environ.items() if k != "FLY_DATA_ROOT"}
+    done = subprocess.run(
+        [sys.executable, "-I", "-m", "mosquito_cfd.fly.inventory", "--all"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+        env=env,
+    )
+    assert done.returncode == 1
+    assert "FLY_DATA_ROOT" in done.stderr
