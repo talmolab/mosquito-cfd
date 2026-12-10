@@ -151,3 +151,37 @@ def test_tokens_carry_their_position_and_printed_decimals():
 )
 def test_an_en_dash_is_a_minus_only_where_a_number_can_start(text, expected):
     assert numbers_in(text) == expected
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "∼",
+        "≃",
+        "≠",
+        "⩽",
+        "→",
+        "^",
+        '"',
+        "“",
+        "*",
+        "**",
+        "_",
+        "`",
+        "|",
+        "≈",
+        "<",
+        "(",
+        "to ",
+    ],
+)
+def test_an_en_dash_after_a_mark_that_is_no_letter_digit_or_unit_is_a_minus(before):
+    assert numbers_in(f"x {before}–3") == [-3.0]
+
+
+@pytest.mark.parametrize(
+    "before",
+    ["5", "s", "Δ", "µ", "°", "%", "‰", "′", "″", ")", "]", "}"],
+)
+def test_an_en_dash_after_a_letter_digit_unit_or_closing_bracket_is_no_sign(before):
+    assert numbers_in(f"{before}–3")[-1] == 3.0

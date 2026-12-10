@@ -516,8 +516,9 @@ description may have been cut short at `MAX_REF_DEPTH`. An `.npy` whose header g
 negative axis length, or more data than the file holds, SHALL be `unreadable`. A MATLAB v5 file
 whose variables declare more than `MAX_MAT5_BYTES` bytes once inflated SHALL NOT be loaded and
 SHALL give one `unreadable` node with error `TooLargeToLoad`. The count is read from the 8-byte
-tag of each variable, inflating only the first 8 bytes of a compressed variable, so the check
-itself reads no data; it counts stored bytes, so a sparse matrix counts by what it stores, and
+tag of each variable; a compressed variable's stream is fed to the inflater in small pieces
+only until its first 8 bytes come out, however far into the stream that is, so the check
+itself inflates no data; it counts stored bytes, so a sparse matrix counts by what it stores, and
 it trusts what the file declares. A MATLAB v7.3 dataset whose
 `MATLAB_class` is `char` (stored as `uint16`) or `logical` (stored as `uint8`) SHALL have no
 `stats`. MATLAB v5 files are loaded whole by scipy: variables beginning
@@ -643,7 +644,8 @@ truncated SHALL give a node `{"path": <where reading stopped>, "node": "unreadab
 - **WHEN** the declared bytes of each are counted, and the compressed file is described with
   `MAX_MAT5_BYTES` set one below its declared bytes, then to exactly them
 - **THEN** both counts equal the uncompressed file's size less its 128-byte header, with only 8
-  bytes inflated per compressed variable; the first description gives one `unreadable` node
+  bytes inflated per compressed variable, and the same holds for variables of random content
+  and for a stream whose first 300 bytes inflate to nothing; the first description gives one `unreadable` node
   with error `TooLargeToLoad` without calling `scipy.io.loadmat` or `scipy.io.whosmat`, and
   the second describes both variables
 
@@ -981,8 +983,9 @@ per source to the inventory directory, reading data under `FLY_DATA_ROOT` and us
 scratch directory. The command SHALL exit non-zero, naming the problem, when the variable is
 unset, when a source id is not in the manifest, when a source directory is missing, or when an
 inventory cannot be built or written; it SHALL then name the source, and for a refused or
-corrupt archive the file, and SHALL have written no inventory: the inventories are written
-under temporary names and renamed into place only when every one was written. `build_inventory` SHALL raise
+corrupt archive the file, and SHALL have written no inventory when one cannot be built,
+encoded or written: the inventories are written under temporary names and renamed into place
+only when every one was written. A source id given twice is written once. `build_inventory` SHALL raise
 `ValueError` naming the file for an archive `safe_extract` refuses, and the rebuild SHALL report
 it as a problem of that source.
 
@@ -1109,7 +1112,7 @@ its own fields only and SHALL raise `ValueError` for any breach of:
   `page(s)`, standing as a word of its own and followed by a number in digits, in roman
   numerals or with one letter before the digits (`p. 12`, `p.12`, `pp. 3–4`, `page IV`,
   `p. S4`); `P1`, and `p3d` or `page1` inside a file path, are not pages, so a `path:line`
-  locator is never refused for its path. A locator that mentions no page is free text;
+  locator whose path holds no space is never refused for its path. A locator that mentions no page is free text;
 - `effective` in {`in effect`, `overridden`, `default only`, `not applicable`}; `overridden`
   requires `override_locator`, and any other value forbids it;
 - `element`, `list_start` and `of_length`, all set or all unset, for a value that is one member
@@ -1391,10 +1394,11 @@ float, and is the parser used by the registry, the second-read checks and the re
 It SHALL read: a sign from `-`, `+`, the Unicode minus or an en dash written directly before a
 digit or a decimal point, except that a hyphen directly after a digit, with no space,
 separates a range and is not a sign, and that an en dash is a minus (as text taken from a PDF
-often prints it) only where a number can start: at the start of the text, or directly after
-white space, an opening bracket, `=`, a comparison sign, `,`, `;`, `:`, `±`, `×`, `/` or
-another dash. An en dash directly after a digit, a letter or a unit symbol separates a range
-(`5°–10°` is 5 and 10); decimals with or without a leading or trailing digit; exponent forms
+often prints it) unless it directly follows something a range can end with: a digit, a letter
+of any script, one of the unit marks `°`, `%`, `‰`, `′`, `″`, or a closing bracket `)`, `]`,
+`}` (`5°–10°` is 5 and 10, `(2)–(3)` is 2 and 3). After anything else, such as white space,
+an opening bracket, a comparison sign, a quotation mark, Markdown emphasis or code marks, a
+table bar or another dash, it is a minus (`**–3**` is −3); decimals with or without a leading or trailing digit; exponent forms
 `e`, `× 10^n`, `x 10^n` and `× 10` followed by superscript digits and sign, each parsed as the
 equivalent `e` literal, with an en dash accepted as the exponent's minus; a comma followed by exactly three digits, or a thin or narrow no-break
 space followed by exactly three digits, as a thousands separator; any other comma or space as a
@@ -1405,10 +1409,12 @@ parser is not reused.
 #### Scenario: A minus printed as an en dash is read as a minus
 
 - **GIVEN** the texts `–12.5°`, `angle was –12.5`, `(–0.5, 0.5)`, `2 –3`, `2–3`,
-  `2 – 3`, `pp. 12–14`, `4e–07`, `5°–10°`, `2 furlong–3 furlong`, `IL–3` and `–2––1`
+  `2 – 3`, `pp. 12–14`, `4e–07`, `5°–10°`, `2 furlong–3 furlong`, `IL–3`, `–2––1`,
+  `**–3**`, `≠–3`, `“–3”` and `(2)–(3)`
 - **WHEN** `numbers_in` reads each
 - **THEN** it returns `[-12.5]`, `[-12.5]`, `[-0.5, 0.5]`, `[2, -3]`, `[2, 3]`, `[2, 3]`,
-  `[12, 14]`, `[4e-07]`, `[5, 10]`, `[2, 3]`, `[3]` and `[-2, -1]`, and a `FlyValue` of `-12.5` is accepted for the second text while
+  `[12, 14]`, `[4e-07]`, `[5, 10]`, `[2, 3]`, `[3]`, `[-2, -1]`, `[-3]`, `[-3]`, `[-3]` and
+  `[2, 3]`, and a `FlyValue` of `-12.5` is accepted for the second text while
   one of `12.5` is refused
 
 #### Scenario: Printed forms are read as numbers

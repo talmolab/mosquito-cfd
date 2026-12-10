@@ -285,7 +285,8 @@ def write_inventories(
     """Write several inventories, every one of them or none.
 
     Each is written beside its place under a temporary name, and the files are renamed into
-    place only when all were written; a failed write removes the temporary files.
+    place only when all were written; a failed write removes the temporary files. A rename
+    that fails part-way leaves the earlier files renamed.
 
     Args:
         inventories: The inventories.
@@ -302,6 +303,10 @@ def write_inventories(
         )
         for inventory in inventories
     ]
+    names = [path.stem for path, _ in encoded]
+    for name in names:
+        if names.count(name) > 1:
+            raise ValueError(f"source {name!r} is given twice")
     directory.mkdir(parents=True, exist_ok=True)
     temporary: list[Path] = []
     try:
@@ -867,7 +872,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"{paths.DATA_ROOT_ENV} is not set: it names where the data lives"
             )
         manifest = sources.load_sources()
-        chosen = list(manifest) if args.all else args.source_ids
+        chosen = list(manifest) if args.all else list(dict.fromkeys(args.source_ids))
         for source_id in chosen:
             if source_id not in manifest:
                 raise KeyError(f"source id {source_id!r} is not in the manifest")

@@ -31,6 +31,7 @@ MAX_MATLAB_DIMS = 32
 MAX_MAT5_BYTES = 2**31
 _MAT5_HEADER_BYTES = 128
 _MAT5_COMPRESSED = 15
+_MAT5_FEED_BYTES = 64
 
 
 class TooLargeToLoad(ValueError):
@@ -721,8 +722,9 @@ def _load_mat5(scipy, path: Path, mat_dtype: bool) -> dict:
 def _mat5_declared_bytes(path: Path) -> int:
     """Return the bytes a MATLAB v5 file declares for its variables once inflated.
 
-    Only the 8-byte tag of each variable is read. A compressed variable has the first 8 bytes of
-    its stream inflated, which hold the tag of the variable inside; the rest is skipped. The
+    Only the 8-byte tag of each variable is read. A compressed variable has its stream fed to
+    the inflater a little at a time until the first 8 bytes come out, which hold the tag of the
+    variable inside; the rest is skipped. The
     count is what the file declares: a stream that inflates to more than its tag says is not
     detected here.
 
@@ -746,12 +748,19 @@ def _mat5_declared_bytes(path: Path) -> int:
             if handle.tell() + count > size:
                 raise ValueError("the file ends inside a variable")
             if kind == _MAT5_COMPRESSED:
-                start = handle.read(min(count, 64))
-                inner = zlib.decompressobj().decompress(start, 8)
+                # A deflate block may give nothing until its tables are read, so input is fed
+                # in small pieces until the 8 bytes of the tag are out or the element ends.
+                inflater = zlib.decompressobj()
+                inner = b""
+                left = count
+                while len(inner) < 8 and left and not inflater.eof:
+                    piece = handle.read(min(left, _MAT5_FEED_BYTES))
+                    left -= len(piece)
+                    inner += inflater.decompress(piece, 8 - len(inner))
                 if len(inner) < 8:
                     raise ValueError("a compressed variable holds no tag")
                 total += 8 + struct.unpack(order + "II", inner)[1]
-                handle.seek(count - len(start), 1)
+                handle.seek(left, 1)
             else:
                 total += 8 + count
                 handle.seek(count, 1)

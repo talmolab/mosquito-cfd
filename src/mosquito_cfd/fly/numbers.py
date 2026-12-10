@@ -13,10 +13,11 @@ from dataclasses import dataclass
 _SUPERSCRIPTS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-")
 
 # A hyphen directly after a digit separates a range and is not a sign. An en dash is a minus,
-# as PDF text often prints it, only where a number can start: at the start of the text, or
-# after a space, an opening bracket, a comparison, a separator or another dash. After a digit,
-# a letter or a unit symbol it separates a range (``5°–10°``).
-_SIGN = r"(?P<sign>(?<![0-9])-|(?<![^\s(\[{=<>≤≥≈~,;:±×/–−-])–|[+−])?"
+# as PDF text often prints it, unless it directly follows something a range can end with: a
+# digit, a letter of any script, a unit mark (degree, percent, per mille, prime, double prime)
+# or a closing bracket. After anything else (a space, an opening bracket, a comparison, a
+# quotation mark, Markdown emphasis, another dash) it is a sign.
+_SIGN = r"(?P<sign>(?<![0-9])-|(?<![^\W_]|[°%‰′″)\]}])–|[+−])?"
 _MINUS_SIGNS = ("-", "−", "–")
 # A comma, thin space or narrow no-break space followed by exactly three digits is a thousands
 # separator; any other comma or space separates two numbers.
@@ -80,7 +81,9 @@ def numbers_in(text: str) -> list[float]:
     """Return every number in ``text``, in order, as a float.
 
     Reads a sign (``-``, ``+``, the Unicode minus or an en dash) written directly before a
-    digit or a decimal point, except a hyphen or en dash directly after a digit; decimals with or without a leading or trailing
+    digit or a decimal point, except a hyphen directly after a digit, and an en dash directly
+    after a digit, a letter, a unit mark or a closing bracket, which separate a range;
+    decimals with or without a leading or trailing
     digit; the exponent forms ``e``, ``× 10^n``, ``x 10^n`` and ``× 10`` with superscript digits;
     and a comma, thin space or narrow no-break space followed by exactly three digits as a
     thousands separator.

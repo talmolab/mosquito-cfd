@@ -1257,3 +1257,18 @@ def test_a_failed_write_leaves_no_inventory_behind(cli, monkeypatch, capsys):
     monkeypatch.setattr(Path, "write_bytes", real)
     assert inv.main(["--all"]) == 0
     assert _listing(out) == ["alpha.json", "beta.json"]
+
+
+def test_a_source_named_twice_is_written_once(cli, capsys):
+    _, out = cli
+    assert inv.main(["alpha", "alpha", "beta"]) == 0
+    assert capsys.readouterr().err == ""
+    assert _listing(out) == ["alpha.json", "beta.json"]
+
+
+def test_two_inventories_of_one_source_are_refused_before_any_write(tmp_path):
+    one = {"schema": inv.SCHEMA, "tool": inv.TOOL, "source_id": "demo", "files": []}
+    other = {**one, "source_id": "other"}
+    with pytest.raises(ValueError, match="'demo' .*twice"):
+        inv.write_inventories([other, one, one], tmp_path / "out")
+    assert not (tmp_path / "out").exists()

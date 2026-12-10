@@ -1242,20 +1242,27 @@ def test_the_matlab_v5_budget_inflates_only_the_start_of_each_variable(
     import zlib
 
     inflated = []
+    fed = []
     real = zlib.decompressobj
 
     class Spy:
         def __init__(self):
             self._real = real()
 
+        @property
+        def eof(self):
+            return self._real.eof
+
         def decompress(self, data, max_length=0):
             out = self._real.decompress(data, max_length)
             inflated.append(len(out))
+            fed.append(len(data))
             return out
 
     monkeypatch.setattr(zlib, "decompressobj", Spy)
     assert desc._mat5_declared_bytes(tmp_path / "packed.mat") > 1_000_000
-    assert inflated == [8]
+    assert sum(inflated) == 8
+    assert 0 < max(fed) <= 64 and sum(fed) < 1000
 
 
 def test_matlab_v5_file_over_the_byte_budget_is_not_loaded(tmp_path, monkeypatch):
@@ -1364,3 +1371,52 @@ def test_a_group_reached_again_no_sooner_is_a_link(tmp_path):
     nodes = _nodes(_mat73(tmp_path / "m.mat", fill))
     assert nodes["/c1{0}"]["node"] == "group"
     assert nodes["/c2{0}"] == {"path": "/c2{0}", "node": "link", "link": "hard:/c1{0}"}
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_a_compressed_matlab_v5_variable_of_any_content_is_counted(tmp_path, seed):
+    rng = np.random.default_rng(seed)
+    variables = {"a": rng.random(20_000), "b": rng.integers(0, 9, 5000)}
+    scipy.io.savemat(tmp_path / "plain.mat", variables, do_compression=False)
+    scipy.io.savemat(tmp_path / "packed.mat", variables, do_compression=True)
+    declared = (tmp_path / "plain.mat").stat().st_size - 128
+    assert desc._mat5_declared_bytes(tmp_path / "packed.mat") == declared
+    nodes = _nodes(tmp_path / "packed.mat")
+    assert sorted(nodes) == ["/a", "/b"]
+    assert nodes["/a"]["node"] == "dataset"
+
+
+def test_the_tag_of_a_compressed_variable_is_found_however_far_into_the_stream(
+    tmp_path, monkeypatch
+):
+    import struct
+    import zlib
+
+    scipy.io.savemat(tmp_path / "plain.mat", {"x": np.arange(50.0)})
+    data = (tmp_path / "plain.mat").read_bytes()
+    element = data[128:]
+    # A zlib stream written by hand: 60 empty stored blocks (300 bytes that inflate to
+    # nothing), then the element in one final stored block, then its checksum.
+    assert len(element) < 65536
+    stream = (
+        b"\x78\x01"
+        + b"\x00\x00\x00\xff\xff" * 60
+        + b"\x01"
+        + struct.pack("<HH", len(element), len(element) ^ 0xFFFF)
+        + element
+        + struct.pack(">I", zlib.adler32(element))
+    )
+    assert zlib.decompress(stream) == element
+    assert len(zlib.decompressobj().decompress(stream[:64])) == 0
+    packed = data[:128] + struct.pack("<II", 15, len(stream)) + stream
+    (tmp_path / "slow.mat").write_bytes(packed)
+    assert desc._mat5_declared_bytes(tmp_path / "slow.mat") == len(element)
+    assert sorted(_nodes(tmp_path / "slow.mat")) == ["/x"]
+    # A stream that never yields a tag is unreadable, and is read no further than it runs.
+    empty = zlib.compress(b"abc")
+    (tmp_path / "none.mat").write_bytes(
+        data[:128] + struct.pack("<II", 15, len(empty)) + empty
+    )
+    assert [n["node"] for n in describe_file(tmp_path / "none.mat")["nodes"]] == [
+        "unreadable"
+    ]
