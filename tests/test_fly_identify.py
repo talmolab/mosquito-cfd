@@ -13,6 +13,7 @@ import stat
 import struct
 import warnings
 import zipfile
+import zlib
 from pathlib import Path
 
 import h5py
@@ -284,6 +285,15 @@ UNSAFE_NAMES = [
     ("", "empty"),
     ("a/./b", "empty"),
     ("a//b", "empty"),
+    ("a<b.txt", "character"),
+    ("a>b.txt", "character"),
+    ('a"b.txt', "character"),
+    ("a|b.txt", "character"),
+    ("a?b.txt", "character"),
+    ("sub/a*b.txt", "character"),
+    ("a\nb.txt", "character"),
+    ("a\x1fb.txt", "character"),
+    ("a\x7fb.txt", "character"),
 ]
 
 
@@ -425,7 +435,7 @@ def test_bytes_written_are_counted_whatever_the_declared_sizes_say(
     archive_path = _zip(tmp_path / "a.zip", {"a.txt": b"x" * 64})
     _patch_central(archive_path, b"a.txt", 24, "<I", 4)  # declared uncompressed size
     before = _listing(tmp_path)
-    with pytest.raises((UnsafeArchive, zipfile.BadZipFile)):
+    with pytest.raises(UnsafeArchive, match=r"\b(size|corrupt)\b"):
         safe_extract(archive_path, tmp_path / "out")
     assert _listing(tmp_path) == before
 
@@ -459,14 +469,65 @@ def test_corrupt_member_part_way_through_leaves_nothing(tmp_path):
     assert data.count(b"SECOND MEMBER") == 1
     archive_path.write_bytes(data.replace(b"SECOND MEMBER", b"SECOND MEMBEX"))
     before = _listing(tmp_path)
-    with pytest.raises(zipfile.BadZipFile):
+    with pytest.raises(UnsafeArchive, match=r"\bcorrupt\b") as caught:
         safe_extract(archive_path, tmp_path / "out")
+    assert isinstance(caught.value.__cause__, zipfile.BadZipFile)
     assert _listing(tmp_path) == before
     # The same with a destination that already exists and is empty: it stays, empty.
     (tmp_path / "out").mkdir()
-    with pytest.raises(zipfile.BadZipFile):
+    with pytest.raises(UnsafeArchive, match=r"\bcorrupt\b"):
         safe_extract(archive_path, tmp_path / "out")
     assert _listing(tmp_path) == before + ["out"]
+
+
+def test_an_archive_whose_directory_cannot_be_read_is_refused(tmp_path):
+    (tmp_path / "a.zip").write_bytes(b"PK\x03\x04" + b"not a zip at all" * 8)
+    assert ident.identify(tmp_path / "a.zip") == "zip"
+    before = _listing(tmp_path)
+    with pytest.raises(UnsafeArchive, match=r"\bcorrupt\b"):
+        safe_extract(tmp_path / "a.zip", tmp_path / "out")
+    assert _listing(tmp_path) == before
+
+
+def test_a_member_stored_with_an_unknown_method_is_refused(tmp_path):
+    archive_path = _zip(tmp_path / "a.zip", {"a.txt": b"plain"})
+    _patch_central(archive_path, b"a.txt", 10, "<H", 99)  # compression method
+    data = bytearray(archive_path.read_bytes())
+    struct.pack_into("<H", data, data.index(b"PK\x03\x04") + 8, 99)
+    archive_path.write_bytes(bytes(data))
+    before = _listing(tmp_path)
+    with pytest.raises(UnsafeArchive, match=r"\bcorrupt\b"):
+        safe_extract(archive_path, tmp_path / "out")
+    assert _listing(tmp_path) == before
+
+
+@pytest.mark.parametrize("error", [zlib.error("bad stream"), EOFError("cut short")])
+def test_a_member_whose_data_cannot_be_inflated_is_refused(
+    tmp_path, monkeypatch, error
+):
+    archive_path = _zip(tmp_path / "a.zip", {"a.txt": b"plain"})
+
+    def fail(archive, members, target):
+        (target / "partial.txt").write_bytes(b"x")
+        raise error
+
+    monkeypatch.setattr(ident, "_extract_into", fail)
+    before = _listing(tmp_path)
+    with pytest.raises(UnsafeArchive, match=r"\bcorrupt\b") as caught:
+        safe_extract(archive_path, tmp_path / "out")
+    assert caught.value.__cause__ is error
+    assert _listing(tmp_path) == before
+
+
+def test_more_members_than_the_cap_are_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(ident, "MAX_EXTRACT_MEMBERS", 3)
+    three = _archive(tmp_path / "three.zip", ["sub/", "sub/a.txt", "b.txt"])
+    four = _archive(tmp_path / "four.zip", ["sub/", "sub/a.txt", "b.txt", "c.txt"])
+    assert len(safe_extract(three, tmp_path / "ok")) == 2
+    before = _listing(tmp_path)
+    with pytest.raises(UnsafeArchive, match=r"\bcount\b"):
+        safe_extract(four, tmp_path / "out")
+    assert _listing(tmp_path) == before
 
 
 def test_non_empty_destination_is_refused(tmp_path):

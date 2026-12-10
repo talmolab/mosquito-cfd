@@ -443,6 +443,14 @@ def test_load_inventory_names_a_missing_file(tmp_path):
         inv.load_inventory("demo", tmp_path)
     assert "demo.json" in str(caught.value)
     assert inv.load_inventories(tmp_path / "absent") == {}
+    assert inv.inventory_texts(tmp_path / "absent") == {}
+
+
+@pytest.mark.parametrize("read", ["load_inventories", "inventory_texts"])
+def test_reading_inventories_without_the_records_directory_fails(tmp_path, read):
+    with pytest.raises(FileNotFoundError, match="examples/fly_data") as caught:
+        getattr(inv, read)(tmp_path / "no_records" / "inventory")
+    assert "no_records" in str(caught.value)
 
 
 def test_a_rerun_gives_the_same_bytes(demo, tmp_path):
@@ -751,6 +759,29 @@ def test_fields_are_found_where_they_are():
     assert not inv.has_field(inventory, "other.h5", "/g/x")
 
 
+def _corrupt_zip_source(tmp_path: Path) -> tuple[sources.Manifest, Path]:
+    source_dir = tmp_path / "data" / "broken"
+    source_dir.mkdir(parents=True)
+    _zip(source_dir / "bundle.zip", [("a.txt", b"SECOND MEMBER")])
+    data = (source_dir / "bundle.zip").read_bytes()
+    (source_dir / "bundle.zip").write_bytes(data.replace(b"SECOND", b"SECONX"))
+    assert inv.identify(source_dir / "bundle.zip") == "zip"
+    files = [_entry(source_dir / "bundle.zip")]
+    return _manifest([_record("broken", "dataset", files)]), source_dir
+
+
+def test_a_corrupt_archive_is_named_not_raised_as_a_zip_error(tmp_path):
+    manifest, source_dir = _corrupt_zip_source(tmp_path)
+    with pytest.raises(ValueError, match="file 'bundle.zip': .*corrupt"):
+        inv.build_inventory(manifest["broken"], source_dir, tmp_path / "scratch")
+    assert _listing(tmp_path / "scratch") == []
+    problems, rebuilt = inv.rebuild_problems(
+        {"broken": "{}"}, manifest, source_dir.parent, tmp_path / "scratch"
+    )
+    assert rebuilt == 0
+    assert len(problems) == 1 and "broken" in problems[0] and "corrupt" in problems[0]
+
+
 @pytest.fixture
 def cli(tmp_path, monkeypatch, no_repo_above):
     """A synthetic manifest and data root, with the committed paths patched to ``tmp_path``."""
@@ -804,6 +835,42 @@ def test_the_command_line_writes_inventories(cli, capsys):
     shutil.rmtree(out)
     assert inv.main(["beta"]) == 0
     assert [p.name for p in out.iterdir()] == ["beta.json"]
+
+
+def test_the_command_line_reports_a_corrupt_archive(cli, capsys):
+    root, out = cli
+    _zip(root / "beta" / "notes.txt", [("a.txt", b"SECOND MEMBER")])
+    data = (root / "beta" / "notes.txt").read_bytes().replace(b"SECOND", b"SECONX")
+    (root / "beta" / "notes.txt").write_bytes(data)
+    records = [
+        _record(source_id, "dataset", [_entry(root / source_id / "notes.txt")])
+        for source_id in ("alpha", "beta")
+    ]
+    document = {"schema": 1, "sources": records, "not_obtained": []}
+    sources.MANIFEST_PATH.write_text(json.dumps(document), encoding="utf-8")
+    assert inv.main(["--all"]) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("error: ") and "notes.txt" in error and "corrupt" in error
+    assert not out.exists()
+
+
+def test_the_command_line_writes_nothing_when_one_inventory_cannot_be_written(
+    cli, monkeypatch, capsys
+):
+    root, out = cli
+    real = inv.build_inventory
+
+    def build(source, source_dir, scratch):
+        inventory = real(source, source_dir, scratch)
+        if source.id == "beta":
+            inventory["files"][0]["nodes"][0]["attrs"]["first_line"] = "\udcb5m"
+        return inventory
+
+    monkeypatch.setattr(inv, "build_inventory", build)
+    assert inv.main(["--all"]) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("error: ") and "beta" in error
+    assert not out.exists()
 
 
 def test_the_command_line_needs_ids_or_all(cli):

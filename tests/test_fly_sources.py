@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -326,10 +330,51 @@ def test_missing_manifest_names_its_path(tmp_path):
     assert "examples/fly_data" in str(caught.value)
 
 
-def test_absent_data_directory_fails_only_on_use(tmp_path, monkeypatch):
-    monkeypatch.setattr(sources, "MANIFEST_PATH", tmp_path / "absent" / "sources.json")
-    with pytest.raises(FileNotFoundError, match="examples/fly_data"):
-        sources.load_sources()
+_IMPORT_WITHOUT_RECORDS = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from mosquito_cfd.fly import describe, identify, inventory, numbers, paths, registry, sources
+assert not paths.REPO_DATA_DIR.exists(), paths.REPO_DATA_DIR
+assert str(paths.REPO_DATA_DIR).startswith(sys.argv[2]), paths.REPO_DATA_DIR
+for read in (
+    sources.load_sources,
+    inventory.load_inventories,
+    inventory.inventory_texts,
+    registry.load_second_reads,
+    lambda: inventory.load_inventory("demo"),
+):
+    try:
+        read()
+    except FileNotFoundError as error:
+        assert "examples/fly_data" in str(error), error
+    else:
+        raise AssertionError(f"{read} did not raise")
+print("imported and refused")
+"""
+
+
+def test_absent_data_directory_fails_only_on_use(tmp_path):
+    # A copy of the package with no examples/ beside it, as in a wheel or a Docker image.
+    package = Path(sources.__file__).parents[1]
+    shutil.copytree(
+        package,
+        tmp_path / "site" / "src" / "mosquito_cfd",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    run = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            _IMPORT_WITHOUT_RECORDS,
+            str(tmp_path / "site" / "src"),
+            str(tmp_path / "site"),
+        ],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+    )
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == "imported and refused"
 
 
 # ----------------------------------------------------------------------------------------------

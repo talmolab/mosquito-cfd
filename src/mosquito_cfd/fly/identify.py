@@ -14,6 +14,7 @@ import stat
 import tempfile
 import unicodedata
 import zipfile
+import zlib
 from pathlib import Path
 
 from mosquito_cfd.fly.paths import WINDOWS_DEVICE_NAMES
@@ -32,6 +33,18 @@ FILE_KINDS = (
 )
 
 MAX_EXTRACT_BYTES = 20 * 1024**3
+MAX_EXTRACT_MEMBERS = 100_000
+
+# Characters a member name may not hold on any operating system: the ones Windows refuses in a
+# file name, and control characters.
+_FORBIDDEN_NAME_CHARACTERS = frozenset('<>"|?*') | {chr(n) for n in (*range(32), 127)}
+# What reading a damaged or unsupported archive raises, besides ``OSError``.
+_CORRUPT_ARCHIVE_ERRORS = (
+    zipfile.BadZipFile,
+    zlib.error,
+    EOFError,
+    NotImplementedError,
+)
 
 _HDF5_SIGNATURE = b"\x89HDF\r\n\x1a\n"
 _HEAD_BYTES = 4096
@@ -110,6 +123,8 @@ def _name_problem(name: str) -> str | None:
         return "absolute"
     if ":" in name:
         return "colon"
+    if not _FORBIDDEN_NAME_CHARACTERS.isdisjoint(name):
+        return "character"
     stripped = name[:-1] if name.endswith("/") else name
     parts = stripped.split("/")
     if any(part in ("", ".") for part in parts):
@@ -148,6 +163,10 @@ def _check_members(members: list[zipfile.ZipInfo]) -> None:
     Args:
         members: The archive's members, in archive order.
     """
+    if len(members) > MAX_EXTRACT_MEMBERS:
+        raise UnsafeArchive(
+            f"archive is unsafe: member count exceeds {MAX_EXTRACT_MEMBERS}"
+        )
     files: set[str] = set()
     seen: set[str] = set()
     for info in members:
@@ -205,6 +224,23 @@ def _extract_into(
                 out.write(chunk)
 
 
+def _extract_checked(zip_path: Path, dest: Path) -> None:
+    with zipfile.ZipFile(zip_path) as archive:
+        members = archive.infolist()
+        _check_members(members)
+        temporary = Path(
+            tempfile.mkdtemp(prefix=f".{dest.name}.extracting-", dir=dest.parent)
+        )
+        try:
+            _extract_into(archive, members, temporary)
+            if dest.is_dir():
+                dest.rmdir()
+            os.replace(temporary, dest)
+        except BaseException:
+            shutil.rmtree(temporary, ignore_errors=True)
+            raise
+
+
 def safe_extract(zip_path: Path | str, dest: Path | str) -> list[Path]:
     """Extract a zip archive into ``dest`` when every member is safe.
 
@@ -221,7 +257,8 @@ def safe_extract(zip_path: Path | str, dest: Path | str) -> list[Path]:
         The extracted files, as paths under ``dest``, sorted by their POSIX path relative to it.
 
     Raises:
-        UnsafeArchive: Naming the reason, when a member or the destination is refused.
+        UnsafeArchive: Naming the reason, when a member or the destination is refused, or
+            when the archive is corrupt or stored in a way that cannot be read.
     """
     zip_path = Path(zip_path)
     dest = Path(dest)
@@ -229,19 +266,11 @@ def safe_extract(zip_path: Path | str, dest: Path | str) -> list[Path]:
         not dest.is_dir() or dest.is_symlink() or any(dest.iterdir())
     ):
         raise UnsafeArchive(f"destination {dest} is not empty")
-    with zipfile.ZipFile(zip_path) as archive:
-        members = archive.infolist()
-        _check_members(members)
-        temporary = Path(
-            tempfile.mkdtemp(prefix=f".{dest.name}.extracting-", dir=dest.parent)
-        )
-        try:
-            _extract_into(archive, members, temporary)
-            if dest.is_dir():
-                dest.rmdir()
-            os.replace(temporary, dest)
-        except BaseException:
-            shutil.rmtree(temporary, ignore_errors=True)
-            raise
+    try:
+        _extract_checked(zip_path, dest)
+    except _CORRUPT_ARCHIVE_ERRORS as error:
+        raise UnsafeArchive(
+            f"archive {zip_path.name} is corrupt or cannot be read: {error}"
+        ) from error
     files = [path for path in dest.rglob("*") if path.is_file()]
     return sorted(files, key=lambda path: path.relative_to(dest).as_posix())

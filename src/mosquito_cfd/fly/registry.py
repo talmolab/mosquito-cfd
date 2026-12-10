@@ -21,9 +21,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from mosquito_cfd.fly import inventory as _inventory
+from mosquito_cfd.fly import paths
 from mosquito_cfd.fly.numbers import NumberToken, number_tokens, numbers_in
 from mosquito_cfd.fly.paths import REPO_DATA_DIR, SOURCE_ID_PATTERN
-from mosquito_cfd.fly.sources import Source, parse_strict_json
+from mosquito_cfd.fly.sources import Source, file_digest, parse_strict_json
 
 SECOND_READS_DIR = REPO_DATA_DIR / "second_reads"
 QUOTE_MAX = 240
@@ -1220,16 +1221,20 @@ def parse_second_reads(text: str, stem: str) -> dict[str, dict]:
 def load_second_reads(
     directory: Path | str | None = None,
 ) -> dict[str, dict[str, dict]]:
-    """Read every committed second-reads file; a missing directory means no reads.
+    """Read every committed second-reads file; none when there is none yet.
 
     Args:
         directory: Where the files are; ``examples/fly_data/second_reads`` when omitted.
+
+    Raises:
+        FileNotFoundError: When the records directory that would hold ``directory`` is absent.
 
     Returns:
         The reads of each file by key, by the source id the file is named after.
     """
     directory = SECOND_READS_DIR if directory is None else Path(directory)
     if not directory.is_dir():
+        paths.require_records_dir(directory.parent)
         return {}
     return {
         path.stem: parse_second_reads(path.read_bytes().decode("utf-8"), path.stem)
@@ -1713,6 +1718,35 @@ def text_quotes(
     return quotes
 
 
+def _verify_against_inventory(
+    inventories: Mapping[str, Mapping], source_id: str, file: str, path: Path
+) -> None:
+    """Raise unless a downloaded file has the size and SHA-256 its inventory records.
+
+    The size is compared first, so a file of the wrong size is never read.
+
+    Args:
+        inventories: The committed inventories by source id.
+        source_id: The source the file belongs to.
+        file: The file's name in the inventory.
+        path: The downloaded file.
+
+    Raises:
+        OSError: When the file cannot be read.
+        ValueError: Mentioning ``bytes`` or ``sha256``, when the file does not match or the
+            inventory records no identity for it.
+    """
+    records = inventories.get(source_id, {}).get("files", [])
+    record = next((r for r in records if r.get("name") == file), {})
+    if "sha256" not in record or "bytes" not in record:
+        raise ValueError("the inventory records no sha256 and bytes for the file")
+    size = path.stat().st_size
+    if size != record["bytes"]:
+        raise ValueError(f"{size} bytes, the inventory says {record['bytes']} bytes")
+    if file_digest(path, "sha256") != record["sha256"]:
+        raise ValueError("its sha256 is not the inventory's")
+
+
 def committed_text_quote_problems(
     field_units: Mapping[str, FieldUnit],
     statements: Mapping[str, DocumentStatement],
@@ -1722,7 +1756,8 @@ def committed_text_quote_problems(
 ) -> list[str]:
     """Apply ``quote_at_line`` to every quote cited at a line of a downloaded text file.
 
-    A member is read from its archive extracted into ``scratch``.
+    A file is read, or extracted, only when it has the size and SHA-256 its committed inventory
+    records. A member is read from its archive extracted into ``scratch``.
 
     Args:
         field_units: The documented units.
@@ -1740,6 +1775,7 @@ def committed_text_quote_problems(
     ):
         path = Path(data_root) / source_id / file
         try:
+            _verify_against_inventory(inventories, source_id, file, path)
             if member:
                 if (source_id, file) not in extracted:
                     Path(scratch).mkdir(parents=True, exist_ok=True)
@@ -1749,9 +1785,7 @@ def committed_text_quote_problems(
                 path = extracted[(source_id, file)] / member
             text = path.read_bytes().decode("utf-8", errors="replace")
         except (OSError, ValueError) as error:
-            problems.append(
-                f"{label}: cannot read {source_id}/{file}: {type(error).__name__}"
-            )
+            problems.append(f"{label}: cannot read {source_id}/{file}: {error}")
             continue
         problems += [
             f"{label}: {problem}" for problem in quote_at_line(text, line, quote)

@@ -14,6 +14,7 @@ input, since the committed manifest and registry are empty in the tooling pull r
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import zipfile
@@ -1158,6 +1159,9 @@ def test_the_prompt_texts_give_only_the_prompt_fields():
 
 def test_second_reads_are_loaded_from_their_files(tmp_path):
     assert reg.load_second_reads(tmp_path / "absent") == {}
+    with pytest.raises(FileNotFoundError, match="examples/fly_data") as caught:
+        reg.load_second_reads(tmp_path / "no_records" / "second_reads")
+    assert "no_records" in str(caught.value)
     entry = _value()
     document = {
         "schema": 1,
@@ -1636,15 +1640,39 @@ def test_text_file_quotes_are_checked_in_downloads_and_members(tmp_path):
         "field unit wrong_member",
         "statement text_statement",
     ]
+    inventories = _inventories()
+    for record in inventories["demo_data"]["files"]:
+        path = root / "demo_data" / record["name"]
+        if path.is_file():
+            data = path.read_bytes()
+            record["bytes"] = len(data)
+            record["sha256"] = hashlib.sha256(data).hexdigest()
     problems = reg.committed_text_quote_problems(
-        field_units, statements, _inventories(), root, tmp_path / "scratch"
+        field_units, statements, inventories, root, tmp_path / "scratch"
     )
     assert len(problems) == 2
     assert any("field unit wrong:" in p for p in problems)
     assert any("field unit wrong_member:" in p for p in problems)
-    (root / "demo_data" / "readme.txt").unlink()
+    # A file is read only when it has the size and hash its inventory records.
+    unverified = reg.committed_text_quote_problems(
+        _registry(top, member), {}, _inventories(), root, tmp_path / "scratch3"
+    )
+    assert len(unverified) == 2 and all("no sha256" in p for p in unverified)
+    readme = root / "demo_data" / "readme.txt"
+    readme.write_bytes(readme.read_bytes().replace(b"furlong", b"FURLONG"))
+    changed = reg.committed_text_quote_problems(
+        _registry(top), {}, inventories, root, tmp_path / "scratch4"
+    )
+    assert len(changed) == 1 and "sha256" in changed[0] and "top" in changed[0]
+    readme.write_bytes(readme.read_bytes() + b"more\n")
+    longer = reg.committed_text_quote_problems(
+        _registry(top), {}, inventories, root, tmp_path / "scratch5"
+    )
+    assert len(longer) == 1 and "bytes" in longer[0]
+    assert not (tmp_path / "scratch3").exists()
+    readme.unlink()
     problems = reg.committed_text_quote_problems(
-        _registry(top), {}, _inventories(), root, tmp_path / "scratch2"
+        _registry(top), {}, inventories, root, tmp_path / "scratch2"
     )
     assert len(problems) == 1 and "cannot read" in problems[0]
 

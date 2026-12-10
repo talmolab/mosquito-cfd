@@ -66,7 +66,10 @@ unset or empty, and SHALL fail, not skip, when it is set to a root that `data_ro
 import time without touching the file system. Importing any `mosquito_cfd.fly` module SHALL
 succeed when that directory is absent (as in an installed wheel or a Docker image). A function
 that reads a committed record SHALL raise `FileNotFoundError` whose message says the records live
-under `examples/fly_data/` in a source checkout.
+under `examples/fly_data/` in a source checkout. A function that lists the inventories or the
+second reads SHALL return none when the records directory exists and its `inventory` or
+`second_reads` subdirectory does not (no record of that kind has been committed yet), and SHALL
+raise that `FileNotFoundError` when the records directory itself is absent.
 
 #### Scenario: The data directory is the repository's
 
@@ -76,9 +79,11 @@ under `examples/fly_data/` in a source checkout.
 
 #### Scenario: An absent data directory fails only on use
 
-- **GIVEN** `REPO_DATA_DIR` patched to a directory that does not exist
-- **WHEN** the fly modules are imported, then `load_sources()` is called
-- **THEN** the import succeeds and `load_sources()` raises `FileNotFoundError` naming
+- **GIVEN** a copy of the package with no `examples/fly_data` beside it
+- **WHEN** every fly module is imported in a new interpreter, then the readers are called
+- **THEN** the import succeeds, `load_inventories()`, `inventory_texts()` and
+  `load_second_reads()` raise `FileNotFoundError` naming the records directory, and
+  `load_sources()` raises `FileNotFoundError` naming
   `examples/fly_data`
 
 ### Requirement: Missing optional libraries fail loudly
@@ -281,7 +286,8 @@ zip, its member names. The file's extension SHALL never be read.
 with no temporary directory left beside it, when:
 - a member name has a `..` component (reason `parent`), starts with `/` or `//` (`absolute`),
   contains a backslash (`backslash`), contains a colon, as in a drive letter or an alternate data
-  stream (`colon`), contains a NUL (`nul`), is empty or has an empty or `.` component (`empty`),
+  stream (`colon`), contains a NUL (`nul`), contains `<`, `>`, `"`, `|`, `?`, `*` or a control
+  character (`character`), is empty or has an empty or `.` component (`empty`),
   has a component that is a Windows device name with or without an extension (`reserved`), or has
   a component ending in a dot or a space (`trailing`);
 - a member is a symlink: created on Unix with the `S_IFLNK` file type (`symlink`);
@@ -290,10 +296,13 @@ with no temporary directory left beside it, when:
 - a member is encrypted (`encrypted`);
 - the declared total size exceeds `MAX_EXTRACT_BYTES`, or the bytes written while extracting
   exceed it whatever the declared sizes say (`size`);
+- the archive has more than `MAX_EXTRACT_MEMBERS` members (`count`);
+- the archive's directory cannot be read, a member's data fails its CRC or cannot be inflated,
+  or a member is stored with a method that cannot be read (`corrupt`), with the underlying error
+  as the cause;
 - `dest` exists and is not empty (`not empty`).
 
-A member whose data fails its CRC or cannot be read SHALL also leave `dest` absent or empty and
-no temporary directory. Directory members SHALL be created. The function SHALL return the
+The rules on names are the same on every operating system. Directory members SHALL be created. The function SHALL return the
 extracted files, as paths under `dest`, sorted by their POSIX path relative to `dest`. It SHALL
 NOT extract archives nested inside the archive. The rule on backslashes is the same on every
 operating system.
@@ -351,8 +360,21 @@ operating system.
 
 - **GIVEN** an archive whose second member has a corrupted CRC
 - **WHEN** `safe_extract` runs
-- **THEN** it raises, the destination is absent or empty, and the parent lists the same entries
-  before and after
+- **THEN** it raises `UnsafeArchive` with reason `corrupt`, the destination is absent or empty,
+  and the parent lists the same entries before and after
+
+#### Scenario: An archive that cannot be read is refused
+
+- **GIVEN** a file that starts like a zip and has no readable directory, an archive whose member
+  is stored with an unknown method, and an archive whose member cannot be inflated
+- **WHEN** `safe_extract` runs on each
+- **THEN** each raises `UnsafeArchive` with reason `corrupt` and leaves nothing behind
+
+#### Scenario: Too many members are refused
+
+- **GIVEN** `MAX_EXTRACT_MEMBERS` set to 3, an archive of three members and one of four
+- **WHEN** `safe_extract` runs on each
+- **THEN** the first extracts and the second raises `UnsafeArchive` with reason `count`
 
 #### Scenario: A non-empty destination is refused
 
@@ -876,7 +898,11 @@ exists in that file or, for an archive, in that member. A path in an archive fil
 `python -m mosquito_cfd.fly.inventory <source_id> ...` and `... --all` SHALL write one inventory
 per source to the inventory directory, reading data under `FLY_DATA_ROOT` and using a temporary
 scratch directory. The command SHALL exit non-zero, naming the problem, when the variable is
-unset, when a source id is not in the manifest, or when a source directory is missing.
+unset, when a source id is not in the manifest, when a source directory is missing, or when an
+inventory cannot be built or written; it SHALL then name the source, and for a refused or
+corrupt archive the file, and SHALL have written no inventory. `build_inventory` SHALL raise
+`ValueError` naming the file for an archive `safe_extract` refuses, and the rebuild SHALL report
+it as a problem of that source.
 
 #### Scenario: Fields are found where they are
 
@@ -893,6 +919,15 @@ unset, when a source id is not in the manifest, or when a source directory is mi
   source directory missing
 - **WHEN** the command runs
 - **THEN** it exits non-zero naming `FLY_DATA_ROOT`, the id, and the directory respectively
+
+#### Scenario: A corrupt archive is named, and nothing is written
+
+- **GIVEN** a manifest of two sources, the second holding a verified zip whose member data is
+  corrupt; and separately a second source whose inventory cannot be encoded as UTF-8
+- **WHEN** `build_inventory`, the rebuild and the command run
+- **THEN** `build_inventory` raises `ValueError` naming the file, the rebuild reports one problem
+  for that source, and the command exits non-zero with one `error:` line and writes no inventory,
+  the first source's included
 
 #### Scenario: The command line writes inventories
 
@@ -1345,7 +1380,9 @@ are normalised.
 `quote_at_line(text, n, quote)` SHALL report a quote that is not contained in line `n` of
 `text`. Where `FLY_DATA_ROOT` is set, a test SHALL apply it to every `FieldUnit` and every
 statement with a reading other than `not stated` whose doc file or member is `text`, reading a
-member from the archive extracted into scratch. A
+member from the archive extracted into scratch. A file SHALL be read or extracted only when it
+has the size and SHA-256 its committed inventory records; a file that does not, or whose
+inventory records none, SHALL be reported and left unread. A
 documented unit SHALL be rendered marked as documented and never merged with a unit the file
 states.
 
@@ -1390,6 +1427,14 @@ states.
 - **WHEN** the data-gated test runs
 - **THEN** it applies `quote_at_line` to the downloaded file or the extracted member and fails if
   the quote is not there
+
+#### Scenario: A text file is read only when it matches its inventory
+
+- **GIVEN** a README whose bytes were changed after its inventory was written, one that grew,
+  and one whose inventory records no size or hash
+- **WHEN** the text-quote check runs
+- **THEN** it reports `sha256`, `bytes` and the missing identity respectively, and extracts no
+  archive of an unverified file
 
 ### Requirement: Statements printed only in prose are recorded and second-read
 

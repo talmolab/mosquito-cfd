@@ -26,7 +26,7 @@ from pathlib import Path
 
 from mosquito_cfd.fly import paths, sources
 from mosquito_cfd.fly.describe import NODE_TYPES, describe_file
-from mosquito_cfd.fly.identify import identify, safe_extract
+from mosquito_cfd.fly.identify import UnsafeArchive, identify, safe_extract
 from mosquito_cfd.fly.paths import REPO_DATA_DIR
 from mosquito_cfd.fly.sources import Source, parse_strict_json, verify_file
 
@@ -149,7 +149,10 @@ def build_inventory(
             record["kind"] = identify(path)
         elif identify(path) == "zip":
             record["kind"] = "zip"
-            record["members"] = _members(path, Path(scratch))
+            try:
+                record["members"] = _members(path, Path(scratch))
+            except UnsafeArchive as error:
+                raise ValueError(f"file {entry.name!r}: {error}") from error
         else:
             record.update(_described(path))
         inventory["files"].append(record)
@@ -274,13 +277,17 @@ def load_inventory(source_id: str, directory: Path | str | None = None) -> dict:
 
 
 def inventory_texts(directory: Path | str | None = None) -> dict[str, str]:
-    """Return the text of every committed inventory by file stem; none when the directory is absent.
+    """Return the text of every committed inventory by file stem; none when there is none yet.
 
     Args:
         directory: Where the inventories are; the committed inventory directory when omitted.
+
+    Raises:
+        FileNotFoundError: When the records directory that would hold ``directory`` is absent.
     """
     directory = INVENTORY_DIR if directory is None else Path(directory)
     if not directory.is_dir():
+        paths.require_records_dir(directory.parent)
         return {}
     return {
         path.stem: path.read_bytes().decode("utf-8")
@@ -289,10 +296,13 @@ def inventory_texts(directory: Path | str | None = None) -> dict[str, str]:
 
 
 def load_inventories(directory: Path | str | None = None) -> dict[str, dict]:
-    """Return every committed inventory by source id; none when the directory is absent.
+    """Return every committed inventory by source id; none when there is none yet.
 
     Args:
         directory: Where the inventories are; the committed inventory directory when omitted.
+
+    Raises:
+        FileNotFoundError: When the records directory that would hold ``directory`` is absent.
     """
     return {
         stem: parse_strict_json(text, f"inventory {stem}")
@@ -746,13 +756,24 @@ def main(argv: list[str] | None = None) -> int:
                     f"source directory {root / source_id} is missing"
                 )
         with tempfile.TemporaryDirectory(prefix="fly-inventory-") as scratch:
-            built = [build_inventory(manifest[i], root / i, scratch) for i in chosen]
+            built = []
+            for source_id in chosen:
+                try:
+                    inventory = build_inventory(
+                        manifest[source_id], root / source_id, scratch
+                    )
+                    # Every inventory must be writable before any is written.
+                    dumps(inventory).encode("utf-8")
+                except (OSError, ValueError) as error:
+                    raise ValueError(f"source {source_id!r}: {error}") from error
+                built.append(inventory)
+        written = [write_inventory(inventory) for inventory in built]
     except (RuntimeError, KeyError, OSError, ValueError) as error:
         message = error.args[0] if isinstance(error, KeyError) and error.args else error
         print(f"error: {message}", file=sys.stderr)
         return 1
-    for inventory in built:
-        print(write_inventory(inventory))
+    for path in written:
+        print(path)
     return 0
 
 

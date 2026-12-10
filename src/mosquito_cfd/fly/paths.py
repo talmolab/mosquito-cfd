@@ -28,6 +28,22 @@ WINDOWS_DEVICE_NAMES = frozenset(
 )
 
 
+def require_records_dir(directory: Path) -> None:
+    """Raise unless the directory that holds the committed fly records exists.
+
+    Args:
+        directory: The records directory: ``REPO_DATA_DIR``, or a stand-in for it.
+
+    Raises:
+        FileNotFoundError: Saying where the records live, when ``directory`` is absent.
+    """
+    if not directory.is_dir():
+        raise FileNotFoundError(
+            f"{directory} not found: the committed fly records live under "
+            "examples/fly_data/ in a source checkout"
+        )
+
+
 def _git_entry_above(start: Path) -> Path | None:
     """Return the first ``.git`` entry at or above ``start``, or ``None``.
 
