@@ -48,6 +48,8 @@ EXPECTED_VERDICTS: dict[str, str] = {
     "examples/heaving_ellipsoid/run_metadata_t2b.json": ACCEPT,
     # A figure sidecar (git_commit only), like the settling figures'.
     "examples/boundary_pilot/context/yz_slice_247_run_metadata.json": NO_GIT,
+    "examples/boundary_pilot/boundary_pilot_figure_run_metadata.json": NO_GIT,
+    "examples/boundary_pilot/boundary_pilot_slices_run_metadata.json": NO_GIT,
     "examples/prelim_sweep/figures/run_metadata.json": ACCEPT,
     "examples/prelim_sweep/figures/s35_f085_p30_run_metadata.json": ACCEPT,
     "examples/prelim_sweep/figures/s55_f115_p60_run_metadata.json": ACCEPT,

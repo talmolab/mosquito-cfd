@@ -30,6 +30,15 @@ r"""The boundary pilot's command line (OpenSpec change decide-boundary-model; #2
 ``figure``
     Writes ``boundary_pilot_figure.png`` with its two sidecars.
 
+``slice --plot-dir DIR [--plot-dir DIR ...]``
+    Reads each full and confirmation run's last plotfile from ``DIR/<run>/plt<step>`` and writes
+    ``boundary_pilot_slices.png`` (ω_x on the y–z plane at the hinge) with its two sidecars.
+    Report-only: it never changes ``pilot_report.json``.
+
+``decision [--check]``
+    Rewrites the generated block of ``DECISION.md`` from ``pilot_report.json``. ``--check``
+    writes nothing and exits 1 when the block differs.
+
 Every CFD launch needs the user's go-ahead. Usage, from the repository root::
 
     uv run python scripts/boundary_pilot.py decks --check
@@ -271,6 +280,88 @@ def cmd_figure(args: argparse.Namespace) -> int:
     return 0
 
 
+def _git_head(repo_root: str) -> str | None:
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo_root, capture_output=True, text=True
+    )
+    return head.stdout.strip() if head.returncode == 0 and head.stdout.strip() else None
+
+
+def _refusal(exc: Exception) -> str:
+    """The message for a refusal; a KeyError names the missing report entry."""
+    if isinstance(exc, KeyError):
+        return f"the report has no {exc.args[0]!r} entry"
+    return str(exc)
+
+
+def _read_report(pilot_dir: Path) -> dict:
+    path = pilot_dir / "pilot_report.json"
+    report = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(report, dict) or not isinstance(report.get("runs"), dict):
+        raise ValueError(f"{path} is not a pilot report (an object with a runs object)")
+    return report
+
+
+def cmd_slice(args: argparse.Namespace) -> int:
+    """Draw the per-run hinge slice figure from the runs' plotfiles."""
+    pilot_dir = Path(args.pilot_dir) if args.pilot_dir else _pilot_dir(args)
+    commit = _git_head(args.repo_root)
+    if commit is None:
+        print(
+            "refused: git rev-parse HEAD failed; the sidecar needs the commit",
+            file=sys.stderr,
+        )
+        return 1
+    run = None
+    try:
+        report = _read_report(pilot_dir)
+        slices = {}
+        for run in rep.slice_runs(report):
+            slices[run] = rep.read_hinge_slice(
+                run, args.plot_dir, report, repo_root=args.repo_root
+            )
+        run = None
+        paths = rep.write_slice_figure(
+            slices,
+            report,
+            pilot_dir / "boundary_pilot_slices.png",
+            repo_root=args.repo_root,
+            git_commit=commit,
+        )
+    except (ValueError, OSError, KeyError) as exc:
+        message = _refusal(exc)
+        where = "" if run is None or message.startswith(run) else f"{run}: "
+        print(f"refused: {where}{message}", file=sys.stderr)
+        return 1
+    print("wrote " + ", ".join(str(p) for p in paths.values()))
+    return 0
+
+
+def cmd_decision(args: argparse.Namespace) -> int:
+    """Rewrite (or check) the generated block of DECISION.md."""
+    pilot_dir = Path(args.pilot_dir) if args.pilot_dir else _pilot_dir(args)
+    path = pilot_dir / "DECISION.md"
+    try:
+        report = _read_report(pilot_dir)
+        current = rep.decision_region(path.read_text(encoding="utf-8"))
+        block = rep.decision_block(report)
+        if args.check:
+            if current != block:
+                print(
+                    f"{path}: the generated block differs from the report",
+                    file=sys.stderr,
+                )
+                return 1
+            print(f"{path}: the generated block matches the report")
+            return 0
+        changed = rep.write_decision_block(path, report)
+    except (ValueError, OSError, KeyError) as exc:
+        print(f"refused: {_refusal(exc)}", file=sys.stderr)
+        return 1
+    print(f"{'wrote' if changed else 'unchanged'} {path}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The argument parser with every subcommand."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
@@ -337,6 +428,29 @@ def build_parser() -> argparse.ArgumentParser:
 
     figure = sub.add_parser("figure", help="draw the figure and its sidecars")
     figure.set_defaults(func=cmd_figure)
+
+    slices = sub.add_parser(
+        "slice", help="draw the per-run hinge slice figure (report-only)"
+    )
+    slices.add_argument(
+        "--plot-dir",
+        action="append",
+        required=True,
+        help="a folder holding <run>/plt<step> (repeat for several)",
+    )
+    slices.add_argument("--pilot-dir", default=None, help=argparse.SUPPRESS)
+    slices.set_defaults(func=cmd_slice)
+
+    decision = sub.add_parser(
+        "decision", help="rewrite the generated block of DECISION.md"
+    )
+    decision.add_argument(
+        "--check",
+        action="store_true",
+        help="exit 1 when the block differs; write nothing",
+    )
+    decision.add_argument("--pilot-dir", default=None, help=argparse.SUPPRESS)
+    decision.set_defaults(func=cmd_decision)
     return parser
 
 

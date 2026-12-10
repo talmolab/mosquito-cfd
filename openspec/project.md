@@ -168,7 +168,7 @@ mosquito-cfd/
 
 ## Flapping-wing boundary model
 
-Undecided (#247/#248, change `decide-boundary-model`); the current boundaries of every flapping-wing deck are in the [boundary model](../docs/coordinate-convention.md#boundary-model).
+Decided (#247/#248, change `decide-boundary-model`): the production box is x [0, 8], y [-4, 8], z [0, 8], 64 × 96 × 64 cells at dx = 0.125: span isolated (not periodic), z faces open at the current positions, x faces at the current positions ([decision record](../examples/boundary_pilot/DECISION.md)); the current boundaries of every flapping-wing deck are in the [boundary model](../docs/coordinate-convention.md#boundary-model).
 
 ## Conventions
 

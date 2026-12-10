@@ -195,7 +195,7 @@ Co-Authored-By line.
 - [x] 5.2 Run the checks.
 - [x] 5.3 Reconcile the implementation with the proposal and design. Record any deviation as
   `### Why N instead of M?` here.
-- [ ] 5.4 Run `/pre-merge-check`, then open PR 1a. State in the body that the gated files are frozen
+- [x] 5.4 Run `/pre-merge-check`, then open PR 1a. State in the body that the gated files are frozen
   at merge.
 
 ### Reconciliation of PR 1a with the proposal (task 5.3)
@@ -209,8 +209,8 @@ rows, which is about 7.5 MB of parquet even with zstd. So the fixture commits
 The test builds the table from `fixture_runs.json` (`tests/_boundary_pilot_fixture.py`) and
 regenerates the report. The regeneration, tolerance and key checks are unchanged.
 
-The same size applies to PR 2's real `pilot_coefficients.parquet` (about 7–8 MB). This is
-flagged for PR 2.
+The same size applies to PR 2's real `pilot_coefficients.parquet` (estimated here at 7–8 MB; it
+is 10.2 MB, see the reconciliation of PR 2).
 
 #### Why do the val records store the van Veen peaks?
 
@@ -477,10 +477,10 @@ the large boxes). Whichever of #253 and PR 1b merges second adds those rows.
 
 ## Between PRs: runs (each step needs the user's go-ahead)
 
-- [ ] 7.1 On gh-04, set up a clean checkout of main that contains PR 1a. Pull the image by digest
+- [x] 7.1 On gh-04, set up a clean checkout of main that contains PR 1a. Pull the image by digest
   and check that its IAMReX label matches `docker/build-args.env`. Use a records directory outside
   the checkout.
-- [ ] 7.1a Cluster path for R3 and the C4 probe:
+- [x] 7.1a Cluster path for R3 and the C4 probe:
   1. From a clean launch checkout in WSL, run `boundary_pilot.py launch`. The records directory
      is outside the repository.
   2. Copy `decks/` and `wing.vertex` to the NFS pilot directory (no provisioning), and check
@@ -497,15 +497,15 @@ the large boxes). Whichever of #253 and PR 1b merges second adds those rows.
   5. Check the workflows with `monitor_workflow.sh get`, not the CLI exit code. Do a mid-run
      check of the R3 CSV (rows and `dt_min`).
   6. Build each record with `record` from the copied CSV, `run.log` and `run_metadata.json`.
-- [ ] 7.2 Run probes of all 22 runs (`max_step=400`), with the two R3 probes on the A40, plus the
+- [x] 7.2 Run probes of all 22 runs (`max_step=400`), with the two R3 probes on the A40, plus the
   C4 probe. Check C1 and C4 over 400 steps. C4 is decided here, before R3 is launched. Report to the
   user: the measured seconds per step, the projected cost, `dt_min` and any instability.
-- [ ] 7.3 Run R, R2, both `CUR_WALL` runs and both C3 runs on gh-04, with R3 on the cluster in
+- [x] 7.3 Run R, R2, both `CUR_WALL` runs and both C3 runs on gh-04, with R3 on the cluster in
   parallel. If R or R2 fails to finish, propose
   the fallback R′ and wait.
-- [ ] 7.4 Run the remaining boxes, then build the table and the report. Ask before any
+- [x] 7.4 Run the remaining boxes, then build the table and the report. Ask before any
   confirmation run.
-- [ ] 7.4a (user go-ahead 2026-12-08) The preview report decides y `isolated`, z
+- [x] 7.4a (user go-ahead 2026-12-08) The preview report decides y `isolated`, z
   `outflow_current`, x `current`. Its production box, 64 × 96 × 64 with outflow on every face,
   matches no box already run. Add `decks --confirm`, generate `CONFIRM_s55` and `CONFIRM_val`,
   and add a `deviations.json` entry for the manifest. After the merge, launch again from the
@@ -513,21 +513,274 @@ the large boxes). Whichever of #253 and PR 1b merges second adds those rows.
 
 ## PR 2: results and decision
 
-- [ ] 8.0 **Test first** (user, 2026-12-04): the per-box y–z slice figure at the hinge, report
+- [x] 8.0 **Test first** (user, 2026-12-04): the per-box y–z slice figure at the hinge, report
   only. Add its scenario to the spec delta first.
-- [ ] 8.1 Copy the records into the branch. Commit the records, the parquet, the report, the figure
+- [x] 8.1 Copy the records into the branch. Commit the records, the parquet, the report, the figure
   and its sidecars, and `deviations.json`, as a data-only commit. The regeneration test passes on
   the real data.
-- [ ] 8.2 **Test first: "The decision is recorded consistently".** Then:
+- [x] 8.2 **Test first: "The decision is recorded consistently".** Then:
   - write `DECISION.md`;
   - add the decision to the `## Boundary model` section and to the `openspec/project.md` link line;
   - update the `docs/future-work.md` item (#222).
-- [ ] 8.3 In a separate commit:
-  - update the coordinate-convention delta;
-  - add a "Decided boundary model" requirement;
-  - run `/review-openspec` on the delta.
-- [ ] 8.4 Draft comments for #192, #204 (including the particle-radius note), #220, #142, #40,
+
+### Reconciliation of PR 2 (tasks 8.0–8.2) with the proposal
+
+No rule changed; the gated files and the decks are byte-identical, and `deviations.json` has no new
+entry (`report` accepted all 47 records against the current pins). Interpretations:
+
+- **The slice figure** (`slice`, ungated) shows ω_x, not w, on the plane x = 4 (the mean of the
+  two cells either side), at the last plotfile, which must be at the end of beat 4 (φ = 0) within
+  two steps. It has one panel per full and confirmation run: R, R2, R3, the 7 factor and current
+  boxes, and CONFIRM, for both kinematics. C3 is left out: it is a control, in CUR_WALL's box.
+  Every panel shows R's y–z extent, draws its box's faces, and tiles a y-periodic box. Colour
+  limits are per kinematics, from R's slice. It reads plotfiles from `--plot-dir` folders; a run
+  found in two of them is refused.
+- **DECISION.md's numbers are a generated block.** The spec lists what DECISION.md states. The
+  block (`decision_block`, between `boundary-decision` markers) renders all of it from
+  `pilot_report.json`, and a test checks the committed block. `decision --check` does the same
+  from the command line. The "bound measured for every factor" is given as the worst D and the
+  worst D + ε\* per box and kinematics. K is per coefficient and shared by every factor box, so
+  it is one table.
+- **`openspec/project.md` states the choices in words, not labels.** The z choice is
+  `outflow_current`, and project.md may not contain the word "outflow" (the "do not restate the
+  BC values" guard). The box alone does not fix the choices (the same extents could be periodic or
+  walled), so the line gives the box and `choice_phrase`, a wording of each choice without BC
+  words that tells every option apart; a test checks that it names the decided options and no
+  other. The convention section names the three choices by label and the box.
+- **`Y_HALF − R`** is the `Y_HALF` row: every factor box is compared with R.
+- **`confirmation_needed` stays `true`** in a confirmed report: it means the production box
+  matched no table box. The report's `box` is `null`; the CONFIRM records are the evidence.
+- **The parquet is 10.2 MB**, not the 7–8 MB estimated: 179,484 rows with the default
+  compression.
+- **The data commit carries two test rows.** `test_provenance_missing_dirty.py` needs a row for
+  every tracked `*run_metadata*.json`, so the two figure sidecars' rows (`no git object`) are in
+  the data commit, which keeps every commit green.
+- **Review fixes (pre-PR `/review-pr`).**
+  - The slice figure refuses a fallback report and a CONFIRM run without a complete production
+    box; it refuses tied plotfile steps, the same folder given twice, a non-finite ω_x,
+    a missing `Level_0/Cell_H`, and x cells that do not straddle the hinge.
+  - The sidecar names plotfiles relative to their `--plot-dir`, not as absolute paths, and adds
+    the sha256 of `Level_0/Cell_H`. The `Header` hash alone does not tell runs apart: boxes that
+    differ only in boundary codes (`CUR_WALL`/`CUR_OUT`, `Z_WALL`/`Z_OUT`) write the same Header.
+  - The renderer hash covers the slice reader as well as the report and pilot modules.
+  - A half-model panel draws the mirror wing.
+  - The decision block defines D and S and their thresholds, splits the pooled verdict into its
+    own table, adds the choices in words, and states the grid spacing with the box. It refuses an
+    undecided report, and the CLI refuses one cleanly.
+- **Re-review fixes (by reproduction).**
+  - The slice reader checks the plotfile's y and z cell centres against the run's box, so a file
+    from another box, or a truncated one, is refused instead of drawn or crashing; the x cells
+    must be the two either side of the hinge, not just centred on it.
+  - `run_box` needs every production-box field to be three numbers; the CLI refuses a report that
+    is not a report object.
+  - The box label gives dx, dy and dz when they differ.
+  - DECISION.md: the confirmation box changes x and z (its y is R's), so it checks only the x–z
+    interaction; grid errors are relative to the coarse value; 1.30%; the memory estimate leaves
+    no headroom on an A5000 rather than exceeding it.
+  - The duplicate-directory test creates the directory it walks through, so it tests the same
+    thing on POSIX CI as on Windows.
+- **The parquet.** `report` reads it and never writes it; only `table` does. The 10.2 MB file is
+  committed again only when its rows change, not after a rerun of `table` on the same raw data.
+
+- [x] 8.3 The decided model in the coordinate-convention spec, in separate commits:
+  1. **Spec commit.** Update the coordinate-convention delta: the MODIFIED requirement points to
+     the decision, and two ADDED requirements state it ("Decided boundary model" and "New
+     flapping-wing decks use the decided box"). Run `/review-openspec` on the delta, fix its
+     findings, and run `openspec validate decide-boundary-model --strict`. The user approves the
+     delta before step 2.
+  2. **Tests first** (`tests/test_boundary_docs.py`; the checkers live in the test module, and no
+     file under `src/` changes). Each test is seen to fail by assertion, not by a missing name:
+     - "The requirement, the section, the report and the confirmation decks agree". The
+       comparison is one function of its five inputs that returns the failures it finds. It fails
+       first because the section lacks the sentence that names the requirement. Its other clauses
+       pass on the clean repository, so each is shown to fail with a changed copy of one source
+       (the block's eleven keys one at a time, the report, either deck, the manifest, the
+       requirement's prose, the section).
+     - "Every deck is listed, a study deck, or uses the decided box". The checker takes the
+       tracked paths and a reader, so synthetic decks are injected. It starts as a stub that
+       accepts everything, and each refusal and count test fails against the stub.
+     Then the checkers, and in the `## Boundary model` section the sentence that names the
+     requirement. The same edit replaces "until they are regenerated" in the section's status
+     paragraph: a regenerated corpus is written alongside the existing one, not over it. One
+     commit, green.
+  3. **Mutation checks**, with a fix commit if a mutant survives:
+     - the block against each deck, against the report and against the manifest, separately;
+     - `amr.n_cell` against the report, and the 0.125 spacing;
+     - the outcome, the tag and each choice in the requirement's prose;
+     - the box label in the requirement and in the section, separately; the section's
+       `0 0 0`, `2 2 2` and its sentence; the MODIFIED requirement's pointer;
+     - deck discovery: the name filter, the `geometry_type` filter, comment stripping, the
+       `examples/` prefix and the study-path prefix;
+     - each of the eleven keys of a new deck, the cubic-cell condition, and the missing-key,
+       wrong-arity and non-numeric refusals;
+     - the per-path counts, nested-path counting, the total of 72, a removed deck, and both
+       lists against the requirement's tables in both directions.
+  4. **#253 (#204) coordination.** Draft PR #253 adds nine decks under
+     `examples/settling_check_domain/`, all y-periodic with z slip walls. After this PR merges
+     they are refused until #253 either moves them to the decided box or adds their paths to the
+     boundary-study list in its own delta to "New flapping-wing decks use the decided box". They
+     also need rows in the section's table, as noted under PR 1b. The 8.4 comment on #204 says
+     so.
+### Reconciliation of PR 2 (task 8.3) with the proposal
+
+The proposal's Impact said only that PR 2 modifies the coordinate-convention requirement again
+with the decision. Task 8.3 turned that into a pointer and two ADDED requirements; the user
+approved the delta and the 8.4 drafts on 2026-12-09.
+
+#### Why a second requirement, "New flapping-wing decks use the decided box"?
+
+"Decided boundary model" states the box. Without a rule for decks, nothing stops a new y-periodic
+deck. The second requirement makes every tracked flapping-wing deck one of three kinds: one of the
+72 decks that predate the decision, a registered boundary-study deck, or a deck that matches the
+`boundary-decided` block.
+
+#### Why an exact match instead of "at least as far from the hinge"?
+
+The first draft allowed any box whose faces were at least as far from the hinge as the
+production box's. The review showed that this does not bound the wing: the solver places the
+markers from `particle_inputs.x/y/z`, and the hinge is only the pivot. A moved or mirrored wing,
+or a larger stroke, would pass while sitting closer to a face than anything the pilot ran. So a
+new deck must match the block's eleven keys, which include the wing's position and pivot, and
+have cubic cells on the production box. A deck with another box is a boundary-study deck, added
+to that list by its own change.
+
+#### Review of the delta (`/review-openspec`, 2026-12-09)
+
+Five reviewers ran; the CI reviewer was skipped (no CI, Docker or dependency change). Fixed:
+- the pointer paragraph named the wrong paragraph;
+- decks were detected by `particle_inputs.hinge_y`, so a deck that omitted it was never checked;
+  detection now uses `particle_inputs.geometry_type = 4`;
+- draft PR #253's decks would be refused with no stated way in (step 4 of task 8.3);
+- "No smaller domain was tested" was false as written; the coarse-grid and single-wing limits
+  are now next to the rule; the fine-grid cell count, the hinge-to-face distances and the
+  table's extent and face columns were dropped, since no test tied them to a source.
+
+#### Interpretations
+
+- **The checkers live in `tests/test_boundary_docs.py`.** No file under `src/` changes.
+  `decided_model_failures` compares the block, both confirmation decks, the report, the manifest
+  and the section, and names the source and key of each disagreement. `deck_rule_failures` takes
+  the tracked paths and a reader, so every refusal is tested with injected decks.
+- **Exact comparison.** Values are compared as numbers with no tolerance: a new deck states the
+  same extents as the block, so there is nothing to round.
+- **Cubic cells** means `amr.n_cell` = 8k, 12k and 8k for a whole number k of at least 1.
+- **A deck under a listed directory is only counted.** A deck replaced in place keeps the count;
+  the section's table test then guards its boundary keys.
+- **One scenario line was reworded after approval** ("each of the report's three choices as the
+  axis followed by the label in backticks"): its example repeated a choice, which would have let a
+  changed choice in the prose pass.
+- **The section's status paragraph** no longer says the decks keep their boundaries "until they
+  are regenerated": a regenerated corpus is written alongside the existing ones.
+- **Mutation check** (local, 79 mutants of the checkers, the lists, the spec block and tables,
+  and the section): all killed.
+
+#### Review of the test commit by reproduction (2026-12-09)
+
+No blocking finding. Fixed:
+- **A table row could stand in for the status paragraph.** Once a production-box row is added to
+  the section's table, as the rule asks, its `2 2 2` satisfied the check. The section's label,
+  values and sentence are now looked for outside table rows, fenced code and HTML comments.
+- **The closed list was only counted.** A listed deck swapped for another file under the same
+  directory kept the count. The set of the 72 paths is now pinned by its sha256.
+- **Smaller fixes:** an `amr.n_cell` of `inf` raised instead of naming the deck; the 8, 12, 8 of
+  the cubic rule are tied to the block's extents; a choice is matched as a whole axis name; a key
+  set twice in the block is refused; deck lines end only at newline characters, and a leading BOM
+  is dropped; an unreadable deck fails with its path. The scenario's last clause now lists the
+  values that are checked, and the section's paragraph names both requirements.
+
+**Mutation check of the fixes** (local, 21 mutants): 20 killed. The survivor weakens the
+assertion that the repository has no failure, which the clean repository cannot trip; the
+checker's own mutants behind it are killed with injected decks.
+
+**Known and accepted:**
+- A listed deck edited in place is not caught by this requirement. 59 of the 72 are hash-pinned
+  as the pilot's `protected_files`; for the other 13 the section's table test guards the
+  boundary keys.
+- Deck detection is line-based (one `key = value` per line). No tracked deck sets its keys
+  another way.
+- The requirement's sentences "no periodic axis", "code 2" and the `8/dx` formula are prose; the
+  block, the box label and the choices are what the tests tie to the report.
+
+#### Re-review of the fix commit by reproduction (2026-12-09)
+
+One reviewer re-ran the fixes above against constructed inputs. No blocking finding. Fixed:
+- **Other markup still stood in for the status paragraph.** A table without leading pipes, an
+  indented code block, a comment that is never closed, a quoted table row or fence, and a comment
+  opener inside a fence each satisfied the check. The search now removes quote markers, then
+  fenced code, then comments (closed or not), then tables found by their delimiter row, lines
+  that start with `|` and lines indented by a tab or four spaces.
+- **A false sentence in the section's paragraph.** "On any grid of cubic cells" was wider than
+  the rule; it now states `amr.n_cell` = 8k, 12k, 8k.
+- **Smaller fixes:** `amr.n_cell` is read as whole numbers in digits only, so `64.0`, `6.4e1`,
+  `64_0` are refused and large counts are compared exactly; a choice is not matched after a
+  digit, an underscore or a non-ASCII letter; the repeated-key count reads lines as the deck
+  reader does (a bare carriage return ends a line); the section's table test reads decks with the
+  same line reader; the unreadable-deck test goes through the reader the repository's test uses;
+  a bare carriage return has a test case.
+
+**Mutation check of these fixes** (local, 40 mutants): 39 killed. The survivor is the same
+weakened assertion on the clean repository as above.
+
+**Known and accepted:**
+- A paragraph line that starts with `|`, or a `<!--` in a code span with no `-->` after it, is
+  dropped from the search, so the check fails rather than passes.
+- A statement inside a block quote counts as the section's statement.
+- `flapping_wing_decks`, which the table test uses to find decks, has its own pattern
+  (`particle_inputs.hinge_y` at a line start), and a missing file raises the bare error instead
+  of failing with the deck's path.
+
+#### Second re-review, of the commit above, by reproduction (2026-12-09)
+
+One reviewer re-ran that commit's fixes. Nothing blocking. Fixed:
+- **The quote-marker fix opened a new gap.** Quote markers were removed before fenced code was
+  found, so a quoted fence line inside an unquoted code block closed the fence early and the
+  rest of the block was read as the section's statement. Fenced code is now dropped once before
+  the quote markers are removed and once after. Fences nested in quotes are not covered (see the
+  third re-review below).
+- **Test gaps:** an indent of spaces then a tab, a line of spaces ending a table, a delimiter
+  row with spaces outside its pipes, and the table test's use of the shared line reader each
+  have a case now. The delimiter-row match is linear on a long run of spaces.
+
+**Mutation check** (local, 23 mutants): 22 killed. The survivor adds optional spaces to a
+pattern whose input is already stripped, so it behaves the same.
+
+**Known and accepted:**
+- Text inside raw HTML (`<table>`, `<pre>`, `<details>`), a link-reference definition or
+  struck-through text counts as the section's statement. The section has none of these. This was
+  so before the re-reviews as well.
+- A list continuation indented by four spaces, and a paragraph that touches a table with no
+  blank line, are dropped from the search, so the check fails rather than passes. This came in
+  with the first re-review's fix.
+- The confirmation decks' `amr.n_cell` is compared with the report as numbers, so `64.0` there
+  equals 64; the digits-only rule is the rule for new decks. This was so before the re-reviews.
+- The requirement's choices are looked for in the whole requirement text, tables and code
+  included. This was so before the re-reviews.
+
+#### Third re-review, of the commit above, by reproduction (2026-12-10)
+
+One reviewer compared three versions of the section search (before the re-reviews, after the
+first fix, after the second) with a CommonMark/GFM parser on 90,000 generated inputs. The second
+fix keeps no hidden text that the version before it dropped. Nothing blocking. No parsing code
+was changed in this round; the wording was corrected (the scenario's "with block-quote markers
+removed first", the note above on the quoted fence, and the heading of the list above).
+
+**Known and accepted** (each lets hidden text count as the section's statement; the section has
+no quote, fence, comment or unusual line-break character):
+- A deeper-quoted fence line inside a quoted fence (`> > ```` inside `> ````) closes it early.
+- A fence in a quote is not ended by the end of that quote, so the next quote's opening fence is
+  read as its closer.
+- An unbalanced fence line inside an HTML comment, with a second `-->` after it, exposes the
+  code block that follows. The search before the re-reviews dropped this case.
+- A form feed, NEL or Unicode line separator ends a line for the fence scan, so a fence line
+  after one of them inside a fence closes it.
+
+After an unclosed quoted fence, a later unquoted fence and the prose after it are dropped, so
+the check fails rather than passes.
+
+- [x] 8.4 Draft comments for #192, #204 (including the particle-radius note), #220, #142, #40,
   #219, #211, #247 and #248. Show them to the user before posting.
-- [ ] 8.5 Add the `docs/CHANGELOG.md` entry as the last commit. Run the checks, reconcile, run
-  `/pre-merge-check`, then open PR 2. Archive the change
+- [ ] 8.5 Keep the `docs/CHANGELOG.md` entry as the last commit: the 8.3 commits go before it,
+  and the entry gains the two requirements and their checks. Reconcile 8.3 in a note
+  "Reconciliation of PR 2 (task 8.3)". Run the checks and `/pre-merge-check`, then open PR 2 against
+  main (PR 1b has merged). The 8.4 comments are posted only on the user's word. Archive the change
   after it merges. The constants test then reads the archived live spec.

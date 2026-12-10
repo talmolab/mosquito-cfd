@@ -314,18 +314,33 @@ nominal chord. At mid-stroke (φ = 0) the wing spans y = 0.525 to 3.475 (2.95), 
 y = 2.0, so each tip is 1.05 from the root of the next periodic copy, about one chord. That is
 where the copies are closest. A run models
 a spanwise row of identical wings flapping in sync, not a single wing. The period was not chosen
-to model an isolated wing, and its effect has not been measured
-([#247](https://github.com/talmolab/mosquito-cfd/issues/247)).
+to model an isolated wing. The boundary pilot measured its effect against a far-field box on the
+coarse grid (dx = 0.125): it matters
+([#247](https://github.com/talmolab/mosquito-cfd/issues/247), see the decision below).
 
 **Lift direction (z).** Every deck in the table except the validation demo and its convergence
 decks uses z slip walls, `2 0 4`. Those three use z outflow, `2 0 2`. So the van Veen and grid-convergence checks validate a
 setup whose z boundary differs from the one the surrogates train on
-([#248](https://github.com/talmolab/mosquito-cfd/issues/248)).
+([#248](https://github.com/talmolab/mosquito-cfd/issues/248)). On the coarse grid the pilot found
+that neither z treatment matters: slip walls and outflow at the current z faces are both within
+the threshold of the far-field box. Both families differ from the far-field box because of the
+span period they share; the two families were not compared with each other directly.
 
 **Before T2a.** Until T2a (#1, PR #38) the validation deck used the old span-along-z wing, with
 `2 0 4` and y periodic: the slip walls were beyond the wing's span ends, not in its lift direction.
 The contrast baseline in `RESULTS.md` (`forces.csv`) ran that way.
 
-**Status: undecided, #247/#248.** The change `decide-boundary-model` measures both effects in a
-pre-registered pilot ([`examples/boundary_pilot/`](../examples/boundary_pilot/README.md)). When
-it is decided, this line links to the decision record in that directory.
+**Status: decided (#247/#248).** The pre-registered pilot of the change `decide-boundary-model`
+chose y `isolated`, z `outflow_current` and x `current`, confirmed in its own runs: the production
+box is x [0, 8], y [-4, 8], z [0, 8], 64 × 96 × 64 cells at dx = 0.125, with
+`geometry.is_periodic = 0 0 0` and
+`2 2 2` (outflow) on every face. The record, its evidence and what it does not establish are in
+[`examples/boundary_pilot/DECISION.md`](../examples/boundary_pilot/DECISION.md).
+
+New flapping-wing decks follow the requirement "Decided boundary model" of the
+`coordinate-convention` spec. Its companion requirement, "New flapping-wing decks use the decided
+box", sets the rule: apart from registered boundary-study decks, a deck added under `examples/`
+uses the production box's extents, boundaries, wing position and pivot, on a grid of cubic cells
+with `amr.n_cell` = 8k, 12k, 8k for a whole number k, and gets its own row in the table above. The decks already in the table are unchanged and
+keep the boundaries described here. A regenerated corpus (#192) is
+written alongside the existing ones, not over them.
