@@ -73,6 +73,14 @@ def bounds(text: str, name: str) -> tuple[int, int]:
     start = text.index(head) + len(head)
     stop = text.index(tail)
     assert start <= stop, f"block {name!r}: end marker precedes begin marker"
+    # The restatement scan knows a marker only as a whole line, so nothing else may share it.
+    for marker, at in ((head, start - len(head)), (tail, stop)):
+        line_start = text.rfind("\n", 0, at) + 1
+        line_stop = text.find("\n", at)
+        line = text[line_start : len(text) if line_stop == -1 else line_stop]
+        assert line.strip() == marker, (
+            f"block {name!r}: a marker is not on a line of its own"
+        )
     return start, stop
 
 
@@ -537,10 +545,16 @@ def scan_lines(text: str) -> list[tuple[int, str]]:
             found.append((start, " ".join(current)))
             current.clear()
 
-    for number_, raw in enumerate(text.splitlines(), start=1):
+    lines = text.splitlines()
+    # A marker is a line of its own; one quoted inside a sentence is prose. A begin marker
+    # that no end marker follows starts no block, so it hides nothing.
+    last_end = max(
+        (n for n, raw in enumerate(lines, 1) if _BLOCK_END.fullmatch(raw.strip())),
+        default=0,
+    )
+    for number_, raw in enumerate(lines, start=1):
         line = raw.strip()
-        # A marker is a line of its own; one quoted inside a sentence is prose.
-        if _BLOCK_BEGIN.fullmatch(line):
+        if _BLOCK_BEGIN.fullmatch(line) and number_ < last_end:
             in_block = True
         if in_block:
             flush()

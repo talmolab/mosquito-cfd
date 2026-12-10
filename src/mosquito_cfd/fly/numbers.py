@@ -12,9 +12,11 @@ from dataclasses import dataclass
 
 _SUPERSCRIPTS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-")
 
-# A hyphen or en dash directly after a digit separates a range and is not a sign. Anywhere
-# else an en dash before a number is a minus, as PDF text often prints it.
-_SIGN = r"(?P<sign>(?<![0-9])[-–]|[+−])?"
+# A hyphen directly after a digit separates a range and is not a sign. An en dash is a minus,
+# as PDF text often prints it, only where a number can start: at the start of the text, or
+# after a space, an opening bracket, a comparison, a separator or another dash. After a digit,
+# a letter or a unit symbol it separates a range (``5°–10°``).
+_SIGN = r"(?P<sign>(?<![0-9])-|(?<![^\s(\[{=<>≤≥≈~,;:±×/–−-])–|[+−])?"
 _MINUS_SIGNS = ("-", "−", "–")
 # A comma, thin space or narrow no-break space followed by exactly three digits is a thousands
 # separator; any other comma or space separates two numbers.

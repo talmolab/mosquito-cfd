@@ -127,3 +127,27 @@ def test_tokens_carry_their_position_and_printed_decimals():
     ]
     assert [t.decimals for t in tokens] == [1, 0, 5, 2]
     assert [t.value for t in tokens] == numbers_in(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("5°–10°", [5.0, 10.0]),
+        ("5%–10%", [5.0, 10.0]),
+        ("20 °C–25 °C", [20.0, 25.0]),
+        ("2 furlong–3 furlong", [2.0, 3.0]),
+        ("wing length–5 furlong", [5.0]),
+        ("IL–3", [3.0]),
+        ("was –12.5", [-12.5]),
+        ("–2", [-2.0]),
+        ("(–2)", [-2.0]),
+        ("x=–2", [-2.0]),
+        ("from –2 to –3", [-2.0, -3.0]),
+        ("2 –3", [2.0, -3.0]),
+        ("–2––1", [-2.0, -1.0]),
+        ("0,–1", [0.0, -1.0]),
+        ("±–2", [-2.0]),
+    ],
+)
+def test_an_en_dash_is_a_minus_only_where_a_number_can_start(text, expected):
+    assert numbers_in(text) == expected

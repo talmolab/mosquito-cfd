@@ -2242,3 +2242,87 @@ def test_review_items_fail_no_check():
     )
     assert reg.value("rate_a", sourced, {}) == -318.5
     assert reg.value("rate_b", sourced, {}) == -317.25
+
+
+@pytest.mark.parametrize(
+    "locator",
+    [
+        "src/p3d/solver.cpp:12",
+        "model_p2.xml:7",
+        "docs/page1.md:3",
+        "a/pp2/x.py:1",
+        "lib/p4est.h:10",
+        "P1 cross, Methods",
+        "group P2 animals",
+        "Fig 2B, p. 6",
+        "Eq 3 on p. 4",
+        "Results, p. 5, 2nd para",
+        "page 4, right-hand col.",
+        "p. 3, Figs. 2 and 3",
+        "p. 2, Tables 1 and 2",
+        "Sect. 2, p. 3",
+        "p. 9, eqn 4",
+        "p. 12, § 3",
+    ],
+)
+def test_locators_the_page_rule_does_not_refuse(locator):
+    assert reg._locator_problem(locator) is None
+
+
+@pytest.mark.parametrize(
+    "locator",
+    [
+        "p. 12",
+        "P. 12",
+        "p.12",
+        "p 12",
+        "pp. 12–14",
+        "page 12",
+        "pages 3 and 4",
+        "pg 12",
+        "(p. 12)",
+        "p. xii",
+        "page IV",
+        "p. S4",
+        "(12)",
+        "#12",
+        "12–14",
+        "Results, p. 5",
+        "p. 12, online",
+        "p. 12, intersection",
+        "p. 12, tableau",
+        "page 5 tablet",
+        "p. 12, linear fit",
+        "p. 12, cellular",
+        "p. 12, rowing",
+        "p. 3, columnar",
+        "p. 12, legendary",
+        "p. 12, figurative",
+    ],
+)
+def test_locators_that_name_only_a_page_are_refused(locator):
+    assert "only a page" in reg._locator_problem(locator)
+
+
+@pytest.mark.parametrize(
+    "inventories",
+    [
+        {"demo": {"files": [{"name": "a.txt", "bytes": True, "sha256": "@"}]}},
+        {"demo": {"files": [{"name": "a.txt", "bytes": 1.0, "sha256": "@"}]}},
+        {"demo": {"files": ["a.txt"]}},
+        {"demo": {"files": "a.txt"}},
+        {"demo": ["a.txt"]},
+        {"demo": {"files": [{"name": "a.txt", "bytes": 1, "sha256": 5}]}},
+    ],
+    ids=["bool", "float", "text record", "text files", "list inventory", "sha"],
+)
+def test_a_malformed_inventory_record_verifies_nothing(tmp_path, inventories):
+    (tmp_path / "a.txt").write_bytes(b"x")
+    digest = hashlib.sha256(b"x").hexdigest()
+    text = json.dumps(inventories).replace('"@"', json.dumps(digest))
+    with pytest.raises(ValueError, match="bytes|sha256"):
+        reg._verify_against_inventory(
+            json.loads(text), "demo", "a.txt", tmp_path / "a.txt"
+        )
+    good = {"demo": {"files": [{"name": "a.txt", "bytes": 1, "sha256": digest}]}}
+    reg._verify_against_inventory(good, "demo", "a.txt", tmp_path / "a.txt")

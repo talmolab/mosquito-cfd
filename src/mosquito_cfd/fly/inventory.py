@@ -200,6 +200,11 @@ def read_git_head(clone: Path | str) -> str:
         ValueError: When the directory is not a clone whose ``HEAD`` can be read.
     """
     git_dir = Path(clone) / ".git"
+    if git_dir.is_file():
+        # A linked work tree or a separate git directory: its refs live elsewhere.
+        raise ValueError(
+            f"the .git of the clone at {clone} is a file; an ordinary clone is needed"
+        )
     if not git_dir.is_dir():
         raise ValueError(f"no clone at {clone}")
     try:
@@ -272,6 +277,43 @@ def write_inventory(inventory: Mapping, directory: Path | str | None = None) -> 
     path = directory / f"{paths.check_source_id(inventory['source_id'])}.json"
     path.write_bytes(dumps(inventory).encode("utf-8"))
     return path
+
+
+def write_inventories(
+    inventories: Iterable[Mapping], directory: Path | str | None = None
+) -> list[Path]:
+    """Write several inventories, every one of them or none.
+
+    Each is written beside its place under a temporary name, and the files are renamed into
+    place only when all were written; a failed write removes the temporary files.
+
+    Args:
+        inventories: The inventories.
+        directory: Where to write them; the committed inventory directory when omitted.
+
+    Returns:
+        The paths written, in the order given.
+    """
+    directory = INVENTORY_DIR if directory is None else Path(directory)
+    encoded = [
+        (
+            directory / f"{paths.check_source_id(inventory['source_id'])}.json",
+            dumps(inventory).encode("utf-8"),
+        )
+        for inventory in inventories
+    ]
+    directory.mkdir(parents=True, exist_ok=True)
+    temporary: list[Path] = []
+    try:
+        for path, data in encoded:
+            temporary.append(path.with_name(path.name + ".tmp"))
+            temporary[-1].write_bytes(data)
+        for (path, _), written in zip(encoded, temporary, strict=True):
+            os.replace(written, path)
+    finally:
+        for written in temporary:
+            written.unlink(missing_ok=True)
+    return [path for path, _ in encoded]
 
 
 def load_inventory(source_id: str, directory: Path | str | None = None) -> dict:
@@ -462,8 +504,18 @@ def node_problems(nodes: object, where: str) -> list[str]:
                 problems.append(
                     f"{label}: {key} {node[key]!r} is not a non-negative integer"
                 )
+        for key in ("dtype", "link"):
+            if key in node and not isinstance(node[key], str):
+                problems.append(f"{label}: {key} {node[key]!r} is not text")
+        attrs = node.get("attrs", {})
+        if not isinstance(attrs, dict) or not all(
+            isinstance(value, str) for value in attrs.values()
+        ):
+            problems.append(f"{label}: attrs is not an object of text values")
     node_paths = [
-        node["path"] for node in nodes if isinstance(node, dict) and "path" in node
+        node["path"]
+        for node in nodes
+        if isinstance(node, dict) and isinstance(node.get("path"), str)
     ]
     if node_paths != sorted(node_paths):
         problems.append(f"{where}: nodes are not sorted by path")
@@ -564,8 +616,14 @@ def inventory_problems(
     if source.kind == "git":
         expected = []
     if identities != expected or len(identities) != len(files):
-        named = sorted({str(i[0]) for i in set(identities) ^ set(expected)}) or [
-            "(order)"
+        # Only an identity of a name, a size and a digest can be told apart by name.
+        formed = {
+            i
+            for i in identities
+            if isinstance(i[0], str) and type(i[1]) is int and isinstance(i[2], str)
+        }
+        named = sorted({i[0] for i in formed ^ set(expected)}) or [
+            "(order)" if len(formed) == len(files) else "(malformed)"
         ]
         problems.append(
             f"{where}: files differ from the manifest's names, sizes or SHA-256: {', '.join(named)}"
@@ -579,6 +637,8 @@ def inventory_problems(
                 problems.append(
                     f"{label}: a paper file carries name, bytes, sha256 and kind only"
                 )
+            elif entry["kind"] not in FILE_KINDS:
+                problems.append(f"{label}: unknown kind {entry['kind']!r}")
         elif "members" in entry:
             problems += _member_problems(entry, label)
         else:
@@ -828,7 +888,7 @@ def main(argv: list[str] | None = None) -> int:
                 except (OSError, ValueError) as error:
                     raise ValueError(f"source {source_id!r}: {error}") from error
                 built.append(inventory)
-        written = [write_inventory(inventory) for inventory in built]
+        written = write_inventories(built)
     except (RuntimeError, KeyError, OSError, ValueError) as error:
         message = error.args[0] if isinstance(error, KeyError) and error.args else error
         print(f"error: {message}", file=sys.stderr)

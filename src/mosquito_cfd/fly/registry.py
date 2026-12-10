@@ -208,32 +208,45 @@ N_OF = ("animals", "sequences", "wingbeats", "runs", "clips")
 
 # A locator that mentions a page, or is nothing but numbers, must also name something
 # within the page.
-_PAGE_MENTION = re.compile(r"(?<![a-z])(?:pp?|pg|pages?)\.?\s*[0-9]", re.IGNORECASE)
-_NUMBERS_ONLY = re.compile(r"[0-9\s.,;:–-]+")
+# A page is mentioned by ``p``, ``pp``, ``pg`` or ``page(s)`` standing as a word of its own,
+# then a number in digits, in roman numerals or with a letter before the digits (``S4``).
+# ``p`` and ``pp`` need a dot or a space before the number, so ``P1`` and the ``p3d`` of a file
+# path are not pages.
+_PAGE_MENTION = re.compile(
+    r"(?<![\w/.\\-])(?:pp?(?:\.\s*|\s+)|pg\.?\s*|pages?\s*)"
+    r"(?:[a-z]?[0-9]|[ivxlcdm]+(?![a-z]))",
+    re.IGNORECASE,
+)
 LOCATOR_TERMS = (
     "section",
-    "sec.",
+    "sect",
+    "sec",
     "\u00a7",
     "figure",
-    "fig.",
+    "fig",
     "table",
+    "tab",
     "equation",
-    "eq.",
+    "eqn",
+    "eq",
     "line",
     "sentence",
     "paragraph",
+    "para",
     "caption",
     "legend",
     "footnote",
     "row",
     "column",
+    "col",
     "cell",
 )
+# A term is a whole word, with an optional plural ``s``: ``Figs.`` and ``rows`` are terms,
+# ``tableau`` and ``online`` are not.
 _LOCATOR_TERM = re.compile(
-    "|".join(
-        re.escape(term) if term == "\u00a7" else r"(?<![a-z])" + re.escape(term)
-        for term in LOCATOR_TERMS
-    ),
+    "\u00a7|(?<![a-z])(?:"
+    + "|".join(re.escape(term) for term in LOCATOR_TERMS if term != "\u00a7")
+    + ")s?(?![a-z])",
     re.IGNORECASE,
 )
 _CODE_LOCATOR = re.compile(r"(?P<path>.+):(?P<line>[0-9]+)")
@@ -390,7 +403,7 @@ def _is_number(value: object) -> bool:
 def _locator_problem(locator: object) -> str | None:
     if not isinstance(locator, str) or locator.strip() == "":
         return "field 'locator' must not be empty"
-    vague = _PAGE_MENTION.search(locator) or _NUMBERS_ONLY.fullmatch(locator.strip())
+    vague = _PAGE_MENTION.search(locator) or not any(map(str.isalpha, locator))
     if vague and not _LOCATOR_TERM.search(locator):
         return (
             "field 'locator' names only a page; with a page it must also name one of "
@@ -1772,9 +1785,19 @@ def _verify_against_inventory(
         ValueError: Mentioning ``bytes`` or ``sha256``, when the file does not match or the
             inventory records no identity for it.
     """
-    records = inventories.get(source_id, {}).get("files", [])
-    record = next((r for r in records if r.get("name") == file), {})
-    if "sha256" not in record or "bytes" not in record:
+    inventory = inventories.get(source_id)
+    records = inventory.get("files") if isinstance(inventory, Mapping) else None
+    record = next(
+        (
+            r
+            for r in (records if isinstance(records, list) else [])
+            if isinstance(r, Mapping) and r.get("name") == file
+        ),
+        {},
+    )
+    if type(record.get("bytes")) is not int or not isinstance(
+        record.get("sha256"), str
+    ):
         raise ValueError("the inventory records no sha256 and bytes for the file")
     size = path.stat().st_size
     if size != record["bytes"]:

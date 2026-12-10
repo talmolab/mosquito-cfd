@@ -1109,3 +1109,151 @@ def test_the_module_runs_isolated(tmp_path):
     )
     assert done.returncode == 1
     assert "FLY_DATA_ROOT" in done.stderr
+
+
+_FUZZ_VALUES = (None, [], {}, "x", 5, True, [None], {"a": None}, 1.5)
+
+
+def _fuzzed(document, replace):
+    """Yield copies of ``document`` with one place replaced or deleted."""
+
+    def walk(node, path):
+        if isinstance(node, dict):
+            for key in node:
+                yield (*path, key)
+                yield from walk(node[key], (*path, key))
+        elif isinstance(node, list):
+            for index, item in enumerate(node):
+                yield (*path, index)
+                yield from walk(item, (*path, index))
+
+    for place in list(walk(document, ())):
+        for value in (*replace, "<delete>"):
+            copy = json.loads(json.dumps(document))
+            parent = copy
+            for step in place[:-1]:
+                parent = parent[step]
+            if value == "<delete>":
+                del parent[place[-1]]
+            else:
+                parent[place[-1]] = value
+            yield place, value, copy
+
+
+def test_no_malformed_inventory_raises(committed):
+    manifest, texts, _ = committed
+    document = json.loads(texts["demo"])
+    count = 0
+    for place, value, changed in _fuzzed(document, _FUZZ_VALUES):
+        try:
+            problems = inv.inventory_problems("demo", inv.dumps(changed), manifest)
+        except Exception as error:
+            pytest.fail(f"{place} = {value!r} raised {type(error).__name__}: {error}")
+        assert isinstance(problems, list), (place, value)
+        count += 1
+    assert count > 500
+
+
+def test_no_malformed_paper_inventory_raises(tmp_path):
+    (tmp_path / "paper.pdf").write_bytes(b"%PDF-1.4 demo")
+    source_dir = tmp_path
+    manifest = _manifest([_record("demo", "paper", [_entry(tmp_path / "paper.pdf")])])
+    built = inv.build_inventory(manifest["demo"], source_dir, tmp_path / "scratch")
+    assert inv.inventory_problems("demo", inv.dumps(built), manifest) == []
+    for place, value, changed in _fuzzed(built, _FUZZ_VALUES):
+        try:
+            inv.inventory_problems("demo", inv.dumps(changed), manifest)
+        except Exception as error:
+            pytest.fail(f"{place} = {value!r} raised {type(error).__name__}: {error}")
+    for kind in (None, "nonsense", 5):
+        changed = json.loads(json.dumps(built))
+        changed["files"][0]["kind"] = kind
+        problems = inv.inventory_problems("demo", inv.dumps(changed), manifest)
+        assert len(problems) == 1 and "kind" in problems[0], kind
+
+
+@pytest.mark.parametrize(
+    ("change", "word"),
+    [
+        ({"link": None}, "link"),
+        ({"link": 5}, "link"),
+        ({"attrs": 5}, "attrs"),
+        ({"attrs": {"units": None}}, "attrs"),
+        ({"attrs": {"units": ["m"]}}, "attrs"),
+        ({"dtype": None}, "dtype"),
+        ({"dtype": 5}, "dtype"),
+        ({"path": 1}, "path"),
+        ({"path": ["a"]}, "path"),
+    ],
+)
+def test_a_node_field_of_the_wrong_type_is_reported(change, word):
+    nodes = [{**_node("/a"), "attrs": {"units": "m"}}, {**_node("/b"), **change}]
+    problems = inv.node_problems(nodes, "demo")
+    assert problems and all(word in p for p in problems), problems
+    assert inv.node_problems(nodes[:1], "demo") == []
+    link = {"path": "/c", "node": "link", "link": "hard:/a"}
+    assert inv.node_problems([nodes[0], link], "demo") == []
+
+
+def test_an_inventory_that_is_not_an_object_is_reported(committed):
+    manifest, _, _ = committed
+    for text in ("[]\n", '"demo"\n', "5\n"):
+        problems = inv.inventory_problems("demo", text, manifest)
+        assert problems == ["inventory demo: not an object"]
+
+
+def test_members_are_carried_only_by_a_zip(committed):
+    manifest, texts, _ = committed
+    document = json.loads(texts["demo"])
+    entry = next(e for e in document["files"] if "members" in e)
+    entry["kind"] = "hdf5"
+    problems = inv.inventory_problems("demo", inv.dumps(document), manifest)
+    assert len(problems) == 1 and "archive" in problems[0]
+
+
+def test_git_head_must_be_exactly_a_commit_id(tmp_path):
+    packed = "secret refs/heads/main\n"
+    bad = [
+        _fake_clone(tmp_path / "a", HEX + "0"),
+        _fake_clone(tmp_path / "b", HEX + " trailing"),
+        _fake_clone(tmp_path / "c", "ref: refs/heads/main", **{"packed-refs": packed}),
+        _fake_clone(
+            tmp_path / "d",
+            "ref: refs/heads/main",
+            **{"packed-refs": f"{HEX}0 refs/heads/main\n"},
+        ),
+    ]
+    for clone_dir in bad:
+        with pytest.raises(ValueError, match="40-character commit") as caught:
+            inv.read_git_head(clone_dir)
+        assert "secret" not in str(caught.value)
+
+
+def test_a_work_tree_whose_git_is_a_file_is_named_as_such(tmp_path):
+    (tmp_path / "wt").mkdir()
+    (tmp_path / "wt" / ".git").write_text("gitdir: /elsewhere\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\.git .*is a file"):
+        inv.read_git_head(tmp_path / "wt")
+    with pytest.raises(ValueError, match="no clone at"):
+        inv.read_git_head(tmp_path / "absent")
+
+
+def test_a_failed_write_leaves_no_inventory_behind(cli, monkeypatch, capsys):
+    _, out = cli
+    real = Path.write_bytes
+    seen = []
+
+    def failing(self, data):
+        seen.append(self.name)
+        if len(seen) == 2:
+            raise PermissionError("disk refused")
+        return real(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", failing)
+    assert inv.main(["--all"]) == 1
+    assert "disk refused" in capsys.readouterr().err
+    assert len(seen) == 2
+    assert not out.exists() or _listing(out) == []
+    monkeypatch.setattr(Path, "write_bytes", real)
+    assert inv.main(["--all"]) == 0
+    assert _listing(out) == ["alpha.json", "beta.json"]

@@ -7,6 +7,7 @@ every member is safe". Every file is built in ``tmp_path`` from synthetic bytes.
 from __future__ import annotations
 
 import io
+import lzma
 import os
 import pickle
 import stat
@@ -511,7 +512,10 @@ def test_a_member_stored_with_an_unknown_method_is_refused(tmp_path):
     assert _listing(tmp_path) == before
 
 
-@pytest.mark.parametrize("error", [zlib.error("bad stream"), EOFError("cut short")])
+@pytest.mark.parametrize(
+    "error",
+    [zlib.error("bad stream"), EOFError("cut short"), lzma.LZMAError("bad lzma")],
+)
 def test_a_member_whose_data_cannot_be_inflated_is_refused(
     tmp_path, monkeypatch, error
 ):
@@ -588,3 +592,60 @@ def test_no_link_is_created_on_disk(tmp_path):
     plain = _mode_archive(tmp_path / "p.zip", 0o100644)
     safe_extract(plain, tmp_path / "out")
     assert not os.path.islink(tmp_path / "out" / "link")
+
+
+@pytest.mark.parametrize(
+    "method", [zipfile.ZIP_LZMA, zipfile.ZIP_BZIP2, zipfile.ZIP_DEFLATED]
+)
+def test_a_damaged_member_of_any_compression_is_a_corrupt_archive(tmp_path, method):
+    path = tmp_path / "bundle.zip"
+    payload = bytes(range(256)) * 400
+    with zipfile.ZipFile(path, "w", method) as archive:
+        archive.writestr("a.bin", payload)
+    data = bytearray(path.read_bytes())
+    for index in range(100, 400):
+        data[index] ^= 0xFF
+    path.write_bytes(bytes(data))
+    with pytest.raises(UnsafeArchive, match="bundle.zip is corrupt"):
+        safe_extract(path, tmp_path / "out")
+    assert _listing(tmp_path) == ["bundle.zip"]
+
+
+def test_a_failed_write_while_extracting_is_not_called_corruption(
+    tmp_path, monkeypatch
+):
+    path = _zip(tmp_path / "bundle.zip", {"a.txt": b"text"})
+    real_open = open
+
+    def failing_open(file, mode="r", *args, **kwargs):
+        if "x" in mode:
+            raise PermissionError("disk refused")
+        return real_open(file, mode, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", failing_open)
+    with pytest.raises(PermissionError, match="disk refused"):
+        safe_extract(path, tmp_path / "out")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "a\u0085b.txt",
+        "a\u009fb.txt",
+        "a\u202eb.txt",
+        "a\u2066b.txt",
+        "a\u200fb.txt",
+        "a\u061cb.txt",
+        "a\u200eb.txt",
+        "a\u2069b.txt",
+        "a\u202ab.txt",
+        "a\u007fb.txt",
+    ],
+)
+def test_control_and_direction_characters_are_refused_in_names(name):
+    assert ident.name_problem(name) == "character"
+
+
+@pytest.mark.parametrize("name", ["café.mat", "日本.mat", "fig 1 – data.xlsx", "a b"])
+def test_letters_and_punctuation_of_any_script_pass_in_names(name):
+    assert ident.name_problem(name) is None

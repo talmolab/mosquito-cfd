@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import itertools
 import math
+import struct
 import warnings
 import zipfile
+import zlib
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -24,10 +26,11 @@ MAX_REF_DEPTH = 8
 # A MATLAB v7.3 empty array stores its dimensions as data. More entries than this are not
 # dimensions, so the dataset is described as ordinary data and never read whole.
 MAX_MATLAB_DIMS = 32
-# A MATLAB v5 file is loaded whole by scipy. The variable headers are read first, and a file
-# whose top-level variables declare more elements than this is not loaded. The count does not see
-# inside cells and structs.
-MAX_MAT5_ELEMENTS = 2**28
+# A MATLAB v5 file is loaded whole by scipy. The tag of each variable is read first, and a
+# file whose variables declare more bytes than this, once inflated, is not loaded.
+MAX_MAT5_BYTES = 2**31
+_MAT5_HEADER_BYTES = 128
+_MAT5_COMPRESSED = 15
 
 
 class TooLargeToLoad(ValueError):
@@ -127,6 +130,7 @@ class _Stats:
     def __init__(self, dtype: np.dtype, steps: bool) -> None:
         self._integer = dtype.kind in "iu"
         self._steps = steps
+        self._step_overflow = False
         self._min = None
         self._max = None
         self._nan = 0
@@ -164,7 +168,9 @@ class _Stats:
             self._note_step(self._scalar(finite[0]) - self._last)
         if finite.size > 1:
             if not self._integer:
-                steps = np.diff(finite.astype(np.float64))
+                # Two finite values can lie further apart than a float can hold.
+                with np.errstate(over="ignore"):
+                    steps = np.diff(finite.astype(np.float64))
                 self._note_step(float(steps.min()) + 0.0)
                 self._note_step(float(steps.max()) + 0.0)
             elif finite.dtype.itemsize < 8:
@@ -186,6 +192,9 @@ class _Stats:
         self._last = self._scalar(finite[-1])
 
     def _note_step(self, step) -> None:
+        if not self._integer and not math.isfinite(step):
+            self._step_overflow = True
+            return
         self._step_min = step if self._step_min is None else min(self._step_min, step)
         self._step_max = step if self._step_max is None else max(self._step_max, step)
 
@@ -199,7 +208,8 @@ class _Stats:
                 "inf": self._inf,
             }
         }
-        if self._step_min is not None:
+        # A step that overflowed has no number to print, so the step range is left out.
+        if self._step_min is not None and not self._step_overflow:
             result["step_min"] = format_value(self._step_min)
             result["step_max"] = format_value(self._step_max)
         return result
@@ -399,7 +409,7 @@ class _Hdf5Walk:
         self.nodes.append(
             _with_attrs({"path": path, "node": "group"}, _attrs(self.h5py, group))
         )
-        self._described[group] = path
+        self._described[group] = (path, depth)
         prefix = "" if path == "/" else path
         try:
             names = sorted(group)
@@ -445,10 +455,13 @@ class _Hdf5Walk:
         """
         h5py = self.h5py
         if isinstance(obj, h5py.Group):
-            first_path = self._described.get(obj)
-            if first_path is not None:
+            # A group described before is recorded as a link to that description, unless
+            # this route followed fewer references: the earlier description may have been cut
+            # short at the depth limit, so the group is described again from here.
+            first = self._described.get(obj)
+            if first is not None and first[1] <= depth:
                 self.nodes.append(
-                    {"path": path, "node": "link", "link": f"hard:{first_path}"}
+                    {"path": path, "node": "link", "link": f"hard:{first[0]}"}
                 )
                 return
             self.group(obj, path, depth)
@@ -705,15 +718,52 @@ def _load_mat5(scipy, path: Path, mat_dtype: bool) -> dict:
         )
 
 
+def _mat5_declared_bytes(path: Path) -> int:
+    """Return the bytes a MATLAB v5 file declares for its variables once inflated.
+
+    Only the 8-byte tag of each variable is read. A compressed variable has the first 8 bytes of
+    its stream inflated, which hold the tag of the variable inside; the rest is skipped. The
+    count is what the file declares: a stream that inflates to more than its tag says is not
+    detected here.
+
+    Args:
+        path: The file.
+
+    Raises:
+        ValueError: When the file ends inside a tag or a variable.
+    """
+    size = path.stat().st_size
+    total = 0
+    with open(path, "rb") as handle:
+        header = handle.read(_MAT5_HEADER_BYTES)
+        if len(header) < _MAT5_HEADER_BYTES:
+            raise ValueError("the file ends inside its header")
+        order = ">" if header[126:128] == b"MI" else "<"
+        while tag := handle.read(8):
+            if len(tag) < 8:
+                raise ValueError("the file ends inside a tag")
+            kind, count = struct.unpack(order + "II", tag)
+            if handle.tell() + count > size:
+                raise ValueError("the file ends inside a variable")
+            if kind == _MAT5_COMPRESSED:
+                start = handle.read(min(count, 64))
+                inner = zlib.decompressobj().decompress(start, 8)
+                if len(inner) < 8:
+                    raise ValueError("a compressed variable holds no tag")
+                total += 8 + struct.unpack(order + "II", inner)[1]
+                handle.seek(count - len(start), 1)
+            else:
+                total += 8 + count
+                handle.seek(count, 1)
+    return total
+
+
 def _describe_mat5(path: Path) -> list[dict]:
     scipy = _import_scipy_io()
     try:
-        declared = sum(
-            math.prod(shape)
-            for _, shape, _ in scipy.io.whosmat(str(path), appendmat=False)
-        )
-        if declared > MAX_MAT5_ELEMENTS:
-            raise TooLargeToLoad(f"{declared} elements declared")
+        declared = _mat5_declared_bytes(path)
+        if declared > MAX_MAT5_BYTES:
+            raise TooLargeToLoad(f"{declared} bytes declared")
         # MATLAB stores a double array of small integers as small integers. Loading in class
         # dtypes reports the array's MATLAB class, but drops an imaginary part, so the stored
         # dtypes are loaded as well to tell which arrays are complex.

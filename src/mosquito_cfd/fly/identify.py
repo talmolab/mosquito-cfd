@@ -8,6 +8,7 @@ into a temporary sibling directory that is renamed into place at the end.
 from __future__ import annotations
 
 import codecs
+import lzma
 import os
 import shutil
 import stat
@@ -36,12 +37,25 @@ MAX_EXTRACT_BYTES = 20 * 1024**3
 MAX_EXTRACT_MEMBERS = 100_000
 
 # Characters a member name may not hold on any operating system: the ones Windows refuses in a
-# file name, and control characters.
-_FORBIDDEN_NAME_CHARACTERS = frozenset('<>"|?*') | {chr(n) for n in (*range(32), 127)}
+# file name, control characters (C0, DEL and C1), and the marks that change the direction
+# text is shown in, which can make one name look like another.
+_FORBIDDEN_NAME_CHARACTERS = frozenset('<>"|?*') | {
+    chr(n)
+    for n in (
+        *range(0x20),
+        *range(0x7F, 0xA0),
+        0x061C,
+        0x200E,
+        0x200F,
+        *range(0x202A, 0x202F),
+        *range(0x2066, 0x206A),
+    )
+}
 # What reading a damaged or unsupported archive raises, besides ``OSError``.
 _CORRUPT_ARCHIVE_ERRORS = (
     zipfile.BadZipFile,
     zlib.error,
+    lzma.LZMAError,
     EOFError,
     NotImplementedError,
 )
@@ -215,7 +229,12 @@ def _extract_into(
         out_path.parent.mkdir(parents=True, exist_ok=True)
         with archive.open(info) as source, open(out_path, "xb") as out:
             while True:
-                chunk = source.read(_COPY_BYTES)
+                try:
+                    chunk = source.read(_COPY_BYTES)
+                except OSError as error:
+                    # A damaged bzip2 stream is reported as an OSError by the reader; a
+                    # failure to write is raised outside this clause and is left as it is.
+                    raise zipfile.BadZipFile(str(error)) from error
                 if not chunk:
                     break
                 written += len(chunk)

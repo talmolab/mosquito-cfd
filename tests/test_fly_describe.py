@@ -886,28 +886,6 @@ def test_matlab_empty_dimensions_are_read_through_the_block_reader(tmp_path, rea
     assert read_spy == [("/e", 2)]
 
 
-def test_matlab_v5_file_over_the_load_budget_is_not_loaded(tmp_path, monkeypatch):
-    scipy.io.savemat(
-        tmp_path / "big.mat",
-        {"x": np.zeros(1000, dtype=np.uint8), "y": np.zeros(24)},
-        do_compression=True,
-    )
-    loads = []
-    real = scipy.io.loadmat
-    monkeypatch.setattr(
-        scipy.io, "loadmat", lambda *a, **k: loads.append(1) or real(*a, **k)
-    )
-    monkeypatch.setattr(desc, "MAX_MAT5_ELEMENTS", 1023)
-    assert describe_file(tmp_path / "big.mat") == {
-        "kind": "mat5",
-        "nodes": [{"path": "/", "node": "unreadable", "error": "TooLargeToLoad"}],
-    }
-    assert loads == []
-    monkeypatch.setattr(desc, "MAX_MAT5_ELEMENTS", 1024)
-    assert sorted(_nodes(tmp_path / "big.mat")) == ["/x", "/y"]
-    assert len(loads) == 2
-
-
 def test_matlab_v73_references_are_shown_as_cells(tmp_path):
     def fill(handle):
         refs = handle.create_group("#refs#")
@@ -1231,3 +1209,158 @@ def test_npy_header_that_promises_impossible_data_is_unreadable(tmp_path, shape)
         "kind": "npy",
         "nodes": [{"path": "/", "node": "unreadable", "error": "ValueError"}],
     }
+
+
+def test_a_sparse_matlab_v5_matrix_is_within_the_load_budget(tmp_path):
+    sparse = scipy.sparse.csc_matrix(
+        ([1.5, 2.5], ([0, 99_999], [0, 99_999])), shape=(100_000, 100_000)
+    )
+    scipy.io.savemat(tmp_path / "s.mat", {"S": sparse, "v": np.arange(3)})
+    nodes = _nodes(tmp_path / "s.mat")
+    assert sorted(nodes) == ["/S", "/v"]
+    assert all(node["node"] != "unreadable" for node in nodes.values())
+
+
+def test_the_matlab_v5_budget_counts_the_bytes_the_file_declares(tmp_path):
+    variables = {"x": np.zeros(100_000, dtype=np.uint8), "y": np.zeros(24)}
+    scipy.io.savemat(tmp_path / "plain.mat", variables, do_compression=False)
+    scipy.io.savemat(tmp_path / "packed.mat", variables, do_compression=True)
+    declared = (tmp_path / "plain.mat").stat().st_size - 128
+    assert (tmp_path / "packed.mat").stat().st_size < declared // 10
+    assert desc._mat5_declared_bytes(tmp_path / "plain.mat") == declared
+    assert desc._mat5_declared_bytes(tmp_path / "packed.mat") == declared
+
+
+def test_the_matlab_v5_budget_inflates_only_the_start_of_each_variable(
+    tmp_path, monkeypatch
+):
+    scipy.io.savemat(
+        tmp_path / "packed.mat",
+        {"x": np.zeros(1_000_000, dtype=np.uint8)},
+        do_compression=True,
+    )
+    import zlib
+
+    inflated = []
+    real = zlib.decompressobj
+
+    class Spy:
+        def __init__(self):
+            self._real = real()
+
+        def decompress(self, data, max_length=0):
+            out = self._real.decompress(data, max_length)
+            inflated.append(len(out))
+            return out
+
+    monkeypatch.setattr(zlib, "decompressobj", Spy)
+    assert desc._mat5_declared_bytes(tmp_path / "packed.mat") > 1_000_000
+    assert inflated == [8]
+
+
+def test_matlab_v5_file_over_the_byte_budget_is_not_loaded(tmp_path, monkeypatch):
+    scipy.io.savemat(
+        tmp_path / "big.mat",
+        {"x": np.zeros(1000, dtype=np.uint8), "y": np.zeros(24)},
+        do_compression=True,
+    )
+    declared = desc._mat5_declared_bytes(tmp_path / "big.mat")
+    calls = []
+    for name in ("loadmat", "whosmat"):
+        real = getattr(scipy.io, name)
+        monkeypatch.setattr(
+            scipy.io,
+            name,
+            lambda *a, _real=real, _name=name, **k: (
+                calls.append(_name) or _real(*a, **k)
+            ),
+        )
+    monkeypatch.setattr(desc, "MAX_MAT5_BYTES", declared - 1)
+    assert describe_file(tmp_path / "big.mat") == {
+        "kind": "mat5",
+        "nodes": [{"path": "/", "node": "unreadable", "error": "TooLargeToLoad"}],
+    }
+    assert calls == []
+    monkeypatch.setattr(desc, "MAX_MAT5_BYTES", declared)
+    assert sorted(_nodes(tmp_path / "big.mat")) == ["/x", "/y"]
+    assert calls == ["loadmat", "loadmat"]
+
+
+def test_a_matlab_v5_file_cut_short_is_unreadable_not_raised(tmp_path):
+    scipy.io.savemat(tmp_path / "m.mat", {"x": np.arange(100.0)})
+    data = (tmp_path / "m.mat").read_bytes()
+    for cut in (129, 135, 140, len(data) - 5):
+        (tmp_path / "cut.mat").write_bytes(data[:cut])
+        described = describe_file(tmp_path / "cut.mat")
+        assert [node["node"] for node in described["nodes"]] == ["unreadable"], cut
+
+
+def test_a_step_too_large_for_a_float_is_left_out(tmp_path, recwarn):
+    from mosquito_cfd.fly import inventory
+
+    np.save(tmp_path / "wide.npy", np.array([-1.7e308, 1.7e308, -1.7e308]))
+    described = describe_file(tmp_path / "wide.npy")
+    (node,) = described["nodes"]
+    assert float(node["stats"]["min"]) == -1.7e308
+    assert float(node["stats"]["max"]) == 1.7e308
+    assert "step_min" not in node and "step_max" not in node
+    assert inventory.node_problems(described["nodes"], "wide") == []
+    assert [str(w.message) for w in recwarn.list] == []
+    # One step that overflows hides the others too.
+    np.save(tmp_path / "mixed.npy", np.array([-1.7e308, 1.7e308, 1.7e308, 1.0e308]))
+    (node,) = describe_file(tmp_path / "mixed.npy")["nodes"]
+    assert "step_min" not in node and "step_max" not in node
+    np.save(tmp_path / "ok.npy", np.array([0.0, 1.0, 3.0]))
+    (node,) = describe_file(tmp_path / "ok.npy")["nodes"]
+    assert (node["step_min"], node["step_max"]) == ("1", "2")
+
+
+def test_a_step_too_large_between_two_reads_is_left_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(desc, "CHUNK_ELEMENTS", 1)
+    np.save(tmp_path / "wide.npy", np.array([-1.7e308, 1.7e308, -1.7e308]))
+    (node,) = describe_file(tmp_path / "wide.npy")["nodes"]
+    assert "step_min" not in node and "step_max" not in node
+
+
+def test_a_group_cut_short_at_the_depth_limit_is_described_in_full_when_reached_sooner(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(desc, "MAX_REF_DEPTH", 2)
+
+    def fill(handle):
+        refs = handle.create_group("#refs#")
+        struct = refs.create_group("s")
+        leaf = refs.create_dataset("leaf", data=np.arange(3.0))
+        inner = struct.create_dataset("c", shape=(1, 1), dtype=h5py.ref_dtype)
+        inner[0, 0] = leaf.ref
+        hop = refs.create_dataset("hop", shape=(1, 1), dtype=h5py.ref_dtype)
+        hop[0, 0] = struct.ref
+        deep = handle.create_dataset("aa_deep", shape=(1, 1), dtype=h5py.ref_dtype)
+        deep[0, 0] = hop.ref
+        shallow = handle.create_dataset(
+            "zz_shallow", shape=(1, 1), dtype=h5py.ref_dtype
+        )
+        shallow[0, 0] = struct.ref
+
+    nodes = _nodes(_mat73(tmp_path / "m.mat", fill))
+    # Two references deep the struct's cell is at the limit and is not followed.
+    assert nodes["/aa_deep{0}{0}"]["node"] == "group"
+    assert nodes["/aa_deep{0}{0}/c"] == {"path": "/aa_deep{0}{0}/c", "node": "opaque"}
+    # One reference deep the same struct is described in full, not linked to the cut copy.
+    assert nodes["/zz_shallow{0}"]["node"] == "group"
+    assert nodes["/zz_shallow{0}/c"]["node"] == "cell"
+    assert nodes["/zz_shallow{0}/c{0}"]["node"] == "dataset"
+
+
+def test_a_group_reached_again_no_sooner_is_a_link(tmp_path):
+    def fill(handle):
+        refs = handle.create_group("#refs#")
+        struct = refs.create_group("s")
+        struct.create_dataset("v", data=np.arange(3.0))
+        for name in ("c1", "c2"):
+            cell = handle.create_dataset(name, shape=(1, 1), dtype=h5py.ref_dtype)
+            cell[0, 0] = struct.ref
+
+    nodes = _nodes(_mat73(tmp_path / "m.mat", fill))
+    assert nodes["/c1{0}"]["node"] == "group"
+    assert nodes["/c2{0}"] == {"path": "/c2{0}", "node": "link", "link": "hard:/c1{0}"}
