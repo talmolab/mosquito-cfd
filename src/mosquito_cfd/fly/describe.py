@@ -9,6 +9,7 @@ are imported when a describer needs them, not when this module is imported.
 from __future__ import annotations
 
 import itertools
+import math
 import warnings
 import zipfile
 from collections.abc import Iterator
@@ -20,6 +21,18 @@ from mosquito_cfd.fly.identify import identify
 
 CHUNK_ELEMENTS = 2**22
 MAX_REF_DEPTH = 8
+# A MATLAB v7.3 empty array stores its dimensions as data. More entries than this are not
+# dimensions, so the dataset is described as ordinary data and never read whole.
+MAX_MATLAB_DIMS = 32
+# A MATLAB v5 file is loaded whole by scipy. The variable headers are read first, and a file
+# whose top-level variables declare more elements than this is not loaded. The count does not see
+# inside cells and structs.
+MAX_MAT5_ELEMENTS = 2**28
+
+
+class TooLargeToLoad(ValueError):
+    """A file that would have to be loaded whole declares more data than the budget allows."""
+
 
 NODE_TYPES = (
     "dataset",
@@ -142,7 +155,9 @@ class _Stats:
             self._add_steps(finite, low, high)
 
     def _scalar(self, value):
-        return int(value) if self._integer else float(value)
+        # Adding zero turns a negative zero into zero, so the text does not depend on which of
+        # two equal zeros a reduction happens to return.
+        return int(value) if self._integer else float(value) + 0.0
 
     def _add_steps(self, finite: np.ndarray, low, high) -> None:
         if self._last is not None:
@@ -150,11 +165,16 @@ class _Stats:
         if finite.size > 1:
             if not self._integer:
                 steps = np.diff(finite.astype(np.float64))
-                self._note_step(float(steps.min()))
-                self._note_step(float(steps.max()))
+                self._note_step(float(steps.min()) + 0.0)
+                self._note_step(float(steps.max()) + 0.0)
+            elif finite.dtype.itemsize < 8:
+                # Every narrower integer fits in int64, and so does every difference.
+                steps = np.diff(finite.astype(np.int64))
+                self._note_step(int(steps.min()))
+                self._note_step(int(steps.max()))
             elif high - low < 2**62:
-                # Shift by the least value so the differences are exact in int64 whatever the
-                # stored integer type.
+                # Shift by the least value so the differences are exact in int64. The shifted
+                # values lie in [0, 2**62), so the subtraction cannot wrap in a 64-bit type.
                 shifted = (finite - finite.dtype.type(low)).astype(np.int64)
                 steps = np.diff(shifted)
                 self._note_step(int(steps.min()))
@@ -186,7 +206,13 @@ class _Stats:
 
 
 def _wants_steps(shape: tuple[int, ...]) -> bool:
-    return len(shape) == 1 and shape[0] >= 2
+    """Return whether an array is a vector: one axis of two or more, every other axis one.
+
+    Args:
+        shape: The array's shape.
+    """
+    long_axes = [extent for extent in shape if extent != 1]
+    return len(long_axes) == 1 and long_axes[0] >= 2
 
 
 def _array_stats(array: np.ndarray) -> dict:
@@ -250,6 +276,8 @@ def _dataset_stats(dataset) -> dict:
 def _format_attr(h5py, value: object) -> str | None:
     """Return an attribute as text, or ``None`` when it is not a string or a real scalar.
 
+    An array of exactly one element counts as its element.
+
     Args:
         h5py: The h5py module.
         value: The attribute as h5py returns it.
@@ -257,15 +285,21 @@ def _format_attr(h5py, value: object) -> str | None:
     if isinstance(value, h5py.Empty):
         return None
     if isinstance(value, np.ndarray):
-        if value.shape != ():
+        if value.size != 1:
             return None
-        value = value[()]
+        value = value.reshape(-1)[0]
     if isinstance(value, bytes):
         try:
             return value.decode("utf-8")
         except UnicodeDecodeError:
             return None
     if isinstance(value, str):
+        try:
+            # h5py returns a string that is not UTF-8 with surrogate escapes, which cannot be
+            # written out again.
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            return None
         return str(value)
     if isinstance(value, (bool, np.bool_, int, np.integer, float, np.floating)):
         return format_value(value)
@@ -338,6 +372,10 @@ class _Hdf5Walk:
         self.handle = handle
         self.matlab = matlab
         self.nodes: list[dict] = []
+        # Each group already described, with the path it was described at. A group reached again
+        # by another name is recorded as a link to that path, so a file whose groups share
+        # children costs one visit per link, not one per route.
+        self._described: dict = {}
 
     def _shape(self, node: dict, shape) -> dict:
         if shape is None:
@@ -350,19 +388,18 @@ class _Hdf5Walk:
             node["shape_order"] = "matlab"
         return node
 
-    def group(self, group, path: str, stack: list, depth: int) -> None:
+    def group(self, group, path: str, depth: int) -> None:
         """Describe a group and everything beneath it.
 
         Args:
             group: The ``h5py.Group``.
             path: The node path of the group.
-            stack: The groups being described above this one, with their paths.
             depth: How many references were followed to reach the group.
         """
         self.nodes.append(
             _with_attrs({"path": path, "node": "group"}, _attrs(self.h5py, group))
         )
-        stack = [*stack, (group, path)]
+        self._described[group] = path
         prefix = "" if path == "/" else path
         try:
             names = sorted(group)
@@ -374,11 +411,11 @@ class _Hdf5Walk:
                 continue
             child_path = f"{prefix}/{name}"
             try:
-                self._child(group, name, child_path, stack, depth)
+                self._child(group, name, child_path, depth)
             except Exception as error:
                 self.nodes.append(_unreadable(child_path, error))
 
-    def _child(self, group, name: str, path: str, stack: list, depth: int) -> None:
+    def _child(self, group, name: str, path: str, depth: int) -> None:
         h5py = self.h5py
         link = group.get(name, getlink=True)
         if isinstance(link, h5py.SoftLink):
@@ -395,38 +432,36 @@ class _Hdf5Walk:
                 }
             )
             return
-        self.object(group[name], path, stack, depth)
+        self.object(group[name], path, depth)
 
-    def object(self, obj, path: str, stack: list, depth: int) -> None:
+    def object(self, obj, path: str, depth: int) -> None:
         """Describe a group or dataset reached by a hard link or a reference.
 
         Args:
             obj: The ``h5py.Group`` or ``h5py.Dataset``.
             path: The node path to describe it at.
-            stack: The groups being described above it, with their paths.
             depth: How many references were followed to reach it.
         """
         h5py = self.h5py
         if isinstance(obj, h5py.Group):
-            for ancestor, ancestor_path in stack:
-                if ancestor == obj:
-                    self.nodes.append(
-                        {"path": path, "node": "link", "link": f"hard:{ancestor_path}"}
-                    )
-                    return
-            self.group(obj, path, stack, depth)
+            first_path = self._described.get(obj)
+            if first_path is not None:
+                self.nodes.append(
+                    {"path": path, "node": "link", "link": f"hard:{first_path}"}
+                )
+                return
+            self.group(obj, path, depth)
         elif isinstance(obj, h5py.Dataset):
-            self.dataset(obj, path, stack, depth)
+            self.dataset(obj, path, depth)
         else:
             self.nodes.append({"path": path, "node": "opaque"})
 
-    def dataset(self, dataset, path: str, stack: list, depth: int) -> None:
+    def dataset(self, dataset, path: str, depth: int) -> None:
         """Describe a dataset.
 
         Args:
             dataset: The ``h5py.Dataset``.
             path: The node path to describe it at.
-            stack: The groups being described above it, with their paths.
             depth: How many references were followed to reach it.
         """
         h5py = self.h5py
@@ -434,10 +469,11 @@ class _Hdf5Walk:
         attrs = _attrs(h5py, dataset)
         shape = dataset.shape
         if self.matlab and h5py.check_ref_dtype(dtype) is h5py.Reference:
-            self._cell(dataset, path, attrs, stack, depth)
+            self._cell(dataset, path, attrs, depth)
             return
-        if self.matlab and shape is not None and _matlab_empty(dataset):
-            self._matlab_empty_node(dataset, path, attrs)
+        dims = self._matlab_empty_dims(dataset) if self.matlab else None
+        if dims is not None:
+            self._matlab_empty_node(dataset, path, attrs, dims)
             return
         text = _dtype_text(h5py, dtype)
         if text is not None:
@@ -464,8 +500,26 @@ class _Hdf5Walk:
             return False
         return _matlab_class(dataset) in ("char", "logical")
 
-    def _matlab_empty_node(self, dataset, path: str, attrs: dict) -> None:
-        dims = [int(n) for n in np.asarray(dataset[()]).reshape(-1)]
+    def _matlab_empty_dims(self, dataset) -> list[int] | None:
+        """Return the dimensions an empty MATLAB array stores as its data, or ``None``.
+
+        Only a short one-dimensional array of non-negative integers is read as dimensions; a
+        ``MATLAB_empty`` attribute on anything else is ignored.
+
+        Args:
+            dataset: The ``h5py.Dataset``.
+        """
+        shape = dataset.shape
+        if shape is None or len(shape) != 1 or not 0 < shape[0] <= MAX_MATLAB_DIMS:
+            return None
+        if dataset.dtype.kind not in "iu" or not _matlab_empty(dataset):
+            return None
+        dims = [int(n) for n in _read_block(dataset, ()).reshape(-1)]
+        return None if min(dims) < 0 else dims
+
+    def _matlab_empty_node(
+        self, dataset, path: str, attrs: dict, dims: list[int]
+    ) -> None:
         matlab_class = _matlab_class(dataset)
         dtype = _MATLAB_CLASS_DTYPES.get(
             matlab_class, matlab_class or _dtype_name(dataset.dtype)
@@ -480,7 +534,7 @@ class _Hdf5Walk:
         }
         self.nodes.append(_with_attrs(node, attrs))
 
-    def _cell(self, dataset, path: str, attrs: dict, stack: list, depth: int) -> None:
+    def _cell(self, dataset, path: str, attrs: dict, depth: int) -> None:
         if depth >= MAX_REF_DEPTH:
             self.nodes.append({"path": path, "node": "opaque"})
             return
@@ -506,7 +560,7 @@ class _Hdf5Walk:
         except Exception as error:
             self.nodes.append(_unreadable(element_path, error))
             return
-        self.object(target, element_path, stack, depth + 1)
+        self.object(target, element_path, depth + 1)
 
 
 def _matlab_class(dataset) -> str:
@@ -541,7 +595,7 @@ def _describe_hdf5(path: Path, matlab: bool) -> list[dict]:
     with handle:
         walk = _Hdf5Walk(h5py, handle, matlab)
         try:
-            walk.group(handle["/"], "/", [], 0)
+            walk.group(handle["/"], "/", 0)
         except Exception as error:
             walk.nodes.append(_unreadable("/", error))
         return walk.nodes
@@ -653,6 +707,12 @@ def _load_mat5(scipy, path: Path, mat_dtype: bool) -> dict:
 def _describe_mat5(path: Path) -> list[dict]:
     scipy = _import_scipy_io()
     try:
+        declared = sum(
+            math.prod(shape)
+            for _, shape, _ in scipy.io.whosmat(str(path), appendmat=False)
+        )
+        if declared > MAX_MAT5_ELEMENTS:
+            raise TooLargeToLoad(f"{declared} elements declared")
         # MATLAB stores a double array of small integers as small integers. Loading in class
         # dtypes reports the array's MATLAB class, but drops an imaginary part, so the stored
         # dtypes are loaded as well to tell which arrays are complex.
@@ -709,7 +769,9 @@ def _describe_npy(path: Path) -> list[dict]:
                 "dtype": _dtype_name(dtype),
                 "shape": list(shape),
             }
-            count = int(np.prod(shape, dtype=np.int64)) if shape else 1
+            if any(extent < 0 for extent in shape):
+                raise ValueError("the header gives a negative axis length")
+            count = math.prod(shape)
             stats = (
                 _Stats(dtype, _wants_steps(shape)) if _is_real_numeric(dtype) else None
             )

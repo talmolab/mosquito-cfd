@@ -448,15 +448,20 @@ A node SHALL carry `path` and `node`, one of `dataset`, `group`, `struct`, `cell
   dataspace), and `shape_order: "matlab"` on every node of a MATLAB file, whose shapes are
   reported in MATLAB order (for v7.3 this reverses the HDF5 order);
 - `dtype`, the numpy dtype name without byte order (`>f8` is `float64`);
-- `attrs`: string and scalar attributes, formatted as values below; bytes decoded as UTF-8 or
-  omitted when they do not decode; array and empty attributes omitted; every attribute kept under
+- `attrs`: string and scalar attributes, formatted as values below; an array attribute of
+  exactly one element formatted as that element; bytes decoded as UTF-8, and a string or bytes
+  attribute that is not valid UTF-8 omitted; other array attributes and empty attributes omitted;
+  every attribute kept under
   the name it has, including unit-like names (`units`, `unit`, `Units`, `UNITS`) and fill-value
   names (`_FillValue`, `missing_value`, `fill_value`);
 - `stats` for real numeric datasets only (integer and floating dtypes, not bool and not complex):
   `min` and `max` over finite values, or `"none"` when there is none, and integer counts `nan` and
-  `inf`; computed in bounded chunks whatever the dataset's shape;
-- `step_min` and `step_max` for one-dimensional real numeric datasets with at least two elements:
-  the least and greatest difference between consecutive finite elements;
+  `inf`; computed in bounded chunks whatever the dataset's shape; a negative zero reported as
+  `"0"`;
+- `step_min` and `step_max` for real numeric vectors, that is datasets with exactly one axis of
+  two or more elements and every other axis of length one (so a MATLAB N×1 or 1×N array counts):
+  the least and greatest difference between consecutive finite elements, exact for every integer
+  type, with a negative zero reported as `"0"`;
 - `elements` and `sampled: true` on a MATLAB v5 struct or cell array with more than one element,
   whose element 0 alone is described beneath it; `elements: 0` with nothing beneath for an empty
   one, and on an empty MATLAB v7.3 array;
@@ -470,7 +475,14 @@ complex, char and logical data SHALL have no `stats`. MATLAB v7.3 files SHALL be
 HDF5 with the `#refs#` group hidden and a reference dataset shown as a `cell` whose first element
 is described at `path + "{0}"`. A MATLAB v7.3 dataset whose `MATLAB_empty` attribute is set
 stores the array's dimensions as its data: it SHALL be a `dataset` node whose shape is those
-dimensions (in MATLAB order), with `elements: 0` and no `stats`. A MATLAB v7.3 dataset whose
+dimensions (in MATLAB order), with `elements: 0` and no `stats`. This applies only to a
+one-dimensional integer dataset of at most `MAX_MATLAB_DIMS` non-negative elements; the attribute
+on any other dataset SHALL be ignored, so no dataset is read whole on its account. A group
+reached a second time, by a hard link, a cycle or a reference, SHALL be recorded as a `link` node
+`hard:<path it was first described at>` and not described again. An `.npy` whose header gives a
+negative axis length, or more data than the file holds, SHALL be `unreadable`. A MATLAB v5 file
+whose top-level variables declare more than `MAX_MAT5_ELEMENTS` elements SHALL NOT be loaded and
+SHALL give one `unreadable` node with error `TooLargeToLoad`. A MATLAB v7.3 dataset whose
 `MATLAB_class` is `char` (stored as `uint16`) or `logical` (stored as `uint8`) SHALL have no
 `stats`. MATLAB v5 files are loaded whole by scipy: variables beginning
 `__` are skipped, function handles and MATLAB objects are `opaque`, and a cell array's first
@@ -537,11 +549,70 @@ truncated SHALL give a node `{"path": <where reading stopped>, "node": "unreadab
 - **THEN** the first four appear under their own names, the next three are omitted, and the
   last is `format(float(np.float32(0.1)), ".17g")`
 
+#### Scenario: A one-element array attribute is kept and non-UTF-8 text is omitted
+
+- **GIVEN** a dataset whose `units` attribute is a one-element string array, whose `nested`
+  attribute is `[[2.5]]` and which has an empty array attribute; and a dataset whose
+  variable-length string `units` attribute and fixed-length bytes attribute hold Latin-1 bytes
+- **WHEN** each is described
+- **THEN** the first has `units` as the element's text and `nested` as `"2.5"`, the empty array
+  is omitted, both Latin-1 attributes are omitted, and every recorded attribute encodes as UTF-8
+
 #### Scenario: A time vector shows its step
 
 - **GIVEN** a one-dimensional dataset `[0, 2, 4, 7]`
 - **WHEN** it is described
 - **THEN** `step_min` is `"2"` and `step_max` is `"3"`
+
+#### Scenario: A vector stored with unit axes shows its step
+
+- **GIVEN** `[0, 2, 4, 7]` stored with shape 4×1, 1×4 and 1×4×1, in HDF5, MATLAB v7.3, MATLAB v5
+  and npy files
+- **WHEN** each is described
+- **THEN** `step_min` is `"2"` and `step_max` is `"3"`, and an array with two axes longer than
+  one, or with one element, has neither field
+
+#### Scenario: Integer steps are exact across the whole range of the type
+
+- **GIVEN** an int8 vector `[-128, 127, -128]` and vectors spanning the range of int16, int32,
+  uint8, int64 and uint64
+- **WHEN** each is described
+- **THEN** the int8 steps are `"-255"` and `"255"`, and every other pair is the exact difference
+
+#### Scenario: Negative zero is reported as zero
+
+- **GIVEN** float vectors `[0.0, -0.0]`, `[-0.0, 0.0]` and `[-0.0, -0.0]`
+- **WHEN** each is described
+- **THEN** `min`, `max`, `step_min` and `step_max` are all `"0"`
+
+#### Scenario: A group reached by two names is described once
+
+- **GIVEN** an HDF5 file of 40 nested groups in which every group is linked from its parent under
+  two names
+- **WHEN** it is described
+- **THEN** each group is described once, at the first name in sorted order, and the second name
+  is a `link` node `hard:<that path>`
+
+#### Scenario: MATLAB_empty on data that cannot be dimensions is ignored
+
+- **GIVEN** MATLAB v7.3 datasets with `MATLAB_empty` set whose data is longer than
+  `MAX_MATLAB_DIMS`, two-dimensional, floating, or holds a negative integer
+- **WHEN** each is described
+- **THEN** each is an ordinary `dataset` node with `stats`, read in bounded blocks
+
+#### Scenario: A MATLAB v5 file over the load budget is not loaded
+
+- **GIVEN** a MATLAB v5 file whose variables declare 1024 elements
+- **WHEN** it is described with `MAX_MAT5_ELEMENTS` set to 1023, then to 1024
+- **THEN** the first gives one `unreadable` node with error `TooLargeToLoad` without calling
+  `scipy.io.loadmat`, and the second describes both variables
+
+#### Scenario: An npy header that promises impossible data is unreadable
+
+- **GIVEN** `.npy` files whose headers give shape `(4294967296, 4294967296)`, `(-1,)` and
+  `(2, -3)` with 8 bytes of data
+- **WHEN** each is described
+- **THEN** each gives one `unreadable` node
 
 #### Scenario: Statistics are the same in chunks
 

@@ -170,6 +170,23 @@ def test_hard_link_cycle_is_recorded_once(tmp_path):
     assert nodes["/g/self"] == {"path": "/g/self", "node": "link", "link": "hard:/g"}
 
 
+def test_a_group_reached_by_two_names_is_described_once(tmp_path):
+    levels = 40
+    with h5py.File(tmp_path / "main.h5", "w") as handle:
+        group = handle.create_group("top")
+        for level in range(levels):
+            child = group.create_group("a")
+            group["b"] = child
+            child.create_dataset("x", data=[float(level)])
+            group = child
+    nodes = _nodes(tmp_path / "main.h5")
+    # One group, one dataset and one link per level; without the visited set this is 2**40.
+    assert len(nodes) == 2 + 3 * levels
+    assert nodes["/top/b"] == {"path": "/top/b", "node": "link", "link": "hard:/top/a"}
+    assert nodes["/top/a/b"]["link"] == "hard:/top/a/a"
+    assert nodes["/top/a/x"]["stats"]["max"] == "0"
+
+
 @pytest.fixture
 def read_spy(monkeypatch):
     calls = []
@@ -571,7 +588,25 @@ def test_unit_like_and_fill_attributes_keep_their_names(tmp_path):
         other.attrs["flag"] = np.bool_(True)
         other.attrs.create("label", np.bytes_(b"caf\xc3\xa9"))
         handle.attrs["title"] = "root attribute"
+        one = handle.create_dataset("one_element", data=[1.0])
+        one.attrs["units"] = np.array(["furlong"], dtype=h5py.string_dtype())
+        one.attrs["Units"] = np.array([b"furlong"])
+        one.attrs["nested"] = np.array([[2.5]])
+        one.attrs["empty_array"] = np.array([], dtype=np.float64)
+        latin = handle.create_dataset("latin", data=[1.0])
+        latin.attrs.create("units", b"\xb5m", dtype=h5py.string_dtype(encoding="utf-8"))
+        latin.attrs.create("fixed", np.bytes_(b"30\xb0"))
+        latin.attrs["kept"] = "ok"
     nodes = _nodes(tmp_path / "a.h5")
+    assert nodes["/one_element"]["attrs"] == {
+        "units": "furlong",
+        "Units": "furlong",
+        "nested": "2.5",
+    }
+    assert nodes["/latin"]["attrs"] == {"kept": "ok"}
+    for node in nodes.values():
+        for value in node.get("attrs", {}).values():
+            value.encode("utf-8")
     assert nodes["/d_unit"]["attrs"] == {"unit": "furlong"}
     assert nodes["/d_Units"]["attrs"] == {"Units": "furlong"}
     assert nodes["/d_UNITS"]["attrs"] == {"UNITS": "furlong"}
@@ -600,6 +635,67 @@ def test_time_vector_shows_its_step(tmp_path):
     assert (nodes["/gaps"]["step_min"], nodes["/gaps"]["step_max"]) == ("1", "3")
     assert "step_min" not in nodes["/one"]
     assert "step_min" not in nodes["/matrix"]
+
+
+@pytest.mark.parametrize(
+    ("dtype", "values", "steps"),
+    [
+        (np.int8, [-128, 127, -128], ("-255", "255")),
+        (np.int16, [-30000, 30000, 0], ("-30000", "60000")),
+        (np.int32, [-(2**31), 2**31 - 1], (str(2**32 - 1), str(2**32 - 1))),
+        (np.uint8, [255, 0, 200], ("-255", "200")),
+        (np.int64, [-(2**62), 2**62], (str(2**63), str(2**63))),
+        (np.uint64, [2**64 - 1, 0], (str(-(2**64 - 1)), str(-(2**64 - 1)))),
+    ],
+)
+def test_integer_steps_are_exact_across_the_whole_range_of_the_type(
+    tmp_path, dtype, values, steps
+):
+    array = np.array(values, dtype=dtype)
+    np.save(tmp_path / "x.npy", array)
+    for path in (_h5(tmp_path / "a.h5", x=array), tmp_path / "x.npy"):
+        node = describe_file(path)["nodes"][-1]
+        assert (node["step_min"], node["step_max"]) == steps
+
+
+@pytest.mark.parametrize("shape", [(4, 1), (1, 4), (1, 4, 1)])
+def test_a_vector_stored_with_unit_axes_shows_its_step(tmp_path, shape):
+    values = np.array([0.0, 2.0, 4.0, 7.0])
+    scipy.io.savemat(tmp_path / "v5.mat", {"t": values.reshape(shape)})
+
+    def fill(handle):
+        dataset = handle.create_dataset("t", data=values.reshape(shape).T)
+        dataset.attrs.create("MATLAB_class", np.bytes_(b"double"))
+
+    np.save(tmp_path / "t.npy", values.reshape(shape))
+    paths = [
+        _h5(tmp_path / "a.h5", t=values.reshape(shape)),
+        _mat73(tmp_path / "v73.mat", fill),
+        tmp_path / "v5.mat",
+        tmp_path / "t.npy",
+    ]
+    for path in paths:
+        node = describe_file(path)["nodes"][-1]
+        assert (node["step_min"], node["step_max"]) == ("2", "3"), path.name
+
+
+def test_arrays_with_two_long_axes_or_one_element_have_no_step(tmp_path):
+    path = _h5(
+        tmp_path / "a.h5",
+        matrix=np.arange(4.0).reshape(2, 2),
+        cube=np.arange(8.0).reshape(2, 1, 4),
+        single=np.ones((1, 1)),
+        empty=np.ones((0, 1)),
+    )
+    for node in _nodes(path).values():
+        assert "step_min" not in node and "step_max" not in node
+
+
+@pytest.mark.parametrize("values", [[0.0, -0.0], [-0.0, 0.0], [-0.0, -0.0]])
+def test_negative_zero_is_reported_as_zero_whatever_the_order(tmp_path, values):
+    node = _nodes(_h5(tmp_path / "a.h5", x=np.array(values)))["/x"]
+    assert node["stats"] == {"min": "0", "max": "0", "nan": 0, "inf": 0}
+    assert (node["step_min"], node["step_max"]) == ("0", "0")
 
 
 def test_statistics_are_the_same_in_chunks(tmp_path, monkeypatch, read_spy):
@@ -709,6 +805,70 @@ def test_matlab_v73_empty_char_and_logical_arrays(tmp_path):
     assert nodes["/not_empty"]["shape"] == [2]
     assert "elements" not in nodes["/not_empty"]
     assert nodes["/not_empty"]["stats"]["max"] == "3"
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        np.zeros(desc.MAX_MATLAB_DIMS + 1, dtype=np.uint64),
+        np.zeros((2, 2), dtype=np.uint64),
+        np.array([0.0, 3.0]),
+        np.array([-1, 3], dtype=np.int64),
+    ],
+)
+def test_matlab_empty_on_data_that_cannot_be_dimensions_is_an_ordinary_dataset(
+    tmp_path, monkeypatch, data
+):
+    def fill(handle):
+        dataset = handle.create_dataset("x", data=data)
+        dataset.attrs.create("MATLAB_class", np.bytes_(b"double"))
+        dataset.attrs.create("MATLAB_empty", np.uint8(1))
+
+    path = _mat73(tmp_path / "m.mat", fill)
+    reads = []
+    real = desc._read_block
+
+    def spy(dataset, selection):
+        reads.append(selection)
+        return real(dataset, selection)
+
+    monkeypatch.setattr(desc, "_read_block", spy)
+    node = _nodes(path)["/x"]
+    assert "elements" not in node
+    assert node["shape"] == list(reversed(data.shape))
+    assert node["stats"]["min"] == format(float(data.min()), ".17g").split(".")[0]
+    assert reads, "the data is read in bounded blocks, not whole"
+
+
+def test_matlab_empty_dimensions_are_read_through_the_block_reader(tmp_path, read_spy):
+    def fill(handle):
+        dataset = handle.create_dataset("e", data=np.array([0, 3], dtype=np.uint64))
+        dataset.attrs.create("MATLAB_empty", np.uint8(1))
+
+    assert _nodes(_mat73(tmp_path / "m.mat", fill))["/e"]["shape"] == [0, 3]
+    assert read_spy == [("/e", 2)]
+
+
+def test_matlab_v5_file_over_the_load_budget_is_not_loaded(tmp_path, monkeypatch):
+    scipy.io.savemat(
+        tmp_path / "big.mat",
+        {"x": np.zeros(1000, dtype=np.uint8), "y": np.zeros(24)},
+        do_compression=True,
+    )
+    loads = []
+    real = scipy.io.loadmat
+    monkeypatch.setattr(
+        scipy.io, "loadmat", lambda *a, **k: loads.append(1) or real(*a, **k)
+    )
+    monkeypatch.setattr(desc, "MAX_MAT5_ELEMENTS", 1023)
+    assert describe_file(tmp_path / "big.mat") == {
+        "kind": "mat5",
+        "nodes": [{"path": "/", "node": "unreadable", "error": "TooLargeToLoad"}],
+    }
+    assert loads == []
+    monkeypatch.setattr(desc, "MAX_MAT5_ELEMENTS", 1024)
+    assert sorted(_nodes(tmp_path / "big.mat")) == ["/x", "/y"]
+    assert len(loads) == 2
 
 
 def test_matlab_v73_references_are_shown_as_cells(tmp_path):
@@ -1019,3 +1179,18 @@ def test_corrupt_npy_is_recorded_not_raised(tmp_path):
     (tmp_path / "header.npy").write_bytes(data[:20])
     nodes = describe_file(tmp_path / "header.npy")["nodes"]
     assert [node["node"] for node in nodes] == ["unreadable"]
+
+
+@pytest.mark.parametrize(
+    "shape",
+    ["(4294967296, 4294967296)", "(-1,)", "(2, -3)", "(9223372036854775807, 3)"],
+)
+def test_npy_header_that_promises_impossible_data_is_unreadable(tmp_path, shape):
+    header = "{'descr': '<f8', 'fortran_order': False, 'shape': " + shape + ", }"
+    padded = header.ljust(117) + "\n"
+    body = b"\x93NUMPY\x01\x00" + len(padded).to_bytes(2, "little") + padded.encode()
+    (tmp_path / "x.npy").write_bytes(body + bytes(8))
+    assert describe_file(tmp_path / "x.npy") == {
+        "kind": "npy",
+        "nodes": [{"path": "/", "node": "unreadable", "error": "ValueError"}],
+    }
