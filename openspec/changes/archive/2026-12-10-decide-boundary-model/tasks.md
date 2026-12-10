@@ -779,7 +779,7 @@ the check fails rather than passes.
 
 - [x] 8.4 Draft comments for #192, #204 (including the particle-radius note), #220, #142, #40,
   #219, #211, #247 and #248. Show them to the user before posting.
-- [ ] 8.5 Keep the `docs/CHANGELOG.md` entry as the last commit: the 8.3 commits go before it,
+- [x] 8.5 Keep the `docs/CHANGELOG.md` entry as the last commit: the 8.3 commits go before it,
   and the entry gains the two requirements and their checks. Reconcile 8.3 in a note
   "Reconciliation of PR 2 (task 8.3)". Run the checks and `/pre-merge-check`, then open PR 2 against
   main (PR 1b has merged). The 8.4 comments are posted only on the user's word. Archive the change
