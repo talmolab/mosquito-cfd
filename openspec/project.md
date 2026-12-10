@@ -28,6 +28,7 @@ mosquito-cfd/
 │   ├── force_surrogate/      # Track B force-surrogate prep (normalization, sweep, dataset, train)
 │   ├── visualization/        # Video and figure builders (viz group; see "Visualization Tooling")
 │   ├── field_surrogate/      # Stage-2 field reader (snapshot, corpus, DoMINO adapter)
+│   ├── fly/                  # Fruit fly proving ground: data sources, inventories, sourced values (fly group)
 │   └── surrogate_bench/      # F3a comparison bench (splits, ridge, metrics, gate, runner; see "Surrogate Comparison Bench")
 ├── scripts/                  # Thin CLI drivers over the tested library (e.g. run_sweep.py, extract_forces.py)
 ├── docker/                   # Container infrastructure
@@ -38,6 +39,7 @@ mosquito-cfd/
 │   ├── flow_past_sphere/     # Classic CFD validation case
 │   ├── flapping_wing/        # Validated flapping-wing demo (generic sinusoidal kinematics, van Veen axis convention)
 │   ├── prelim_sweep/         # Force-surrogate kinematic sweep corpus + dataset contract
+│   ├── fly_data/             # Fruit fly data records: sources manifest, inventories, findings (no downloaded data)
 │   └── settling_check/       # 8-beat settling runs that set the corpus beat count (#192; see its PREREGISTRATION.md)
 ├── cluster/argo/             # Argo Workflows for cluster-side sweep orchestration (production)
 │   ├── workflow-templates/   # Single-config WorkflowTemplate (one A40 pod = one mpirun)
@@ -75,9 +77,11 @@ mosquito-cfd/
   - `pandas>=3.0.0` - Data analysis
   - `yt>=4.4.2` - AMReX plot file visualization
   - `pyarrow>=18.0.0` - Parquet engine for the force-surrogate dataset
-  - Two optional dependency groups exist beyond the base set above: `train` (documented only in
-    `pyproject.toml`'s own comment, no dedicated section here) and `viz` (`scipy`,
-    `scikit-image`, `imageio-ffmpeg`; installed in CI — see "Visualization Tooling" below)
+  - Three optional dependency groups exist beyond the base set above: `train` (documented only in
+    `pyproject.toml`'s own comment, no dedicated section here), `viz` (`scipy`,
+    `scikit-image`, `imageio-ffmpeg`; installed in CI — see "Visualization Tooling" below) and
+    `fly` (`h5py`, `scipy`; reads the fruit fly data files for `mosquito_cfd.fly`; installed in CI)
+  - Local install, matching CI: `uv sync --frozen --group viz --group fly`
 - **Dev Dependencies**:
   - `pytest>=9.0.2` - Testing
   - `ruff>=0.15.1` - Linting and formatting
@@ -230,6 +234,10 @@ uv run generate-wing-planform --output wing.vertex
 | Windows (Z: drive) | `Z:\users\eberrigan\...` |
 | WSL | `/mnt/hpi_dev/users/eberrigan/...` |
 | Cluster | `/hpi/hpi_dev/users/eberrigan/...` |
+
+Downloaded fruit fly data lives in the folder `fly-proving-ground` on this share, beside the
+`mosquito-cfd` folder. The environment variable `FLY_DATA_ROOT` names it; it must be outside
+every git work tree.
 
 `Z:` = `\\multilab-na.ad.salk.edu\hpi_dev` (mapped network drive, Salk VPN required).
 Cluster data mounted on Windows via `Z:` is accessible for local Python analysis.
@@ -447,7 +455,7 @@ test asserts the recorded host, driver and versions first. See OpenSpec change
 kinematics preview) plus `src/mosquito_cfd/force_surrogate/comparison_figure.py`
 (the real-data coarse-vs-fine force-surrogate figures). All rendering/figure
 functions install via the optional `viz` dependency group (`scipy`, `scikit-image`,
-`imageio-ffmpeg`) — CI installs it (`uv sync --frozen --group viz`); a local dev-host checkout
+`imageio-ffmpeg`) — CI installs it (`uv sync --frozen --group viz --group fly`); a local dev-host checkout
 needs the same flag to import these modules. Thin `argparse` CLI drivers live in `scripts/`.
 
 See OpenSpec change `add-visualization-tooling` (`design.md` D3) for the two documented
