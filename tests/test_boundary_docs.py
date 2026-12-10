@@ -28,6 +28,7 @@ import os
 import posixpath
 import re
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -435,8 +436,9 @@ _CODE_SPAN = re.compile(r"(`+)(?:(?!\1).)+?\1")
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 #: Leading block-quote markers of a line.
 _QUOTE = re.compile(r"^ {0,3}(?:> ?)+")
-#: A table's delimiter row, with or without outer pipes; a rule (``---``) has no pipe.
-_DELIMITER_ROW = re.compile(r"\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*")
+#: A table's delimiter row, stripped, with or without outer pipes; a rule (``---``) has
+#: no pipe.
+_DELIMITER_ROW = re.compile(r"\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?")
 _BC_TRIPLE = re.compile(r"(?<![\d.])[0-4] [0-4] [0-4](?![\d.])")
 _BC_WORDS = re.compile(r"outflow|slip[\s\-]wall", re.IGNORECASE)
 _BC_KEYS = ("ns.lo_bc", "ns.hi_bc", "geometry.is_periodic")
@@ -867,6 +869,9 @@ def test_deck_values_parse():
     )
     assert deck_values(deck)["pivot"] == (0.5, 4.0)
     assert deck_values(deck)["geometry.prob_hi"] == (8.0, 4.0, 8.0)
+    # Lines are read as ``deck_keys`` reads them: a form feed does not end a comment.
+    commented = "# x\x0cgeometry.prob_hi = 9 9 9\n" + deck
+    assert deck_values(commented + "# y\x0cns.lo_bc = 1 1 1\n") == deck_values(deck)
     assert _numbers("1e-3 2.5E+1") == (0.001, 25.0)
 
 
@@ -1442,19 +1447,21 @@ def path_table(requirement: str, second: str) -> dict[str, str]:
 def narrative(markdown: str) -> str:
     """``markdown`` without code blocks, HTML comments and tables (code spans kept).
 
-    Quote markers are removed first, so a quoted fence or table row is dropped like any other.
-    Then, in this order: fenced code; HTML comments, and everything after a ``<!--`` that is
+    Fenced code is dropped first, so a quoted fence line inside a fence stays code. Quote
+    markers are removed next, so a quoted fence or table row is dropped like any other.
+    Then, in this order: fenced code again; HTML comments, and everything after a ``<!--`` that is
     never closed; each run of lines up to a blank line that holds a table's delimiter row
     (``---|---``), which is how a table without leading pipes is recognised; and lines that
     start with ``|`` or are indented by a tab or four spaces.
     """
-    unquoted = "\n".join(_QUOTE.sub("", ln) for ln in markdown.splitlines())
+    outer = "\n".join(ln for ln in _unfenced(markdown) if ln is not None)
+    unquoted = "\n".join(_QUOTE.sub("", ln) for ln in outer.split("\n"))
     text = "\n".join(ln for ln in _unfenced(unquoted) if ln is not None)
     text = re.sub(r"<!--.*\Z", "", _COMMENT.sub("", text), flags=re.DOTALL)
     kept = []
     for run in re.split(r"\n(?:[ \t]*\n)+", text):
         lines = run.split("\n")
-        if any("|" in ln and _DELIMITER_ROW.fullmatch(ln) for ln in lines):
+        if any("|" in ln and _DELIMITER_ROW.fullmatch(ln.strip()) for ln in lines):
             continue
         kept.append(
             "\n".join(
@@ -1529,10 +1536,14 @@ def test_narrative_drops_tables_fences_and_comments():
     for hidden in (
         "h | i\n---|---\nj | KEPT",  # a table without leading pipes
         "h | i\n:--|--:\nj | KEPT",
+        "h | i\n  |---|---|  \nj | KEPT",
         "    KEPT",  # indented code
         "\tKEPT",
         "- item\n\n    ```\n    KEPT\n    ```",
         "<!-- KEPT",  # a comment that is never closed
+        "```\n> ```\nKEPT\n```",  # a quoted fence line inside a fence is code
+        "~~~\n>~~~\nKEPT\n~~~",
+        "  \tKEPT",  # spaces, then a tab
         "<!-- open\n\nKEPT",
         "> | a | KEPT |",  # a table row and a fence in a quote
         "> ```\n> KEPT\n> ```",
@@ -1547,6 +1558,12 @@ def test_narrative_drops_tables_fences_and_comments():
     assert "KEPT" in narrative("a\n\n---\n\nKEPT\n")
     assert "KEPT" in narrative("- a\n- KEPT\n")
     assert "KEPT" in narrative("KEPT\n---\n")
+    # A line of spaces ends a table's run, as a blank line does.
+    assert "after" in narrative("h | i\n---|---\n   \nafter\n")
+    # A long run of spaces is read in linear time.
+    start = time.perf_counter()
+    narrative(" " * 20000 + "|x")
+    assert time.perf_counter() - start < 1.0
     assert "KEPT" in narrative("> KEPT\n")
 
 

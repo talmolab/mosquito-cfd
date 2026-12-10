@@ -726,7 +726,32 @@ weakened assertion on the clean repository as above.
   dropped from the search, so the check fails rather than passes.
 - A statement inside a block quote counts as the section's statement.
 - `flapping_wing_decks`, which the table test uses to find decks, has its own pattern
-  (`particle_inputs.hinge_y` at a line start), and reads a missing file without naming it.
+  (`particle_inputs.hinge_y` at a line start), and a missing file raises the bare error instead
+  of failing with the deck's path.
+
+#### Second re-review, of the commit above, by reproduction (2026-12-09)
+
+One reviewer re-ran that commit's fixes. Nothing blocking. Fixed:
+- **The quote-marker fix opened a new gap.** Quote markers were removed before fenced code was
+  found, so a quoted fence line inside a code block closed the fence early and the rest of the
+  block was read as the section's statement. Fenced code is now dropped once before the quote
+  markers are removed and once after.
+- **Test gaps:** an indent of spaces then a tab, a line of spaces ending a table, a delimiter
+  row with spaces outside its pipes, and the table test's use of the shared line reader each
+  have a case now. The delimiter-row match is linear on a long run of spaces.
+
+**Mutation check** (local, 23 mutants): 22 killed. The survivor adds optional spaces to a
+pattern whose input is already stripped, so it behaves the same.
+
+**Known and accepted** (these were so before the two re-reviews as well):
+- Text inside raw HTML (`<table>`, `<pre>`, `<details>`), a link-reference definition or
+  struck-through text counts as the section's statement. The section has none of these.
+- A list continuation indented by four spaces, and a paragraph that touches a table with no
+  blank line, are dropped from the search, so the check fails rather than passes.
+- The confirmation decks' `amr.n_cell` is compared with the report as numbers, so `64.0` there
+  equals 64; the digits-only rule is the rule for new decks.
+- The requirement's choices are looked for in the whole requirement text, tables and code
+  included.
 
 - [x] 8.4 Draft comments for #192, #204 (including the particle-radius note), #220, #142, #40,
   #219, #211, #247 and #248. Show them to the user before posting.
