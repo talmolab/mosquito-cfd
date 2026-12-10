@@ -1326,6 +1326,13 @@ def _same_number(first: object, second: object) -> bool:
     return isinstance(second, (int, float)) and first == second
 
 
+def _same_count(first: object, second: object) -> bool:
+    """Say whether a read gives the same count: an integer, never a float or a bool."""
+    if first is None or second is None:
+        return first is None and second is None
+    return type(second) is int and first == second
+
+
 def _prompt_problems(
     label: str, prompt: Mapping, keys: tuple[str, ...], expected: Mapping
 ):
@@ -1375,9 +1382,10 @@ def _value_read_problems(entry: FlyValue, read: Mapping) -> list[str]:
     for field in ("qualifier", "convention", "spread_kind", "n_of"):
         if answer[field] != getattr(entry, field):
             problems.append(f"{label}: the read's {field} differs")
-    for field in ("spread", "n"):
-        if not _same_number(getattr(entry, field), answer[field]):
-            problems.append(f"{label}: the read's {field} differs")
+    if not _same_number(entry.spread, answer["spread"]):
+        problems.append(f"{label}: the read's spread differs")
+    if not _same_count(entry.n, answer["n"]):
+        problems.append(f"{label}: the read's n differs")
     if entry.subject == "robot" and answer["side"] != entry.side:
         problems.append(f"{label}: the read's side differs")
     read_quote = answer["quote"] if isinstance(answer["quote"], str) else ""
@@ -1387,9 +1395,9 @@ def _value_read_problems(entry: FlyValue, read: Mapping) -> list[str]:
             problems.append(
                 f"{label}: the read's quote does not hold the entry's printed list"
             )
-        if answer["position"] != entry.element - entry.list_start:
+        if not _same_count(entry.element - entry.list_start, answer["position"]):
             problems.append(f"{label}: the read's position differs")
-        if answer["list_length"] != entry.of_length:
+        if not _same_count(entry.of_length, answer["list_length"]):
             problems.append(f"{label}: the read's list_length differs")
     elif entry.value not in numbers_in(read_quote):
         problems.append(f"{label}: the read's quote does not contain the value")

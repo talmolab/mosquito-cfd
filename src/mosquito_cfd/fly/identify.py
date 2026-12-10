@@ -109,8 +109,10 @@ def identify(path: Path | str) -> str:
     return "unknown"
 
 
-def _name_problem(name: str) -> str | None:
-    """Return the reason a member name is unsafe, or ``None``.
+def name_problem(name: str) -> str | None:
+    """Return the reason an archive member name is unsafe, or ``None``.
+
+    The sources manifest applies the same rule to its file names.
 
     Args:
         name: The member name exactly as the archive stores it.
@@ -139,7 +141,7 @@ def _name_problem(name: str) -> str | None:
     return None
 
 
-def _fold(name: str) -> str:
+def fold_name(name: str) -> str:
     """Return the form in which two names collide on a case-insensitive, normalising disk.
 
     Args:
@@ -171,7 +173,7 @@ def _check_members(members: list[zipfile.ZipInfo]) -> None:
     seen: set[str] = set()
     for info in members:
         name = info.orig_filename
-        problem = _name_problem(name)
+        problem = name_problem(name)
         if problem is not None:
             raise UnsafeArchive(f"member {name!r} is unsafe: {problem}")
         if _is_symlink(info):
@@ -179,7 +181,7 @@ def _check_members(members: list[zipfile.ZipInfo]) -> None:
         if info.flag_bits & 0x1:
             raise UnsafeArchive(f"member {name!r} is unsafe: encrypted")
         is_dir = name.endswith("/")
-        key = _fold(name[:-1] if is_dir else name)
+        key = fold_name(name[:-1] if is_dir else name)
         if key in seen:
             raise UnsafeArchive(
                 f"member {name!r} is unsafe: duplicate of another member's name"

@@ -123,6 +123,14 @@ def test_character_cut_at_the_read_boundary_is_still_text(tmp_path):
     assert identify(tmp_path / "three") == "text"
 
 
+def test_a_character_cut_at_the_end_of_a_whole_file_is_not_text(tmp_path):
+    # Exactly the read limit, so nothing follows: the cut character is an error.
+    (tmp_path / "whole").write_bytes(b"a" * (ident._HEAD_BYTES - 1) + b"\xc3")
+    (tmp_path / "longer").write_bytes(b"a" * (ident._HEAD_BYTES - 1) + b"\xc3\xa9")
+    assert identify(tmp_path / "whole") == "unknown"
+    assert identify(tmp_path / "longer") == "text"
+
+
 @pytest.mark.parametrize(
     "content",
     [
@@ -279,6 +287,8 @@ UNSAFE_NAMES = [
     ("CON", "reserved"),
     ("aux.txt", "reserved"),
     ("sub/Lpt1.tar.gz", "reserved"),
+    ("con .txt", "reserved"),
+    ("sub/NUL  ", "reserved"),
     ("a.", "trailing"),
     ("a ", "trailing"),
     ("sub./b.txt", "trailing"),
@@ -540,6 +550,18 @@ def test_non_empty_destination_is_refused(tmp_path):
         safe_extract(archive_path, dest)
     assert _listing(tmp_path) == before
     assert (dest / "keep.txt").read_bytes() == b"keep"
+
+
+def test_destination_that_is_a_link_to_an_empty_directory_is_refused(tmp_path):
+    archive_path = _archive(tmp_path / "a.zip", ["a.txt"])
+    (tmp_path / "real").mkdir()
+    try:
+        os.symlink(tmp_path / "real", tmp_path / "out", target_is_directory=True)
+    except OSError as error:
+        pytest.skip(f"symlinks cannot be created here: {error}")
+    with pytest.raises(UnsafeArchive, match="not empty"):
+        safe_extract(archive_path, tmp_path / "out")
+    assert _listing(tmp_path / "real") == []
 
 
 def test_destination_that_is_a_file_is_refused(tmp_path):

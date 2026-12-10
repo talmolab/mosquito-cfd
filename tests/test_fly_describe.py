@@ -723,6 +723,43 @@ def test_names_keep_their_characters(tmp_path):
     assert "/φ" in _nodes(path)
 
 
+def test_one_unreadable_child_does_not_hide_its_siblings(tmp_path, monkeypatch):
+    path = _h5(tmp_path / "a.h5", a=np.arange(3.0), b=np.arange(3.0), c=np.arange(3.0))
+    real = desc._Hdf5Walk.dataset
+
+    def dataset(self, dataset, node_path, depth):
+        if node_path == "/b":
+            raise OSError("made-up read failure")
+        return real(self, dataset, node_path, depth)
+
+    monkeypatch.setattr(desc._Hdf5Walk, "dataset", dataset)
+    nodes = _nodes(path)
+    assert nodes["/b"] == {"path": "/b", "node": "unreadable", "error": "OSError"}
+    assert nodes["/a"]["stats"]["max"] == "2" and nodes["/c"]["stats"]["max"] == "2"
+
+
+def test_a_group_whose_members_cannot_be_listed_is_recorded(tmp_path, monkeypatch):
+    with h5py.File(tmp_path / "a.h5", "w") as handle:
+        handle.create_group("bad").create_dataset("x", data=[1.0])
+        handle.create_group("good").create_dataset("y", data=[2.0])
+    real = h5py.Group.__iter__
+
+    def names(self):
+        if self.name == "/bad":
+            raise RuntimeError("made-up listing failure")
+        return real(self)
+
+    monkeypatch.setattr(h5py.Group, "__iter__", names)
+    described = describe_file(tmp_path / "a.h5")["nodes"]
+    by_path = [(node["path"], node["node"]) for node in described]
+    assert by_path == [
+        ("/", "group"),
+        ("/bad", "unreadable"),
+        ("/good", "group"),
+        ("/good/y", "dataset"),
+    ]
+
+
 def test_corrupt_hdf5_is_recorded_not_raised(tmp_path):
     path = _h5(tmp_path / "a.h5", x=np.arange(100.0))
     data = path.read_bytes()

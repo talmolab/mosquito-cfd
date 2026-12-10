@@ -322,6 +322,53 @@ def test_malformed_documents_are_refused(tmp_path, document, named):
     assert named in str(caught.value)
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "C:x.bin",
+        "a.bin:stream",
+        "con",
+        "CON.txt",
+        "lpt1.tar.gz",
+        "a.bin ",
+        "a.bin.",
+        "a\nb.bin",
+        "a\x00b.bin",
+        "a<b.bin",
+        "a*.bin",
+        "sub/a.bin",
+        "sub\\a.bin",
+        "..",
+        ".",
+    ],
+)
+def test_a_file_name_that_is_not_a_plain_name_is_refused(tmp_path, name):
+    document = _valid()
+    document["sources"][0]["files"] = [_file(name)]
+    with pytest.raises(ValueError, match="field 'name' must be a plain file name"):
+        _load(tmp_path, document)
+
+
+@pytest.mark.parametrize("pair", [("a.bin", "A.BIN"), ("a.bin", "a.bin")])
+def test_file_names_that_collide_on_some_disk_are_refused(tmp_path, pair):
+    document = _valid()
+    document["sources"][0]["files"] = [_file(pair[0]), _file(pair[1])]
+    with pytest.raises(ValueError, match="duplicate"):
+        _load(tmp_path, document)
+
+
+@pytest.mark.parametrize("source_id", ["con", "nul", "com1", "lpt9"])
+def test_a_device_name_is_not_a_source_id(tmp_path, source_id):
+    document = _valid()
+    document["sources"] = [_source(source_id)]
+    with pytest.raises(ValueError, match="device name"):
+        _load(tmp_path, document)
+    document = _valid()
+    document["not_obtained"] = [{"id": source_id, "reason": "behind a login"}]
+    with pytest.raises(ValueError, match="device name"):
+        _load(tmp_path, document)
+
+
 def test_missing_manifest_names_its_path(tmp_path):
     path = tmp_path / "nowhere" / "sources.json"
     with pytest.raises(FileNotFoundError) as caught:

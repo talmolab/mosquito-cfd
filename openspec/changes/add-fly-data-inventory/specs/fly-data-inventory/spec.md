@@ -111,19 +111,24 @@ tests SHALL NOT skip because a library is missing; a missing library is a failur
 `mosquito_cfd.fly.sources.load_sources()` SHALL read the committed manifest
 `examples/fly_data/sources.json` into a mapping from source id to source.
 
-Each source SHALL carry an id (fully matching `[a-z0-9_]+`, unique), a kind (`dataset`, `paper`
+Each source SHALL carry an id (fully matching `[a-z0-9_]+`, not a Windows device name, unique),
+a kind (`dataset`, `paper`
 or `git`), a citation, a DOI (empty only for kind `git`), a licence as the landing page states
 it (an SPDX id or `none stated`), a landing URL, a retrieval date in `YYYY-MM-DD` form, its files
 (none for kind `git`, at least one otherwise), a commit (40 lowercase hexadecimal characters for
 kind `git`, empty otherwise) and a note.
 
-Each file SHALL carry a plain name with no directory part (unique within its source), a
+Each file SHALL carry a plain name with no directory part: a name with no `/` that
+`safe_extract` would accept as a member name, so no backslash, colon, NUL, control character,
+`<>"|?*`, Windows device name or trailing dot or space. Names SHALL be unique within their
+source after Unicode NFC and case folding. Each file SHALL also carry a
 non-negative integer size (not a bool), our SHA-256 (64 lowercase hexadecimal characters), the
 publisher's checksum as `md5:<32 hex>`, `sha1:<40 hex>`, `sha256:<64 hex>` or empty, a checksum
 note that is required when the publisher's checksum is empty, and an `http` or `https` URL.
 
 The manifest SHALL also hold `not_obtained`, a list of `{id, reason}` records for expected
-sources that could not be downloaded, each id fully matching `[a-z0-9_]+`, unique, not also a
+sources that could not be downloaded, each id fully matching `[a-z0-9_]+`, not a Windows device
+name, unique, not also a
 source id, and each reason non-empty. The consistency check and the inventory page both read
 this list; nothing else records it.
 
@@ -712,6 +717,15 @@ truncated SHALL give a node `{"path": <where reading stopped>, "node": "unreadab
 - **WHEN** each is described
 - **THEN** each gives an `unreadable` node naming the exception class, and nothing is raised
 
+#### Scenario: One unreadable child does not hide its siblings
+
+- **GIVEN** an HDF5 file in which reading one dataset fails, and one in which listing one
+  group's members fails
+- **WHEN** each is described
+- **THEN** the failing dataset is an `unreadable` node and its siblings are described; the
+  failing group is one `unreadable` node in the group's place, so no path has two nodes, and
+  the other groups are described
+
 ### Requirement: Inventories are built only from verified files
 
 `mosquito_cfd.fly.inventory.build_inventory(source, source_dir, scratch)` SHALL verify every file
@@ -719,7 +733,9 @@ of a `dataset` source against the manifest before describing any, and SHALL refu
 `paper` source directory holding a file, subdirectory or symlink the manifest does not list. A
 `git` source's directory is a clone and is not checked for unlisted entries; instead
 `check_git_head(source, source_dir)` SHALL report a clone whose `HEAD` is not the manifest's
-commit, and where `FLY_DATA_ROOT` is set a data-gated test SHALL apply it to every git source.
+commit. `HEAD` is read from the clone's files without running git: a ref is followed only
+under `refs/` of that clone, never through `..` or a backslash, and whatever it resolves to
+SHALL be 40 lowercase hexadecimal characters, else the clone is reported. Where `FLY_DATA_ROOT` is set a data-gated test SHALL apply it to every git source.
 `build_inventory` SHALL extract
 each archive into a new directory under `scratch`, never beside the data, and describe each
 member, with member paths in POSIX form relative to the archive root. It SHALL return
@@ -841,13 +857,39 @@ Without the data, the suite SHALL check that:
 - each committed file equals `dumps` of its own parsed content;
 - each stored `structure` equals the signature recomputed from its nodes;
 - every node is well formed: a known node type, shapes of non-negative integers, statistics that
-  parse as exact integers or round-trip through `.17g`, integer counts, and nodes sorted by path.
+  are exact integers without leading zeros or finite numbers that round-trip through `.17g`
+  (never `nan`, `inf` or `-0`), integer counts, nodes sorted by path, and no path described
+  twice;
+- the document is well formed: exactly the top-level keys, an integer `schema`, `files` a list
+  of objects with integer sizes, each file and member carrying exactly its keys and a kind of
+  `FILE_KINDS`, and `members` a list of objects with text paths, sorted by path.
+
+A malformed inventory SHALL be reported as problems, never raised.
 
 Where `FLY_DATA_ROOT` is set, a data-gated test SHALL rebuild every committed inventory from the
 files and require the committed text exactly. A committed inventory whose source directory is
 missing SHALL fail that test, and its message SHALL state how many inventories were rebuilt. The
 committed inventories are checked against the files only where `FLY_DATA_ROOT` is set; CI checks
 their consistency, not their origin.
+
+#### Scenario: A malformed inventory is reported, not raised
+
+- **GIVEN** a committed inventory changed in one way, each case parametrised: an extra or
+  missing top-level key; a bool or float `schema`; `files` that is not a list; a file entry that
+  is not an object; a float size; an unknown or missing kind; an extra file or member key;
+  `members` that is not a list; a member that is not an object or has no text path; members
+  out of order; a statistic of `nan`, `inf`, `007` or `-0`; a path described twice
+- **WHEN** the consistency check runs
+- **THEN** it reports each and raises nothing
+
+#### Scenario: A clone's HEAD is followed only to a commit inside the clone
+
+- **GIVEN** clones whose `HEAD` names a ref that climbs out of `.git` with `..` or a backslash
+  to a file holding a commit id, an absolute path, a file outside `refs/`, a ref file holding
+  other text, and text that is not a commit id
+- **WHEN** `read_git_head` reads each
+- **THEN** each raises `ValueError` whose message holds none of the file's content, and a ref
+  among several packed refs resolves to its own commit
 
 #### Scenario: Inventory files match the manifest's ids
 
@@ -1203,7 +1245,8 @@ locator, never the value, unit, qualifier, convention, side, spread, count or qu
 SHALL be either `no number printed there` or a record with `value_text`, `unit`, `qualifier`,
 `convention`, `side`, `spread`, `spread_kind`, `n`, `n_of`, `quote` and, for a list element,
 `position`, the 0-based position of the value within the printed list, and `list_length`, the
-number of members the printed list has. A `#unit` read is given the entry name, the unit's
+number of members the printed list has. `n`, `position` and `list_length` SHALL be integers: a
+float or a bool that equals the entry's count is reported as differing. A `#unit` read is given the entry name, the unit's
 source file and the unit locator, and answers with `units_stated` (a list of strings, the units
 printed at the locator) and `quote`.
 

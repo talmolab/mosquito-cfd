@@ -617,19 +617,30 @@ def _with_node_change(text: str, change) -> str:
     inventory = json.loads(text)
     entry = inventory["files"][1]
     change(entry["nodes"])
-    entry["structure"] = inv.structure_signature(entry["nodes"])
+    try:
+        entry["structure"] = inv.structure_signature(entry["nodes"])
+    except (KeyError, TypeError, AttributeError):
+        pass  # a node too malformed to sign is reported before the signature
     return inv.dumps(inventory)
 
 
 def _set_node(key, value):
     def change(nodes):
         target = next(node for node in nodes if "stats" in node)
-        if key in ("min", "nan"):
+        if key in ("min", "max", "nan", "inf"):
             target["stats"][key] = value
         else:
             target[key] = value
 
     return change
+
+
+def _drop_stat(nodes):
+    next(node for node in nodes if "stats" in node)["stats"].pop("inf")
+
+
+def _add_stat(nodes):
+    next(node for node in nodes if "stats" in node)["stats"]["mean"] = "1"
 
 
 MALFORMED_NODES = [
@@ -642,6 +653,23 @@ MALFORMED_NODES = [
     ("negative nan count", _set_node("nan", -1), "nan"),
     ("bad step", _set_node("step_min", "abc"), "step_min"),
     ("out of order", lambda nodes: nodes.reverse(), "not sorted"),
+    ("bad max", _set_node("max", "1.0"), "max"),
+    ("nan min", _set_node("min", "nan"), "min"),
+    ("infinite max", _set_node("max", "inf"), "max"),
+    ("leading zeros", _set_node("min", "007"), "min"),
+    ("negative zero", _set_node("min", "-0"), "min"),
+    ("float inf count", _set_node("inf", 1.0), "inf"),
+    ("bool inf count", _set_node("inf", True), "inf"),
+    ("bad step_max", _set_node("step_max", "abc"), "step_max"),
+    ("infinite step", _set_node("step_min", "-inf"), "step_min"),
+    ("negative elements", _set_node("elements", -1), "elements"),
+    ("bool bytes", _set_node("bytes", True), "bytes"),
+    ("wrong stats keys", _drop_stat, "wrong keys"),
+    ("extra stats key", _add_stat, "wrong keys"),
+    ("stats not an object", _set_node("stats", "none"), "wrong keys"),
+    ("node without path", lambda nodes: nodes[0].pop("path"), "no path"),
+    ("node not an object", lambda nodes: nodes.append("x"), "no path"),
+    ("duplicate path", lambda nodes: nodes.append(dict(nodes[-1])), "twice"),
 ]
 
 
@@ -666,6 +694,194 @@ def test_formatted_statistics_are_accepted(committed, value):
     manifest, texts, _ = committed
     text = _with_node_change(texts["demo"], _set_node("min", value))
     assert inv.consistency_problems({"demo": text}, manifest, ["demo", "gone"]) == []
+
+
+def _zip_entry(inventory: dict) -> dict:
+    return next(entry for entry in inventory["files"] if "members" in entry)
+
+
+def _plain_entry(inventory: dict) -> dict:
+    return next(entry for entry in inventory["files"] if "nodes" in entry)
+
+
+MALFORMED_INVENTORIES = [
+    ("extra top-level key", lambda i: i.update(extra=1), "top-level keys"),
+    ("missing top-level key", lambda i: i.pop("tool"), "top-level keys"),
+    ("bool schema", lambda i: i.update(schema=True), "schema"),
+    ("float schema", lambda i: i.update(schema=1.0), "schema"),
+    ("files not a list", lambda i: i.update(files={}), "files is not a list"),
+    ("file not an object", lambda i: i["files"].append("x"), "not an object"),
+    (
+        "float bytes",
+        lambda i: _plain_entry(i).update(bytes=float(_plain_entry(i)["bytes"])),
+        "bytes",
+    ),
+    ("unknown file kind", lambda i: _plain_entry(i).update(kind="blob"), "kind"),
+    ("missing file kind", lambda i: _plain_entry(i).pop("kind"), "keys"),
+    ("extra file key", lambda i: _plain_entry(i).update(extra=1), "keys"),
+    (
+        "members not a list",
+        lambda i: _zip_entry(i).update(members="x"),
+        "members is not a list",
+    ),
+    ("member not an object", lambda i: _zip_entry(i)["members"].append("x"), "member"),
+    (
+        "member without path",
+        lambda i: _zip_entry(i)["members"][0].pop("path"),
+        "member",
+    ),
+    (
+        "member with a non-text path",
+        lambda i: _zip_entry(i)["members"][0].update(path=3),
+        "member",
+    ),
+    (
+        "members out of order",
+        lambda i: _zip_entry(i)["members"].reverse(),
+        "not sorted",
+    ),
+    (
+        "unknown member kind",
+        lambda i: _zip_entry(i)["members"][0].update(kind="blob"),
+        "kind",
+    ),
+    ("extra member key", lambda i: _zip_entry(i)["members"][0].update(extra=1), "keys"),
+]
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [(c, n) for _, c, n in MALFORMED_INVENTORIES],
+    ids=[name for name, _, _ in MALFORMED_INVENTORIES],
+)
+def test_a_malformed_inventory_is_reported_not_raised(committed, change, named):
+    manifest, texts, _ = committed
+    inventory = json.loads(texts["demo"])
+    assert len(_zip_entry(inventory)["members"]) >= 2
+    change(inventory)
+    problems = inv.consistency_problems(
+        {"demo": inv.dumps(inventory)}, manifest, ["demo", "gone"]
+    )
+    assert problems and any(named in problem for problem in problems), problems
+
+
+def test_files_are_listed_by_name_whatever_the_manifest_order(demo):
+    source, source_dir, scratch = demo
+    entries = [_entry(path) for path in sorted(source_dir.iterdir())]
+    assert len(entries) >= 2
+    backwards = _manifest([_record("demo", "dataset", entries[::-1])])["demo"]
+    assert [item.name for item in backwards.files] == [
+        entry["name"] for entry in entries[::-1]
+    ]
+    built = inv.build_inventory(backwards, source_dir, scratch)
+    assert [entry["name"] for entry in built["files"]] == [
+        entry["name"] for entry in entries
+    ]
+    assert inv.dumps(built) == inv.dumps(
+        inv.build_inventory(source, source_dir, scratch)
+    )
+
+
+@pytest.mark.parametrize("source_id", ["con", "../up", "Bad-Id", "a/b", ""])
+def test_inventories_are_read_and_written_only_under_a_plain_id(tmp_path, source_id):
+    inventory = {"schema": 1, "tool": inv.TOOL, "source_id": source_id, "files": []}
+    with pytest.raises(ValueError, match="source id"):
+        inv.write_inventory(inventory, tmp_path / "out")
+    with pytest.raises(ValueError, match="source id"):
+        inv.load_inventory(source_id, tmp_path / "out")
+    assert _listing(tmp_path) in ([], ["out"])
+
+
+def test_an_inventory_is_written_as_bytes(tmp_path, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AssertionError("text mode would translate line endings on Windows")
+
+    monkeypatch.setattr(Path, "write_text", refuse)
+    inventory = {"schema": 1, "tool": inv.TOOL, "source_id": "demo", "files": []}
+    path = inv.write_inventory(inventory, tmp_path)
+    assert path.read_bytes() == inv.dumps(inventory).encode("utf-8")
+
+
+def test_the_rebuild_reports_what_it_cannot_build(committed, tmp_path, monkeypatch):
+    manifest, texts, source_dir = committed
+    root = source_dir.parent
+    stray = {**texts, "stray": texts["demo"]}
+    problems, rebuilt = inv.rebuild_problems(stray, manifest, root, tmp_path / "s")
+    assert rebuilt == 1
+    assert len(problems) == 1 and "stray" in problems[0]
+    assert "no manifest source" in problems[0]
+
+    def unreadable(source, directory, scratch):
+        raise PermissionError("made-up refusal")
+
+    monkeypatch.setattr(inv, "build_inventory", unreadable)
+    problems, rebuilt = inv.rebuild_problems(texts, manifest, root, tmp_path / "s")
+    assert rebuilt == 0 and problems == ["source demo: made-up refusal"]
+
+
+HEX = "0123456789abcdef0123456789abcdef01234567"
+
+
+def _fake_clone(tmp_path: Path, head: str, **refs: str) -> Path:
+    git_dir = tmp_path / "clone" / ".git"
+    git_dir.mkdir(parents=True)
+    (git_dir / "HEAD").write_text(head + "\n", encoding="utf-8")
+    for name, content in refs.items():
+        path = git_dir / name.replace("__", "/")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    return git_dir.parent
+
+
+def test_git_head_is_followed_only_to_a_commit_inside_the_clone(tmp_path):
+    (tmp_path / "outside").write_text(HEX + "\n", encoding="utf-8")
+    good = _fake_clone(
+        tmp_path / "a", "ref: refs/heads/main", refs__heads__main=HEX + "\n"
+    )
+    assert inv.read_git_head(good) == HEX
+    assert inv.read_git_head(_fake_clone(tmp_path / "b", HEX)) == HEX
+    # A ref that climbs out of .git to a file that does hold a commit id.
+    climbing = _fake_clone(
+        tmp_path / "c", "ref: refs/heads/../../../outside", refs__heads__main=HEX
+    )
+    (climbing / "outside").write_text(HEX + "\n", encoding="utf-8")
+    assert (
+        climbing / ".git" / "refs" / "heads" / ".." / ".." / ".." / "outside"
+    ).is_file()
+    backslashed = _fake_clone(
+        tmp_path / "i", "ref: refs/heads\\..\\..\\..\\outside", refs__heads__main=HEX
+    )
+    (backslashed / "outside").write_text(HEX + "\n", encoding="utf-8")
+    bad = [
+        climbing,
+        backslashed,
+        _fake_clone(tmp_path / "d", "ref: " + (tmp_path / "outside").as_posix()),
+        _fake_clone(tmp_path / "e", "ref: config", config=HEX + "\n"),
+        _fake_clone(
+            tmp_path / "f", "ref: refs/heads/main", refs__heads__main="secret text\n"
+        ),
+        _fake_clone(tmp_path / "g", "not a commit"),
+        _fake_clone(tmp_path / "h", HEX.upper()),
+    ]
+    for clone_dir in bad:
+        with pytest.raises(ValueError) as caught:
+            inv.read_git_head(clone_dir)
+        assert "secret" not in str(caught.value), clone_dir
+
+
+def test_git_head_is_found_among_several_packed_refs(tmp_path):
+    other = "f" * 40
+    packed = (
+        "# pack-refs with: peeled fully-peeled sorted\n"
+        f"{other} refs/heads/other\n{HEX} refs/heads/main\n{other} refs/tags/v1\n"
+    )
+    clone_dir = _fake_clone(tmp_path, "ref: refs/heads/main", **{"packed-refs": packed})
+    assert inv.read_git_head(clone_dir) == HEX
+    missing = _fake_clone(
+        tmp_path / "x", "ref: refs/heads/gone", **{"packed-refs": packed}
+    )
+    with pytest.raises(ValueError, match="refs/heads/gone"):
+        inv.read_git_head(missing)
 
 
 def test_a_paper_inventory_holds_identities_only(tmp_path):

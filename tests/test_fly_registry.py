@@ -995,6 +995,17 @@ def test_side_is_compared_only_for_robot_entries():
     assert _read_problems(entry, _reads_for(entry, side="animal")) == []
 
 
+def test_a_count_in_a_read_is_an_integer():
+    entry = _value(n=1, n_of="animals")
+    assert _read_problems(entry, _reads_for(entry)) == []
+    for value in (1.0, True, "1"):
+        problems = _read_problems(entry, _reads_for(entry, n=value))
+        assert len(problems) == 1 and "read's n differs" in problems[0], value
+    spread = _value(spread=0.5, spread_kind="sd")
+    assert _read_problems(spread, _reads_for(spread, spread=0.5)) == []
+    assert len(_read_problems(spread, _reads_for(spread, spread=True))) == 1
+
+
 def test_a_list_element_is_read_by_its_list_and_position():
     entry = _value(
         value=-12.125,
@@ -1009,6 +1020,10 @@ def test_a_list_element_is_read_by_its_list_and_position():
     assert len(problems) == 1 and "position" in problems[0]
     problems = _read_problems(entry, _reads_for(entry, **{**good, "list_length": 2}))
     assert len(problems) == 1 and "list_length" in problems[0]
+    # A position or a length is an integer, not a float or a bool that equals it.
+    for field, value in (("position", 2.0), ("list_length", 3.0), ("list_length", "3")):
+        problems = _read_problems(entry, _reads_for(entry, **{**good, field: value}))
+        assert len(problems) == 1 and field in problems[0], (field, value)
     short = {"quote": 'v="0 -12.125"', "position": 1, "list_length": 2}
     problems = _read_problems(entry, _reads_for(entry, **short))
     assert len(problems) == 3 and all("demo_value" in p for p in problems)
@@ -1278,6 +1293,8 @@ def test_a_code_quote_that_is_not_its_line_fails(clone):
         ("long part", "a/model.xml:3", LONG_LINE[20:260]),
         ("wrong line", "a/model.xml:1", SHORT_LINE),
         ("past the end", "a/model.xml:99", SHORT_LINE),
+        ("line zero", "a/model.xml:0", "</mujoco>"),
+        ("last line", "a/model.xml:4", "</mujoco>"),
         ("no such file", "b/model.xml:2", SHORT_LINE),
         ("not a locator", "a/model.xml, line 2", SHORT_LINE),
         ("empty long part", "a/model.xml:3", ""),
@@ -1290,6 +1307,7 @@ def test_a_code_quote_that_is_not_its_line_fails(clone):
             "not in long",
             "wrong line",
             "past the end",
+            "line zero",
             "no such file",
             "not a locator",
         ]
@@ -1614,6 +1632,10 @@ def test_a_quote_is_checked_at_its_text_line():
     problems = reg.quote_at_line(README, 4, quote)
     assert len(problems) == 1 and quote in problems[0]
     assert len(reg.quote_at_line(README, 0, quote)) == 1
+    # Line 0 is not the last line.
+    assert README.splitlines()[-1] == "t: made-up time"
+    assert len(reg.quote_at_line(README, 0, "t: made-up time")) == 1
+    assert reg.quote_at_line(README, 4, "t: made-up time") == []
     assert len(reg.quote_at_line(README, 99, quote)) == 1
     assert reg.quote_at_line(README.replace("\n", "\r\n"), 3, quote) == []
 

@@ -226,7 +226,7 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   position check replaced by "any number" (the list-element test fails); the `list_start` bound
   removed (its case fails); the `effective` check removed from `value()` (the `overridden` case
   fails); the thousands rule removed (its `numbers_in` cases fail); the hyphen-after-digit rule
-  removed (the `0 0 -12` case fails); the statement reading comparison removed (its case fails);
+  removed (the `2-3` case fails); the statement reading comparison removed (its case fails);
   the base-unit comparison of `#unit` reads removed (the `widget` only case fails); the read
   `position` comparison removed (the position case fails); the read `list_length` comparison
   removed (its case fails); the side rule for subjects other than `robot` removed (the animal

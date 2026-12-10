@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -26,7 +27,12 @@ from pathlib import Path
 
 from mosquito_cfd.fly import paths, sources
 from mosquito_cfd.fly.describe import NODE_TYPES, describe_file
-from mosquito_cfd.fly.identify import UnsafeArchive, identify, safe_extract
+from mosquito_cfd.fly.identify import (
+    FILE_KINDS,
+    UnsafeArchive,
+    identify,
+    safe_extract,
+)
 from mosquito_cfd.fly.paths import REPO_DATA_DIR
 from mosquito_cfd.fly.sources import Source, parse_strict_json, verify_file
 
@@ -41,7 +47,10 @@ FLY_TRACKED_SUFFIXES = (".json", ".md")
 LOCAL_PATH_MARKERS = ("/home/", "/Users/", "/mnt/", "/hpi/")
 
 _DRIVE_PATH = re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/]")
-_INTEGER = re.compile(r"-?[0-9]+")
+_INTEGER = re.compile(r"0|-?[1-9][0-9]*")
+_COMMIT = re.compile(r"[0-9a-f]{40}")
+_FILE_KEYS = {"name", "bytes", "sha256", "kind"}
+_DESCRIBED_KEYS = {"kind", "nodes", "structure"}
 _PAPER_FILE_KEYS = {"name", "bytes", "sha256", "kind"}
 
 
@@ -173,6 +182,14 @@ def _members(archive: Path, scratch: Path) -> list[dict]:
         shutil.rmtree(extracted, ignore_errors=True)
 
 
+def _commit(text: str, clone: Path | str) -> str:
+    if _COMMIT.fullmatch(text) is None:
+        raise ValueError(
+            f"HEAD of the clone at {clone} does not resolve to a 40-character commit"
+        )
+    return text
+
+
 def read_git_head(clone: Path | str) -> str:
     """Return the commit a clone's ``HEAD`` names, read from its files without running git.
 
@@ -190,17 +207,20 @@ def read_git_head(clone: Path | str) -> str:
     except OSError as error:
         raise ValueError(f"cannot read HEAD of the clone at {clone}") from error
     if not head.startswith("ref:"):
-        return head
+        return _commit(head, clone)
     ref = head[4:].strip()
+    # A ref is followed only under refs/ of this clone, never out of it.
+    if not ref.startswith("refs/") or ".." in ref.split("/") or "\\" in ref:
+        raise ValueError(f"HEAD of the clone at {clone} names no ref under refs/")
     ref_path = git_dir / ref
-    if ".." not in ref.split("/") and ref_path.is_file():
-        return ref_path.read_text(encoding="utf-8").strip()
+    if ref_path.is_file():
+        return _commit(ref_path.read_text(encoding="utf-8").strip(), clone)
     packed = git_dir / "packed-refs"
     if packed.is_file():
         for line in packed.read_text(encoding="utf-8").splitlines():
             parts = line.split()
             if len(parts) == 2 and parts[1] == ref:
-                return parts[0]
+                return _commit(parts[0], clone)
     raise ValueError(f"cannot resolve {ref} of the clone at {clone}")
 
 
@@ -379,9 +399,13 @@ def _is_number_text(value: object) -> bool:
     if _INTEGER.fullmatch(value):
         return True
     try:
-        return format(float(value), ".17g") == value
+        number = float(value)
     except ValueError:
         return False
+    # A statistic is finite, and a zero is written without a sign.
+    if not math.isfinite(number) or value == "-0":
+        return False
+    return format(number, ".17g") == value
 
 
 def node_problems(nodes: object, where: str) -> list[str]:
@@ -443,13 +467,46 @@ def node_problems(nodes: object, where: str) -> list[str]:
     ]
     if node_paths != sorted(node_paths):
         problems.append(f"{where}: nodes are not sorted by path")
+    for path in sorted({p for p in node_paths if node_paths.count(p) > 1}):
+        problems.append(f"{where}: path {path!r} is described twice")
     return problems
 
 
-def _described_problems(entry: Mapping, where: str) -> list[str]:
+def _described_problems(entry: Mapping, where: str, keys: set[str]) -> list[str]:
+    if set(entry) != keys | _DESCRIBED_KEYS:
+        return [f"{where}: wrong keys, it carries {', '.join(sorted(entry))}"]
+    if entry["kind"] not in FILE_KINDS:
+        return [f"{where}: unknown kind {entry['kind']!r}"]
     problems = node_problems(entry.get("nodes"), where)
     if not problems and entry.get("structure") != structure_signature(entry["nodes"]):
         problems.append(f"{where}: the structure signature is stale")
+    return problems
+
+
+def _member_problems(entry: Mapping, label: str) -> list[str]:
+    """Report every problem of an archive file's members.
+
+    Args:
+        entry: The archive's file entry.
+        label: What the entry is, for the messages.
+    """
+    if set(entry) != _FILE_KEYS | {"members"} or entry["kind"] != "zip":
+        return [f"{label}: wrong keys or kind for an archive"]
+    members = entry["members"]
+    if not isinstance(members, list):
+        return [f"{label}: members is not a list"]
+    if any(
+        not isinstance(m, dict) or not isinstance(m.get("path"), str) for m in members
+    ):
+        return [f"{label}: a member is not an object with a path"]
+    problems = []
+    member_paths = [member["path"] for member in members]
+    if member_paths != sorted(member_paths):
+        problems.append(f"{label}: members are not sorted by path")
+    for member in members:
+        problems += _described_problems(
+            member, f"{label} member {member['path']}", {"path"}
+        )
     return problems
 
 
@@ -477,7 +534,9 @@ def inventory_problems(
         )
     if set(inventory) != {"schema", "tool", "source_id", "files"}:
         return [*problems, f"{where}: wrong top-level keys"]
-    if inventory["schema"] != SCHEMA or inventory["tool"] != TOOL:
+    if type(inventory["schema"]) is not int or (
+        inventory["schema"] != SCHEMA or inventory["tool"] != TOOL
+    ):
         problems.append(f"{where}: schema or tool is not the current one")
     if inventory["source_id"] != stem:
         problems.append(
@@ -485,8 +544,17 @@ def inventory_problems(
         )
     source = manifest.get(stem)
     files = inventory["files"]
-    if source is None or not isinstance(files, list):
+    if not isinstance(files, list):
+        return [*problems, f"{where}: files is not a list"]
+    if source is None:
         return problems
+    for entry in files:
+        if not isinstance(entry, dict):
+            problems.append(f"{where}: a file entry is not an object")
+        elif type(entry.get("bytes")) is not int:
+            problems.append(
+                f"{where} file {entry.get('name')}: bytes is not an integer"
+            )
     identities = [
         (entry.get("name"), entry.get("bytes"), entry.get("sha256"))
         for entry in files
@@ -512,16 +580,9 @@ def inventory_problems(
                     f"{label}: a paper file carries name, bytes, sha256 and kind only"
                 )
         elif "members" in entry:
-            members = entry["members"]
-            member_paths = [m.get("path") for m in members]
-            if member_paths != sorted(member_paths):
-                problems.append(f"{label}: members are not sorted by path")
-            for member in members:
-                problems += _described_problems(
-                    member, f"{label} member {member.get('path')}"
-                )
+            problems += _member_problems(entry, label)
         else:
-            problems += _described_problems(entry, label)
+            problems += _described_problems(entry, label, _FILE_KEYS - {"kind"})
     return problems
 
 

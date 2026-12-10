@@ -404,7 +404,8 @@ class _Hdf5Walk:
         try:
             names = sorted(group)
         except Exception as error:
-            self.nodes.append(_unreadable(path, error))
+            # The unreadable node takes the group's place, so each path has one node.
+            self.nodes[-1] = _unreadable(path, error)
             return
         for name in names:
             if self.matlab and path == "/" and name == "#refs#":
@@ -597,7 +598,7 @@ def _describe_hdf5(path: Path, matlab: bool) -> list[dict]:
         try:
             walk.group(handle["/"], "/", 0)
         except Exception as error:
-            walk.nodes.append(_unreadable("/", error))
+            return [_unreadable("/", error)]
         return walk.nodes
 
 

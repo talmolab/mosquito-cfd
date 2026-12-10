@@ -15,7 +15,8 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from mosquito_cfd.fly.paths import REPO_DATA_DIR, SOURCE_ID_PATTERN
+from mosquito_cfd.fly.identify import fold_name, name_problem
+from mosquito_cfd.fly.paths import REPO_DATA_DIR, check_source_id
 
 MANIFEST_PATH = REPO_DATA_DIR / "sources.json"
 SCHEMA = 1
@@ -181,10 +182,28 @@ def _text(record: dict, key: str, where: str, *, empty_ok: bool = False) -> str:
     return value
 
 
+def _checked_id(value: object, where: str) -> str:
+    """Return a source id that ``paths.check_source_id`` accepts.
+
+    Args:
+        value: The ``id`` field of a record.
+        where: What the record is, for the message.
+
+    Raises:
+        ValueError: Naming the field, when the id is not a plain name on every platform.
+    """
+    try:
+        return check_source_id(value)
+    except ValueError as error:
+        raise ValueError(f"{where}: field 'id': {error}") from error
+
+
 def _parse_file(record: object, where: str) -> SourceFile:
     record = _keys(record, _FILE_KEYS, where)
     name = _text(record, "name", where)
-    if "/" in name or "\\" in name or "\x00" in name or name in (".", ".."):
+    # One path component that is safe as an archive member name is a plain file name on
+    # every platform.
+    if "/" in name or name_problem(name) is not None:
         raise ValueError(
             f"{where}: field 'name' must be a plain file name, got {name!r}"
         )
@@ -228,11 +247,7 @@ def _parse_file(record: object, where: str) -> SourceFile:
 def _parse_source(record: object, index: int) -> Source:
     where = f"'sources' entry {index}"
     record = _keys(record, _SOURCE_KEYS, where)
-    source_id = record["id"]
-    if not isinstance(source_id, str) or SOURCE_ID_PATTERN.fullmatch(source_id) is None:
-        raise ValueError(
-            f"{where}: field 'id' must fully match [a-z0-9_]+, got {source_id!r}"
-        )
+    source_id = _checked_id(record["id"], where)
     where = f"source {source_id!r}"
     kind = record["kind"]
     if kind not in KINDS:
@@ -271,9 +286,10 @@ def _parse_source(record: object, index: int) -> Source:
     names: set[str] = set()
     for position, raw in enumerate(raw_files):
         entry = _parse_file(raw, f"{where} file {position}")
-        if entry.name in names:
+        # Names that differ only by case or Unicode form collide on some disks.
+        if fold_name(entry.name) in names:
             raise ValueError(f"{where}: duplicate file 'name' {entry.name!r}")
-        names.add(entry.name)
+        names.add(fold_name(entry.name))
         files.append(entry)
     commit = _text(record, "commit", where, empty_ok=True)
     if kind == "git" and _COMMIT.fullmatch(commit) is None:
@@ -328,14 +344,7 @@ def parse_sources(text: str, where: str = "the sources manifest") -> Manifest:
     for index, raw in enumerate(document["not_obtained"]):
         entry_where = f"'not_obtained' entry {index}"
         record = _keys(raw, _NOT_OBTAINED_KEYS, entry_where)
-        entry_id = record["id"]
-        if (
-            not isinstance(entry_id, str)
-            or SOURCE_ID_PATTERN.fullmatch(entry_id) is None
-        ):
-            raise ValueError(
-                f"{entry_where}: field 'id' must fully match [a-z0-9_]+, got {entry_id!r}"
-            )
+        entry_id = _checked_id(record["id"], entry_where)
         reason = _text(record, "reason", f"'not_obtained' {entry_id!r}")
         if entry_id in not_obtained:
             raise ValueError(f"{where}: duplicate 'not_obtained' id {entry_id!r}")

@@ -289,6 +289,20 @@ def test_a_hand_edit_is_caught_and_the_rewrite_restores_it(pages):
     fb.check(pages)
 
 
+def test_the_rewrite_writes_lf_whatever_the_platform(pages, monkeypatch):
+    calls = []
+    real = type(pages["data"]).write_text
+
+    def write_text(self, data, *args, **kwargs):
+        calls.append(kwargs)
+        return real(self, data, *args, **kwargs)
+
+    monkeypatch.setattr(type(pages["data"]), "write_text", write_text)
+    fb.rewrite(pages)
+    assert len(calls) == 2
+    assert all(call == {"encoding": "utf-8", "newline": "\n"} for call in calls), calls
+
+
 def _break_missing(text: str) -> str:
     return text.replace(fb.end("values"), "")
 
