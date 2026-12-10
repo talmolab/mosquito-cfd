@@ -196,6 +196,7 @@ def test_fixture_returns_the_root(no_repo_above, monkeypatch, request):
 
 def test_repo_data_dir_is_the_repositorys():
     assert paths.REPO_DATA_DIR.resolve() == REPO_ROOT / "examples" / "fly_data"
+    assert paths.REPO_DATA_DIR.is_dir()
 
 
 def test_repo_data_dir_is_computed_without_touching_the_file_system(monkeypatch):
