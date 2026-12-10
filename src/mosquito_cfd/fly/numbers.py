@@ -12,15 +12,17 @@ from dataclasses import dataclass
 
 _SUPERSCRIPTS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-")
 
-# A hyphen directly after a digit separates a range and is not a sign; an en dash is never one.
-_SIGN = r"(?P<sign>(?<![0-9])-|[+−])?"
+# A hyphen or en dash directly after a digit separates a range and is not a sign. Anywhere
+# else an en dash before a number is a minus, as PDF text often prints it.
+_SIGN = r"(?P<sign>(?<![0-9])[-–]|[+−])?"
+_MINUS_SIGNS = ("-", "−", "–")
 # A comma, thin space or narrow no-break space followed by exactly three digits is a thousands
 # separator; any other comma or space separates two numbers.
 _INTEGER = r"[0-9]+(?:[,  ][0-9]{3}(?![0-9]))*"
 _MANTISSA = rf"(?P<mantissa>{_INTEGER}(?:\.[0-9]*)?|\.[0-9]+)"
 _EXPONENT = (
-    r"(?:[eE](?P<e>[-+−]?[0-9]+)"
-    r"|\s*[×x]\s*10\^(?P<caret>[-+−]?[0-9]+)"
+    r"(?:[eE](?P<e>[-+−–]?[0-9]+)"
+    r"|\s*[×x]\s*10\^(?P<caret>[-+−–]?[0-9]+)"
     r"|\s*[×x]\s*10(?P<super>[⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))?"
 )
 _NUMBER = re.compile(_SIGN + _MANTISSA + _EXPONENT)
@@ -57,8 +59,8 @@ def number_tokens(text: str) -> list[NumberToken]:
             or match["caret"]
             or (match["super"] or "").translate(_SUPERSCRIPTS)
         )
-        exponent = exponent.replace("−", "-")
-        sign = "-" if match["sign"] in ("-", "−") else ""
+        exponent = exponent.replace("−", "-").replace("–", "-")
+        sign = "-" if match["sign"] in _MINUS_SIGNS else ""
         literal = sign + mantissa + (f"e{exponent}" if exponent else "")
         fraction = len(mantissa.split(".", 1)[1]) if "." in mantissa else 0
         tokens.append(
@@ -75,8 +77,8 @@ def number_tokens(text: str) -> list[NumberToken]:
 def numbers_in(text: str) -> list[float]:
     """Return every number in ``text``, in order, as a float.
 
-    Reads a sign (``-``, ``+`` or the Unicode minus) written directly before a digit or a decimal
-    point, except a hyphen directly after a digit; decimals with or without a leading or trailing
+    Reads a sign (``-``, ``+``, the Unicode minus or an en dash) written directly before a
+    digit or a decimal point, except a hyphen or en dash directly after a digit; decimals with or without a leading or trailing
     digit; the exponent forms ``e``, ``× 10^n``, ``x 10^n`` and ``× 10`` with superscript digits;
     and a comma, thin space or narrow no-break space followed by exactly three digits as a
     thousands separator.

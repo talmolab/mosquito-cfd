@@ -189,6 +189,14 @@ SINGLE_FIELD = [
     ("whitespace locator", {"locator": "   "}, "locator"),
     ("page-only locator", {"locator": "p. 12"}, "locator"),
     ("page-range locator", {"locator": "pp. 12-14"}, "locator"),
+    ("en dash page range", {"locator": "pp. 12\u201314"}, "locator"),
+    ("page with a full stop", {"locator": "p. 12."}, "locator"),
+    ("pg page", {"locator": "pg 12"}, "locator"),
+    ("bare number locator", {"locator": "12"}, "locator"),
+    ("page of the PDF", {"locator": "page 12 of the PDF"}, "locator"),
+    ("page and a side", {"locator": "p. 12, left"}, "locator"),
+    ("page and a heading", {"locator": "Methods, p. 4"}, "locator"),
+    ("upper-case page", {"locator": "Page 12, top"}, "locator"),
     ("source id Bad-Id", {"source_id": "Bad-Id"}, "source_id"),
     ("unknown unit", {"unit": "cubit", "quote": "length -0.7525 cubit"}, "unit"),
     ("unknown qualifier", {"qualifier": "~"}, "qualifier"),
@@ -212,10 +220,33 @@ def test_a_malformed_single_field_is_refused(changes, field):
 
 
 @pytest.mark.parametrize(
-    "locator", ["page 12, Table 2", "p. 12, second sentence", "Table 12"]
+    "locator",
+    [
+        "page 12, Table 2",
+        "p. 12, second sentence",
+        "Table 12",
+        "p. 12, Fig. 3 caption",
+        "\u00a72.2, p. 4",
+        "p. 7, Eq. 3",
+        "page 3, left column, second paragraph",
+        "a/model.xml:2",
+        "line 3",
+        "the option element of the compiler",
+        "supplement page 2, footnote 1",
+    ],
 )
 def test_a_locator_that_names_more_than_a_page_is_accepted(locator):
     assert _value(locator=locator).locator == locator
+
+
+def test_a_minus_printed_as_an_en_dash_is_read_as_a_minus():
+    quote = "angle was \u201312.5 furlong"
+    assert _value(value=-12.5, quote=quote).value == -12.5
+    with pytest.raises(ValueError, match="field 'quote'"):
+        _value(value=12.5, quote=quote)
+    ranged = "from 2\u20133 furlong"
+    entry = _value(value=2, value_high=3, qualifier="range", quote=ranged)
+    assert (entry.value, entry.value_high) == (2, 3)
 
 
 # ----------------------------------------------------------------------------------------------

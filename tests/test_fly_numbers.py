@@ -63,7 +63,15 @@ MORE_FORMS = [
     ("+7", [7.0]),
     ("-.5", [-0.5]),
     ("a-5", [-5.0]),
-    (f"2 {EN_DASH}3", [2.0, 3.0]),
+    (f"2 {EN_DASH}3", [2.0, -3.0]),
+    (f"2 {EN_DASH} 3", [2.0, 3.0]),
+    (f"{EN_DASH}12.5\u00b0", [-12.5]),
+    (f"angle was {EN_DASH}12.5", [-12.5]),
+    (f"({EN_DASH}0.5, 0.5)", [-0.5, 0.5]),
+    (f"{EN_DASH}.5", [-0.5]),
+    (f"pp. 12{EN_DASH}14", [12.0, 14.0]),
+    (f"4.25 \u00d7 10^{EN_DASH}3", [float("4.25e-3")]),
+    (f"4e{EN_DASH}07", [4e-07]),
     ("2 -3", [2.0, -3.0]),
     (f"2{MINUS}3", [2.0, -3.0]),
     ("-317.250 Hz", [-317.25]),
@@ -79,6 +87,13 @@ MORE_FORMS = [
 )
 def test_further_printed_forms(text, expected):
     assert numbers_in(text) == expected
+
+
+def test_an_en_dash_sign_is_part_of_the_token():
+    text = f"was {EN_DASH}12.5 then"
+    (token,) = number_tokens(text)
+    assert text[token.start : token.end] == f"{EN_DASH}12.5"
+    assert (token.value, token.decimals) == (-12.5, 1)
 
 
 def test_backticked_identifiers_are_still_read():

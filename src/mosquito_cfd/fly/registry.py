@@ -206,8 +206,35 @@ EFFECTIVE = ("in effect", "overridden", "default only", "not applicable")
 SPREAD_KINDS = ("sd", "sem", "ci95", "range", "iqr")
 N_OF = ("animals", "sequences", "wingbeats", "runs", "clips")
 
-_PAGE_ONLY = re.compile(
-    r"(?:pp?|pages?)\.?\s*[0-9]+(?:\s*[-–]\s*[0-9]+)?", re.IGNORECASE
+# A locator that mentions a page, or is nothing but numbers, must also name something
+# within the page.
+_PAGE_MENTION = re.compile(r"(?<![a-z])(?:pp?|pg|pages?)\.?\s*[0-9]", re.IGNORECASE)
+_NUMBERS_ONLY = re.compile(r"[0-9\s.,;:–-]+")
+LOCATOR_TERMS = (
+    "section",
+    "sec.",
+    "\u00a7",
+    "figure",
+    "fig.",
+    "table",
+    "equation",
+    "eq.",
+    "line",
+    "sentence",
+    "paragraph",
+    "caption",
+    "legend",
+    "footnote",
+    "row",
+    "column",
+    "cell",
+)
+_LOCATOR_TERM = re.compile(
+    "|".join(
+        re.escape(term) if term == "\u00a7" else r"(?<![a-z])" + re.escape(term)
+        for term in LOCATOR_TERMS
+    ),
+    re.IGNORECASE,
 )
 _CODE_LOCATOR = re.compile(r"(?P<path>.+):(?P<line>[0-9]+)")
 _TEXT_LOCATOR = re.compile(r"line (?P<line>[0-9]+)")
@@ -363,10 +390,11 @@ def _is_number(value: object) -> bool:
 def _locator_problem(locator: object) -> str | None:
     if not isinstance(locator, str) or locator.strip() == "":
         return "field 'locator' must not be empty"
-    if _PAGE_ONLY.fullmatch(locator.strip()):
+    vague = _PAGE_MENTION.search(locator) or _NUMBERS_ONLY.fullmatch(locator.strip())
+    if vague and not _LOCATOR_TERM.search(locator):
         return (
-            "field 'locator' names only a page; it must identify one sentence, table cell, "
-            "line or equation"
+            "field 'locator' names only a page; with a page it must also name one of "
+            f"{', '.join(LOCATOR_TERMS)}"
         )
     return None
 

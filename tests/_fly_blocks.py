@@ -15,6 +15,7 @@ To rewrite the blocks after an input changes (from the repository root)::
 
 from __future__ import annotations
 
+import itertools
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -73,6 +74,17 @@ def bounds(text: str, name: str) -> tuple[int, int]:
     stop = text.index(tail)
     assert start <= stop, f"block {name!r}: end marker precedes begin marker"
     return start, stop
+
+
+def check_layout(text: str, where: str) -> None:
+    """Raise ``AssertionError`` unless the page's blocks have good markers and lie apart."""
+    spans = sorted(
+        (*bounds(text, name), name) for name, home in BLOCKS.items() if home == where
+    )
+    for (_, stop, first), (start, _, second) in itertools.pairwise(spans):
+        assert stop < start - len(begin(second)), (
+            f"block {second!r} starts inside block {first!r}"
+        )
 
 
 def extract(text: str, name: str) -> str:
@@ -285,8 +297,9 @@ def _units_cell(node: Mapping, documented: list[str]) -> str:
 def _notes_cell(nodes: list[Mapping]) -> str:
     node = nodes[0]
     notes = []
-    if node.get("sampled"):
-        counts = _axis([int(n.get("elements", 0)) for n in nodes])
+    if any(n.get("sampled") for n in nodes):
+        # A struct or cell of one element is not sampled and records no count.
+        counts = _axis([int(n.get("elements", 1)) for n in nodes])
         notes.append(f"element 0 of {counts}")
     if "link" in node:
         notes.append(f"link to {node['link']}")
@@ -337,11 +350,12 @@ def _file_lines(inputs: Inputs, source_id: str, entry: Mapping) -> list[str]:
     name = entry["name"]
     lines = [f"**{_code(name)}** ({entry.get('kind', '')})"]
     if "members" in entry:
-        groups: dict[str, list[Mapping]] = {}
+        groups: dict[tuple[str, str], list[Mapping]] = {}
         for member in sorted(entry["members"], key=lambda m: m["path"]):
-            groups.setdefault(member.get("structure", member["path"]), []).append(
-                member
-            )
+            # Members without nodes all have the same empty structure, so the kind is part
+            # of the key.
+            key = (member.get("kind", ""), member.get("structure", member["path"]))
+            groups.setdefault(key, []).append(member)
         for members in groups.values():
             paths = [member["path"] for member in members]
             kind = members[0].get("kind", "")
@@ -525,11 +539,12 @@ def scan_lines(text: str) -> list[tuple[int, str]]:
 
     for number_, raw in enumerate(text.splitlines(), start=1):
         line = raw.strip()
-        if _BLOCK_BEGIN.search(line):
+        # A marker is a line of its own; one quoted inside a sentence is prose.
+        if _BLOCK_BEGIN.fullmatch(line):
             in_block = True
         if in_block:
             flush()
-            in_block = not _BLOCK_END.search(line)
+            in_block = not _BLOCK_END.fullmatch(line)
             continue
         if line == "":
             flush()
@@ -548,7 +563,8 @@ def scan_lines(text: str) -> list[tuple[int, str]]:
 
 def drop_label(line: str) -> str:
     """A list item without its bullet, ordered-list number, checkbox and task number."""
-    return _LABEL.sub("", line, count=1)
+    match = _LABEL.match(line)
+    return line[match.end() :] if match else line
 
 
 def mask_identifiers(line: str) -> str:
@@ -678,7 +694,10 @@ _RENDERERS = {
 
 def render(name: str, inputs: Inputs | None = None) -> str:
     """The block's body (``inputs=None`` means the committed inputs)."""
-    return _RENDERERS[name](committed_inputs() if inputs is None else inputs)
+    body = _RENDERERS[name](committed_inputs() if inputs is None else inputs)
+    # No rendered text may open an HTML comment: a block's markers are comments, and text
+    # from a downloaded file or a record could otherwise forge one.
+    return body.replace("<!--", "&lt;!--")
 
 
 # --- check / rewrite --------------------------------------------------------------------------
@@ -697,6 +716,8 @@ def mismatched(
     files = _paths(paths)
     inputs = committed_inputs(files) if inputs is None else inputs
     texts = {k: p.read_text(encoding="utf-8") for k, p in files.items()}
+    for where, text in texts.items():
+        check_layout(text, where)
     return [
         name
         for name, where in BLOCKS.items()
@@ -722,10 +743,7 @@ def rewrite(
     """
     files = _paths(paths)
     for where, path in files.items():
-        text = path.read_text(encoding="utf-8")
-        for name, home in BLOCKS.items():
-            if home == where:
-                bounds(text, name)
+        check_layout(path.read_text(encoding="utf-8"), where)
     inputs = committed_inputs(files) if inputs is None else inputs
     new: dict[Path, str] = {}
     for where, path in files.items():
@@ -734,6 +752,7 @@ def rewrite(
             if home == where:
                 start, stop = bounds(text, name)
                 text = text[:start] + "\n" + render(name, inputs) + "\n" + text[stop:]
+        check_layout(text, where)
         new[path] = text
     for path, text in new.items():
         path.write_text(text, encoding="utf-8", newline="\n")

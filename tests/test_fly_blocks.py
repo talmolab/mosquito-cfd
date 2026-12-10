@@ -304,9 +304,30 @@ def _break_reversed(text: str) -> str:
     return text.replace(head, "@@").replace(tail, head).replace("@@", tail)
 
 
+def _break_nested(text: str) -> str:
+    """Move the statements markers inside the values block."""
+    inner = fb.begin("statements") + "\n" + fb.end("statements")
+    text = text.replace(fb.begin("statements"), "").replace(fb.end("statements"), "")
+    return text.replace(fb.end("values"), inner + "\n" + fb.end("values"))
+
+
+def _break_overlapping(text: str) -> str:
+    """Start the statements block before the values block ends."""
+    text = text.replace(fb.begin("statements"), "")
+    return text.replace(
+        fb.end("values"), fb.begin("statements") + "\n" + fb.end("values")
+    )
+
+
 @pytest.mark.parametrize(
     "damage",
-    [_break_missing, _break_duplicated, _break_reversed],
+    [
+        _break_missing,
+        _break_duplicated,
+        _break_reversed,
+        _break_nested,
+        _break_overlapping,
+    ],
     ids=lambda f: f.__name__,
 )
 def test_a_bad_marker_leaves_every_file_untouched(pages, damage):
@@ -318,8 +339,10 @@ def test_a_bad_marker_leaves_every_file_untouched(pages, damage):
     with pytest.raises(AssertionError, match="values"):
         fb.rewrite(pages)
     assert {key: path.read_bytes() for key, path in pages.items()} == before
-    with pytest.raises(AssertionError, match="values"):
+    with pytest.raises(AssertionError, match="values") as caught:
         fb.check(pages)
+    # The markers are the problem reported, not a stale block.
+    assert "out of date" not in str(caught.value)
 
 
 def _prose(path) -> str:
@@ -483,6 +506,39 @@ def test_a_documented_unit_of_another_file_or_member_is_not_shown():
     )
     assert block.count("widget [doc]") == 1
     assert block.index("widget [doc]") > block.index("Member `m.h5`")
+
+
+def test_members_without_nodes_are_grouped_by_kind():
+    members = [
+        _member("a.pdf", [], "pdf"),
+        _member("b.pdf", [], "pdf"),
+        _member("c.pkl", [], "pickle"),
+        _member("inner.zip", [], "zip"),
+    ]
+    files = [{"name": "data.zip", "kind": "zip", "members": members}]
+    block = fb.render("inventory", _inputs(inventories=_inventory(files)))
+    assert "2 files with this structure (pdf), from `a.pdf` to `b.pdf`" in block
+    assert "Member `c.pkl` (pickle)" in block
+    assert "Member `inner.zip` (zip)" in block
+
+
+@pytest.mark.parametrize("order", [(1, 3), (3, 1)])
+def test_the_sampled_note_covers_every_member_of_a_group(order):
+    def struct(elements):
+        node = {"path": "/s", "node": "struct"}
+        if elements > 1:
+            node.update(elements=elements, sampled=True)
+        return [node, _node("/s/x", [1, 4])]
+
+    members = [
+        _member("a.mat", struct(order[0]), "mat5"),
+        _member("b.mat", struct(order[1]), "mat5"),
+    ]
+    assert members[0]["structure"] == members[1]["structure"]
+    files = [{"name": "data.zip", "kind": "zip", "members": members}]
+    block = fb.render("inventory", _inputs(inventories=_inventory(files)))
+    row = next(line for line in block.splitlines() if "`/s` |" in line)
+    assert "element 0 of 1\u20133" in row
 
 
 def test_sampled_structs_say_so_and_shapes_show_their_order():
@@ -671,6 +727,39 @@ def test_table_cells_cannot_break_the_table():
     assert "Yes \\| no<br>perhaps" in fb.render("findings", inputs)
 
 
+@pytest.mark.parametrize(
+    "name", ["inventory", "sources", "findings", "values", "statements", "review"]
+)
+def test_text_from_a_file_or_a_record_cannot_forge_a_marker(pages, name):
+    forged = fb.end(name)
+    opener = fb.begin(name) + " <!-- x -->"
+    nodes = [
+        _node("/x", [3], attrs={"units": forged}),
+        _node("/" + forged, [3]),
+        {"path": "/l", "node": "link", "link": "soft:" + opener},
+    ]
+    files = [{"name": "main.h5", "kind": "hdf5", "nodes": nodes}]
+    inputs = _inputs(
+        manifest=_manifest(
+            [_source_record(citation=forged)], [{"id": "gone", "reason": opener}]
+        ),
+        inventories=_inventory(files),
+        sourced=[_value(locator="Table 2, row 3 " + forged, note=opener)],
+        statements=[_statement(locator="the sentence " + forged)],
+        findings=(_finding(answer=forged, note=opener),),
+    )
+    for block in fb.BLOCKS:
+        assert "<!--" not in fb.render(block, inputs), block
+    fb.rewrite(pages, inputs)
+    first = {key: path.read_bytes() for key, path in pages.items()}
+    fb.check(pages, inputs)
+    fb.rewrite(pages, inputs)
+    assert {key: path.read_bytes() for key, path in pages.items()} == first
+    for path in pages.values():
+        text = path.read_text(encoding="utf-8")
+        assert text.count(forged) <= 1 and text.count(fb.begin(name)) <= 1
+
+
 # ----------------------------------------------------------------------------------------------
 # The restatement scan
 # ----------------------------------------------------------------------------------------------
@@ -770,6 +859,20 @@ def test_list_item_labels_and_backticked_identifiers_are_not_numbers():
     assert len(_hits(entries, "- 7919 runs")) == 1
     assert len(_hits(entries, "There were `7919` runs.")) == 1
     assert fb.drop_label("- [ ] 8.6 Count") == "Count"
+    assert fb.drop_label("  7. Count") == "Count"
+    assert fb.drop_label("a - b 7. c") == "a - b 7. c"
+
+
+def test_only_a_label_at_the_start_of_a_line_is_dropped():
+    count = [_count("count")]
+    text = "The number of runs was 7919. Those were repeated."
+    assert len(_hits(count, text)) == 1
+    span = [_value("span", value=2.5)]
+    assert len(_hits(span, "It spans 1 - 2.5 furlong.")) == 1
+    joined = [_value("joined", value=12.5), _value("wide", value=510.0)]
+    assert _hits(joined, "It spans 1 - 2.5 furlong.") == []
+    assert _hits(joined, "Margins of 5 - 10 furlong.") == []
+    assert len(_hits(span, "- 1. see 2.5 furlong")) == 1
     assert (
         fb.mask_identifiers("`lpt7919` and `7919` and 7919")
         == "`lpt####` and `7919` and 7919"
@@ -876,6 +979,32 @@ def test_an_item_names_its_file_line():
         {"path": "docs/fly/notes.md", "line": 13, "name": "rate"},
     ]
     assert "317.25" not in json.dumps(items)
+
+
+def test_the_scan_resumes_after_each_generated_block():
+    text = (
+        "Before: -317.25 Hz.\n"
+        "\n"
+        + fb.begin("values")
+        + "\n| inside | -317.25 Hz |\n"
+        + fb.end("values")
+        + "\n\nBetween: -317.25 Hz.\n\n"
+        + fb.begin("review")
+        + "\n- inside -317.25 Hz\n"
+        + fb.end("review")
+        + "\nAfter: -317.25 Hz.\n"
+    )
+    lines = [item["line"] for item in _hits([_rate("rate")], text)]
+    assert lines == [1, 7, 12]
+
+
+def test_a_marker_quoted_in_prose_does_not_stop_the_scan():
+    text = (
+        "The block starts at `" + fb.begin("values") + "` on the page.\n"
+        "\n"
+        "Later the rate was -317.25 Hz.\n"
+    )
+    assert [item["line"] for item in _hits([_rate("rate")], text)] == [3]
 
 
 def test_scan_lines_do_not_join_what_is_apart():
@@ -998,9 +1127,18 @@ def test_a_new_review_item_makes_the_committed_page_stale(pages):
     assert "`docs/fly/notes.md` line 1" in pages["values"].read_text(encoding="utf-8")
 
 
-def test_a_restatement_in_a_page_copy_is_scanned(pages):
+def test_a_restatement_in_a_page_copy_is_scanned(pages, monkeypatch):
     """With the committed inputs, the pages given to ``check`` are the ones scanned."""
+    monkeypatch.setattr(reg, "SOURCED", _registry(_rate("rate")))
+    with open(pages["values"], "a", encoding="utf-8", newline="\n") as handle:
+        handle.write("\nThe copy says -317.25 Hz.\n")
     inputs = fb.committed_inputs(pages)
+    restated = fb.restatement_review(inputs.sourced, inputs.documents)
+    on_pages = [item for item in restated if item["path"].startswith("docs/fly/")]
+    line = len(pages["values"].read_text(encoding="utf-8").splitlines())
+    assert on_pages == [
+        {"path": "docs/fly/sourced-values.md", "line": line, "name": "rate"}
+    ]
     assert inputs.documents["docs/fly/sourced-values.md"] == pages["values"].read_text(
         encoding="utf-8"
     )

@@ -1018,7 +1018,11 @@ its own fields only and SHALL raise `ValueError` for any breach of:
 - `source_id`, fully matching `[a-z0-9_]+`; one entry has one source, so a value printed in a
   paper and in code are two entries (suffixes `_paper` and `_code`);
 - `locator`, non-empty, identifying one printed number: a table cell, line, sentence, equation or
-  `path:line`. A locator that names only a page is refused;
+  `path:line`. A locator that names only a page is refused: one that mentions a page (`p.`,
+  `pp.`, `pg` or `page` followed by a number), or holds nothing but numbers, SHALL also hold one
+  of the terms of `LOCATOR_TERMS` (section, sec., §, figure, fig., table, equation, eq., line,
+  sentence, paragraph, caption, legend, footnote, row, column, cell), matched without regard to
+  case. A locator that mentions no page is free text;
 - `effective` in {`in effect`, `overridden`, `default only`, `not applicable`}; `overridden`
   requires `override_locator`, and any other value forbids it;
 - `element`, `list_start` and `of_length`, all set or all unset, for a value that is one member
@@ -1072,13 +1076,22 @@ nothing").
 `not applicable`, or when the entry belongs to a conflict group that has no resolution or whose
 resolution chose another member.
 
+#### Scenario: A locator that names more than a page is accepted
+
+- **GIVEN** the locators `page 12, Table 2`, `p. 12, second sentence`, `p. 12, Fig. 3 caption`,
+  `§2.2, p. 4`, `p. 7, Eq. 3`, `a/model.xml:2`, `line 3` and `the option element of the
+  compiler`
+- **WHEN** an entry is constructed with each
+- **THEN** each is accepted
+
 #### Scenario: A malformed single field is refused
 
 - **GIVEN** a valid entry changed in one field, each case parametrised: an empty name; an unknown
   quantity, species or condition; a NaN, infinite or `True` value; `value=None` with an empty note;
   an empty or 241-character quote with a value; kind `secondary` with an empty note; a negative,
   NaN or infinite spread; `n` of `0`, `-1`, `1.5` or `True`; a whitespace-only locator; a locator
-  `p. 12` that names only a page; a `source_id` `Bad-Id`; a unit the alias table does not know
+  that names only a page (`p. 12`, `p. 12.`, `pg 12`, `12`, `page 12 of the PDF`, `p. 12, left`,
+  `Methods, p. 4`, `pp. 12–14`); a `source_id` `Bad-Id`; a unit the alias table does not know
 - **WHEN** it is constructed
 - **THEN** each case raises `ValueError` naming its field
 
@@ -1286,15 +1299,25 @@ review (see "Heuristic checks list items for review and fail nothing").
 
 `mosquito_cfd.fly.numbers.numbers_in(text)` SHALL return every number in `text`, in order, as a
 float, and is the parser used by the registry, the second-read checks and the restatement scan.
-It SHALL read: a sign from `-`, `+` or the Unicode minus written directly before a digit or a
-decimal point, except that a hyphen or en dash directly after a digit, with no space, separates
-a range and is not a sign; decimals with or without a leading or trailing digit; exponent forms
+It SHALL read: a sign from `-`, `+`, the Unicode minus or an en dash written directly before a
+digit or a decimal point, except that a hyphen or en dash directly after a digit, with no space,
+separates a range and is not a sign (an en dash anywhere else before a number is a minus, as
+text taken from a PDF often prints it); decimals with or without a leading or trailing digit; exponent forms
 `e`, `× 10^n`, `x 10^n` and `× 10` followed by superscript digits and sign, each parsed as the
-equivalent `e` literal; a comma followed by exactly three digits, or a thin or narrow no-break
+equivalent `e` literal, with an en dash accepted as the exponent's minus; a comma followed by exactly three digits, or a thin or narrow no-break
 space followed by exactly three digits, as a thousands separator; any other comma or space as a
 separator. On text holding only unsigned plain decimals it SHALL agree with
 `tests/_spec_claims.number_tokens`, which is sign-blind and does not read exponents, so that
 parser is not reused.
+
+#### Scenario: A minus printed as an en dash is read as a minus
+
+- **GIVEN** the texts `–12.5°`, `angle was –12.5`, `(–0.5, 0.5)`, `2 –3`, `2–3`,
+  `2 – 3`, `pp. 12–14` and `4e–07`
+- **WHEN** `numbers_in` reads each
+- **THEN** it returns `[-12.5]`, `[-12.5]`, `[-0.5, 0.5]`, `[2, -3]`, `[2, 3]`, `[2, 3]`,
+  `[12, 14]` and `[4e-07]`, and a `FlyValue` of `-12.5` is accepted for the second text while
+  one of `12.5` is refused
 
 #### Scenario: Printed forms are read as numbers
 
@@ -1621,6 +1644,14 @@ for review".
   is relative to the repository root with forward slashes.
 
 Rendering SHALL follow these rules:
+- no rendered block opens an HTML comment: every `<!--` in a block's text is written
+  `&lt;!--`, so text from a downloaded file or a record cannot forge a marker;
+- the blocks of a page lie apart: `check` and `rewrite` SHALL fail, leaving every file
+  untouched, when a marker is missing, duplicated or reversed, or when one block starts inside
+  another;
+- archive members are grouped by kind and structure, so members without nodes of different
+  kinds are never shown as one structure; a sampled struct's `element 0 of N` covers every
+  member of its group, counting a struct of one element as 1;
 - archive members that share a structure render once, headed "N files with this structure" with
   the first and last member path; the other members are listed only in the committed JSON, which
   the page says; each shape axis that varies renders as a range;
@@ -1769,8 +1800,11 @@ The restatement scan SHALL read the fly documents: `docs/fly/**/*.md`,
 `docs/superpowers/specs/*fly*.md` and `openspec/changes/add-fly-*/**/*.md`, plus the `answer`
 and `note` of every finding in `examples/fly_data/findings.json`. Plans under
 `docs/superpowers/plans/` and the mosquito pages are not scanned. Outside the generated blocks, a
-scan line is a Markdown paragraph, list item or table row with its line breaks collapsed. Before
-matching, a list item SHALL drop its label (an ordered-list number such as `7.`, or the item
+scan line is a Markdown paragraph, list item or table row with its line breaks collapsed. A
+generated block runs from a line that is exactly a begin marker to the next line that is exactly
+an end marker; a marker quoted inside a sentence is prose, and scanning resumes after each
+block. Before
+matching, a list item SHALL drop its label, which is read only at the start of the scan line (an ordered-list number such as `7.`, or the item
 number after a task checkbox, such as the `8.6` of `- [ ] 8.6`), and the scan SHALL NOT read
 numbers inside a backtick span whose content is an identifier (a letter or underscore followed by
 letters, digits, underscores and dots): the scan masks those spans' digits before it calls
@@ -1824,6 +1858,29 @@ Until then the design's own values appear as items in the `review` block.
   followed by `= -0.00037`, `-0.00037 s` and `-0.00037 apples`
 - **WHEN** the scan runs
 - **THEN** the first three are hits and the fourth is not
+
+#### Scenario: Only a label at the start of a line is dropped
+
+- **GIVEN** the lines `The number of runs was 7919. Those were repeated.` with the entry of
+  `7919` `runs`, and `It spans 1 - 2.5 furlong.` and `Margins of 5 - 10 furlong.` with entries
+  of `2.5`, `12.5` and `510` furlong
+- **WHEN** the scan runs
+- **THEN** the `7919` and `2.5` entries are hits and the `12.5` and `510` entries are not
+
+#### Scenario: The scan resumes after each generated block
+
+- **GIVEN** a page with a restated value before its first block, inside two blocks, between
+  them and after the last, and a document that quotes a begin marker inside a sentence
+- **WHEN** the scan runs
+- **THEN** the three restatements outside the blocks are hits at their lines, the two inside
+  are not, and the quoted marker does not stop the scan
+
+#### Scenario: Text from a file or a record cannot forge a marker
+
+- **GIVEN** an inventory whose unit attribute, node path and link hold a block marker, and a
+  manifest, registry entry, statement and finding that hold one
+- **WHEN** the pages are rewritten twice and checked
+- **THEN** no block holds `<!--`, the check passes, and the second rewrite changes nothing
 
 #### Scenario: List-item labels and backticked identifiers are not numbers
 
