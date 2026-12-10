@@ -565,6 +565,7 @@ def test_the_git_attributes_of_pilot_files():
     for path in (
         "examples/boundary_pilot/pilot_coefficients.parquet",
         "examples/boundary_pilot/boundary_pilot_figure.png",
+        "examples/boundary_pilot/boundary_pilot_slices.png",
     ):
         assert _check_attr("text", path) == "unset"
 

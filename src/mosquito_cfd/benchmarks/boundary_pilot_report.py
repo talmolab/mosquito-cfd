@@ -1,9 +1,10 @@
-"""Boundary pilot launch, run records, pins, coefficient table, report and figure.
+"""Boundary pilot launch, run records, pins, coefficient table, report, figures and decision.
 
 OpenSpec change ``decide-boundary-model`` (advances #247, #248). This module is **not gated**: it
 holds the plumbing around the gated decision logic in :mod:`mosquito_cfd.benchmarks.boundary_pilot`
-(see the spec requirements "Pilot launch, records, pins and provenance" and "Pilot report and data
-products are reproducible from the repository").
+(see the spec requirements "Pilot launch, records, pins and provenance", "Pilot report and data
+products are reproducible from the repository" and "The boundary decision is recorded"). The
+report-only slice figure and the generated block of ``DECISION.md`` are here too.
 
 **Pins.** A run record stores ``dependency_sha256``: one SHA-256 per entry of the gated module's
 ``PINNED_FUNCTIONS``, ``PINNED_CLASSES`` (``ast.dump`` of the definition, so comments and
@@ -1558,3 +1559,703 @@ def write_figure(
         },
     )
     return {"png": out, "metrics": metrics_path, "run_metadata": meta_path}
+
+
+# --------------------------------------------------------------------------- slice figure
+#
+# Report-only (user, 2026-12-04): the y–z plane at the hinge for every full and confirmation run.
+# It reads the runs' plotfiles, never changes pilot_report.json and never enters a verdict.
+
+SLICE_KINDS = ("full", "confirm")
+SLICE_FIELDS = ("v", "w")
+# Every panel shows R's y–z extent, so the boxes are compared in one frame.
+SLICE_WINDOW = (
+    (bp.BOXES["R"].prob_lo[1], bp.BOXES["R"].prob_hi[1]),
+    (bp.BOXES["R"].prob_lo[2], bp.BOXES["R"].prob_hi[2]),
+)
+# The last plotfile must be at the end of the last beat (t = N_BEATS / f*), within two steps.
+SLICE_TIME_TOL = 1e-3
+# The wing at phi = 0, drawn schematically: root to tip along y at the hinge height.
+SLICE_WING_Y = (0.525, 3.475)
+SLICE_PERCENTILE = 99.5
+SLICE_PANEL = (2.3, 3.0)  # inches per panel
+_PLOTFILE = re.compile(r"plt([0-9]+)")
+
+
+class SliceRefused(ValueError):
+    """The slice figure cannot be drawn from these plotfiles or slices."""
+
+
+def _split_run(run: str) -> tuple[str, str]:
+    box, _, k = run.rpartition("_")
+    return box, k
+
+
+def slice_runs(report: Mapping) -> list[str]:
+    """The report's full and confirmation runs, by kinematics, then box order (C3 is a control).
+
+    Raises:
+        SliceRefused: If the report is in fallback mode, whose runs are ``<box>_FB_<k>`` in
+            R′'s boxes; the slice figure does not draw them.
+    """
+    if report.get("fallback_mode"):
+        raise SliceRefused(
+            "the report is in fallback mode; the slice figure draws only the plain boxes"
+        )
+    order = [*bp.BOXES, bp.CONFIRM]
+    kins = list(bp.KINEMATICS)
+
+    def key(run: str) -> tuple[int, int, str]:
+        box, k = _split_run(run)
+        return (
+            kins.index(k) if k in kins else len(kins),
+            order.index(box) if box in order else len(order),
+            run,
+        )
+
+    runs = report["runs"]
+    if not runs or not all(
+        isinstance(e, Mapping) and "kind" in e for e in runs.values()
+    ):
+        raise SliceRefused("the report's runs are empty or not run entries")
+    return sorted((run for run, e in runs.items() if e["kind"] in SLICE_KINDS), key=key)
+
+
+def run_box(run: str, report: Mapping) -> bp.Box:
+    """The box ``run`` ran in: a pilot box, or the report's production box for ``CONFIRM_<k>``."""
+    box, _ = _split_run(run)
+    if box in bp.BOXES:
+        return bp.BOXES[box]
+    if box == bp.CONFIRM:
+        p = report.get("production_box")
+        fields = ("prob_lo", "prob_hi", "is_periodic", "lo_bc", "hi_bc", "n_cell")
+        if (
+            not isinstance(p, Mapping)
+            or not all(_triple(p.get(f)) for f in fields)
+            or not all(isinstance(n, int) and n > 0 for n in p["n_cell"])
+            or not all(hi > lo for lo, hi in zip(p["prob_lo"], p["prob_hi"]))
+        ):
+            raise SliceRefused(f"{run}: the report has no complete production_box")
+        return bp.Box(name=bp.CONFIRM, **{f: tuple(p[f]) for f in fields})
+    raise SliceRefused(f"{run}: no box named {box!r}")
+
+
+def _triple(value: object) -> bool:
+    """Three finite numbers, as every per-axis field of a box is."""
+    return (
+        isinstance(value, (list, tuple))
+        and len(value) == 3
+        and all(
+            isinstance(e, (int, float)) and not isinstance(e, bool) and math.isfinite(e)
+            for e in value
+        )
+    )
+
+
+def _centres(box: bp.Box, axis: int) -> np.ndarray:
+    h = box.spacing(axis)
+    return box.prob_lo[axis] + (np.arange(box.n_cell[axis]) + 0.5) * h
+
+
+def omega_x(y, z, v, w, *, periodic_y: bool) -> np.ndarray:
+    """Streamwise vorticity ω_x = ∂w/∂y − ∂v/∂z on a y–z plane; ``v``, ``w`` are ``(ny, nz)``.
+
+    Central differences inside; in y, periodic across the seam for a y-periodic box, one-sided at
+    the faces otherwise. z is never periodic in the pilot.
+    """
+    v, w = np.asarray(v, dtype=float), np.asarray(w, dtype=float)
+    dy, dz = float(y[1] - y[0]), float(z[1] - z[0])
+    if periodic_y:
+        dwdy = (np.roll(w, -1, axis=0) - np.roll(w, 1, axis=0)) / (2 * dy)
+    else:
+        dwdy = np.gradient(w, dy, axis=0)
+    return dwdy - np.gradient(v, dz, axis=1)
+
+
+def find_plotfile(run: str, plot_dirs: Iterable[Path | str]) -> Path:
+    """The last ``plt<step>`` under ``<dir>/<run>/``; exactly one plot directory may hold ``run``.
+
+    Raises:
+        SliceRefused: If no plot directory, or more than one, holds ``run``, it has no
+            plotfile, or two plotfiles have the same step.
+    """
+    found: dict[Path, Path] = {}
+    for d in plot_dirs:
+        candidate = Path(d) / run
+        if candidate.is_dir():
+            found.setdefault(candidate.resolve(), candidate)
+    found = list(found.values())
+    if len(found) > 1:
+        raise SliceRefused(
+            f"{run}: found under two plot directories: "
+            + ", ".join(p.as_posix() for p in found)
+        )
+    plots = (
+        [p for p in found[0].iterdir() if p.is_dir() and _PLOTFILE.fullmatch(p.name)]
+        if found
+        else []
+    )
+    if not plots:
+        raise SliceRefused(f"{run}: no plotfile under any plot directory")
+    steps = [_plotfile_step(p) for p in plots]
+    if len(set(steps)) != len(steps):
+        raise SliceRefused(f"{run}: two plotfiles have the same step")
+    return max(plots, key=_plotfile_step)
+
+
+def _plotfile_step(path: Path) -> int:
+    return int(_PLOTFILE.fullmatch(path.name).group(1))
+
+
+def check_slice_time(run: str, time: float, f_star: float) -> None:
+    """Refuse a plotfile that is not at the end of the last beat (phi = 0)."""
+    target = bp.N_BEATS / f_star
+    if not abs(time - target) <= SLICE_TIME_TOL:
+        raise SliceRefused(
+            f"{run}: the last plotfile is at t = {time}, not at the end of beat "
+            f"{bp.N_BEATS} (t = {target})"
+        )
+
+
+def read_hinge_slice(
+    run: str, plot_dirs: Iterable[Path | str], report: Mapping, *, repo_root: Path | str
+) -> dict:
+    """Read ``run``'s last plotfile and return its ω_x on the y–z plane at the hinge.
+
+    The plane x = hinge_x is a cell face, so v and w are averaged over the two cells either side.
+    The plotfile is named relative to its plot directory (``<run>/plt<step>``) and identified by
+    the sha256 of its ``Header`` and of ``Level_0/Cell_H``, which holds every grid box's field
+    minima and maxima: the ``Header`` alone is equal for boxes that differ only in BC codes.
+
+    Raises:
+        SliceRefused: If the plotfile is missing, not at the end of the last beat, not the
+            two x cells either side of the hinge, not on the run's y–z grid, or its ω_x is not
+            finite.
+    """
+    from mosquito_cfd.field_surrogate import snapshot
+
+    path = find_plotfile(run, plot_dirs)
+    box = run_box(run, report)
+    _, k = _split_run(run)
+    f_star = bp.read_kinematics(k, repo_root=repo_root).f_star
+    half = box.spacing(0) / 2
+    snap = snapshot.read_field_snapshot(
+        path,
+        lo=(bp.HINGE[0] - half, box.prob_lo[1], box.prob_lo[2]),
+        hi=(bp.HINGE[0] + half, box.prob_hi[1], box.prob_hi[2]),
+        fields=SLICE_FIELDS,
+    )
+    check_slice_time(run, float(snap.time), f_star)
+    x = np.asarray(snap.x, dtype=float)
+    h = box.spacing(0)
+    straddle = np.array([bp.HINGE[0] - h / 2, bp.HINGE[0] + h / 2])
+    if x.shape != (2,) or not np.allclose(x, straddle, rtol=0, atol=h / 4):
+        raise SliceRefused(
+            f"{run}: expected 2 x cells either side of the hinge, read {x.tolist()}"
+        )
+    y, z = np.asarray(snap.y, dtype=float), np.asarray(snap.z, dtype=float)
+    for axis, got in ((1, y), (2, z)):
+        want = _centres(box, axis)
+        if got.shape != want.shape or not np.allclose(
+            got, want, rtol=0, atol=box.spacing(axis) / 4
+        ):
+            raise SliceRefused(
+                f"{run}: the plotfile's {'xyz'[axis]} grid ({got.size} cells) is not "
+                f"the {box.name} box's ({want.size} cells from {box.prob_lo[axis]:g})"
+            )
+    v = np.asarray(snap.arrays["v"]).mean(axis=0)
+    w = np.asarray(snap.arrays["w"]).mean(axis=0)
+    omega = omega_x(y, z, v, w, periodic_y=bool(box.is_periodic[1]))
+    if not np.all(np.isfinite(omega)):
+        raise SliceRefused(f"{run}: ω_x at the hinge is not finite")
+    cell_h = path / "Level_0" / "Cell_H"
+    if not cell_h.is_file():
+        raise SliceRefused(f"{run}: {path.name} has no Level_0/Cell_H")
+    return {
+        "y": y,
+        "z": z,
+        "omega_x": omega,
+        "plotfile": f"{run}/{path.name}",
+        "step": _plotfile_step(path),
+        "time": float(snap.time),
+        "header_sha256": _sha256_file(path / "Header"),
+        "cell_header_sha256": _sha256_file(cell_h),
+    }
+
+
+def _check_slice_set(slices: Mapping[str, Mapping], report: Mapping) -> list[str]:
+    runs = slice_runs(report)
+    missing = [r for r in runs if r not in slices]
+    extra = sorted(r for r in slices if r not in runs)
+    problems = [f"{r}: no slice for a run in the report" for r in missing]
+    problems += [
+        f"{r}: a slice for a run that is not a full or confirmation run" for r in extra
+    ]
+    if problems:
+        raise SliceRefused("; ".join(problems))
+    return runs
+
+
+def _color_limits(slices: Mapping[str, Mapping], runs: list[str]) -> dict[str, float]:
+    """Per kinematics: the 99.5th percentile of |ω_x| in R's slice (all runs without R)."""
+    out = {}
+    for k in bp.KINEMATICS:
+        ref = (
+            [f"R_{k}"]
+            if f"R_{k}" in slices
+            else [r for r in runs if _split_run(r)[1] == k]
+        )
+        values = np.concatenate(
+            [np.abs(slices[r]["omega_x"]).ravel() for r in ref] or [[0.0]]
+        )
+        values = values[np.isfinite(values)]
+        lim = float(np.percentile(values, SLICE_PERCENTILE)) if values.size else 0.0
+        out[k] = lim if lim > 0 else 1.0
+    return out
+
+
+# IAMReX ``ns.lo_bc``/``ns.hi_bc`` codes drawn in the slice figure.
+OUTFLOW, SYMMETRY = 2, 3
+
+
+def _face_style(periodic: int, code: int) -> dict:
+    if periodic:
+        return {"color": "0.25", "ls": ":", "lw": 1.0}
+    # Symmetry and slip wall: heavy; outflow: thin.
+    return {
+        "color": "k",
+        "ls": "-",
+        "lw": 2.5 if code in (SYMMETRY, bp.SLIP_WALL) else 1.0,
+    }
+
+
+def render_slice_figure(slices: Mapping[str, Mapping], report: Mapping):
+    """One ω_x panel per run: rows are kinematics, columns are boxes."""
+    from matplotlib.figure import Figure
+
+    runs = _check_slice_set(slices, report)
+    boxes = list(dict.fromkeys(_split_run(r)[0] for r in runs))
+    kins = [k for k in bp.KINEMATICS if any(_split_run(r)[1] == k for r in runs)]
+    limits = _color_limits(slices, runs)
+    figure = Figure(
+        figsize=(SLICE_PANEL[0] * len(boxes) + 1, SLICE_PANEL[1] * len(kins) + 0.8),
+        layout="constrained",
+    )
+    axes = figure.subplots(len(kins), len(boxes), squeeze=False)
+    (ylo, yhi), (zlo, zhi) = SLICE_WINDOW
+    mesh = {}
+    for i, k in enumerate(kins):
+        for j, name in enumerate(boxes):
+            ax, run = axes[i, j], f"{name}_{k}"
+            if run not in slices:
+                ax.set_axis_off()
+                continue
+            s, box = slices[run], run_box(run, report)
+            period = box.prob_hi[1] - box.prob_lo[1]
+            shifts = (
+                range(
+                    math.floor((ylo - box.prob_hi[1]) / period) + 1,
+                    math.ceil((yhi - box.prob_lo[1]) / period),
+                )
+                if box.is_periodic[1]
+                else range(1)
+            )
+            for n in shifts:
+                mesh[k] = ax.pcolormesh(
+                    np.asarray(s["y"]) + n * period,
+                    s["z"],
+                    np.asarray(s["omega_x"]).T,
+                    shading="nearest",
+                    cmap="PuOr",
+                    vmin=-limits[k],
+                    vmax=limits[k],
+                )
+                style = "k-" if n == 0 else "k--"
+                ax.plot(
+                    [y + n * period for y in SLICE_WING_Y],
+                    [bp.HINGE[2]] * 2,
+                    style,
+                    lw=2,
+                )
+            ax.plot(bp.HINGE[1], bp.HINGE[2], "ko", ms=3)
+            if box.lo_bc[1] == SYMMETRY:
+                # The half model's image wing, mirrored across its symmetry face.
+                mirror = [2 * box.prob_lo[1] - y for y in SLICE_WING_Y]
+                (line,) = ax.plot(mirror, [bp.HINGE[2]] * 2, "k--", lw=2)
+                line.set_gid("mirror")
+            for side, y in ((0, box.prob_lo[1]), (1, box.prob_hi[1])):
+                code = (box.lo_bc, box.hi_bc)[side][1]
+                ax.axvline(y, **_face_style(box.is_periodic[1], code)).set_gid("face")
+            for side, z in ((0, box.prob_lo[2]), (1, box.prob_hi[2])):
+                code = (box.lo_bc, box.hi_bc)[side][2]
+                ax.axhline(z, **_face_style(box.is_periodic[2], code)).set_gid("face")
+            ax.set_xlim(ylo, yhi)
+            ax.set_ylim(zlo, zhi)
+            ax.set_aspect("equal")
+            ax.set_gid("slice")
+            ax.set_label(run)
+            ax.set_title(f"{name} {k}", fontsize=9)
+            ax.tick_params(labelsize=7)
+            if i == len(kins) - 1:
+                ax.set_xlabel("y (span)", fontsize=8)
+            if j == 0:
+                ax.set_ylabel("z", fontsize=8)
+        if k in mesh:
+            bar = figure.colorbar(mesh[k], ax=list(axes[i]), shrink=0.8, pad=0.01)
+            bar.set_label(f"ω_x ({k}, ±{limits[k]:.3g})", fontsize=8)
+    figure.suptitle(
+        f"ω_x on the y–z plane at the hinge (x = {bp.HINGE[0]:g}), end of beat {bp.N_BEATS} "
+        "(φ = 0). Solid line: the wing; dashed: its periodic copies, or its mirror image across "
+        "a symmetry face. Box faces: thin = outflow, heavy = slip wall or symmetry, dotted = "
+        "periodic; faces outside the window (R2, R3) are not shown. Report-only.",
+        fontsize=10,
+    )
+    return figure
+
+
+def write_slice_figure(
+    slices: Mapping[str, Mapping],
+    report: Mapping,
+    out: Path | str,
+    *,
+    repo_root: Path | str,
+    git_commit: str,
+    timestamp: str | None = None,
+) -> dict[str, Path]:
+    """Write the slice figure with its ``<stem>_metrics.json`` and ``<stem>_run_metadata.json``."""
+    out = Path(out)
+    figure = render_slice_figure(slices, report)
+    runs = slice_runs(report)
+    limits = _color_limits(slices, runs)
+    figure.savefig(out, dpi=FIGURE_DPI)
+    metrics_path = out.with_name(f"{out.stem}_metrics.json")
+    meta_path = out.with_name(f"{out.stem}_run_metadata.json")
+    per_run = {}
+    for run in runs:
+        s, box = slices[run], run_box(run, report)
+        omega = np.asarray(s["omega_x"], dtype=float)
+        per_run[run] = {
+            "box": dataclasses.asdict(box),
+            "step": s["step"],
+            "time": s["time"],
+            "header_sha256": s["header_sha256"],
+            "cell_header_sha256": s["cell_header_sha256"],
+            "omega_x_min": _finite_or_none(float(np.nanmin(omega))),
+            "omega_x_max": _finite_or_none(float(np.nanmax(omega))),
+        }
+    write_json(
+        metrics_path,
+        {
+            "field": "omega_x",
+            "plane": {"x": bp.HINGE[0], "averaged_cells": 2},
+            "beat_end": bp.N_BEATS,
+            "window": {"y": list(SLICE_WINDOW[0]), "z": list(SLICE_WINDOW[1])},
+            "color_limits": limits,
+            "color_percentile": SLICE_PERCENTILE,
+            "runs": per_run,
+            "note": "report-only; not part of any verdict",
+        },
+    )
+    write_json(
+        meta_path,
+        {
+            "git_commit": git_commit,
+            "report_sha256": _sha256_text(canonical_json(report)),
+            # Relative to the --plot-dir that held each run.
+            "plotfiles": {run: slices[run]["plotfile"] for run in runs},
+            "png_sha256": _sha256_file(out),
+            "renderer_sha256": {
+                rel: _sha256_file(Path(repo_root) / rel)
+                for rel in (
+                    "src/mosquito_cfd/benchmarks/boundary_pilot_report.py",
+                    "src/mosquito_cfd/benchmarks/boundary_pilot.py",
+                    "src/mosquito_cfd/field_surrogate/snapshot.py",
+                )
+            },
+            "timestamp": timestamp or datetime.now(UTC).isoformat(timespec="seconds"),
+        },
+    )
+    return {"png": out, "metrics": metrics_path, "run_metadata": meta_path}
+
+
+# --------------------------------------------------------------------------- decision record
+#
+# Spec requirement "The boundary decision is recorded". DECISION.md holds a block generated from
+# pilot_report.json between these markers; a test checks it, so its numbers cannot drift.
+
+DECISION_START = "<!-- boundary-decision:start -->"
+DECISION_END = "<!-- boundary-decision:end -->"
+# What each factor box changes, against R.
+FACTOR_LABELS: dict[str, str] = {
+    "Y_PER": "y periodic (period 4)",
+    "Y_HALF": "y half model (symmetry plane at y = 0)",
+    "Z_WALL": "z slip walls at the current faces",
+    "Z_OUT": "z outflow at the current faces",
+    "X_TIGHT": "x at the current faces",
+    "CUR_WALL": "the current corpus box",
+    "CUR_OUT": "the current validation-demo box",
+    "CONFIRM": "the decided production box (confirmation)",
+}
+
+
+# Each option's description without BC codes or BC words, for documents that may not restate
+# them (openspec/project.md). Distinct per axis, and none contains another.
+CHOICE_PHRASES: dict[str, dict[str, str]] = {
+    "y": {
+        "periodic": "span periodic",
+        "half_model": "span half model",
+        "isolated": "span isolated (not periodic)",
+    },
+    "z": {
+        "outflow_current": "z faces open at the current positions",
+        "wall_current": "z faces walled at the current positions",
+        "outflow_far": "z faces open and far",
+    },
+    "x": {"current": "x faces at the current positions", "far": "x faces far"},
+}
+
+
+def choice_phrase(choices: Mapping[str, str]) -> str:
+    """The choices in words, y then z then x (see ``CHOICE_PHRASES``)."""
+    return ", ".join(CHOICE_PHRASES[a][choices[a]] for a in ("y", "z", "x"))
+
+
+def production_box_label(box: Mapping) -> str:
+    """``x [lo, hi], y [lo, hi], z [lo, hi], nx × ny × nz cells at dx = h``."""
+    extents = ", ".join(
+        f"{a} [{box['prob_lo'][i]:g}, {box['prob_hi'][i]:g}]"
+        for i, a in enumerate("xyz")
+    )
+    h = [(box["prob_hi"][i] - box["prob_lo"][i]) / box["n_cell"][i] for i in range(3)]
+    cells = " × ".join(str(n) for n in box["n_cell"])
+    if all(math.isclose(s, h[0], rel_tol=1e-9) for s in h):
+        return f"{extents}, {cells} cells at dx = {h[0]:g}"
+    return f"{extents}, {cells} cells at dx, dy, dz = " + ", ".join(f"{s:g}" for s in h)
+
+
+def _percent(value: float | None) -> str:
+    return "n/a" if value is None else f"{100 * value:.2f}%"
+
+
+def _worst(section: Mapping) -> str:
+    worst = section.get("worst")
+    if not worst:
+        return "n/a"
+    return f"{_percent(worst['D'])} (beat {worst['beat']}, {worst['coefficient']})"
+
+
+def _defaulted(entry: Mapping) -> str:
+    if not entry["defaulted"]:
+        return "not defaulted"
+    return "defaulted " + " and ".join(f"by {g}" for g in entry["by"])
+
+
+def _worst_of(values: Mapping) -> str:
+    cells = [
+        (v, int(b), c)
+        for b, row in values.items()
+        for c, v in row.items()
+        if v is not None
+    ]
+    if not cells:
+        return "n/a"
+    v, b, c = max(cells)
+    return f"{_percent(v)} (beat {b}, {c})"
+
+
+def _bound(section: Mapping, eps: Mapping) -> str:
+    """The worst D + ε* over beats and coefficients: the upper end of the measured interval."""
+    values = section.get("D")
+    if not values:
+        return "n/a"
+    cells = [
+        (v + eps[b][c], int(b), c)
+        for b, row in values.items()
+        for c, v in row.items()
+        if v is not None and eps[b][c] is not None
+    ]
+    if not cells:
+        return "n/a"
+    v, b, c = max(cells)
+    return f"{_percent(v)} (beat {b}, {c})"
+
+
+def _shift(s: Mapping | None) -> str:
+    if not s:
+        return "—"
+    return f"{_percent(s['normal'])}, {_percent(s['chord'])}"
+
+
+def decision_block(report: Mapping) -> str:
+    """The generated part of DECISION.md, from ``pilot_report.json`` alone.
+
+    Raises:
+        ValueError: If the report's outcome is not ``DECIDED`` (nothing to record).
+    """
+    if report.get("outcome") != "DECIDED":
+        raise ValueError(
+            f"the report's outcome is {report.get('outcome')!r}; only a DECIDED report "
+            "is recorded"
+        )
+    if not report.get("production_box"):
+        raise ValueError("the DECIDED report has no production box")
+    prod = report["production_box"]
+    cells = math.prod(prod["n_cell"])
+    corpus_cells = bp.BOXES["CUR_WALL"].cells
+    lines = [
+        DECISION_START,
+        "```",
+        f"outcome = {report['outcome']}",
+        f"tag = {report['tag']}",
+    ]
+    lines += [
+        f"{axis} = {choice} ({_defaulted(report['defaulted'][axis])})"
+        for axis, choice in report["choices"].items()
+    ]
+    lines += [
+        f"production box = {production_box_label(prod)}",
+        f"in words = {choice_phrase(report['choices'])}",
+        f"cells = {cells} ({cells / corpus_cells:g} × the current corpus box)",
+        f"adequacy = {'holds' if report['adequacy']['holds'] else 'fails'}",
+        "flags = "
+        + (
+            "none"
+            if not any(report["flags"].values())
+            else json.dumps(report["flags"], sort_keys=True)
+        ),
+        "```",
+        "",
+        "Per box, against R. D is the RMS over one beat of the box's coefficient minus R's, "
+        "divided by R's peak in that beat; the table gives the worst over beats 1–4 and the six "
+        "coefficients. The rule tests the bound D + ε\\*, where ε\\* is R's own error, against "
+        f"{_percent(bp.TAU_FORCE)} for forces and {_percent(bp.TAU_MOMENT)} for moments. S is "
+        "the shift of the beat-1 van Veen normal and chord peaks, as a fraction of R's peak (val "
+        f"only; thresholds {_percent(bp.TAU_VV_NORMAL)} and {_percent(bp.TAU_VV_CHORD)}).",
+        "",
+        "| box | changes | kinematics | verdict | worst D | worst D + ε\\* | S (normal, chord) |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for box, sec in report["boxes"].items():
+        for k in bp.KINEMATICS:
+            ks = sec.get(k) or {}
+            lines.append(
+                f"| `{box}` | {FACTOR_LABELS.get(box, box)} | {k} | {ks.get('verdict', 'n/a')} | "
+                f"{_worst(ks)} | {_bound(ks, report['eps'][k])} | {_shift(ks.get('S'))} |"
+            )
+    lines += [
+        "",
+        "Pooled over both kinematics (inconclusive counts as matters). The last column names "
+        "the coefficient groups whose values fail with ε\\* but pass on the noise alone; it "
+        "decides whether a choice was defaulted.",
+        "",
+        "| box | pooled verdict | groups that fail only with ε\\* |",
+        "|---|---|---|",
+    ]
+    lines += [
+        f"| `{box}` | {sec['pooled']} | {', '.join(sec['default_groups']) or '—'} |"
+        for box, sec in report["boxes"].items()
+    ]
+    lines += [
+        "",
+        "Inflation factor K of R's error, per coefficient, shared by every factor box "
+        "(`measured` from R, R2 and R3; otherwise a fallback, with its reason):",
+        "",
+        "| kinematics | " + " | ".join(bp.COEFFICIENTS) + " |",
+        "|---|" + "---|" * len(bp.COEFFICIENTS),
+    ]
+    for k in bp.KINEMATICS:
+        ref = report["reference"][k]
+        lines.append(
+            f"| {k} | "
+            + " | ".join(
+                f"{ref[c]['K']:.3g} ({ref[c]['reason']})" for c in bp.COEFFICIENTS
+            )
+            + " |"
+        )
+    vv = report["reference"]["vv"]
+    lines += [
+        "",
+        "van Veen terms: "
+        + ", ".join(f"{q} K {vv[q]['K']:.3g} ({vv[q]['reason']})" for q in vv)
+        + ".",
+        "",
+        "Y_HALF − R (the half model against the reference): "
+        + "; ".join(
+            f"{k} {sec.get('verdict', 'n/a')}, worst {_worst_of(sec['D'])}"
+            for k, sec in report["y_half_minus_r"].items()
+        )
+        + ".",
+        "",
+        "Statements about existing data:",
+        "",
+    ]
+    for st in report["statements"].values():
+        lines.append(
+            f"- `{st['box']}` ({st['kinematics']}), for {st['data']}: "
+            + ("withheld" if st["withheld"] else st["verdict"])
+            + "."
+        )
+    controls = report["controls"]
+    lines += [
+        "",
+        "Controls: "
+        + ", ".join(
+            f"{name} {'passed' if controls[name].get('passed') else 'failed'}"
+            for name in ("C1", "C2", "C4")
+            if name in controls
+        )
+        + "; C3 measured the noise D_noise.",
+        DECISION_END,
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _region_bounds(text: str) -> tuple[int, int]:
+    """Start and end (after the end marker's newline) of the generated block.
+
+    Raises:
+        ValueError: Unless there is exactly one start and one end marker, in that order, and
+            the end marker ends its line.
+    """
+    if text.count(DECISION_START) != 1 or text.count(DECISION_END) != 1:
+        raise ValueError(
+            "DECISION.md needs exactly one pair of boundary-decision markers"
+        )
+    start, end = text.index(DECISION_START), text.index(DECISION_END)
+    if end < start:
+        raise ValueError(
+            "the boundary-decision end marker comes before the start marker"
+        )
+    after = end + len(DECISION_END)
+    if text[after : after + 1] != "\n":
+        raise ValueError("the boundary-decision end marker must end its line")
+    return start, after + 1
+
+
+def decision_region(text: str) -> str:
+    """The text from ``DECISION_START`` through ``DECISION_END`` and its newline.
+
+    Raises:
+        ValueError: See ``_region_bounds``.
+    """
+    start, end = _region_bounds(text)
+    return text[start:end]
+
+
+def write_decision_block(path: Path | str, report: Mapping) -> bool:
+    """Replace the generated block of ``path``; return whether it changed.
+
+    Raises:
+        ValueError: If the markers are malformed or the report is not ``DECIDED``.
+    """
+    path = Path(path)
+    text = path.read_text(encoding="utf-8")
+    start, end = _region_bounds(text)
+    new = decision_block(report)
+    if text[start:end] == new:
+        return False
+    updated = text[:start] + new + text[end:]
+    path.write_bytes(updated.encode("utf-8"))
+    if decision_region(updated) != new:  # pragma: no cover - a splice that went wrong
+        raise RuntimeError(f"{path}: the generated block was not written")
+    return True
