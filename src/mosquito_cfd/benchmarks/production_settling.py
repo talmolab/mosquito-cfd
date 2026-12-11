@@ -54,6 +54,7 @@ SETTLING_CUT_BEATS = 8
 SENSITIVITY_K: tuple[float, ...] = (1.6, 3.0, 6.0)
 K_FLOOR_BORROWED = 3
 R3_WINDOW_HOURS = 60
+R3_RETRY_HOURS = 18
 
 STUDY_CONSTANT_NAMES: tuple[str, ...] = (
     "STUDY_BEATS",
@@ -66,6 +67,7 @@ STUDY_CONSTANT_NAMES: tuple[str, ...] = (
     "SENSITIVITY_K",
     "K_FLOOR_BORROWED",
     "R3_WINDOW_HOURS",
+    "R3_RETRY_HOURS",
 )
 
 CHANGE_NAME = "add-production-box-settling"

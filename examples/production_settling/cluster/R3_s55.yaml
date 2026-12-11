@@ -42,8 +42,6 @@ spec:
       value: "reference/inputs.3d.R3_s55"
     - name: max-step        # the rows a complete 16-beat run writes (not the deck's max_step)
       value: "27827"
-    - name: workspace-hostpath
-      value: "/hpi/hpi_dev/users/eberrigan/mosquito-cfd/examples/production_settling"
     - name: csv-name
       value: "IB_Particle_1.csv"
     - name: pod-memory-limit
@@ -149,5 +147,9 @@ spec:
       backoff:
         duration: "2m"
         factor: 2
-        # Measured from the first attempt's start, like activeDeadlineSeconds: 60 h.
-        maxDuration: "60h"
+        # 18 h (R3_RETRY_HOURS), measured from the first attempt's start. Argo checks it only
+        # before starting a retry; a retry that starts later cannot finish the ~41 h run inside
+        # the 60 h deadline and would only hold the GPU (design D2, "Why an 18 h retry window").
+        # A retry restarts from step 0 and AMReX renames the earlier attempt's plotfiles to
+        # plt*.old.*: clear them before the record (task 7.4).
+        maxDuration: "18h"

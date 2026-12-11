@@ -41,6 +41,7 @@ SETTLING_CUT_BEATS = 8
 SENSITIVITY_K = 1.6, 3, 6
 K_FLOOR_BORROWED = 3
 R3_WINDOW_HOURS = 60
+R3_RETRY_HOURS = 18
 ```
 <!-- study-constants:end -->
 

@@ -109,8 +109,8 @@ deadline-kill partway through** (this is exactly what happened to
   preemption; a later `4h` cap allowed only about 1.5 attempts.)
 - **Single long runs outside the sweep.** The production settling study's R3 run (about 41 h)
   has its own complete workflow, `examples/production_settling/cluster/R3_s55.yaml`, with the
-  run step inlined, `priorityClassName: high`, and `activeDeadlineSeconds` and `maxDuration`
-  both 60 h. It does not use this template's preemptible class or its 20h window. Submit it
+  run step inlined, `priorityClassName: high`, `activeDeadlineSeconds` of 60 h and a retry
+  `maxDuration` of 18 h (a retry that starts later cannot finish inside the deadline). It does not use this template's preemptible class or its 20h window. Submit it
   only through `/submit-cluster-sweep`'s checks and gates.
 
 ## Monitor
