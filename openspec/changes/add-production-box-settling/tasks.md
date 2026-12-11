@@ -37,7 +37,7 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
 - [ ] 0.1 Proposal, design, spec deltas, tasks, `review-reconciliation.md`; validate.
 - [ ] 0.2 `/review-openspec` until APPROVED or NEEDS REVISION; reconcile every BLOCKING and
       IMPORTANT finding.
-- [ ] 0.3 **Tests first** (`tests/test_boundary_docs.py`), for the delta's new scenario bullet
+- [x] 0.3 **Tests first** (`tests/test_boundary_docs.py`), for the delta's new scenario bullet
       ("Every deck is listed, a study deck, or uses the decided box": `reference/` not checked,
       `reference_x/` checked, a foreign box under `decks/` refused).
       - Write the deck-rule tests through `deck_rule_failures(..., study=...)`, so they do not
@@ -47,7 +47,7 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
         `STUDY_PATHS`, and `flapping_wing_decks` reading `STUDY_PATHS` instead of its own
         hard-coded path (docstring updated). The pointing test needs all three together.
       - Mutate: the prefix without its trailing `/`; the path dropped from the list.
-- [ ] 0.4 Check with `git ls-files --eol` that the committed delta files are LF.
+- [x] 0.4 Check with `git ls-files --eol` that the committed delta files are LF.
 - [ ] 0.5 User approval; push PR 0 with the user's OK; the user merges. Tell the authors of
       change 2 and #264 to base any edit of the deck-rule requirement or `STUDY_PATHS` on it.
 
