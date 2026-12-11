@@ -49,7 +49,7 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
         hard-coded path (docstring updated). The pointing test needs all three together.
       - Mutate: the prefix without its trailing `/`; the path dropped from the list.
 - [x] 0.4 Check with `git ls-files --eol` that the committed delta files are LF.
-- [ ] 0.5 User approval; push PR 0 with the user's OK; the user merges. Tell the authors of
+- [x] 0.5 User approval; push PR 0 with the user's OK; the user merges. Tell the authors of
       change 2 and #264 to base any edit of the deck-rule requirement or `STUDY_PATHS` on it.
 
 ## 1. Pre-registration, constants, run table (PR 1a)
