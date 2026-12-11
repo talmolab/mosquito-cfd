@@ -645,22 +645,19 @@ def test_generate_sweep_rejects_bad_nu_star_leaving_a_stale_dir_untouched(
     tmp_path, bad
 ):
     """A bad nu_star raises before the prune: a stale deck and manifest survive byte for byte."""
-    generate_sweep(
-        BASE_INPUTS, tmp_path, configs=_micro_configs(), n_holdout=0, timestamp=TS
-    )
-    before = _tree_bytes(tmp_path)
+    out = tmp_path / "out"
+    before = _seed_stale_corpus(out)
     assert "sweep_manifest.json" in before
-    assert sum(k.startswith("inputs/inputs.3d.") for k in before) == 2
     with pytest.raises(ValueError, match=_BAD_NU_STAR_MESSAGE):
         generate_sweep(
             BASE_INPUTS,
-            tmp_path,
+            out,
             configs=_micro_configs(),
             n_holdout=0,
             nu_star=bad,
             timestamp=TS,
         )
-    assert _tree_bytes(tmp_path) == before
+    assert _tree_bytes(out) == before
 
 
 @pytest.mark.parametrize("bad", _BAD_NU_STAR, ids=["zero", "negative", "inf", "nan"])
