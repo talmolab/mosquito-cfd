@@ -1,0 +1,153 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: production-settling-r3-s55-
+  namespace: runai-talmo-lab
+  labels:
+    pipeline: force-surrogate
+    stage: production-settling
+spec:
+  # ===========================================================================
+  # Production settling study (OpenSpec change add-production-box-settling, #204, #192): the one
+  # cluster run, R3_s55, a 16-beat run of the reference/inputs.3d.R3_s55 deck in the R3 box
+  # (23.6M cells, too large for gh-04's A5000 arena). Spec requirement "Cluster workflow for the
+  # R3 run". Submit it only through /submit-cluster-sweep's checks and gates, with the user's
+  # go-ahead (task 7.4): `argo lint`, then `argo submit --dry-run --server-dry-run`, then the
+  # real submit. This file is complete: the run step of
+  # cluster/argo/workflow-templates/force-surrogate-single-config.yaml is inlined, so the
+  # template's preemptible class and 20h retry window do not apply.
+  #
+  # Before submitting, the NFS directory below must hold reference/inputs.3d.R3_s55 (copied from
+  # the launch checkout; its sha256 is in study_manifest.json). wing.vertex is staged from the
+  # image, and outputs go to runs/R3_s55/ there.
+  # ===========================================================================
+  entrypoint: study
+  serviceAccountName: default  # mandatory for workflowtaskresults permission
+  # 60 h (R3_WINDOW_HOURS): the measured R3 cost is about 41 h. This deadline counts time spent
+  # Pending, so confirm the pod is Running soon after the submit. With no checkpoints a retry
+  # restarts from step 0, so a failure after about hour 19 cannot finish inside the window.
+  activeDeadlineSeconds: 216000
+
+  arguments:
+    parameters:
+    - name: image
+      value: "ghcr.io/talmolab/mosquito-cfd@sha256:bdfbc990f31b446b691126ca6453e816974d00ae5749f2f377d6d55a40f90271"
+    - name: docker-digest
+      value: "ghcr.io/talmolab/mosquito-cfd@sha256:bdfbc990f31b446b691126ca6453e816974d00ae5749f2f377d6d55a40f90271"
+    - name: timestamp       # set at submit: argo submit -p timestamp=<ISO-8601>
+      value: "unset"
+    - name: config-name
+      value: "R3_s55"
+    - name: input-file      # relative to /workspace
+      value: "reference/inputs.3d.R3_s55"
+    - name: max-step        # the rows a complete 16-beat run writes (not the deck's max_step)
+      value: "27827"
+    - name: workspace-hostpath
+      value: "/hpi/hpi_dev/users/eberrigan/mosquito-cfd/examples/production_settling"
+    - name: csv-name
+      value: "IB_Particle_1.csv"
+    - name: pod-memory-limit
+      value: "64Gi"
+    - name: pod-memory-request
+      value: "32Gi"
+
+  volumes:
+  - name: nfs-workspace
+    hostPath:
+      path: "/hpi/hpi_dev/users/eberrigan/mosquito-cfd/examples/production_settling"
+      type: Directory
+
+  templates:
+  - name: study
+    dag:
+      tasks:
+      - name: run-one
+        template: run-config
+
+  - name: run-config
+    # Non-preemptible: `high` is the class of the boundary pilot's R3 (boundary-pilot-np-qlkgv,
+    # checked with argo get). Its numeric value and preemptibility are not visible to the
+    # argo-user service account.
+    priorityClassName: high
+    podSpecPatch: |
+      containers:
+        - name: main
+          resources:
+            limits:
+              memory: "{{workflow.parameters.pod-memory-limit}}"
+            requests:
+              memory: "{{workflow.parameters.pod-memory-request}}"
+    metadata:
+      labels:
+        app: force-surrogate
+        component: single-config
+        config-name: "{{workflow.parameters.config-name}}"
+      annotations:
+        preemptible: "false"
+    container:
+      image: "{{workflow.parameters.image}}"
+      imagePullPolicy: Always
+      workingDir: /opt/cfd/mosquito-cfd
+      command: ["/opt/cfd/mosquito-cfd/.venv/bin/python", "-m", "mosquito_cfd.force_surrogate.run_one_config"]
+      args:
+        - "--config-name"
+        - "{{workflow.parameters.config-name}}"
+        - "--input-file"
+        - "{{workflow.parameters.input-file}}"
+        - "--max-step"
+        - "{{workflow.parameters.max-step}}"
+        - "--output-root"
+        - "/workspace/runs"
+        - "--docker-digest"
+        - "{{workflow.parameters.docker-digest}}"
+        - "--timestamp"
+        - "{{workflow.parameters.timestamp}}"
+        - "--threshold"
+        - "0.99"
+        - "--csv-name"
+        - "{{workflow.parameters.csv-name}}"
+        - "--container-workspace"
+        - "/workspace"
+        - "--workflow-uid"
+        - "{{workflow.uid}}"
+        - "--pod"
+        - "{{pod.name}}"
+        - "--node"
+        - "$(NODE_NAME)"
+        - "--retry"
+        - "{{retries}}"
+      volumeMounts:
+      - name: nfs-workspace
+        mountPath: /workspace
+      env:
+      - name: MOSQUITO_CFD_SOLVER_ARGS
+        value: ""
+      - name: POD_NAME
+        valueFrom:
+          fieldRef:
+            fieldPath: metadata.name
+      - name: NODE_NAME
+        valueFrom:
+          fieldRef:
+            fieldPath: spec.nodeName
+      # One full GPU. Every Run:ai GPU of the lab is an A40, so no node selector is needed (the
+      # pilot's R3 ran the same way); the run record's GPU check refuses any other model. The
+      # deck's 32 GiB arena needs the A40.
+      resources:
+        limits:
+          nvidia.com/gpu: "1"
+          cpu: "8"
+          memory: "32Gi"
+        requests:
+          cpu: "4"
+          memory: "16Gi"
+      securityContext:
+        runAsUser: 0
+    retryStrategy:
+      limit: 5
+      retryPolicy: "Always"
+      backoff:
+        duration: "2m"
+        factor: 2
+        # Measured from the first attempt's start, like activeDeadlineSeconds: 60 h.
+        maxDuration: "60h"
