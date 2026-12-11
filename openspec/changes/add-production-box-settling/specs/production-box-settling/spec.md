@@ -106,9 +106,9 @@ Where decks go:
 - the `reference*` decks go in `examples/production_settling/reference/`;
 - `study_manifest.json` goes in `examples/production_settling/`.
 
-The decks under `reference/` SHALL be exactly those of the run-table rows whose role starts
-with `reference`, and the decks under `decks/` exactly those of the `production` and `noise`
-rows. `reference/` is exempt from the decided-box deck rule (list 2 of
+The decks under `reference/`, at any depth, SHALL be exactly those of the run-table rows whose
+role starts with `reference`, and the decks under `decks/`, at any depth, exactly those of the
+`production` and `noise` rows; each sits directly in its directory. `reference/` is exempt from the decided-box deck rule (list 2 of
 `coordinate-convention`), so this check is what keeps a production deck out of it.
 
 Decks and manifest SHALL be LF and SHALL regenerate byte for byte. `decks --check` SHALL exit
@@ -152,7 +152,8 @@ recompute any protected hash.
   under `reference/` instead of `decks/`, and on one in which a `reference` deck is placed
   under `decks/`
 - **THEN** each exits non-zero, naming the deck and its directory
-- **AND** an extra deck added under `reference/` is refused the same way
+- **AND** an extra deck added under `reference/` is refused the same way, and so is a
+  `production` deck placed in a subdirectory of `reference/` (such as `reference/sub/`)
 
 #### Scenario: decks never recomputes protected hashes
 

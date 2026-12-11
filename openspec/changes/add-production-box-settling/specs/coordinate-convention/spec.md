@@ -48,7 +48,8 @@ keys another way (two on a line, or through an included file) is not recognised.
    | `examples/production_settling/reference/` | the far-field reference runs (boxes `R`, `R2`, `R3`) of `add-production-box-settling` |
 
    A deck under a study path needs no row of the `## Boundary model` table. Which decks go
-   under a study path is checked by that study's own tooling.
+   under `examples/production_settling/reference/` is checked by that study's `decks --check`
+   (`production-box-settling`).
 
 3. **A new deck**, which SHALL:
    - set each of the eleven keys of the `boundary-decided` block to the block's value, as numbers;

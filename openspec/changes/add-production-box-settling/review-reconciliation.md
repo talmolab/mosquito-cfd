@@ -315,6 +315,8 @@ The user approved the proposal on 2026-12-10, after round 5.
 | P3 | The approval is not in the committed record. | Tasks 0.1 and 0.2 ticked; the Approval section above. | `tasks.md`; this file |
 | P4 | `-text` in the per-PR line-ending check does not prove LF. | The check also requires no `\r` in those folders. | `tasks.md` verification list |
 | P5 | Nothing checks free space for R3's outputs on the cluster. | Added to task 7.4. | `tasks.md` 7.4 |
+| P6 | Re-review of the P1 fix: the exemption covers any depth under `reference/`, but a placement check that reads only the top level (as the pilot's does) misses `reference/sub/`. | The rule says "at any depth"; the scenario adds a `reference/sub/` case; task 2.2 adds the top-level-only mutant. | spec "Study decks differ from their base only in declared keys"; task 2.2 |
+| P7 | Re-review of the P2 fix: "checked by that study's own tooling" is not true for the whole of `examples/boundary_pilot/`. | The sentence now names only `examples/production_settling/reference/` and its `decks --check`. | coordinate-convention delta, after list 2 |
 
 A pre-existing difference (the table test finds decks by `particle_inputs.hinge_y`, the deck rule by
 `particle_inputs.geometry_type = 4`) is left to a follow-up issue.

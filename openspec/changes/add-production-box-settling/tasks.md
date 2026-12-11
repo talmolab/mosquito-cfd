@@ -22,7 +22,7 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
 - **Commit messages** say "advances #204, #192", never a closing keyword.
 
 **Verification for every PR** (CI's own commands, plus local checks):
-- `uv sync --frozen --group viz`;
+- `uv sync --frozen --group viz --group fly` (CI's sync since #264);
 - `uv run pytest -v -m "not gpu" -rs`. The protected-files test (from PR 1a) and the pins test
   (from PR 1c) must not be listed as skipped;
 - `uv run ruff check` and `uv run ruff format --check` on CI's path list (unchanged: the example
@@ -88,7 +88,8 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
 - [ ] 2.2 **Tests first**, scenarios "Regeneration is byte-identical and LF", "Decks are in their
       directory" and "decks never recomputes protected hashes", and the "Protected files" bullet
       on `protected --init` refusing a CRLF file. Mutate: `decks` recomputing the hashes; the
-      `\r` refusal removed; the renderer writing one `production` deck into `reference/`.
+      `\r` refusal removed; the renderer writing one `production` deck into `reference/`;
+      the check reading only the top level of `reference/` (a deck in `reference/sub/`).
 - [ ] 2.3 **Tests first**, scenario "Decks match the pilot's runs except in declared output keys".
 - [ ] 2.4 Implement the renderer, the f\* reader, the manifest, `decks` and `protected --init`.
       Generate the 11 decks and `study_manifest.json`, then run `protected --init` once (after
@@ -239,7 +240,7 @@ PREREGISTRATION.md src/mosquito_cfd/benchmarks/production_settling.py` is empty.
         before the real submit;
       - re-check the GPU quota headroom for the class `high` uses (its preemptibility is not
         known; the pilot's 2026-12-07 check found about 8 GPUs of non-preemptible headroom);
-      - check free space on the cluster volume for R3's outputs (about 55 GB);
+      - check free space on the cluster volume for R3's outputs (about 55 GB: design D2, Disk);
       - confirm the pod is Running, not Pending, since `activeDeadlineSeconds` counts Pending
         time;
       - at about hour 10, project the finish from the run log and report to the user.
