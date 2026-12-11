@@ -849,8 +849,13 @@ def deck_unit_length_m(
 
 
 def _positive_real(name: str, value: float) -> float:
-    """``value`` as a finite, positive float; a bool or an int beyond float range is refused."""
-    if isinstance(value, bool):
+    """``value`` as a finite, positive float.
+
+    A bool, anything that is not a real number (a string, bytes, None, a complex, a
+    Decimal, or a numpy bool, which numbers.Real does not include) and an int beyond the
+    float range are refused.
+    """
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
         raise ValueError(f"{name} must be a finite positive number (got {value!r})")
     try:
         number = float(value)

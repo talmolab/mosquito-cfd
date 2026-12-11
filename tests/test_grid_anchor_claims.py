@@ -281,8 +281,8 @@ def exemption_segments(
             if marker in line:
                 if line != marker:
                     faults.append("a marker is not a whole line")
-                # Rendered Markdown drops the comment and joins touching lines into one
-                # paragraph, so the line outside each marker must be blank (or absent).
+                # The scan's units join touching lines into one paragraph, so the line
+                # outside each marker must be blank (or absent) for the block to stay apart.
                 outside = i - 1 if is_begin else i + 1
                 if 0 <= outside < len(lines) and lines[outside].strip():
                     faults.append("a line next to a marker is not blank")

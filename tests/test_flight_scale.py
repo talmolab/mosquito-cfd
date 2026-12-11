@@ -651,9 +651,22 @@ def test_deck_unit_length_rejects_an_unknown_choice():
 
 @pytest.mark.parametrize("argument", ["f_star", "nu_star"])
 @pytest.mark.parametrize(
-    "bad", [True, False, 10**400, -(10**400)], ids=["True", "False", "1e400", "-1e400"]
+    "bad",
+    [True, False, np.True_, np.False_, 10**400, -(10**400), "1.0", b"1", None, 1j],
+    ids=[
+        "True",
+        "False",
+        "np.True_",
+        "np.False_",
+        "1e400",
+        "-1e400",
+        "str",
+        "bytes",
+        "None",
+        "complex",
+    ],
 )
-def test_equivalent_frequency_rejects_bools_and_huge_ints(argument, bad):
+def test_equivalent_frequency_rejects_bools_huge_ints_and_non_numbers(argument, bad):
     kwargs = {"f_star": 1.0, "nu_star": 0.115, argument: bad}
     with pytest.raises(ValueError, match=argument):
         fs.equivalent_frequency(**kwargs)

@@ -369,10 +369,10 @@ def _pilot_outcome() -> str:
     path = PILOT_DIR / "mref_report.json"
     try:
         report = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as err:
+    except (OSError, ValueError, RecursionError) as err:
         raise ValueError(f"{path}: unreadable report, so no outcome ({err})") from None
     outcome = report.get("outcome") if isinstance(report, dict) else None
-    if outcome not in _OUTCOMES:
+    if not isinstance(outcome, str) or outcome not in _OUTCOMES:
         raise ValueError(
             f"{path}: outcome must be one of {sorted(_OUTCOMES)} (got {outcome!r})"
         )
@@ -466,7 +466,7 @@ def _frequency(registry) -> str:
         "instead so that the maximum chords are equal multiplies every row by "
         f"{(ell / ell_max) ** 2:.4f}. The first row returns the measured frequency because "
         "the matched point reproduces the mosquito's k and Re_L in the same air, and ℓ makes "
-        "the mean chords both use equal; it checks the algebra, not the physics.\n\n"
+        "the two mean chords equal; it checks the algebra, not the physics.\n\n"
         "Only the ratio of the deck frequency to ν*, together with φ₀, sets the Reynolds "
         "number (Re_L ∝ φ₀·f*/ν*), and k does not depend on frequency (Definition L), so the "
         "corpus's frequency axis is a Reynolds-number axis (the decks hold `ns.fixed_dt` "

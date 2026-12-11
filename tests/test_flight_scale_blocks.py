@@ -299,6 +299,9 @@ def test_matched_block_states_the_decided_outcome(tmp_path, monkeypatch, outcome
         "[]",
         "null",
         '{"outcome": "PASSED"}',
+        '{"outcome": ["INCONCLUSIVE"]}',
+        '{"outcome": {"INCONCLUSIVE": 1}}',
+        pytest.param("[" * 100000, id="deeply-nested"),
         '{"outcome": "AS_RESOLVED_AS_VAL` and\\n\\n# Injected"}',
     ],
 )
@@ -365,8 +368,8 @@ def test_frequency_block_states_its_assumptions():
         "The mosquito's maximum chord is 0.92969 mm, so under this choice our maximum "
         "chord is the longer",
         "The first row returns the measured frequency because the matched point "
-        "reproduces the mosquito's k and Re_L in the same air, and ℓ makes the mean "
-        "chords both use equal; it checks the algebra, not the physics",
+        "reproduces the mosquito's k and Re_L in the same air, and ℓ makes the two "
+        "mean chords equal; it checks the algebra, not the physics",
         "28.5 °C",
         "ν = 1.5842e-05 m²/s",
         "USSA 1976",

@@ -262,7 +262,8 @@ physical length given to the deck's unit length (the simulated wing's nominal ma
 by the simulated outline's mean chord in deck units, so that the two mean chords are equal, as in
 Definition L; with `match="max"` the maximum chords are equal; any other `match` raises
 `ValueError`. It SHALL raise `ValueError` naming the argument for a non-positive, non-finite or
-boolean `f_star` or `nu_star` (an int beyond the float range included), and `ValueError` when the
+boolean (numpy's included) `f_star` or `nu_star`, for one that is not a real number (a string,
+bytes, None, a complex or a Decimal), and for an int beyond the float range, and `ValueError` when the
 result is not finite and positive.
 
 The page SHALL hold a generated block `frequency`, rendered by `tests/_flight_scale_blocks.py`,

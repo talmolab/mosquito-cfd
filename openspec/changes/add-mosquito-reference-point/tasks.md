@@ -155,6 +155,11 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
       non-finite result, and each row names f* and Hz in its own cells. Two mutants survived
       the first run, and new tests close them: a whitespace-only line next to a marker counts
       as blank, and the prose's f* follows `MOSQUITO_REF_F_STAR`.
+      Re-review of that commit: `equivalent_frequency` refuses anything that is not a real
+      number (strings and bytes had become accepted; numpy bools were never refused), and an
+      unhashable or deeply nested report outcome raises `ValueError`. 4 mutants: 3 killed, 1
+      equivalent (a separate numpy-bool clause, since `numbers.Real` excludes numpy bools;
+      the clause was removed).
 - [ ] 2.9 `uv sync --frozen --group viz`, `uv run --frozen pytest -m "not gpu"` (Git Bash), ruff on
       CI's paths, `openspec validate --strict`; /review-pr, focused re-reviews, /pre-merge-check.
 

@@ -270,7 +270,7 @@ rather than widen the exemption when that file holds a second pair of the marker
 file holds a marker pair or either marker alone, when an end marker comes before its begin marker
 or has none, when a begin marker has no end marker, when a marker is not a whole line, or when the
 line directly outside a marker (above the begin marker, below the end marker) is not blank, since
-rendered Markdown would join that line to the block. Each row of the block writes its deck
+the guard's scan units would join that line to the block. Each row of the block writes its deck
 frequency (`f* = …`) and its equivalent frequency in hertz in its own cells, so the frequency rule
 fires on every row, and a copy of the table in any other file fails the guard.
 
