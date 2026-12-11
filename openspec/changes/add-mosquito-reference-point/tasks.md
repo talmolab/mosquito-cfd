@@ -162,8 +162,10 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
       the clause was removed). Its re-review found Decimal untested, so a mutant that lists
       the refused types survived; Decimal, a numpy complex, a 0-d array and a float-only
       object were added, and that mutant is killed.
-- [ ] 2.9 `uv sync --frozen --group viz`, `uv run --frozen pytest -m "not gpu"` (Git Bash), ruff on
+- [x] 2.9 `uv sync --frozen --group viz`, `uv run --frozen pytest -m "not gpu"` (Git Bash), ruff on
       CI's paths, `openspec validate --strict`; /review-pr, focused re-reviews, /pre-merge-check.
+      Result: 6384 passed, 55 skipped; `flight_scale.py` and `constants.py` 100% covered;
+      /review-pr found nothing blocking; three focused re-reviews of the fix commits converged.
 
 ## 3. PR 2b: pilot tooling, pre-registration and decks (no runs; D5–D7)
 
