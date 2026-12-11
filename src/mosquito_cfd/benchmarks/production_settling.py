@@ -235,14 +235,31 @@ def effective_spec_path(repo_root: Path | str) -> Path:
 # --------------------------------------------------------------------------- run table
 # Spec requirement "Study run set".
 
+ROLE_PRODUCTION = "production"
+ROLE_REFERENCE = "reference"
+ROLE_REFERENCE_2 = "reference_2"
+ROLE_REFERENCE_3 = "reference_3"
+ROLE_NOISE = "noise"
+ROLE_PROBE = "probe"
 ROLES: tuple[str, ...] = (
-    "production",
-    "reference",
-    "reference_2",
-    "reference_3",
-    "noise",
-    "probe",
+    ROLE_PRODUCTION,
+    ROLE_REFERENCE,
+    ROLE_REFERENCE_2,
+    ROLE_REFERENCE_3,
+    ROLE_NOISE,
+    ROLE_PROBE,
 )
+#: The box each role runs in.
+ROLE_BOXES: dict[str, str] = {
+    ROLE_PRODUCTION: "production",
+    ROLE_REFERENCE: "R",
+    ROLE_REFERENCE_2: "R2",
+    ROLE_REFERENCE_3: "R3",
+    ROLE_NOISE: "production",
+    ROLE_PROBE: "production",
+}
+#: A run name: it becomes a file name (``inputs.3d.<run>``, ``records/<run>.json``).
+RUN_NAME = re.compile(r"[A-Za-z0-9_]+")
 HOSTS: tuple[str, ...] = ("a5000", "a40")
 BASE_DECK_DIR = "examples/prelim_sweep/inputs"
 
@@ -324,6 +341,9 @@ def run_table_tuples(table: Sequence[RunRow]) -> list[RunTuple]:
     ]
 
 
+_SEPARATOR = re.compile(r"^\|(\s*:?-+:?\s*\|)+$")
+
+
 def _cells(line: str) -> list[str]:
     return [c.strip() for c in line.strip().strip("|").split("|")]
 
@@ -348,6 +368,11 @@ def parse_run_table(text: str) -> list[RunTuple]:
         raise ValueError("no run table found")
     if len(headers) > 1:
         raise ValueError(f"{len(headers)} run tables found, expected one")
+    separator = lines[headers[0] + 1] if headers[0] + 1 < len(lines) else ""
+    if not _SEPARATOR.match(separator.strip()):
+        raise ValueError(
+            f"run table: no separator row after the header, found {separator!r}"
+        )
     rows: list[RunTuple] = []
     for line in lines[headers[0] + 2 :]:
         if not line.strip().startswith("|"):
@@ -399,16 +424,25 @@ def box_of(row: RunRow) -> Box:
 
 # --------------------------------------------------------------------------- run-table checks
 
-FAR_FIELD_ORDER: tuple[str, ...] = ("reference_3", "reference_2", "reference")
+FAR_FIELD_ORDER: tuple[str, ...] = (ROLE_REFERENCE_3, ROLE_REFERENCE_2, ROLE_REFERENCE)
+#: The probe's only overrides: it stops after PROBE_STEPS steps.
+PROBE_OVERRIDES: tuple[tuple[str, str], ...] = (("max_step", str(PROBE_STEPS)),)
 
 
 class RunTableError(ValueError):
     """A run table breaks the requirement "Study run set"."""
 
 
-def _rows(
+def rows_of(
     table: Sequence[RunRow], role: str, kinematics: str | None = None
 ) -> list[RunRow]:
+    """The rows of ``table`` with ``role`` (and ``kinematics``, when given), in order.
+
+    Raises:
+        ValueError: If ``role`` is not one of :data:`ROLES`.
+    """
+    if role not in ROLES:
+        raise ValueError(f"unknown role {role}; the roles are {', '.join(ROLES)}")
     return [
         r
         for r in table
@@ -423,7 +457,7 @@ def far_field_row(table: Sequence[RunRow], kinematics: str) -> RunRow | None:
     when it has none of them. The first row of the role is taken.
     """
     for role in FAR_FIELD_ORDER:
-        rows = _rows(table, role, kinematics)
+        rows = rows_of(table, role, kinematics)
         if rows:
             return rows[0]
     return None
@@ -436,26 +470,50 @@ def _whole(value: object) -> bool:
 def run_table_problems(table: Sequence[RunRow]) -> list[str]:
     """Every way ``table`` breaks the requirement "Study run set" (empty when it is valid)."""
     out: list[str] = []
+    names: dict[str, int] = {}
     for r in table:
+        names[r.run] = names.get(r.run, 0) + 1
+        if not isinstance(r.run, str) or not RUN_NAME.fullmatch(r.run):
+            out.append(f"run name {r.run!r}: not letters, digits and _")
         if r.role not in ROLES:
             out.append(f"run {r.run}: unknown role {r.role}")
+        elif r.box != ROLE_BOXES[r.role]:
+            out.append(
+                f"run {r.run}: role {r.role} runs in box {ROLE_BOXES[r.role]}, not {r.box}"
+            )
         if r.host not in HOSTS:
             out.append(f"run {r.run}: unknown host {r.host}")
         if r.box not in STUDY_BOXES:
             out.append(f"run {r.run}: unknown box {r.box}")
-    noise = _rows(table, "noise")
+        if not _whole(r.frames) or r.frames < 1:
+            out.append(
+                f"frames {r.frames!r} of run {r.run}: not a whole number of at least 1"
+            )
+        if r.role != ROLE_PROBE and r.overrides:
+            out.append(f"run {r.run}: overrides on a row that is not the probe")
+    for name, n in names.items():
+        if n > 1:
+            out.append(f"run name {name} appears {n} times")
+    noise = rows_of(table, ROLE_NOISE)
     if len(noise) != 1:
         out.append(f"{len(noise)} noise rows, expected exactly one")
     for r in noise:
-        if not _rows(table, "production", r.kinematics):
+        if not rows_of(table, ROLE_PRODUCTION, r.kinematics):
             out.append(f"noise kinematics {r.kinematics} has no production row")
-    if len(_rows(table, "reference_3")) > 1:
+    for r in rows_of(table, ROLE_PROBE):
+        if not rows_of(table, ROLE_PRODUCTION, r.kinematics):
+            out.append(f"probe kinematics {r.kinematics} has no production row")
+        if r.overrides != PROBE_OVERRIDES:
+            out.append(
+                f"run {r.run}: overrides {r.overrides!r}, expected {PROBE_OVERRIDES!r}"
+            )
+    if len(rows_of(table, ROLE_REFERENCE_3)) > 1:
         out.append("more than one reference_3 row")
-    for r in _rows(table, "production"):
-        if not _rows(table, "reference", r.kinematics):
+    for r in rows_of(table, ROLE_PRODUCTION):
+        if not rows_of(table, ROLE_REFERENCE, r.kinematics):
             out.append(f"production kinematics {r.kinematics} has no reference row")
-    for r in _rows(table, "reference_3"):
-        if not _rows(table, "reference_2", r.kinematics):
+    for r in rows_of(table, ROLE_REFERENCE_3):
+        if not rows_of(table, ROLE_REFERENCE_2, r.kinematics):
             out.append(f"reference_3 kinematics {r.kinematics} has no reference_2 row")
     seen: dict[tuple[str, str], int] = {}
     for r in table:
@@ -595,8 +653,13 @@ def render_study_deck(
         if key not in allowed:
             raise UndeclaredKeyError(
                 f"{key} is not a declared study-deck key"
-                + ("" if noise else " outside the noise run")
+                + (
+                    " (only the noise run sets it)"
+                    if key == NOISE_KEY and not noise
+                    else ""
+                )
             )
+    # The pilot's deck reader (private there), so both studies read decks the same way.
     base = bp._deck_items(base_text)
     base_keys = {k for k, _ in base}
     lines = [f"# {line}".rstrip() for line in header.split("\n")]
@@ -623,7 +686,7 @@ def run_deck_overrides(row: RunRow, f_star: float) -> dict[str, str]:
         "amr.check_int": "-1",
         "amrex.the_arena_init_size": str(bp.ARENA_BYTES[row.host]),
     }
-    if row.role == "noise":
+    if row.role == ROLE_NOISE:
         out[NOISE_KEY] = str(C3_MAX_GRID_SIZE)
     return out
 
@@ -645,14 +708,14 @@ def render_run_deck(row: RunRow, base_text: str, *, base_sha256: str) -> str:
         base_text,
         run_deck_overrides(row, read_f_star(base_text)),
         header=_header(row, base_sha256),
-        noise=row.role == "noise",
+        noise=row.role == ROLE_NOISE,
     )
 
 
 def _deck_row(row: RunRow, table: Sequence[RunRow]) -> RunRow:
-    if row.role != "probe":
+    if row.role != ROLE_PROBE:
         return row
-    production = _rows(table, "production", row.kinematics)
+    production = rows_of(table, ROLE_PRODUCTION, row.kinematics)
     if not production:
         raise ValueError(
             f"probe {row.run}: kinematics {row.kinematics} has no production row"
@@ -669,14 +732,14 @@ def deck_path(row: RunRow, table: Sequence[RunRow]) -> str:
     target = _deck_row(row, table)
     directory = (
         REFERENCE_DECK_DIR
-        if target.role.startswith("reference")
+        if target.role in (ROLE_REFERENCE, ROLE_REFERENCE_2, ROLE_REFERENCE_3)
         else PRODUCTION_DECK_DIR
     )
     return f"{directory}/{DECK_PREFIX}{target.run}"
 
 
 def _deck_rows(table: Sequence[RunRow]) -> list[RunRow]:
-    return [r for r in table if r.role != "probe"]
+    return [r for r in table if r.role != ROLE_PROBE]
 
 
 def manifest_bytes(manifest: Mapping) -> bytes:
@@ -685,14 +748,26 @@ def manifest_bytes(manifest: Mapping) -> bytes:
 
 
 def load_study_manifest(repo_root: Path | str) -> dict:
-    """The committed ``study_manifest.json`` of ``repo_root``, or ``{}`` when there is none."""
+    """The committed ``study_manifest.json`` of ``repo_root``, or ``{}`` when there is none.
+
+    Raises:
+        ValueError: If the file is not JSON or not a JSON object.
+    """
     path = Path(repo_root) / STUDY_DIR / MANIFEST_NAME
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    if not path.is_file():
+        return {}
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{MANIFEST_NAME}: not JSON ({exc})") from exc
+    if not isinstance(manifest, dict):
+        raise ValueError(f"{MANIFEST_NAME}: not a JSON object")
+    return manifest
 
 
 def build_study_files(
     repo_root: Path | str,
-    table: Sequence[RunRow] = RUN_TABLE,
+    table: Sequence[RunRow],
     *,
     committed: Mapping | None = None,
 ) -> dict[str, bytes]:
@@ -818,7 +893,7 @@ def placement_problems(study_dir: Path | str, table: Sequence[RunRow]) -> list[s
 def check_study_files(
     files: Mapping[str, bytes],
     study_dir: Path | str,
-    table: Sequence[RunRow] = RUN_TABLE,
+    table: Sequence[RunRow],
 ) -> list[str]:
     """Differences between generated ``files`` and ``study_dir`` (empty when identical).
 
@@ -841,19 +916,39 @@ def check_study_files(
     return list(dict.fromkeys(out))
 
 
-def write_study_files(files: Mapping[str, bytes], study_dir: Path | str) -> None:
-    """Write ``files`` (bytes, so LF stays LF) and remove deck files no longer generated."""
+def write_study_files(files: Mapping[str, bytes], study_dir: Path | str) -> list[str]:
+    """Write ``files`` (bytes, so LF stays LF) and remove deck files no longer generated.
+
+    Returns:
+        The removed decks, relative to ``study_dir``.
+
+    Raises:
+        ValueError: Before writing anything, if a file under ``decks/`` or ``reference/`` is
+            not a deck (its name does not start with ``inputs.3d.``), naming it: such a file
+            is not the generator's to remove.
+    """
     study_dir = Path(study_dir)
+    stale: list[Path] = []
     for directory in DECK_DIRS:
         folder = study_dir / directory
         if folder.is_dir():
             for path in sorted(p for p in folder.rglob("*") if p.is_file()):
-                if path.relative_to(study_dir).as_posix() not in files:
-                    path.unlink()
+                rel = path.relative_to(study_dir).as_posix()
+                if rel in files:
+                    continue
+                if not path.name.startswith(DECK_PREFIX):
+                    raise ValueError(
+                        f"{rel}: not a deck; decks writes nothing while a file other than a "
+                        f"deck is under {directory}/ (move it elsewhere)"
+                    )
+                stale.append(path)
+    for path in stale:
+        path.unlink()
     for rel, data in files.items():
         path = study_dir / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
+    return [p.relative_to(study_dir).as_posix() for p in stale]
 
 
 # --------------------------------------------------------------------------- protected files
@@ -874,7 +969,7 @@ class ProtectedFilesError(ValueError):
     """``protected --init`` refused, or a deviation file is malformed."""
 
 
-def protected_paths(table: Sequence[RunRow] = RUN_TABLE) -> tuple[str, ...]:
+def protected_paths(table: Sequence[RunRow]) -> tuple[str, ...]:
     """Every file the study reads, sorted.
 
     The base decks of the table's kinematics; the pilot deck and record of every C5 reference;
@@ -889,7 +984,7 @@ def protected_paths(table: Sequence[RunRow] = RUN_TABLE) -> tuple[str, ...]:
 
 
 def init_protected(
-    repo_root: Path | str, manifest: Mapping, table: Sequence[RunRow] = RUN_TABLE
+    repo_root: Path | str, manifest: Mapping, table: Sequence[RunRow]
 ) -> dict:
     """``manifest`` with its ``protected_files`` section written from the working tree.
 
@@ -925,13 +1020,40 @@ def format_deviations(entries: Sequence[Mapping]) -> str:
     return "[\n" + ",\n".join(json.dumps(dict(e)) for e in entries) + "\n]\n"
 
 
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def _deviation_problem(entry: Mapping) -> str | None:
+    """What is wrong with one deviation entry, or ``None``."""
+    for key in entry:
+        if key not in DEVIATION_FIELDS:
+            return f"unexpected field {key}"
+    for key in DEVIATION_FIELDS:
+        value = entry.get(key)
+        if value is None:
+            return f"{key} missing"
+        if key in ("path", "reason"):
+            if not isinstance(value, str) or not value.strip():
+                return f"{key} {value!r} is not a non-blank string"
+        elif key == "pr":
+            if type(value) is not int or value < 1:
+                return (
+                    f"pr {value!r} is not a pull request number (an int of at least 1)"
+                )
+        elif not isinstance(value, str) or not _SHA256.fullmatch(value):
+            return f"{key} {value!r} is not 64 lowercase hex digits"
+    return None
+
+
 def parse_deviations(text: str, name: str) -> list[dict]:
     """The entries of a deviation file, checked for fields and layout.
 
     Raises:
-        ProtectedFilesError: If ``text`` is not a JSON array of objects, an entry lacks a field
-            of :data:`DEVIATION_FIELDS` (or has an empty one), the file is not written one entry
-            per line, or the entries are not sorted by path.
+        ProtectedFilesError: If ``text`` is not a JSON array of objects; an entry lacks a
+            field of :data:`DEVIATION_FIELDS`, has another field, or has a malformed one (path
+            and reason non-blank strings, the sha256s 64 lowercase hex digits, pr an int of at
+            least 1); the file is not written one entry per line; or the entries are not sorted
+            by path.
     """
     try:
         entries = json.loads(text)
@@ -940,9 +1062,9 @@ def parse_deviations(text: str, name: str) -> list[dict]:
     if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
         raise ProtectedFilesError(f"{name}: not a JSON array of objects")
     for i, entry in enumerate(entries):
-        for key in DEVIATION_FIELDS:
-            if entry.get(key) in (None, ""):
-                raise ProtectedFilesError(f"{name}: entry {i} has no {key}")
+        problem = _deviation_problem(entry)
+        if problem:
+            raise ProtectedFilesError(f"{name}: entry {i}: {problem}")
     if text != format_deviations(entries):
         raise ProtectedFilesError(f"{name}: not one entry per line in a JSON array")
     paths = [e["path"] for e in entries]
@@ -975,7 +1097,7 @@ def protected_problems(
     repo_root: Path | str,
     manifest: Mapping,
     deviations_text: str,
-    table: Sequence[RunRow] = RUN_TABLE,
+    table: Sequence[RunRow],
 ) -> list[str]:
     """Every protected file that changed without a deviation chain (empty when none).
 

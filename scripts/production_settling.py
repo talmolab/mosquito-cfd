@@ -28,12 +28,15 @@ def cmd_decks(args: argparse.Namespace) -> int:
     root = Path(args.repo_root)
     study_dir = root / ps.STUDY_DIR
     try:
-        files = ps.build_study_files(root)
-    except ValueError as exc:
+        files = ps.build_study_files(root, ps.RUN_TABLE)
+        if args.check:
+            problems = ps.check_study_files(files, study_dir, ps.RUN_TABLE)
+        else:
+            removed = ps.write_study_files(files, study_dir)
+    except (ValueError, OSError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 1
     if args.check:
-        problems = ps.check_study_files(files, study_dir)
         for problem in problems:
             print(f"drift: {problem}", file=sys.stderr)
         if problems:
@@ -45,7 +48,8 @@ def cmd_decks(args: argparse.Namespace) -> int:
             return 1
         print(f"{len(files)} study files match their regeneration")
         return 0
-    ps.write_study_files(files, study_dir)
+    for rel in removed:
+        print(f"removed {rel} (no longer generated)")
     print(f"wrote {len(files)} study files under {ps.STUDY_DIR}")
     return 0
 
@@ -58,11 +62,11 @@ def cmd_protected(args: argparse.Namespace) -> int:
         print(f"refused: {path} does not exist; run `decks` first", file=sys.stderr)
         return 1
     try:
-        manifest = ps.init_protected(root, ps.load_study_manifest(root))
-    except ValueError as exc:
+        manifest = ps.init_protected(root, ps.load_study_manifest(root), ps.RUN_TABLE)
+        path.write_bytes(ps.manifest_bytes(manifest))
+    except (ValueError, OSError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 1
-    path.write_bytes(ps.manifest_bytes(manifest))
     print(
         f"wrote protected_files ({len(manifest['protected_files'])} paths) to {path.name}"
     )
