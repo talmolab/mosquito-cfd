@@ -10,6 +10,8 @@ OpenSpec change ``add-production-box-settling`` (advances #204, #192), capabilit
 from __future__ import annotations
 
 import ast
+import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -276,3 +278,185 @@ def test_effective_spec_refuses_neither_and_both(tmp_path):
     _write(tmp_path / f"openspec/specs/{CAPABILITY}/spec.md")
     with pytest.raises(ValueError, match="both"):
         ps.effective_spec_path(tmp_path)
+
+
+# --------------------------------------------------------------------------- 1.4 run table, boxes
+
+COORDINATE_SPEC = REPO_ROOT / "openspec/specs/coordinate-convention/spec.md"
+
+
+def _row(run: str) -> ps.RunRow:
+    return next(r for r in ps.RUN_TABLE if r.run == run)
+
+
+def _without(*runs: str) -> list[ps.RunRow]:
+    return [r for r in ps.RUN_TABLE if r.run not in runs]
+
+
+def _with_settle(run: str, beats) -> list[ps.RunRow]:
+    return [replace(r, settle_beats=beats) if r.run == run else r for r in ps.RUN_TABLE]
+
+
+EXPECTED_RUN_TABLE = [
+    ("P_s35", "production", "s35_f085_p30", "production", 20, 16, "a5000", None),
+    ("P_s45", "production", "s45_f100_p30", "production", 20, 16, "a5000", None),
+    (
+        "P_s55",
+        "production",
+        "s55_f115_p30",
+        "production",
+        20,
+        16,
+        "a5000",
+        "CONFIRM_s55",
+    ),
+    ("R_s35", "R", "s35_f085_p30", "reference", 2, 16, "a5000", None),
+    ("R_s45", "R", "s45_f100_p30", "reference", 2, 16, "a5000", None),
+    ("R_s55", "R", "s55_f115_p30", "reference", 2, 16, "a5000", "R_s55"),
+    ("R2_s35", "R2", "s35_f085_p30", "reference_2", 2, 16, "a5000", None),
+    ("R2_s45", "R2", "s45_f100_p30", "reference_2", 2, 13, "a5000", None),
+    ("R2_s55", "R2", "s55_f115_p30", "reference_2", 2, 16, "a5000", "R2_s55"),
+    ("R3_s55", "R3", "s55_f115_p30", "reference_3", 2, 16, "a40", "R3_s55"),
+    ("C3_s55", "production", "s55_f115_p30", "noise", 20, 16, "a5000", None),
+    (
+        "probe_P_s55",
+        "production",
+        "s55_f115_p30",
+        "probe",
+        20,
+        16,
+        "a5000",
+        "CONFIRM_s55",
+    ),
+]
+
+
+def test_the_run_table_has_exactly_the_twelve_rows():
+    assert ps.run_table_tuples(ps.RUN_TABLE) == EXPECTED_RUN_TABLE
+    assert ps.run_table_problems(ps.RUN_TABLE) == []
+    ps.validate_run_table(ps.RUN_TABLE)
+
+
+def test_base_decks_and_overrides():
+    for row in ps.RUN_TABLE:
+        assert (
+            row.base_deck == f"examples/prelim_sweep/inputs/inputs.3d.{row.kinematics}"
+        )
+        assert (REPO_ROOT / row.base_deck).is_file()
+        expected = (("max_step", "400"),) if row.role == "probe" else ()
+        assert row.overrides == expected, row.run
+
+
+def test_the_production_box_is_the_decided_block():
+    import test_boundary_docs as docs
+
+    block = docs.decided_block(COORDINATE_SPEC.read_text(encoding="utf-8"))
+    values, problems = docs.read_keys(docs.deck_keys(block), docs.BLOCK_ARITY)
+    assert problems == []
+    box = ps.PRODUCTION_BOX
+    assert box.name == "production"
+    assert tuple(map(float, box.prob_lo)) == values["geometry.prob_lo"]
+    assert tuple(map(float, box.prob_hi)) == values["geometry.prob_hi"]
+    assert tuple(map(float, box.is_periodic)) == values["geometry.is_periodic"]
+    assert tuple(map(float, box.lo_bc)) == values["ns.lo_bc"]
+    assert tuple(map(float, box.hi_bc)) == values["ns.hi_bc"]
+    assert box.n_cell == (64, 96, 64)
+    assert bp.box_problems(box) == []
+
+
+def test_reference_rows_use_the_pilot_box_objects():
+    assert ps.STUDY_BOXES["production"] is ps.PRODUCTION_BOX
+    for name in ("R", "R2", "R3"):
+        assert ps.STUDY_BOXES[name] is bp.BOXES[name]
+    assert set(ps.STUDY_BOXES) == {"production", "R", "R2", "R3"}
+    for row in ps.RUN_TABLE:
+        assert ps.box_of(row) is ps.STUDY_BOXES[row.box]
+
+
+def test_far_field_rows():
+    table = ps.RUN_TABLE
+    assert ps.far_field_row(table, "s55_f115_p30").run == "R3_s55"
+    assert ps.far_field_row(table, "s45_f100_p30").run == "R2_s45"
+    assert ps.far_field_row(table, "s35_f085_p30").run == "R2_s35"
+    only_r = _without("R2_s35")
+    assert ps.far_field_row(only_r, "s35_f085_p30").run == "R_s35"
+    assert ps.far_field_row(_without("R_s35", "R2_s35"), "s35_f085_p30") is None
+
+
+def _refused(table, match: str) -> None:
+    problems = ps.run_table_problems(table)
+    assert any(match in p for p in problems), problems
+    with pytest.raises(ps.RunTableError, match=re.escape(match)):
+        ps.validate_run_table(table)
+
+
+def test_two_reference_3_rows_are_refused():
+    extra = replace(_row("R3_s55"), run="R3_s45", kinematics="s45_f100_p30")
+    _refused([*ps.RUN_TABLE, extra], "more than one reference_3 row")
+
+
+def test_zero_or_two_noise_rows_are_refused():
+    _refused(_without("C3_s55"), "0 noise rows, expected exactly one")
+    extra = replace(_row("C3_s55"), run="C3_s45", kinematics="s45_f100_p30")
+    _refused([*ps.RUN_TABLE, extra], "2 noise rows, expected exactly one")
+
+
+def test_a_noise_kinematics_without_a_production_row_is_refused():
+    table = [
+        replace(r, kinematics="s65_f130_p30") if r.role == "noise" else r
+        for r in ps.RUN_TABLE
+    ]
+    _refused(table, "noise kinematics s65_f130_p30 has no production row")
+
+
+def test_a_production_kinematics_without_a_reference_is_refused():
+    _refused(
+        _without("R_s45"), "production kinematics s45_f100_p30 has no reference row"
+    )
+
+
+def test_a_reference_3_kinematics_without_a_reference_2_is_refused():
+    _refused(
+        _without("R2_s55"), "reference_3 kinematics s55_f115_p30 has no reference_2 row"
+    )
+
+
+def test_two_rows_of_the_same_role_and_kinematics_are_refused():
+    extra = replace(_row("R_s45"), run="R_s45_again")
+    _refused(
+        [*ps.RUN_TABLE, extra], "2 rows with role reference and kinematics s45_f100_p30"
+    )
+
+
+@pytest.mark.parametrize("beats", [4, 17, 13.0, True, "13"])
+def test_settle_beats_outside_the_range_are_refused(beats):
+    _refused(_with_settle("R2_s45", beats), "settle beats")
+    _refused(_with_settle("R2_s45", beats), "R2_s45")
+
+
+@pytest.mark.parametrize("run", ["P_s35", "C3_s55", "probe_P_s55", "R_s45", "R2_s55"])
+def test_settle_beats_below_the_study_length_off_a_far_field_run_are_refused(run):
+    # R2_s55 is not a far-field run: its kinematics has a reference_3 row.
+    _refused(_with_settle(run, 13), f"settle beats 13 of run {run}")
+    _refused(_with_settle(run, 13), "not its kinematics' far-field run")
+
+
+@pytest.mark.parametrize("run", ["R2_s45", "R2_s35", "R3_s55"])
+@pytest.mark.parametrize("beats", [5, 16])
+def test_settle_beats_of_5_and_16_on_a_far_field_row_are_accepted(run, beats):
+    assert ps.run_table_problems(_with_settle(run, beats)) == []
+
+
+def test_unknown_role_host_or_box_is_refused():
+    _refused(
+        [replace(r, role="extra") if r.run == "R_s45" else r for r in ps.RUN_TABLE],
+        "unknown role extra",
+    )
+    _refused(
+        [replace(r, host="a100") if r.run == "R_s45" else r for r in ps.RUN_TABLE],
+        "unknown host a100",
+    )
+    _refused(
+        [replace(r, box="R4") if r.run == "R_s45" else r for r in ps.RUN_TABLE],
+        "unknown box R4",
+    )
