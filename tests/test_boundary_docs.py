@@ -772,12 +772,14 @@ def deck_values(text: str) -> dict[str, tuple[float, ...]]:
     return out
 
 
-def flapping_wing_decks(tracked: list[str]) -> list[str]:
+def flapping_wing_decks(tracked: list[str], read=None) -> list[str]:
     """Tracked hand-maintained flapping-wing decks under ``examples/``.
 
     The generated pilot decks are excluded (the section links their README), and so are test
-    fixtures outside ``examples/``, which are not run.
+    fixtures outside ``examples/``, which are not run. ``read`` reads a path (the checkout by
+    default), so synthetic decks can be injected.
     """
+    read = _read if read is None else read
     decks = []
     for path in tracked:
         if not path.startswith("examples/") or path.startswith(
@@ -787,7 +789,7 @@ def flapping_wing_decks(tracked: list[str]) -> list[str]:
         name = path.rsplit("/", 1)[-1]
         if "inputs.3d" not in name:
             continue
-        text = _read(path)
+        text = read(path)
         if re.search(r"^\s*particle_inputs\.hinge_y\s*=", text, re.MULTILINE):
             decks.append(path)
     return decks
@@ -828,6 +830,27 @@ def test_boundary_table_matches_every_flapping_wing_deck():
         )
     stale = [t for row in rows for t in row["decks"] if t not in used]
     assert stale == [], f"table paths that name no deck: {stale}"
+
+
+def test_study_decks_need_no_table_row():
+    """The table test skips every ``STUDY_PATHS`` deck, and only those (synthetic paths)."""
+    deck = "particle_inputs.hinge_y = 0.\n"
+    texts = {
+        "examples/boundary_pilot/decks/inputs.3d.a": deck,
+        "examples/production_settling/reference/inputs.3d.R_s55": deck,
+        "examples/production_settling/reference/r3/inputs.3d.R3_s55": deck,
+        "examples/production_settling/reference_x/inputs.3d.R_s55": deck,
+        "examples/production_settling/decks/inputs.3d.P_s55": deck,
+        "examples/boundary_pilot_2/inputs.3d.a": deck,
+        "examples/production_settling/README.md": deck,
+        "examples/production_settling/decks/inputs.3d.none": "amr.n_cell = 64 96 64\n",
+        "tests/fixtures/inputs.3d.a": deck,
+    }
+    assert flapping_wing_decks(list(texts), read=texts.__getitem__) == [
+        "examples/production_settling/reference_x/inputs.3d.R_s55",
+        "examples/production_settling/decks/inputs.3d.P_s55",
+        "examples/boundary_pilot_2/inputs.3d.a",
+    ]
 
 
 _HEADER_LINE = "| " + " | ".join(_TABLE_HEADER) + " |"
@@ -2000,6 +2023,36 @@ def test_decks_outside_the_rule_are_not_checked():
     )
     assert not_wing != bad
     assert _check({NEW: not_wing}) == []
+
+
+def test_the_settling_study_reference_decks_are_study_decks():
+    """Scenario bullet: ``reference/`` is not checked, ``reference_x/`` is, ``decks/`` is refused.
+
+    The study list is the one parsed from the requirement, so the test does not depend on
+    ``STUDY_PATHS`` (the pointing test ties the two together).
+    """
+    study = tuple(path_table(effective_block(CAPABILITY, NEW_DECK_REQ), "study"))
+    assert "examples/production_settling/reference/" in study
+    bad = _confirm(geometry__is_periodic="0 1 0")
+    root = "examples/production_settling"
+    reference = f"{root}/reference/inputs.3d.R_s55"
+    assert _check({reference: bad}, study=study) == []
+    deep = f"{root}/reference/r3/inputs.3d.R3_s55"
+    assert _check({deep: bad}, study=study) == []
+    near = f"{root}/reference_x/inputs.3d.R_s55"
+    assert _check({near: bad}, study=study) == [f"{near}: geometry.is_periodic"]
+    bare = f"{root}/reference"
+    assert _check({f"{bare}.inputs.3d.a": bad}, study=study) == [
+        f"{bare}.inputs.3d.a: geometry.is_periodic"
+    ]
+    # A production deck in another box (the retired 8 x 4 x 8 span) is refused, by name.
+    production = f"{root}/decks/inputs.3d.P_s55"
+    other_box = _confirm(geometry__prob_lo="0. -2. 0.", geometry__prob_hi="8. 2. 8.")
+    assert _check({production: other_box}, study=study) == [
+        f"{production}: geometry.prob_lo",
+        f"{production}: geometry.prob_hi",
+    ]
+    assert _check({production: _confirm()}, study=study) == []
 
 
 def test_the_listed_paths_are_closed_and_counted():
