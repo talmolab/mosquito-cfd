@@ -775,15 +775,15 @@ def deck_values(text: str) -> dict[str, tuple[float, ...]]:
 def flapping_wing_decks(tracked: list[str], read=None) -> list[str]:
     """Tracked hand-maintained flapping-wing decks under ``examples/``.
 
-    The generated pilot decks are excluded (the section links their README), and so are test
-    fixtures outside ``examples/``, which are not run. ``read`` reads a path (the checkout by
-    default), so synthetic decks can be injected.
+    Boundary-study decks (every ``STUDY_PATHS`` entry) are excluded: they need no row of the
+    table. So are test fixtures outside ``examples/``, which are not run. ``read`` reads a path
+    (the checkout by default), so synthetic decks can be injected.
     """
     read = _read if read is None else read
     decks = []
     for path in tracked:
-        if not path.startswith("examples/") or path.startswith(
-            "examples/boundary_pilot/"
+        if not path.startswith("examples/") or any(
+            _under(path, s) for s in STUDY_PATHS
         ):
             continue
         name = path.rsplit("/", 1)[-1]
@@ -1250,7 +1250,10 @@ PRE_DECISION_PATHS_SHA256 = (
     "f6e4ac22b5fda4567383a7b06ff5d35b45b9883ee7c9e2fdb00e1f94435ebccc"
 )
 #: Paths of boundary-study decks, which the rule for new decks does not check.
-STUDY_PATHS: tuple[str, ...] = ("examples/boundary_pilot/",)
+STUDY_PATHS: tuple[str, ...] = (
+    "examples/boundary_pilot/",
+    "examples/production_settling/reference/",
+)
 
 
 def collapse(text: str) -> str:
