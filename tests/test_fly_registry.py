@@ -28,8 +28,18 @@ from mosquito_cfd.fly import sources
 from mosquito_cfd.fly.registry import DocumentStatement, FieldUnit, FlyValue
 
 # The names SOURCED, FIELD_UNITS and STATEMENTS must hold together. Empty in the tooling pull
-# request; the data pull request sets it before entering anything.
-REQUIRED_NAMES: frozenset[str] = frozenset()
+# request; the data pull request sets it before entering anything. The species statements come
+# first, with the inventories; the other entries of group 10 are added before they are entered.
+REQUIRED_NAMES: frozenset[str] = frozenset(
+    {
+        "flybody_2025_figshare_species",
+        "maya_2023_species",
+        "melis_2024_caltechdata_species",
+        "muijres_2014_s1_species",
+        "van_veen_2019_species",
+        "whitehead_2022_species",
+    }
+)
 
 NBSP = " "
 COMMIT = "0123456789abcdef0123456789abcdef01234567"

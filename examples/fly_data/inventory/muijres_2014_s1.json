@@ -1,0 +1,3812 @@
+{
+ "files": [
+  {
+   "bytes": 48261891,
+   "kind": "zip",
+   "members": [
+    {
+     "kind": "mat5",
+     "nodes": [
+      {
+       "node": "struct",
+       "path": "/body_data",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/body_data/accel",
+       "shape": [
+        5588,
+        92,
+        3
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "20.297599450832596",
+        "min": "-18.918265077823026",
+        "nan": 1082985
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/body_data/omega",
+       "shape": [
+        5588,
+        92,
+        3
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "75.285539506841715",
+        "min": "-83.919048327446347",
+        "nan": 1082985
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/body_data/pos",
+       "shape": [
+        5588,
+        92,
+        3
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.042098932383018289",
+        "min": "-0.0091484016623438053",
+        "nan": 1082985
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/body_data/qbody",
+       "shape": [
+        5588,
+        92,
+        4
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.95375876547001837",
+        "min": "-0.97342488155070617",
+        "nan": 1443980
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/body_data/t",
+       "shape": [
+        5588,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.37240000000000001",
+        "min": "-0.37253333333333333",
+        "nan": 0
+       },
+       "step_max": "0.00013333333333337416",
+       "step_min": "0.00013333333333331865"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/body_data/vel",
+       "shape": [
+        5588,
+        92,
+        3
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.67597478279190537",
+        "min": "-0.55324267378989",
+        "nan": 1082985
+       }
+      },
+      {
+       "node": "struct",
+       "path": "/body_model",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/body_model/Joint_left",
+       "shape": [
+        3,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.63606406048087138",
+        "min": "-0.71404347826086978",
+        "nan": 0
+       },
+       "step_max": "0.24919111936416172",
+       "step_min": "-1.3501075387417412"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/body_model/Joint_right",
+       "shape": [
+        3,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.71404347826086978",
+        "min": "-0.46485235889670806",
+        "nan": 0
+       },
+       "step_max": "0.077979417779998395",
+       "step_min": "-1.1788958371575777"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/body_model/R_strk",
+       "shape": [
+        3,
+        3
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1",
+        "min": "-0.73727733681012408",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/body_model/cg_b",
+       "shape": [
+        3,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0",
+        "min": "0",
+        "nan": 0
+       },
+       "step_max": "0",
+       "step_min": "0"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/body_model/x_mod",
+       "shape": [
+        21,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.8173282493402101",
+        "min": "-1.3299456768392623",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/body_model/y_mod",
+       "shape": [
+        21,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.57288300991141083",
+        "min": "-0.57288300991141083",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/body_model/z_mod",
+       "shape": [
+        21,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.47740250825950903",
+        "min": "-0.47740250825950903",
+        "nan": 0
+       }
+      },
+      {
+       "node": "struct",
+       "path": "/robotForcesTorques",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab"
+      },
+      {
+       "node": "struct",
+       "path": "/robotForcesTorques/ForceModulations",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fx_norm_all",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "6.0622519041943903",
+        "min": "-4.3109814022227528",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fx_norm_all_butterfilt",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "5.3163526886691956",
+        "min": "-3.6887758134919881",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fx_norm_deviation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "5.1307799601459729",
+        "min": "-2.6628790596718379",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fx_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "3.928469489352961",
+        "min": "-1.9502550053980066",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fx_norm_freq",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "5.9101985174853029",
+        "min": "-3.2961045879749582",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fx_norm_freq_butterfilt",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "4.6854296855436957",
+        "min": "-2.5003115503031124",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fx_norm_rotation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "5.1849485194120595",
+        "min": "-2.7240995355088478",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fx_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "3.7717025044063659",
+        "min": "-1.9622284824786731",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fx_norm_stroke",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "5.1654916514127995",
+        "min": "-3.4534772684755923",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fx_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "4.2776652332909153",
+        "min": "-2.7533246871880293",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fy_norm_all",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.85546633166905639",
+        "min": "-1.104405593653548",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fy_norm_all_butterfilt",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.15790822852931879",
+        "min": "-0.21923203198511385",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fy_norm_deviation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.1010610814638275",
+        "min": "-1.0168788289313293",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fy_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.068837946934569266",
+        "min": "-0.13456859426935597",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fy_norm_freq",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.97322895524797215",
+        "min": "-1.0933211783708294",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fy_norm_freq_butterfilt",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.083794306931026116",
+        "min": "-0.20131090333978988",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fy_norm_rotation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.030449583985005",
+        "min": "-1.0597378672685625",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fy_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.062366117257967313",
+        "min": "-0.11849943745535474",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fy_norm_stroke",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.0187450643928548",
+        "min": "-1.0511075448264469",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fy_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.11975691709717398",
+        "min": "-0.097127849118826798",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fz_norm_all",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.86493604158191062",
+        "min": "-7.7649943142183773",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fz_norm_all_butterfilt",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.52558698248598945",
+        "min": "-4.9681615643071106",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fz_norm_deviation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.9600940752452396",
+        "min": "-6.2919450705316375",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fz_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.44006540729779181",
+        "min": "-3.8453107018332258",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fz_norm_freq",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.2069710815231787",
+        "min": "-9.9248445340478249",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fz_norm_freq_butterfilt",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.70828741744640134",
+        "min": "-5.0961467780719447",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fz_norm_rotation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.0096936126248128",
+        "min": "-6.2867232430206448",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fz_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.57351111702863222",
+        "min": "-3.4650481896076881",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fz_norm_stroke",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.99611367285101471",
+        "min": "-4.9367831125814519",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Fz_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.44752585730679556",
+        "min": "-3.2554687679645831",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mx_norm_all",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.51059422620474115",
+        "min": "-0.80498369608523657",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mx_norm_all_butterfilt",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.013197136056232321",
+        "min": "-0.28366772253263384",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mx_norm_deviation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.50279085494855702",
+        "min": "-0.72351570112157682",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mx_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.016547358375507821",
+        "min": "-0.18755659234323238",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mx_norm_freq",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.6499009323279914",
+        "min": "-0.78167474907679513",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mx_norm_freq_butterfilt",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.017603047593441917",
+        "min": "-0.16377922486366187",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mx_norm_rotation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.43028002337472226",
+        "min": "-0.62238215412145859",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mx_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.022450866268837855",
+        "min": "-0.16048075372317838",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mx_norm_stroke",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.45552502870097727",
+        "min": "-0.68391161914941234",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mx_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.014358242332625983",
+        "min": "-0.13372208515518266",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/My_norm_all",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.69259709948222437",
+        "min": "-2.3143091777388314",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/My_norm_all_butterfilt",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.50572395344374699",
+        "min": "-2.226977870857076",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/My_norm_deviation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.64109420050651633",
+        "min": "-1.6967847755677656",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/My_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.40424385034907412",
+        "min": "-1.3643692610999996",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/My_norm_freq",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.80295888551764594",
+        "min": "-1.7153807825867324",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/My_norm_freq_butterfilt",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.492479820491526",
+        "min": "-1.5617655687056764",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/My_norm_rotation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.64048473060218103",
+        "min": "-1.5108837071329879",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/My_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.39683641387269641",
+        "min": "-1.2757215814204288",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/My_norm_stroke",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.63210323379024869",
+        "min": "-2.0062931119431826",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/My_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.51934431587515473",
+        "min": "-1.7897325205200643",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mz_norm_all",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.69084083177054545",
+        "min": "-0.70344674696745246",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mz_norm_all_butterfilt",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.20688835122320637",
+        "min": "-0.24085055666114175",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mz_norm_deviation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.70365526539209322",
+        "min": "-0.7800329341055775",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mz_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.1187960259754184",
+        "min": "-0.17306507557461284",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mz_norm_freq",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.90364989701000731",
+        "min": "-0.75999538528178678",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mz_norm_freq_butterfilt",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.11967513971179715",
+        "min": "-0.16210968094767825",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mz_norm_rotation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.72355913828959917",
+        "min": "-0.74700291014712694",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mz_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.12745401203287743",
+        "min": "-0.15668421060506038",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mz_norm_stroke",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.71134412806180547",
+        "min": "-0.59515218205661036",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/Mz_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.14423895342580284",
+        "min": "-0.13302177343209728",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/deviation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "13.4451468565385",
+        "min": "-20.648010456618579",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/force_norm",
+       "shape": [
+        13,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.7553356790416434",
+        "min": "0.84893286419167135",
+        "nan": 0
+       },
+       "step_max": "0.075533567904164434",
+       "step_min": "0.075533567904164212"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/rotation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "71.846673426481303",
+        "min": "-64.460495575280532",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/stroke",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "70.484241739013072",
+        "min": "-83.389525618827719",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/t_INCfreq",
+       "shape": [
+        1500,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.0054766835601846803",
+        "min": "0",
+        "nan": 5495
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/ForceModulations/t_NOfreq",
+       "shape": [
+        1145,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.0052961335527060647",
+        "min": "0",
+        "nan": 0
+       },
+       "step_max": "4.6294873712465767e-06",
+       "step_min": "4.6294873712457094e-06"
+      },
+      {
+       "node": "struct",
+       "path": "/robotForcesTorques/PitchModulations",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fx_norm_all",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "5.3608735391196518",
+        "min": "-2.7735834701323809",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fx_norm_all_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "3.7025213473916825",
+        "min": "-2.0389947067820389",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fx_norm_deviation",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "5.1434139753755037",
+        "min": "-2.6782084628055696",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fx_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "3.7414593785020727",
+        "min": "-1.9488457678158648",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fx_norm_rotation",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "5.4737929787289303",
+        "min": "-2.6445140080908862",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fx_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "4.0910901801890311",
+        "min": "-1.9443469252043379",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fx_norm_stroke",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "4.8004524909980333",
+        "min": "-2.6834319554446284",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fx_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "3.7702416792504261",
+        "min": "-1.9825162151117208",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fy_norm_all",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.93979062529319424",
+        "min": "-1.0841154261395625",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fy_norm_all_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.075291785378108142",
+        "min": "-0.16116305949478357",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fy_norm_deviation",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.0609152762957741",
+        "min": "-1.171610207758806",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fy_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.068612687667662625",
+        "min": "-0.16379620667452216",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fy_norm_rotation",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.92533179670245613",
+        "min": "-1.1814438401863148",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fy_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.078358612484592471",
+        "min": "-0.18110156403747718",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fy_norm_stroke",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.9871461053357421",
+        "min": "-1.0035075245428651",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fy_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.065198906840797863",
+        "min": "-0.11333372191729775",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fz_norm_all",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.0542111858911067",
+        "min": "-7.8728415153106113",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fz_norm_all_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.64418330870830376",
+        "min": "-3.6886648313109172",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fz_norm_deviation",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.2073567150868738",
+        "min": "-7.2297764375786251",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fz_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.62208046233287551",
+        "min": "-3.8263446678071853",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fz_norm_rotation",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.3281470705401746",
+        "min": "-9.7728660277069839",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fz_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.81038731662073749",
+        "min": "-4.7428289256198326",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fz_norm_stroke",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.8635985568424952",
+        "min": "-4.6819016177231525",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Fz_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.46249565618301813",
+        "min": "-3.0554952882126911",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Mx_norm_all",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.51308015245280325",
+        "min": "-0.70831888229300666",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Mx_norm_all_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.017384258313049194",
+        "min": "-0.19923215532303204",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Mx_norm_deviation",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.46149915599020258",
+        "min": "-0.69305734337654501",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Mx_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.029912737592262546",
+        "min": "-0.22000763312721289",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Mx_norm_rotation",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.39682278548432903",
+        "min": "-0.63865465526977738",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Mx_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.033689486229385709",
+        "min": "-0.16195568625771481",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Mx_norm_stroke",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.39334763873539391",
+        "min": "-0.65548251971996663",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Mx_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.016561329680743211",
+        "min": "-0.15750439658843604",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/My_norm_all",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.78805328111890527",
+        "min": "-1.6718499692892541",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/My_norm_all_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.43647473694411154",
+        "min": "-1.4350263301709643",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/My_norm_deviation",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.65157441811952543",
+        "min": "-1.6356924205995451",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/My_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.43411778379460142",
+        "min": "-1.334451149366527",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/My_norm_rotation",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.95190445906850196",
+        "min": "-1.5602624041016648",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/My_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.59610239899310768",
+        "min": "-1.2685525701247895",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/My_norm_stroke",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.51039051838764393",
+        "min": "-1.6076755652504389",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/My_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.39062640877059523",
+        "min": "-1.3994359675763943",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Mz_norm_all",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.89142955715683114",
+        "min": "-0.73665429829890927",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Mz_norm_all_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.13159119667907279",
+        "min": "-0.18445483862061446",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Mz_norm_deviation",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.74409231641318463",
+        "min": "-0.81076506125267656",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Mz_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.14890056604958413",
+        "min": "-0.16224154321366224",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Mz_norm_rotation",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.70220753608637088",
+        "min": "-0.64592067876028325",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Mz_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.12401309341221302",
+        "min": "-0.15691735238347937",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Mz_norm_stroke",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.6941660239598284",
+        "min": "-0.68513230363524391",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/Mz_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.11401197125329919",
+        "min": "-0.15195612998366684",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/deviation",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "11.642188264077459",
+        "min": "-22.412983559337583",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/pitch_accel_norm",
+       "shape": [
+        21,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "2.1508956224663494",
+        "min": "-2.1508956224663494",
+        "nan": 0
+       },
+       "step_max": "0.21508956224663511",
+       "step_min": "0.21508956224663489"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/rotation",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "72.932437652173647",
+        "min": "-63.907518517696673",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/stroke",
+       "shape": [
+        1145,
+        21
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "59.646454775053435",
+        "min": "-79.010641039113082",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/PitchModulations/t",
+       "shape": [
+        1145,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.0052961335527060647",
+        "min": "0",
+        "nan": 0
+       },
+       "step_max": "4.6294873712465767e-06",
+       "step_min": "4.6294873712457094e-06"
+      },
+      {
+       "node": "struct",
+       "path": "/robotForcesTorques/RollModulations",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fx_norm_all",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "5.1005721555563834",
+        "min": "-2.9632322476009088",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fx_norm_all_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "3.6312148874036607",
+        "min": "-2.5399135763413931",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fx_norm_deviation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "5.1079624222988995",
+        "min": "-2.6313022591492516",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fx_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "3.8502462826195574",
+        "min": "-1.9416006205764034",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fx_norm_rotation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "4.9572833082909344",
+        "min": "-2.594073044820397",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fx_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "3.7086899688586143",
+        "min": "-1.9514716612227361",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fx_norm_stroke",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "4.7002467162424741",
+        "min": "-3.0666618574078006",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fx_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "3.9881997905853215",
+        "min": "-2.4724195361725991",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fy_norm_all",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.073786978072474",
+        "min": "-0.96954694222875193",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fy_norm_all_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.17505980491680109",
+        "min": "-0.211338124592163",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fy_norm_deviation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.56259146306597085",
+        "min": "-0.53171368739256042",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fy_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.13976282894413083",
+        "min": "-0.082430370201301936",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fy_norm_rotation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.4433366414823513",
+        "min": "-0.50234693878085501",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fy_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.037695700849412525",
+        "min": "-0.14955064766182574",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fy_norm_stroke",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.77640282661053994",
+        "min": "-0.64243462443579091",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fy_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.091517854377175772",
+        "min": "-0.16274774904099504",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fz_norm_all",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.78534200598415016",
+        "min": "-5.5451303078057528",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fz_norm_all_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.57033740625369522",
+        "min": "-3.2739439384930531",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fz_norm_deviation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.85463215301706497",
+        "min": "-6.5231204091874968",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fz_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.46243597713105827",
+        "min": "-3.8299376012094855",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fz_norm_rotation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.0168449133004842",
+        "min": "-5.5999643368272807",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fz_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.57702765670466416",
+        "min": "-3.3428318905850327",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fz_norm_stroke",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.77223589493130496",
+        "min": "-4.5006485980268005",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Fz_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.47011023589077894",
+        "min": "-3.035458947012625",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Mx_norm_all",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.65791672839173942",
+        "min": "-0.37153849555815571",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Mx_norm_all_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.32690508400425244",
+        "min": "-0.069007633921480557",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Mx_norm_deviation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.42983418412287322",
+        "min": "-0.23361130753586568",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Mx_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.19418964968753649",
+        "min": "-0.054135853993969835",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Mx_norm_rotation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.56733641528099443",
+        "min": "-0.26592573585436707",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Mx_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.32252332935096228",
+        "min": "-0.07599046297960034",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Mx_norm_stroke",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.29362052161388841",
+        "min": "-0.23830609667167951",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Mx_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.15735275438054172",
+        "min": "-0.027870777700147002",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/My_norm_all",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.63692825111563889",
+        "min": "-1.7482816737999158",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/My_norm_all_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.36117972481671745",
+        "min": "-1.6496990121528423",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/My_norm_deviation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.63661879973882629",
+        "min": "-1.5757803938115604",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/My_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.36531051546456983",
+        "min": "-1.3638990291805706",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/My_norm_rotation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.58138615009014971",
+        "min": "-1.4982140718434027",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/My_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.38574434310221084",
+        "min": "-1.2602652382892445",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/My_norm_stroke",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.6005330960815265",
+        "min": "-1.8731170124108771",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/My_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.45332968262901602",
+        "min": "-1.6344546448853035",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Mz_norm_all",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.88650957641603778",
+        "min": "-0.71859982457593319",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Mz_norm_all_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.4129388949966542",
+        "min": "-0.14659860256344429",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Mz_norm_deviation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.68761333329604857",
+        "min": "-0.41605567037638996",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Mz_norm_deviation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.2312055302986665",
+        "min": "-0.057523705601503237",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Mz_norm_rotation",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.54499789751906447",
+        "min": "-0.45660910877185723",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Mz_norm_rotation_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.30566931886568077",
+        "min": "-0.11185898677119452",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Mz_norm_stroke",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.46399733987556024",
+        "min": "-0.42727679418523667",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/Mz_norm_stroke_butterfilt",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.17246179218045354",
+        "min": "-0.16457698791265774",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/deviation_L",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "12.037045450157736",
+        "min": "-19.961680139448365",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/deviation_R",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "12.732338017766324",
+        "min": "-20.756970857339073",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/roll_accel_norm",
+       "shape": [
+        13,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "3.6093912490920004",
+        "min": "-0.7218782498184001",
+        "nan": 0
+       },
+       "step_max": "0.36093912490920022",
+       "step_min": "0.36093912490919999"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/rotation_L",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "72.254484821335168",
+        "min": "-64.440882147707697",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/rotation_R",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "71.560334603822071",
+        "min": "-64.407442069749436",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/stroke_L",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "64.995625343154728",
+        "min": "-80.78527246872369",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/stroke_R",
+       "shape": [
+        1145,
+        13
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "69.630147670348464",
+        "min": "-80.338284282868798",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/robotForcesTorques/RollModulations/t",
+       "shape": [
+        1145,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.0052961335527060647",
+        "min": "0",
+        "nan": 0
+       },
+       "step_max": "4.6294873712465767e-06",
+       "step_min": "4.6294873712457094e-06"
+      },
+      {
+       "node": "struct",
+       "path": "/settings_variables",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/settings_variables/ARwing_fly",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "3.1579000000000002",
+        "min": "3.1579000000000002",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/settings_variables/Lbody",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.0031380000000000002",
+        "min": "0.0031380000000000002",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/settings_variables/Lwing",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.00299",
+        "min": "0.00299",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/settings_variables/Mfly",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.7999999999999999e-06",
+        "min": "1.7999999999999999e-06",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/settings_variables/cwing",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.00094683175528040785",
+        "min": "0.00094683175528040785",
+        "nan": 0
+       }
+      },
+      {
+       "node": "struct",
+       "path": "/settings_variables/expansion",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/settings_variables/expansion/HorPos",
+       "shape": [
+        92,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "180",
+        "min": "0",
+        "nan": 0
+       },
+       "step_max": "180",
+       "step_min": "-180"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/settings_variables/expansion/VerPos",
+       "shape": [
+        92,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1",
+        "min": "0",
+        "nan": 0
+       },
+       "step_max": "1",
+       "step_min": "-1"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/settings_variables/expansion/maxangle",
+       "shape": [
+        92,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "165",
+        "min": "32",
+        "nan": 0
+       },
+       "step_max": "101",
+       "step_min": "-133"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/settings_variables/expansion/poststim_OFF",
+       "shape": [
+        92,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1",
+        "min": "0",
+        "nan": 0
+       },
+       "step_max": "1",
+       "step_min": "-1"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/settings_variables/expansion/speed",
+       "shape": [
+        92,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "2",
+        "min": "0",
+        "nan": 0
+       },
+       "step_max": "0",
+       "step_min": "-1"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/settings_variables/expansion/stepwise",
+       "shape": [
+        92,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1",
+        "min": "0",
+        "nan": 0
+       },
+       "step_max": "1",
+       "step_min": "0"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/settings_variables/fps",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "7500",
+        "min": "7500",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/settings_variables/frame_end",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "5588",
+        "min": "5588",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/settings_variables/g",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "9.8100000000000005",
+        "min": "9.8100000000000005",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/settings_variables/seq",
+       "shape": [
+        92,
+        2
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "20130206",
+        "min": "1",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/settings_variables/strokeplane_angle",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "-47.5",
+        "min": "-47.5",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/settings_variables/trigger_frame",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "2795",
+        "min": "2795",
+        "nan": 0
+       }
+      },
+      {
+       "node": "struct",
+       "path": "/stimulus_data",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/stimulus_data/teta",
+       "shape": [
+        5588,
+        92
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "166.875",
+        "min": "0",
+        "nan": 0
+       }
+      },
+      {
+       "node": "struct",
+       "path": "/wing_data",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_data/dev_L",
+       "shape": [
+        5588,
+        92
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.92627459152476455",
+        "min": "-0.74461035799168451",
+        "nan": 360995
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_data/dev_R",
+       "shape": [
+        5588,
+        92
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.96364441756751429",
+        "min": "-0.73609996295060987",
+        "nan": 360995
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_data/joint_pos_L",
+       "shape": [
+        3,
+        92
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.79231414430727831",
+        "min": "-0.57904403322209297",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_data/joint_pos_R",
+       "shape": [
+        3,
+        92
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0.79231414430727831",
+        "min": "-0.57904403322209297",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_data/pitch_L",
+       "shape": [
+        5588,
+        92
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "3.1308913697952114",
+        "min": "-3.1380348832849259",
+        "nan": 360995
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_data/pitch_R",
+       "shape": [
+        5588,
+        92
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "3.140829795362944",
+        "min": "-3.1353003583355146",
+        "nan": 360995
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_data/stroke_L",
+       "shape": [
+        5588,
+        92
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "2.5436076946419179",
+        "min": "-1.4218468120484062",
+        "nan": 360995
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_data/stroke_R",
+       "shape": [
+        5588,
+        92
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "2.7367559292403274",
+        "min": "-1.6847454647438509",
+        "nan": 360995
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_data/wing_length_LnR",
+       "shape": [
+        92,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "3.4384910110589226",
+        "min": "2.239960384826353",
+        "nan": 0
+       },
+       "step_max": "0.71385729009726484",
+       "step_min": "-0.7950215309478641"
+      },
+      {
+       "node": "struct",
+       "path": "/wing_model",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_model/chords_L",
+       "shape": [
+        20,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.2094247537838567",
+        "min": "0.12840508698166817",
+        "nan": 0
+       },
+       "step_max": "0.217891188115378",
+       "step_min": "-0.29679468730451064"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_model/chords_R",
+       "shape": [
+        20,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.2094247537838567",
+        "min": "0.12840508698166817",
+        "nan": 0
+       },
+       "step_max": "0.217891188115378",
+       "step_min": "-0.29679468730451064"
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_model/length",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "2.9860000000000007",
+        "min": "2.9860000000000007",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_model/nr_sect",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "20",
+        "min": "20",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_model/nr_timepoints",
+       "shape": [
+        1,
+        1
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "200",
+        "min": "200",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_model/x_mod_L",
+       "shape": [
+        25,
+        2
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.0871016541494731",
+        "min": "-0.19116765820113973",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_model/x_mod_R",
+       "shape": [
+        25,
+        2
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "1.0871016541494731",
+        "min": "-0.19116765820113973",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_model/y_mod_L",
+       "shape": [
+        25,
+        2
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "-0.33178191493023923",
+        "min": "-3.3177819149302397",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_model/y_mod_R",
+       "shape": [
+        25,
+        2
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "3.3177819149302397",
+        "min": "0.33178191493023923",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_model/y_sect_L",
+       "shape": [
+        3,
+        20
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "0",
+        "min": "-2.9113500000000001",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_model/y_sect_R",
+       "shape": [
+        3,
+        20
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "2.9113500000000001",
+        "min": "0",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_model/z_mod_L",
+       "shape": [
+        25,
+        2
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "-0.46485235889670806",
+        "min": "-0.46485235889670806",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/wing_model/z_mod_R",
+       "shape": [
+        25,
+        2
+       ],
+       "shape_order": "matlab",
+       "stats": {
+        "inf": 0,
+        "max": "-0.46485235889670806",
+        "min": "-0.46485235889670806",
+        "nan": 0
+       }
+      }
+     ],
+     "path": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat",
+     "structure": "2ab47c66eba9ce250dfc802e72108371e9c54612ebbcfdf7d9814fba8eb239e0"
+    }
+   ],
+   "name": "1248955s1.zip",
+   "sha256": "fa0b286e1e3a159641012d1365a2bdb142f375ea5bab3cb45b8e7530145a234c"
+  }
+ ],
+ "schema": 1,
+ "source_id": "muijres_2014_s1",
+ "tool": "mosquito_cfd.fly.inventory/1"
+}

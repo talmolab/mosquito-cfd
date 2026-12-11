@@ -1,0 +1,27 @@
+{
+ "reads": {
+  "muijres_2014_s1_species": {
+   "answer": {
+    "quote": "Experiments were performed on 1-5 day old Drosophila hydei (males and females), from a laboratory stock reared in a 16:8 (L:D) light cycle.",
+    "reading": "D. hydei"
+   },
+   "prompt": {
+    "file": "Muijres_SM.pdf",
+    "locator": "page 2, section Materials and Methods, Experimental Animals",
+    "member": "",
+    "name": "muijres_2014_s1_species",
+    "options": [
+     "D. melanogaster",
+     "D. hydei",
+     "Drosophila, species not named",
+     "fruit fly, genus not named",
+     "another species",
+     "not stated"
+    ],
+    "question": "Which species are the flies whose flights Database S1 holds?"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "muijres_2014_paper"
+}

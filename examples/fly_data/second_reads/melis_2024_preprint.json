@@ -1,0 +1,27 @@
+{
+ "reads": {
+  "melis_2024_caltechdata_species": {
+   "answer": {
+    "quote": "Thus, despite the fact that Drosophila is a crown taxon, the analysis of its wing hinge could provide general insight into biomechanical innovations underling the evolution of insect flight.",
+    "reading": "Drosophila, species not named"
+   },
+   "prompt": {
+    "file": "2023.06.29.547116v3.full.pdf",
+    "locator": "page 8, last sentence before section Methods",
+    "member": "",
+    "name": "melis_2024_caltechdata_species",
+    "options": [
+     "D. melanogaster",
+     "D. hydei",
+     "Drosophila, species not named",
+     "fruit fly, genus not named",
+     "another species",
+     "not stated"
+    ],
+    "question": "Which species does the data of this deposit come from?"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "melis_2024_preprint"
+}

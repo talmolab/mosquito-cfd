@@ -31,7 +31,23 @@ GOLDEN_INVENTORY = REPO_ROOT / "tests" / "fixtures" / "fly" / "golden_inventory.
 
 # Every source id this change expects, obtained or not. Empty in the tooling pull request; the
 # data pull request sets it to the ids it downloads or records as not obtained.
-EXPECTED_SOURCE_IDS: tuple[str, ...] = ()
+EXPECTED_SOURCE_IDS: tuple[str, ...] = (
+    "muijres_2014_s1",
+    "muijres_2014_paper",
+    "melis_2024_caltechdata",
+    "melis_2024_paper",
+    "flybody_2025_figshare",
+    "vaxenburg_2025_paper",
+    "flybody_code",
+    "vnl_playground_model",
+    "melis_2024_code",
+    "mujoco_code",
+    "van_veen_2019",
+    "whitehead_2022",
+    "maya_2023",
+    "melis_2024_preprint",
+    "van_veen_2019_paper",
+)
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
@@ -643,7 +659,63 @@ def _add_stat(nodes):
     next(node for node in nodes if "stats" in node)["stats"]["mean"] = "1"
 
 
+GOOD_REPEAT = {"count": 3, "first": "a1", "last": "a3", "slots": [["1", "2", "3"]]}
+
+
+def _grouped(**fields):
+    """Make the stats-bearing node a well-formed grouped node, then apply ``fields``.
+
+    A field set to ``None`` is removed.
+    """
+
+    def change(nodes):
+        target = next(node for node in nodes if "stats" in node)
+        target["repeat"] = json.loads(json.dumps(GOOD_REPEAT))
+        target["shape_min"] = [1, 3]
+        target["shape_max"] = list(target.pop("shape"))
+        for key, value in fields.items():
+            if value is None:
+                target.pop(key, None)
+            else:
+                target[key] = value
+
+    return change
+
+
+def _repeat_without(key):
+    def change(nodes):
+        _grouped()(nodes)
+        next(node for node in nodes if "repeat" in node)["repeat"].pop(key)
+
+    return change
+
+
 MALFORMED_NODES = [
+    (
+        "repeat count below GROUP_MIN",
+        _grouped(repeat={**GOOD_REPEAT, "count": 2}),
+        "repeat",
+    ),
+    ("repeat without slots", _repeat_without("slots"), "repeat"),
+    (
+        "repeat slot not digits",
+        _grouped(repeat={**GOOD_REPEAT, "slots": [["1", "x"]]}),
+        "repeat",
+    ),
+    ("repeat with no slot", _grouped(repeat={**GOOD_REPEAT, "slots": []}), "repeat"),
+    (
+        "repeat slot listing too many values",
+        _grouped(repeat={**GOOD_REPEAT, "slots": [[str(k) for k in range(1, 34)]]}),
+        "repeat",
+    ),
+    (
+        "repeat first after last",
+        _grouped(repeat={**GOOD_REPEAT, "first": "a3", "last": "a1"}),
+        "repeat",
+    ),
+    ("shape_min without shape_max", _grouped(shape_max=None), "shape_min"),
+    ("shape_min beside shape", _grouped(shape=[2, 3]), "shape_min"),
+    ("shape_min above shape_max", _grouped(shape_min=[3, 3]), "shape_min"),
     ("unknown type", _set_node("node", "blob"), "unknown node type"),
     ("negative shape", _set_node("shape", [2, -3]), "shape"),
     ("bool shape", _set_node("shape", [True, 3]), "shape"),
@@ -684,6 +756,17 @@ def test_malformed_nodes_are_caught(committed, change, named):
     problems = inv.consistency_problems({"demo": text}, manifest, ["demo", "gone"])
     assert len(problems) == 1
     assert named in problems[0]
+
+
+def test_a_well_formed_grouped_node_is_accepted(committed):
+    manifest, texts, _ = committed
+    text = _with_node_change(texts["demo"], _grouped())
+    assert inv.consistency_problems({"demo": text}, manifest, ["demo", "gone"]) == []
+    summarised = {"distinct": 40, "min": "1", "max": "40"}
+    text = _with_node_change(
+        texts["demo"], _grouped(repeat={**GOOD_REPEAT, "slots": [summarised]})
+    )
+    assert inv.consistency_problems({"demo": text}, manifest, ["demo", "gone"]) == []
 
 
 @pytest.mark.parametrize(
@@ -1272,3 +1355,380 @@ def test_two_inventories_of_one_source_are_refused_before_any_write(tmp_path):
     with pytest.raises(ValueError, match="'demo' .*twice"):
         inv.write_inventories([other, one, one], tmp_path / "out")
     assert not (tmp_path / "out").exists()
+
+
+# ----------------------------------------------------------------------------------------------
+# Repeated siblings are grouped into one node
+# ----------------------------------------------------------------------------------------------
+
+
+def _ds(path, shape, lo, hi, *, nan=0, inf=0, dtype="float64", attrs=None, **extra):
+    node = {
+        "path": path,
+        "node": "dataset",
+        "dtype": dtype,
+        "shape": list(shape),
+        "stats": {"min": lo, "max": hi, "nan": nan, "inf": inf},
+        **extra,
+    }
+    if attrs is not None:
+        node["attrs"] = dict(attrs)
+    return node
+
+
+def _grp(path):
+    return {"path": path, "node": "group"}
+
+
+def _paths(nodes):
+    return [node["path"] for node in nodes]
+
+
+def _by_path(nodes):
+    return {node["path"]: node for node in nodes}
+
+
+def test_numbered_siblings_with_one_layout_become_one_node():
+    nodes = [
+        _grp("/"),
+        _ds("/note", [1], "4", "4"),
+        _grp("/run_1"),
+        _ds("/run_1/t", [5], "0.5", "2", nan=1, step_min="0.25", step_max="0.5"),
+        _grp("/run_10"),
+        _ds("/run_10/t", [5], "-1", "1.5", inf=2, step_min="0.125", step_max="0.25"),
+        _grp("/run_2"),
+        _ds("/run_2/t", [7], "0", "3", nan=4, step_min="0.5", step_max="0.75"),
+    ]
+    grouped = inv.group_repeats(nodes)
+    assert _paths(grouped) == ["/", "/note", "/run_<n>", "/run_<n>/t"]
+    run = _by_path(grouped)["/run_<n>"]
+    assert run["repeat"] == {
+        "count": 3,
+        "first": "run_1",
+        "last": "run_2",
+        "slots": [["1", "2", "10"]],
+    }
+    t = _by_path(grouped)["/run_<n>/t"]
+    assert "shape" not in t
+    assert t["shape_min"] == [5]
+    assert t["shape_max"] == [7]
+    assert t["stats"] == {"min": "-1", "max": "3", "nan": 5, "inf": 2}
+    assert t["step_min"] == "0.125"
+    assert t["step_max"] == "0.75"
+    # Only a grouped node (a pattern name) carries repeat; t keeps its own name.
+    assert "repeat" not in t
+    assert inv.node_problems(grouped, "grouped") == []
+
+
+def test_equal_shapes_stay_a_shape_and_unshared_steps_are_dropped():
+    nodes = [_grp("/")] + [
+        _ds(
+            f"/v{k}",
+            [4],
+            "0",
+            str(k),
+            **({"step_min": "1", "step_max": "1"} if k else {}),
+        )
+        for k in range(3)
+    ]
+    grouped = inv.group_repeats(nodes)
+    v = _by_path(grouped)["/v<n>"]
+    assert v["shape"] == [4]
+    assert "shape_min" not in v and "shape_max" not in v
+    assert "step_min" not in v and "step_max" not in v
+
+
+def test_none_statistics_merge_with_finite_ones():
+    nodes = [_grp("/")] + [
+        _ds("/a1", [2], "none", "none", nan=2),
+        _ds("/a2", [2], "1", "2"),
+        _ds("/a3", [2], "none", "none", nan=2),
+    ]
+    stats = _by_path(inv.group_repeats(nodes))["/a<n>"]["stats"]
+    assert stats == {"min": "1", "max": "2", "nan": 4, "inf": 0}
+    all_none = [_grp("/")] + [_ds(f"/b{k}", [2], "none", "none") for k in range(3)]
+    stats = _by_path(inv.group_repeats(all_none))["/b<n>"]["stats"]
+    assert stats["min"] == "none" and stats["max"] == "none"
+
+
+def _three(make):
+    return [_grp("/")] + [node for k in (1, 2, 3) for node in make(k)]
+
+
+TOO_FEW_OR_DIFFERENT = {
+    "two siblings": [_grp("/")]
+    + [
+        node
+        for k in (1, 2)
+        for node in (_grp(f"/g{k}"), _ds(f"/g{k}/x", [3], "0", "1"))
+    ],
+    "dtype differs": _three(
+        lambda k: (
+            _grp(f"/g{k}"),
+            _ds(f"/g{k}/x", [3], "0", "1", dtype="float64" if k < 3 else "int32"),
+        )
+    ),
+    "number of axes differs": _three(
+        lambda k: (_grp(f"/g{k}"), _ds(f"/g{k}/x", [3] if k < 3 else [3, 1], "0", "1"))
+    ),
+    "unit attribute name differs": _three(
+        lambda k: (
+            _grp(f"/g{k}"),
+            _ds(f"/g{k}/x", [3], "0", "1", attrs={"units" if k < 3 else "unit": "m"}),
+        )
+    ),
+    "unit attribute value differs": _three(
+        lambda k: (
+            _grp(f"/g{k}"),
+            _ds(f"/g{k}/x", [3], "0", "1", attrs={"units": "s" if k < 3 else "ms"}),
+        )
+    ),
+    "cell elements differ": _three(
+        lambda k: (
+            {"path": f"/c{k}", "node": "cell", "shape": [1, 1]},
+            _ds(f"/c{k}{{0}}", [3], "0", "1", dtype="float64" if k < 3 else "int32"),
+        )
+    ),
+    "unreadable errors differ": [_grp("/")]
+    + [
+        {"path": f"/u{k}", "node": "unreadable", "error": error}
+        for k, error in ((1, "OSError"), (2, "KeyError"), (3, "ValueError"))
+    ],
+    "member bytes differ": [_grp("/")]
+    + [{"path": f"/arr_{k}", "node": "member", "bytes": 10 * k} for k in (1, 2, 3)],
+    "no digit in the names": [_grp("/")]
+    + [_ds(f"/{name}", [3], "0", "1") for name in ("alpha", "beta", "gamma")],
+}
+
+
+@pytest.mark.parametrize(
+    "nodes", list(TOO_FEW_OR_DIFFERENT.values()), ids=list(TOO_FEW_OR_DIFFERENT)
+)
+def test_too_few_or_different_siblings_are_left_alone(nodes):
+    assert inv.group_repeats(json.loads(json.dumps(nodes))) == nodes
+
+
+def test_nested_repeats_are_grouped_from_the_bottom_up():
+    nodes = [_grp("/")]
+    for s, movies in ((1, 3), (2, 4), (3, 5)):
+        nodes.append(_grp(f"/s_{s}"))
+        for m in range(1, movies + 1):
+            nodes += [_grp(f"/s_{s}/m_{m}"), _ds(f"/s_{s}/m_{m}/x", [m], "0", str(m))]
+    nodes.sort(key=lambda node: node["path"])
+    grouped = inv.group_repeats(nodes)
+    assert _paths(grouped) == ["/", "/s_<n>", "/s_<n>/m_<n>", "/s_<n>/m_<n>/x"]
+    by_path = _by_path(grouped)
+    assert by_path["/s_<n>"]["repeat"]["count"] == 3
+    assert by_path["/s_<n>/m_<n>"]["repeat"]["count"] == 12
+    assert by_path["/s_<n>/m_<n>"]["repeat"]["slots"] == [["1", "2", "3", "4", "5"]]
+    assert by_path["/s_<n>/m_<n>/x"]["shape_min"] == [1]
+    assert by_path["/s_<n>/m_<n>/x"]["shape_max"] == [5]
+
+
+def _variant_paths(grouped, pattern_path):
+    """Map each dtype to the suffixed path of the grouped node holding it."""
+    return {
+        node["dtype"]: node["path"]
+        for node in grouped
+        if node["path"].startswith(pattern_path + "~")
+    }
+
+
+def test_buckets_that_share_a_pattern_are_numbered_by_key():
+    nodes = (
+        [_grp("/")]
+        + [_ds(f"/a{k}", [2], "0", "1") for k in (1, 2, 3)]
+        + [_ds(f"/a{k}", [2], "0", "1", dtype="int32") for k in (4, 5, 6)]
+        + [_ds(f"/a{k}", [2], "0", "1", dtype="uint8") for k in (7, 8)]
+    )
+    grouped = inv.group_repeats(json.loads(json.dumps(nodes)))
+    by_path = _by_path(grouped)
+    # The two buckets of three are grouped and told apart by ~1 and ~2; the bucket of two
+    # (a7, a8) keeps its literal names; nothing takes the bare pattern path.
+    assert _paths(grouped) == ["/", "/a7", "/a8", "/a<n>~1", "/a<n>~2"]
+    first, second = by_path["/a<n>~1"], by_path["/a<n>~2"]
+    assert {first["dtype"], second["dtype"]} == {"float64", "int32"}
+    float_node = first if first["dtype"] == "float64" else second
+    int_node = second if float_node is first else first
+    assert float_node["repeat"] == {
+        "count": 3,
+        "first": "a1",
+        "last": "a3",
+        "slots": [["1", "2", "3"]],
+    }
+    assert int_node["repeat"]["slots"] == [["4", "5", "6"]]
+    # The numbering follows the keys, not the names: renumbering the members keeps it.
+    swapped = (
+        [_grp("/")]
+        + [_ds(f"/a{k}", [2], "0", "1", dtype="int32") for k in (1, 2, 3)]
+        + [_ds(f"/a{k}", [2], "0", "1") for k in (4, 5, 6)]
+    )
+    assert _variant_paths(inv.group_repeats(swapped), "/a<n>") == _variant_paths(
+        grouped, "/a<n>"
+    )
+    assert inv.node_problems(grouped, "grouped") == []
+
+
+def test_numbered_buckets_merge_across_parents():
+    # Each session holds float64 frames f1..f3 and int32 frames f4..f6; the sessions group
+    # because the numbering of their buckets is the same in every session.
+    nodes = [_grp("/")]
+    for s in (1, 2, 3):
+        nodes.append(_grp(f"/s{s}"))
+        nodes += [_ds(f"/s{s}/f{k}", [2], "0", "1") for k in (1, 2, 3)]
+        nodes += [_ds(f"/s{s}/f{k}", [2], "0", "1", dtype="int32") for k in (4, 5, 6)]
+    nodes.sort(key=lambda node: node["path"])
+    grouped = inv.group_repeats(nodes)
+    assert _paths(grouped) == ["/", "/s<n>", "/s<n>/f<n>~1", "/s<n>/f<n>~2"]
+    assert _by_path(grouped)["/s<n>/f<n>~1"]["repeat"]["count"] == 9
+
+
+def test_a_numbered_path_that_is_already_a_siblings_name_is_not_used():
+    nodes = (
+        [_grp("/")]
+        + [_ds(f"/a{k}", [2], "0", "1") for k in (1, 2, 3)]
+        + [_ds(f"/a{k}", [2], "0", "1", dtype="int32") for k in (4, 5, 6)]
+        + [_ds("/a<n>~2", [2], "0", "1")]
+    )
+    nodes.sort(key=lambda node: node["path"])
+    assert inv.group_repeats(json.loads(json.dumps(nodes))) == nodes
+
+
+def test_a_cell_is_grouped_with_its_elements():
+    nodes = [_grp("/")]
+    for k in (1, 2, 3):
+        nodes += [
+            {"path": f"/c{k}", "node": "cell", "shape": [1, 1]},
+            _ds(f"/c{k}{{0}}", [k], "0", str(k)),
+            _ds(f"/c{k}{{0}}{{0}}/v", [2], "0", "1"),
+        ]
+    nodes.sort(key=lambda node: node["path"])
+    grouped = inv.group_repeats(json.loads(json.dumps(nodes)))
+    assert _paths(grouped) == ["/", "/c<n>", "/c<n>{0}", "/c<n>{0}{0}/v"]
+    assert _by_path(grouped)["/c<n>"]["repeat"]["count"] == 3
+    assert _by_path(grouped)["/c<n>{0}"]["shape_max"] == [3]
+    assert inv.node_problems(grouped, "grouped") == []
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [["/", "/a", "/a"], ["/", "a"], ["/", "/a/", "/b"]],
+    ids=["duplicate", "relative", "trailing slash"],
+)
+def test_grouping_refuses_paths_it_cannot_place(paths):
+    with pytest.raises(ValueError, match="path"):
+        inv.group_repeats([_ds(path, [1], "0", "1") for path in paths])
+
+
+def test_many_slot_values_are_summarised():
+    nodes = [_grp("/")] + [_ds(f"/r{k:03d}", [2], "0", "1") for k in range(5, 45)]
+    slots = _by_path(inv.group_repeats(nodes))["/r<n>"]["repeat"]["slots"]
+    assert inv.MAX_SLOT_VALUES == 32
+    assert slots == [{"distinct": 40, "min": "005", "max": "044"}]
+
+
+def test_slot_values_keep_leading_zeros_and_sort_by_value():
+    nodes = [_grp("/")] + [_ds(f"/p{k}_q", [2], "0", "1") for k in ("010", "9", "01")]
+    repeat = _by_path(inv.group_repeats(nodes))["/p<n>_q"]["repeat"]
+    assert repeat["slots"] == [["01", "9", "010"]]
+    assert (repeat["first"], repeat["last"]) == ("p010_q", "p9_q")
+
+
+def test_a_pattern_that_is_already_a_siblings_name_is_not_used():
+    nodes = [_grp("/")] + [_ds(f"/a{k}", [2], "0", "1") for k in (1, 2, 3)]
+    nodes.append(_ds("/a<n>", [2], "0", "1"))
+    nodes.sort(key=lambda node: node["path"])
+    assert inv.group_repeats(json.loads(json.dumps(nodes))) == nodes
+
+
+def test_attributes_that_differ_are_dropped_and_those_that_agree_are_kept():
+    nodes = [_grp("/")] + [
+        _ds(f"/c{k}", [2], "0", "1", attrs={"units": "furlong", "label": f"case {k}"})
+        for k in (1, 2, 3)
+    ]
+    assert _by_path(inv.group_repeats(nodes))["/c<n>"]["attrs"] == {"units": "furlong"}
+    differing = [_grp("/")] + [
+        _ds(f"/d{k}", [2], "0", "1", attrs={"label": f"case {k}"}) for k in (1, 2, 3)
+    ]
+    assert "attrs" not in _by_path(inv.group_repeats(differing))["/d<n>"]
+
+
+def test_grouping_does_not_depend_on_input_order():
+    nodes = [_grp("/")]
+    for s in (1, 2, 3, 11):
+        nodes += [_grp(f"/s{s}"), _ds(f"/s{s}/x", [s], str(-s), str(s), nan=s)]
+    nodes.sort(key=lambda node: node["path"])
+    forward = inv.group_repeats(json.loads(json.dumps(nodes)))
+    backward = inv.group_repeats(json.loads(json.dumps(nodes[::-1])))
+    assert forward == backward
+    assert inv.GROUP_MIN == 3
+
+
+def test_grouping_does_not_change_its_input():
+    nodes = [_grp("/")] + [_ds(f"/a{k}", [k], "0", "1") for k in (1, 2, 3)]
+    before = json.loads(json.dumps(nodes))
+    inv.group_repeats(nodes)
+    assert nodes == before
+
+
+def test_build_inventory_groups_before_signing(tmp_path):
+    source_dir = tmp_path / "root" / "grouped"
+    source_dir.mkdir(parents=True)
+    with h5py.File(source_dir / "runs.h5", "w") as handle:
+        for k, length in ((1, 4), (2, 6), (3, 5)):
+            handle.create_dataset(f"run_{k}/t", data=np.arange(float(length)))
+    scratch = tmp_path / "scratch"
+    inventory = inv.build_inventory(_source(source_dir), source_dir, scratch)
+    entry = inventory["files"][0]
+    assert _paths(entry["nodes"]) == ["/", "/run_<n>", "/run_<n>/t"]
+    assert entry["structure"] == inv.structure_signature(entry["nodes"])
+    t = _by_path(entry["nodes"])["/run_<n>/t"]
+    assert (t["shape_min"], t["shape_max"]) == ([4], [6])
+    assert inv.has_field(inventory, "runs.h5", "/run_<n>/t")
+    assert not inv.has_field(inventory, "runs.h5", "/run_1/t")
+
+
+def test_a_grouped_signature_counts_axes_from_shape_min():
+    plain = [_grp("/"), _ds("/x", [3, 2], "0", "1")]
+    grouped = [
+        _grp("/"),
+        {**_ds("/x", [3, 2], "0", "1"), "shape_min": [1, 2], "shape_max": [3, 2]},
+    ]
+    del grouped[1]["shape"]
+    assert inv.structure_signature(plain) == inv.structure_signature(grouped)
+
+
+def test_the_command_line_writes_full_inventories_beside_the_data(cli, monkeypatch):
+    root, out = cli
+    with h5py.File(root / "alpha" / "runs.h5", "w") as handle:
+        for k in (1, 2, 3):
+            handle.create_dataset(f"run_{k}/t", data=np.arange(float(k + 2)))
+    (root / "alpha" / "notes.txt").unlink()
+    records = [
+        _record("alpha", "dataset", [_entry(root / "alpha" / "runs.h5")]),
+        _record("beta", "dataset", [_entry(root / "beta" / "notes.txt")]),
+    ]
+    document = {"schema": 1, "sources": records, "not_obtained": []}
+    sources.MANIFEST_PATH.write_text(
+        json.dumps(document), encoding="utf-8", newline="\n"
+    )
+    assert inv.main(["--all", "--ungrouped"]) == 0
+    assert not out.exists()
+    full = root / "_inventory_full"
+    assert sorted(p.name for p in full.iterdir()) == ["alpha.json", "beta.json"]
+    nodes = json.loads((full / "alpha.json").read_text(encoding="utf-8"))["files"][0][
+        "nodes"
+    ]
+    assert _paths(nodes) == [
+        "/",
+        "/run_1",
+        "/run_1/t",
+        "/run_2",
+        "/run_2/t",
+        "/run_3",
+        "/run_3/t",
+    ]
+    assert all("repeat" not in node for node in nodes)
+    assert inv.main(["alpha"]) == 0
+    grouped = inv.load_inventory("alpha")["files"][0]["nodes"]
+    assert _paths(grouped) == ["/", "/run_<n>", "/run_<n>/t"]

@@ -780,8 +780,9 @@ each archive into a new directory under `scratch`, never beside the data, and de
 member, with member paths in POSIX form relative to the archive root. It SHALL return
 `{"schema": 1, "tool": ..., "source_id": ..., "files": [...]}` with `files` and `members` sorted
 by name and, per described file or member, a `structure` signature: the SHA-256 of the sorted
-lines `path|node|dtype|ndim|units`, where `units` lists the node's unit-like attributes, so files
-that differ only in length share a signature. A `paper` source's files SHALL carry only name,
+lines `path|node|dtype|ndim|units`, where `units` lists the node's unit-like attributes and
+`ndim` is the length of `shape`, or of `shape_min` on a grouped node, so files that differ only
+in length share a signature. A `paper` source's files SHALL carry only name,
 bytes, sha256 and kind; a `git` source SHALL give `files: []`.
 
 #### Scenario: Files and members are listed
@@ -831,6 +832,152 @@ bytes, sha256 and kind; a `git` source SHALL give `files: []`.
   and two that differ in one `units` attribute
 - **WHEN** their signatures are computed
 - **THEN** the first two are equal, and the others differ
+
+### Requirement: Repeated siblings are grouped into one node
+
+`build_inventory` SHALL pass the node list of every described file and member through
+`group_repeats(nodes)` before computing its `structure` signature, so that an inventory grows with
+the kinds of thing a file holds, not with the number of recordings in it. Grouping SHALL read
+only the node list; it reads no data.
+
+A node's *name* is the last component of its path. Its *pattern* is the name with every maximal
+run of ASCII digits `0`-`9` replaced by `<n>`; a name holding no ASCII digit has no pattern and is
+never grouped. A node's *key* is every field of the node except `path`, `shape`, `shape_min`,
+`shape_max`, `stats`, `step_min`, `step_max`, `attrs` and `repeat`, together with its number of
+axes (the length of `shape` or `shape_min`, or `null`), the sorted names and values of its
+unit-like attributes, and the sorted list of each child's name and key, where a grouped child's
+name is its grouped name. A cell's element, whose path is the cell's path followed by `{<k>}`,
+is a child of the cell for grouping, so a cell's key covers what its element holds, and it is
+emitted at its cell's path followed by `{<k>}`. Lengths, statistics, steps and the values of
+attributes that are not unit-like are not part of the key; every other field is. Grouping SHALL
+raise `ValueError` for a path that is not absolute, has an empty component, names an element
+with no cell before it, or occurs twice.
+
+Working from the deepest nodes up, the children of each node SHALL be bucketed by (pattern, key).
+A bucket of at least `GROUP_MIN` (3) children SHALL be replaced by one node at
+`<parent path>/<pattern>`. When several such buckets of one parent share a pattern, they SHALL
+instead be replaced at `<parent path>/<pattern>~1`, `~2` and so on, numbered in the order of
+their keys (the key digests as text), so that parents holding the same set of layouts number them
+alike and can themselves be grouped; parents holding different sets may number one layout
+differently, and their keys then differ, so they are not merged. A bucket of fewer
+than `GROUP_MIN` children keeps its literal names. When any path a pattern's buckets would take
+is already the path of a sibling, all of that pattern's buckets are left as they are. When
+grouped nodes are merged, their children are matched by name, which their equal keys make
+one-to-one. The grouped node and each node beneath it stand for every node they
+replace and SHALL carry:
+- `repeat`: `{"count", "first", "last", "slots"}`, on the grouped node and on each grouped node
+  beneath it, where `count` is the number of nodes it stands for across every parent it was
+  merged from, `first` and `last` are the least and greatest of their names in code-point order,
+  and `slots` holds one entry per run of digits in the pattern, in order: the distinct digit
+  strings found there, as text, sorted by integer value and then as text, when there are at most
+  `MAX_SLOT_VALUES` (32) of them, else `{"distinct": <count>, "min": <text>, "max": <text>}` by
+  integer value;
+- `shape` when every replaced node has the same shape, else `shape_min` and `shape_max`, the
+  least and greatest length of each axis, and no `shape`;
+- `stats` when every replaced node has them: `min` the least finite `min` and `max` the greatest
+  finite `max` (`"none"` only when every replaced node gives `"none"`), and `nan` and `inf` the
+  sums of their counts;
+- `step_min` and `step_max`, the least and the greatest, only when every replaced node has them;
+- `attrs` holding only the attributes whose value is the same on every replaced node, and no
+  `attrs` when none is;
+- every other field as it is on the replaced nodes, which the key makes equal.
+
+A node with no record of its own (an ancestor no node describes) is grouped like a node whose
+only fields are its children, and is not emitted.
+
+Grouping SHALL be deterministic: the result does not depend on the order of the input nodes.
+`has_field` SHALL find a grouped node by its grouped path (the pattern path, with its `~<k>`
+number when it has one) only.
+
+#### Scenario: Numbered siblings with one layout become one node
+
+- **GIVEN** a node list with groups `/run_1`, `/run_2` and `/run_10`, each holding a `float64`
+  dataset `t` of shapes `[5]`, `[7]` and `[5]` with different statistics, and a dataset `/note`
+- **WHEN** `group_repeats` runs
+- **THEN** the result is `/`, `/note`, `/run_<n>` with `repeat` count `3`, first `run_1`, last
+  `run_2` and slots `[["1", "2", "10"]]`, and `/run_<n>/t` with `shape_min` `[5]`, `shape_max`
+  `[7]`, the least `min`, the greatest `max` and the summed `nan` and `inf` counts
+
+#### Scenario: Too few, or different, siblings are left alone
+
+- **GIVEN** two numbered sibling groups of one layout; three whose datasets differ in dtype; three
+  that differ in the number of axes; three that differ in a unit-like attribute name; three that
+  differ in a unit-like attribute value; three cells whose elements differ in dtype; three
+  `unreadable` nodes with different errors; three `member` nodes of different `bytes`; and three
+  names with no digit
+- **WHEN** `group_repeats` runs on each
+- **THEN** each node list is returned unchanged
+
+#### Scenario: A cell is grouped with its elements
+
+- **GIVEN** three cells `/c1` to `/c3`, each with an element `/c<k>{0}` of one dtype and
+  different lengths, and a dataset `/c<k>{0}{0}/v`
+- **WHEN** `group_repeats` runs
+- **THEN** the result is `/`, `/c<n>` with count `3`, `/c<n>{0}` and `/c<n>{0}{0}/v`
+
+#### Scenario: Paths grouping cannot place are refused
+
+- **GIVEN** a node list with a path twice, a relative path, or a path with a trailing slash
+- **WHEN** `group_repeats` runs
+- **THEN** it raises `ValueError` naming the path
+
+#### Scenario: Nested repeats are grouped from the bottom up
+
+- **GIVEN** three groups `/s_<k>`, holding three, four and five groups `m_<j>`, each holding one
+  dataset `x`
+- **WHEN** `group_repeats` runs
+- **THEN** the result holds `/s_<n>` with count `3`, `/s_<n>/m_<n>` with count `12` and
+  `/s_<n>/m_<n>/x`, and nothing else beneath `/`
+
+#### Scenario: Buckets that share a pattern are numbered by key
+
+- **GIVEN** three numbered `float64` datasets `a1` to `a3`, three numbered `int32` datasets `a4`
+  to `a6` and two numbered `uint8` datasets `a7` and `a8` under one group
+- **WHEN** `group_repeats` runs
+- **THEN** the result is `/`, `/a7`, `/a8`, `/a<n>~1` and `/a<n>~2`, one grouped node holding
+  `a1` to `a3` and the other `a4` to `a6`, and no node at `/a<n>`
+- **AND** with the dtypes of `a1` to `a3` and `a4` to `a6` swapped, each dtype keeps its number
+
+#### Scenario: Numbered buckets merge across parents
+
+- **GIVEN** three groups `/s1` to `/s3`, each holding `float64` datasets `f1` to `f3` and `int32`
+  datasets `f4` to `f6`
+- **WHEN** `group_repeats` runs
+- **THEN** the result is `/`, `/s<n>`, `/s<n>/f<n>~1` and `/s<n>/f<n>~2`, each `f<n>~<k>` with
+  count `9`
+
+#### Scenario: A numbered path that is already a sibling's name is not used
+
+- **GIVEN** the six datasets `a1` to `a6` of the first scenario and a sibling literally named
+  `a<n>~2`
+- **WHEN** `group_repeats` runs
+- **THEN** the node list is returned unchanged
+
+#### Scenario: Many slot values are summarised
+
+- **GIVEN** forty numbered sibling groups of one layout
+- **WHEN** `group_repeats` runs
+- **THEN** the slot is `{"distinct": 40, "min": ..., "max": ...}` with the least and greatest
+  digit strings by value
+
+#### Scenario: A pattern that is already a sibling's name is not used
+
+- **GIVEN** three numbered sibling groups `a1`, `a2`, `a3` and a sibling literally named `a<n>`
+- **WHEN** `group_repeats` runs
+- **THEN** the node list is returned unchanged
+
+#### Scenario: Attributes that differ are dropped, those that agree are kept
+
+- **GIVEN** three numbered datasets with the same `units` attribute and a different `label`
+  attribute
+- **WHEN** `group_repeats` runs
+- **THEN** the grouped node's `attrs` hold `units` and not `label`
+
+#### Scenario: Grouping does not depend on input order
+
+- **GIVEN** a node list and the same list reversed
+- **WHEN** `group_repeats` runs on each
+- **THEN** the two results are equal
 
 ### Requirement: Inventory text is canonical and deterministic
 
@@ -898,7 +1045,13 @@ Without the data, the suite SHALL check that:
 - every node is well formed: a known node type, shapes of non-negative integers, statistics that
   are exact integers without leading zeros or finite numbers that round-trip through `.17g`
   (never `nan`, `inf` or `-0`), integer counts, a text `path`, `dtype` and `link`, `attrs` an
-  object of text values, nodes sorted by path, and no path described twice;
+  object of text values, nodes sorted by path, and no path described twice; a `repeat` holding
+  exactly `count` (an integer of at least `GROUP_MIN`), text `first` and `last` with `first` not
+  after `last` in code-point order, and `slots` (a non-empty list whose entries are non-empty
+  lists of at most `MAX_SLOT_VALUES` digit strings, or `{distinct, min, max}` objects with
+  `distinct` above `MAX_SLOT_VALUES`); and
+  `shape_min` with `shape_max` only together, without `shape`, as lists of non-negative integers
+  of one length with each minimum at most its maximum;
 - the document is well formed: exactly the top-level keys, an integer `schema`, `files` a list
   of objects with integer sizes, each file and member carrying exactly its keys and a kind of
   `FILE_KINDS`, and `members` a list of objects with text paths, sorted by path.
@@ -962,7 +1115,11 @@ their consistency, not their origin.
 #### Scenario: Malformed nodes are caught
 
 - **GIVEN** a node with an unknown type, a negative shape entry, `min` `"1.0000001x"`, a float
-  `nan` count, or nodes out of order
+  `nan` count, or nodes out of order; or a grouped node with a `repeat` count below `GROUP_MIN`,
+  a `repeat` missing `slots`, a `repeat` with no slot, a slot listing more than
+  `MAX_SLOT_VALUES` values, a `repeat` whose `first` comes after its `last`, `shape_min` without
+  `shape_max`, `shape_min` beside `shape`, or a
+  `shape_min` entry above its `shape_max`
 - **WHEN** the check runs
 - **THEN** it reports each
 
@@ -988,6 +1145,21 @@ encoded or written: the inventories are written under temporary names and rename
 only when every one was written. A source id given twice is written once. `build_inventory` SHALL raise
 `ValueError` naming the file for an archive `safe_extract` refuses, and the rebuild SHALL report
 it as a problem of that source.
+
+With `--ungrouped`, the command SHALL build each inventory without `group_repeats`
+(`build_inventory(..., grouped=False)`), so every node of every file is listed, and SHALL write
+them, every one or none, to `<FLY_DATA_ROOT>/_inventory_full/` and never to the committed
+inventory directory. These full inventories are for planning loaders; they are not committed, are
+not checked by the consistency check, and can be rebuilt from the data at any time.
+
+#### Scenario: The command line writes full inventories beside the data
+
+- **GIVEN** a synthetic manifest and data root whose one file holds three numbered groups of one
+  layout, with the inventory directory patched to a temporary directory
+- **WHEN** the command runs with `--all --ungrouped`
+- **THEN** it exits 0, `<root>/_inventory_full/<id>.json` lists each numbered group by its own
+  path, the committed inventory directory is not created, and a run without the flag writes the
+  grouped inventory there
 
 #### Scenario: Fields are found where they are
 

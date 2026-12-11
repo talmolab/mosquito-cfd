@@ -1,0 +1,27 @@
+{
+ "reads": {
+  "van_veen_2019_species": {
+   "answer": {
+    "quote": "Next to these six geometries, we tested both the wing geometry of a fruit fly Drosophila hydei [8] and a malaria mosquito Anopheles coluzzii [9].",
+    "reading": "D. hydei"
+   },
+   "prompt": {
+    "file": "rsif.2019.0118.pdf",
+    "locator": "page 3, section 2.1 Wing morphology",
+    "member": "",
+    "name": "van_veen_2019_species",
+    "options": [
+     "D. melanogaster",
+     "D. hydei",
+     "Drosophila, species not named",
+     "fruit fly, genus not named",
+     "another species",
+     "not stated"
+    ],
+    "question": "Which species is the fruit fly wing of the simulated wing set?"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "van_veen_2019_paper"
+}

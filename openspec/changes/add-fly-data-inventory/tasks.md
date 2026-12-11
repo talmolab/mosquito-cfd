@@ -309,40 +309,84 @@ and enter what it shows.
 | `van_veen_2019` | dataset | fruit fly wing CFD (stage 3 fallback) | figshare collection doi:10.6084/m9.figshare.c.4526372 |
 | `whitehead_2022` | dataset | candidate paired wing and body kinematics | doi:10.7298/6jdx-1j29 |
 | `maya_2023` | dataset | candidate paired wing and body kinematics | the paper's supplement |
+| `melis_2024_preprint` | paper | bioRxiv v3, for the species statement until the Nature main text is obtained (added 2026-12-11, task 9.4i) | doi:10.1101/2023.06.29.547116 |
+| `van_veen_2019_paper` | paper | the main article, for the species statement (added 2026-12-11, task 9.4i) | doi:10.1098/rsif.2019.0118 |
 
-- [ ] 8.1 Confirm the lab share is mounted and has space; if not, stop and tell the user (no silent
+- [x] 8.1 Confirm the lab share is mounted and has space; if not, stop and tell the user (no silent
   local fallback). Open each landing page and list its files with sizes. If the total exceeds
   30 GB or any file exceeds 10 GB, stop and report before downloading. A source behind a login,
   form or payment is not worked around: it goes in the manifest's `not_obtained` list with the
   reason.
-- [ ] 8.2 Set `FLY_DATA_ROOT` to the share's `fly-proving-ground` folder. Create each source's
+- [x] 8.2 Set `FLY_DATA_ROOT` to the share's `fly-proving-ground` folder. Create each source's
   empty directory. Download each file with `curl -L --fail -o <name> <url>`. Clone each git source
   into its directory and check out the recorded commit (shallow fetch of that commit). Open,
   extract or run nothing.
-- [ ] 8.3 Compute each file's SHA-256 and size; compare the publisher's checksum where one is
+- [x] 8.3 Compute each file's SHA-256 and size; compare the publisher's checksum where one is
   printed. A mismatch means one re-download; a second mismatch stops the task. Where none is
   published, say so in the checksum note.
-- [ ] 8.4 Fill `examples/fly_data/sources.json` (licence exactly as stated, retrieval date, full
+- [x] 8.4 Fill `examples/fly_data/sources.json` (licence exactly as stated, retrieval date, full
   commits, the `not_obtained` records). Set `EXPECTED_SOURCE_IDS` in
   `tests/test_fly_inventory.py` to every id in the table above.
-- [ ] 8.5 Run the sources tests with `FLY_DATA_ROOT` set; the data-gated checksum test runs and
+- [x] 8.5 Run the sources tests with `FLY_DATA_ROOT` set; the data-gated checksum test runs and
   passes. Run `tests/_fly_blocks.py`.
-- [ ] 8.6 Gate. Commit `chore(fly): record fly data sources with checksums and licences`.
+- [x] 8.6 Gate. Commit `chore(fly): record fly data sources with checksums and licences`.
 
 ### 9. Generate and commit the inventories
 
-- [ ] 9.1 Run `uv run --frozen --group viz --group fly python -I -m mosquito_cfd.fly.inventory --all`;
+- [x] 9.1 Run `uv run --frozen --group viz --group fly python -I -m mosquito_cfd.fly.inventory --all`;
   expect one inventory per manifest source and exit 0. An `unreadable` node or a describer error
   on a real file is a finding: add a failing test in `tests/test_fly_describe.py` reproducing the
   construct with a synthetic file, fix the describer, re-run.
-- [ ] 9.2 Repeat the build into a scratch directory and compare with `git diff --no-index`; expect
+- [x] 9.2 Repeat the build into a scratch directory and compare with `git diff --no-index`; expect
   no difference.
-- [ ] 9.3 With `FLY_DATA_ROOT` set, the inventory tests' rebuild test runs, passes, and reports a
+- [x] 9.3 With `FLY_DATA_ROOT` set, the inventory tests' rebuild test runs, passes, and reports a
   count equal to the number of committed inventories; the git-head test passes. Repeat once from
   WSL against the same share.
-- [ ] 9.4 If any inventory exceeds `MAX_TRACKED_BYTES`, the tracked-files check fails: stop and
-  report. Grouping would move into the JSON schema, a change for the user to see.
-- [ ] 9.5 Run `tests/_fly_blocks.py`. Gate. If a tree-scanning guard fires on an inventory, stop
+- [x] 9.4 If any inventory exceeds `MAX_TRACKED_BYTES`, the tracked-files check fails: stop and
+  report. Grouping would move into the JSON schema, a change for the user to see. (It fired on
+  the first build; the user chose grouping, 2026-12-10: tasks 9.4a to 9.4e.)
+- [x] 9.4a Tests first, in `tests/test_fly_inventory.py`: one test per scenario of "Repeated
+  siblings are grouped into one node", on synthetic node lists; the new cases of "Malformed nodes
+  are caught"; a `build_inventory` test whose HDF5 file holds three numbered groups of one layout
+  and asserts one grouped node with its signature recomputed from the grouped nodes; and a
+  `has_field` case for a pattern path. Run them and see each fail for the stated reason
+  (`group_repeats` missing, the malformed cases reporting nothing).
+- [x] 9.4b Implement `group_repeats`, `GROUP_MIN` and `MAX_SLOT_VALUES` in
+  `src/mosquito_cfd/fly/inventory.py`, call it from `build_inventory` before the signature, and
+  extend the node checks. Expect the new tests and the whole fly suite to pass; the golden
+  inventory is unchanged unless its fixture holds numbered siblings (then regenerate it and say
+  why in the PR body).
+- [x] 9.4c Mutation: drop the key's dtype term, then the `GROUP_MIN` check, then the sum of
+  `nan` counts, then the `shape_min` check in the node checks; each time a named test fails;
+  restore from saved bytes.
+- [x] 9.4d Re-review the fix by reproduction (a fresh reader with the spec and the diff), and
+  answer each finding before going on.
+- [x] 9.4e Re-run 9.1 to 9.4 on the real data.
+- [x] 9.4f Groups 8 and 9 are one commit: once the manifest lists sources, the consistency
+  check fails until their inventories exist, so the 8.6 commit alone cannot pass the gate. The
+  registry also requires a `<source_id>_species` statement for every dataset source, so that
+  commit also holds those statements and their second reads, taken from group 10 ahead of the
+  rest (user, 2026-12-11).
+- [x] 9.4g The first grouped build left Melis over the cap: two buckets of one parent shared a
+  pattern and the first rule left both alone. The user chose (2026-12-11) to number such buckets
+  `~1`, `~2` by key. Tests first (the shared-pattern, across-parents and numbered-sibling-name
+  scenarios), seen to fail; implement; mutate the key ordering, the single-bucket bare pattern,
+  and the sibling-name check on numbered paths; then 9.4d and 9.4e again.
+- [x] 9.4h Answer the 9.4d re-review (2026-12-11), tests first: a cell's element `{<k>}` becomes
+  a child of its cell for grouping (cells holding different element layouts were merged);
+  unit-like attribute values join the key (units that differed were dropped silently); paths
+  that are relative, have an empty component, or occur twice are refused; `repeat` must have a
+  slot, no listed slot above `MAX_SLOT_VALUES`, and `first` not after `last`; the spec states
+  that `~k` numbers agree only across parents holding the same set of layouts. Left as specified:
+  an ancestor with no record is not emitted, so its `repeat` is not either (describers emit every
+  group); `elements` stays in the key. Mutate each fix; then 9.4e again.
+- [x] 9.4i Two papers join the manifest for the species statements (user, 2026-12-11):
+  `van_veen_2019_paper` (the main article; the supplement says only "fruit fly") and
+  `melis_2024_preprint` (bioRxiv v3, used until the Nature main text is obtained). The van Veen
+  statement now reads D. hydei from the article; the Melis statement reads "Drosophila, species
+  not named" from the preprint, with the melanogaster genotypes in its note (user's choice). Both
+  get fresh second reads; then 9.4e again.
+- [x] 9.5 Run `tests/_fly_blocks.py`. Gate. If a tree-scanning guard fires on an inventory, stop
   and report. Commit `chore(fly): add generated inventories of the fly datasets`.
 
 ### 10. Enter and second-read the sourced values and statements

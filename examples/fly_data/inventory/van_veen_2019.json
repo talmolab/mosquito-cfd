@@ -1,0 +1,4487 @@
+{
+ "files": [
+  {
+   "bytes": 1136739,
+   "kind": "pdf",
+   "name": "rsif20190118_si_001.pdf",
+   "nodes": [],
+   "sha256": "d7ddf1e2909ba0977dd5394c23e902fd60b2716428a6f609e808c453a360cb8f",
+   "structure": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "bytes": 151316,
+   "kind": "unknown",
+   "name": "rsif20190118_si_002.mp4",
+   "nodes": [],
+   "sha256": "76829415150e34b9900bbedd05548118a90693a5a0f3f45df84c18e5793659c7",
+   "structure": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "bytes": 35675944,
+   "kind": "mat5",
+   "name": "rsif20190118_si_003.mat",
+   "nodes": [
+    {
+     "node": "struct",
+     "path": "/geometry",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/geometry/ellipse",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/geometry/ellipse/pitch_axis_0",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/geometry/ellipse/pitch_axis_0/geometry",
+     "shape": [
+      127752,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.00299406458333",
+      "min": "-0.00056278333333299995",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/geometry/ellipse/pitch_axis_0/sxx",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "2.1117937987597918e-13",
+      "min": "2.1117937987597918e-13",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/geometry/ellipse/pitch_axis_0/sxx_bar",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "-7.4374306784442862e-17",
+      "min": "-7.4374306784442862e-17",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/geometry/ellipse/pitch_axis_0/syy",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "7.4548040901229369e-12",
+      "min": "7.4548040901229369e-12",
+      "nan": 0
+     }
+    },
+    {
+     "node": "struct",
+     "path": "/geometry/ellipse/pitch_axis_<n>em<n>",
+     "repeat": {
+      "count": 5,
+      "first": "pitch_axis_1em4",
+      "last": "pitch_axis_5em4",
+      "slots": [
+       [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5"
+       ],
+       [
+        "4"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/geometry/ellipse/pitch_axis_<n>em<n>/geometry",
+     "shape": [
+      127744,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0029914645833299999",
+      "min": "-0.00046278333333300001",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/geometry/ellipse/pitch_axis_<n>em<n>/sxx",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "8.7399302852070609e-13",
+      "min": "2.3758393799534127e-13",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/geometry/ellipse/pitch_axis_<n>em<n>/sxx_bar",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "8.7387649725581813e-13",
+      "min": "1.2884761432749336e-13",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/geometry/ellipse/pitch_axis_<n>em<n>/syy",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "7.4570330048962023e-12",
+      "min": "7.4570330048962023e-12",
+      "nan": 0
+     }
+    },
+    {
+     "node": "struct",
+     "path": "/geometry/fruitfly",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/geometry/fruitfly/geometry",
+     "shape": [
+      128168,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0029853845716300001",
+      "min": "-0.00030650700402999999",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/geometry/fruitfly/sxx",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "5.6044060048811343e-13",
+      "min": "5.6044060048811343e-13",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/geometry/fruitfly/sxx_bar",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "5.3570998257284288e-13",
+      "min": "5.3570998257284288e-13",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/geometry/fruitfly/syy",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "8.52436253590475e-12",
+      "min": "8.52436253590475e-12",
+      "nan": 0
+     }
+    },
+    {
+     "node": "struct",
+     "path": "/geometry/mosquito",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/geometry/mosquito/geometry",
+     "shape": [
+      115144,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.00303108125",
+      "min": "-0.00015413958333300001",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/geometry/mosquito/sxx",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "3.4694351355529308e-13",
+      "min": "3.4694351355529308e-13",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/geometry/mosquito/sxx_bar",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "3.4292134939392454e-13",
+      "min": "3.4292134939392454e-13",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/geometry/mosquito/syy",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "6.8531281451897861e-12",
+      "min": "6.8531281451897861e-12",
+      "nan": 0
+     }
+    },
+    {
+     "node": "struct",
+     "path": "/simulations",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_30",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "cell",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_0",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "opaque",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_0{0}"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>",
+     "repeat": {
+      "count": 7,
+      "first": "stroke_rate_1000",
+      "last": "stroke_rate_750",
+      "slots": [
+       [
+        "250",
+        "500",
+        "750",
+        "1000",
+        "1250",
+        "1500",
+        "1750"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/kinematics/angles",
+     "shape": [
+      2559,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "43.890087499800003",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/kinematics/time",
+     "shape": [
+      1,
+      2559
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.025579999999999999",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000003062e-05",
+     "step_min": "9.9999999999995925e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/wing_reference_frame/f_total",
+     "shape": [
+      559,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.8501859350116804e-05",
+      "min": "-2.7799419885323015e-06",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/wing_reference_frame/time",
+     "shape": [
+      1,
+      559
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0055801000000000002",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.000000000000046e-05",
+     "step_min": "9.9999999999995925e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/world_reference_frame/f_total",
+     "shape": [
+      559,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.51762e-05",
+      "min": "-1.0777612999999999e-05",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/world_reference_frame/time",
+     "shape": [
+      1,
+      559
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0055801000000000002",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.000000000000046e-05",
+     "step_min": "9.9999999999995925e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>",
+     "repeat": {
+      "count": 42,
+      "first": "pitch_rate_1000",
+      "last": "pitch_rate_500",
+      "slots": [
+       [
+        "500",
+        "1000",
+        "1500",
+        "2000",
+        "2500",
+        "3000"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/kinematics/angles",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.8725875000000001",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/kinematics/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.00157",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "8.4812338977606727e-05",
+      "min": "-6.8841914662836445e-06",
+      "nan": 0
+     }
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_rotational",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "4.1812355818064668e-05",
+      "min": "-3.4418304003410137e-06",
+      "nan": 0
+     },
+     "step_max": "4.1316106085332131e-05",
+     "step_min": "-1.9761952092415582e-08"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_stroke",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.8383043266931995e-05",
+      "min": "-1.8181607046414051e-06",
+      "nan": 0
+     },
+     "step_max": "1.6850288260469202e-05",
+     "step_min": "2.4929984140675379e-07"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_total",
+     "shape": [
+      1,
+      4
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "-3.8324863704641664e-07",
+      "min": "-5.7730405676328309e-06",
+      "nan": 0
+     },
+     "step_max": "1.3735737616807416e-06",
+     "step_min": "-1.7278980787402221e-06"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/time",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015717000000000001",
+      "min": "0.001137",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "7.9274250000000004e-05",
+      "min": "-2.2535558e-05",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_30/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_0",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_0/pitch_rate_<n>",
+     "repeat": {
+      "count": 6,
+      "first": "pitch_rate_1000",
+      "last": "pitch_rate_500",
+      "slots": [
+       [
+        "500",
+        "1000",
+        "1500",
+        "2000",
+        "2500",
+        "3000"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_0/pitch_rate_<n>/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_0/pitch_rate_<n>/kinematics/angles",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.2601",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_0/pitch_rate_<n>/kinematics/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.00157",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_0/pitch_rate_<n>/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "2.8987185547596143e-08",
+      "min": "-8.4896352296505578e-08",
+      "nan": 0
+     }
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/rotational_forces",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_rotational",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.7458067693895897e-08",
+      "min": "-3.5463810970874926e-08",
+      "nan": 0
+     },
+     "step_max": "3.5460604030874928e-08",
+     "step_min": "-1.4073807982759253e-10"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/rotational_forces/time",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015717000000000001",
+      "min": "0.001137",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_0/pitch_rate_<n>/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_0/pitch_rate_<n>/world_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "3.4515200000000002e-11",
+      "min": "-7.4094899999999997e-08",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_0/pitch_rate_<n>/world_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>",
+     "repeat": {
+      "count": 7,
+      "first": "stroke_rate_1000",
+      "last": "stroke_rate_750",
+      "slots": [
+       [
+        "250",
+        "500",
+        "750",
+        "1000",
+        "1250",
+        "1500",
+        "1750"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_0",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_0/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_0/kinematics/angles",
+     "shape": [
+      3256,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "56.0875874997",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_0/kinematics/time",
+     "shape": [
+      1,
+      3256
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.032550000000000003",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000003062e-05",
+     "step_min": "9.9999999999961231e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_0/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_0/wing_reference_frame/f_total",
+     "shape": [
+      1256,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "2.6530097746002591e-05",
+      "min": "-1.8040872045769717e-06",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_0/wing_reference_frame/time",
+     "shape": [
+      1,
+      1256
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0125501",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000001327e-05",
+     "step_min": "9.9999999999995925e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_0/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_0/world_reference_frame/f_total",
+     "shape": [
+      1256,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.9003654800000003e-05",
+      "min": "-1.8837351199999999e-05",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_0/world_reference_frame/time",
+     "shape": [
+      1,
+      1256
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0125501",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000001327e-05",
+     "step_min": "9.9999999999995925e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_<n>",
+     "repeat": {
+      "count": 42,
+      "first": "pitch_rate_1000",
+      "last": "pitch_rate_500",
+      "slots": [
+       [
+        "500",
+        "1000",
+        "1500",
+        "2000",
+        "2500",
+        "3000"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_<n>/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_<n>/kinematics/angles",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.8725875000000001",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_<n>/kinematics/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.00157",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "3.6599375134140297e-05",
+      "min": "-3.620897333465597e-06",
+      "nan": 0
+     }
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_rotational",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.2135909911866074e-05",
+      "min": "-2.5357917673206052e-06",
+      "nan": 0
+     },
+     "step_max": "1.2228875202745627e-05",
+     "step_min": "8.2904675751735202e-08"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_stroke",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "2.648563503909746e-05",
+      "min": "-4.3442601712635006e-07",
+      "nan": 0
+     },
+     "step_max": "2.3900356908494849e-05",
+     "step_min": "2.6984012648744249e-07"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_total",
+     "shape_max": [
+      1,
+      42
+     ],
+     "shape_min": [
+      1,
+      4
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.5772377368955607e-06",
+      "min": "-3.720260772847438e-06",
+      "nan": 0
+     },
+     "step_max": "4.336061598401124e-06",
+     "step_min": "-4.3682132201951514e-06"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/time",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015717000000000001",
+      "min": "0.001137",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "2.5566858999999999e-05",
+      "min": "-1.1287172999999999e-05",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_0/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_0",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_0/pitch_rate_<n>",
+     "repeat": {
+      "count": 6,
+      "first": "pitch_rate_1000",
+      "last": "pitch_rate_500",
+      "slots": [
+       [
+        "500",
+        "1000",
+        "1500",
+        "2000",
+        "2500",
+        "3000"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_0/pitch_rate_<n>/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_0/pitch_rate_<n>/kinematics/angles",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.2601",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_0/pitch_rate_<n>/kinematics/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.00157",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_0/pitch_rate_<n>/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "6.5349930635639448e-05",
+      "min": "-4.1524863613258472e-06",
+      "nan": 0
+     }
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/rotational_forces",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_rotational",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.4809253608264289e-05",
+      "min": "-3.399383052764897e-06",
+      "nan": 0
+     },
+     "step_max": "1.4808982695264288e-05",
+     "step_min": "1.5056658736268962e-07"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/rotational_forces/time",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015717000000000001",
+      "min": "0.001137",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_0/pitch_rate_<n>/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_0/pitch_rate_<n>/world_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "5.4955930000000002e-05",
+      "min": "-3.6923680000000006e-05",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_0/pitch_rate_<n>/world_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>",
+     "repeat": {
+      "count": 7,
+      "first": "stroke_rate_1000",
+      "last": "stroke_rate_750",
+      "slots": [
+       [
+        "250",
+        "500",
+        "750",
+        "1000",
+        "1250",
+        "1500",
+        "1750"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/kinematics/angles",
+     "shape": [
+      2559,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "43.890087499800003",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/kinematics/time",
+     "shape": [
+      1,
+      2559
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.025579999999999999",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000003062e-05",
+     "step_min": "9.9999999999995925e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/wing_reference_frame/f_total",
+     "shape": [
+      559,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "2.6285052805861815e-05",
+      "min": "-1.8495938267179132e-06",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/wing_reference_frame/time",
+     "shape": [
+      1,
+      559
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0055801000000000002",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.000000000000046e-05",
+     "step_min": "9.9999999999995925e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/world_reference_frame/f_total",
+     "shape": [
+      559,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.8617711e-05",
+      "min": "-1.8528972000000002e-05",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/world_reference_frame/time",
+     "shape": [
+      1,
+      559
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0055801000000000002",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.000000000000046e-05",
+     "step_min": "9.9999999999995925e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>",
+     "repeat": {
+      "count": 42,
+      "first": "pitch_rate_1000",
+      "last": "pitch_rate_500",
+      "slots": [
+       [
+        "500",
+        "1000",
+        "1500",
+        "2000",
+        "2500",
+        "3000"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/kinematics/angles",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.8725875000000001",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/kinematics/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.00157",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "9.3075187062444012e-05",
+      "min": "-5.2502764189869621e-06",
+      "nan": 0
+     }
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_rotational",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "4.2766161797283772e-05",
+      "min": "-3.3801327017512568e-06",
+      "nan": 0
+     },
+     "step_max": "4.1920082800117062e-05",
+     "step_min": "6.2941214953145916e-08"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_stroke",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "2.6271215423398581e-05",
+      "min": "-4.9380168819244294e-07",
+      "nan": 0
+     },
+     "step_max": "2.4211089738767608e-05",
+     "step_min": "2.2087068919267594e-07"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_total",
+     "shape": [
+      1,
+      4
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "-3.4469530265064197e-08",
+      "min": "-4.9680023086407432e-06",
+      "nan": 0
+     },
+     "step_max": "1.9069159751478847e-06",
+     "step_min": "-2.2833377148387278e-06"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/time",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015717000000000001",
+      "min": "0.001137",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "7.6426750000000001e-05",
+      "min": "-3.8037140000000005e-05",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>",
+     "repeat": {
+      "count": 4,
+      "first": "pitch_axis_1em4",
+      "last": "pitch_axis_4em4",
+      "slots": [
+       [
+        "1",
+        "2",
+        "3",
+        "4"
+       ],
+       [
+        "4"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_0",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_0/pitch_rate_<n>",
+     "repeat": {
+      "count": 24,
+      "first": "pitch_rate_1000",
+      "last": "pitch_rate_500",
+      "slots": [
+       [
+        "500",
+        "1000",
+        "1500",
+        "2000",
+        "2500",
+        "3000"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_0/pitch_rate_<n>/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_0/pitch_rate_<n>/kinematics/angles",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.2601",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_0/pitch_rate_<n>/kinematics/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.00157",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_0/pitch_rate_<n>/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "5.215279972473397e-05",
+      "min": "-3.4452976188946831e-06",
+      "nan": 0
+     }
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/rotational_forces",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_rotational",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.1255519596146687e-05",
+      "min": "-2.9819746385378499e-06",
+      "nan": 0
+     },
+     "step_max": "1.1255363915146688e-05",
+     "step_min": "3.5000320257530963e-08"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/rotational_forces/time",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015717000000000001",
+      "min": "0.001137",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_0/pitch_rate_<n>/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_0/pitch_rate_<n>/world_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "4.3920799999999995e-05",
+      "min": "-2.9490450000000002e-05",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_0/pitch_rate_<n>/world_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_1750",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_1750/pitch_rate_<n>",
+     "repeat": {
+      "count": 24,
+      "first": "pitch_rate_1000",
+      "last": "pitch_rate_500",
+      "slots": [
+       [
+        "500",
+        "1000",
+        "1500",
+        "2000",
+        "2500",
+        "3000"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_1750/pitch_rate_<n>/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_1750/pitch_rate_<n>/kinematics/angles",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.8725875000000001",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_1750/pitch_rate_<n>/kinematics/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.00157",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_1750/pitch_rate_<n>/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_1750/pitch_rate_<n>/wing_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "7.9114200878922954e-05",
+      "min": "-4.9798698864555527e-06",
+      "nan": 0
+     }
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_1750/pitch_rate_<n>/wing_reference_frame/rotational_forces",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_1750/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_rotational",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "3.5494217921709862e-05",
+      "min": "-2.498610982724587e-06",
+      "nan": 0
+     },
+     "step_max": "3.469703503186632e-05",
+     "step_min": "1.7367600177176116e-07"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_1750/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_stroke",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "2.6271215423398581e-05",
+      "min": "-4.0646660628177275e-07",
+      "nan": 0
+     },
+     "step_max": "2.4211089738767608e-05",
+     "step_min": "2.3117569872840944e-06"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_1750/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_total",
+     "shape_max": [
+      1,
+      4
+     ],
+     "shape_min": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "5.0459552821998471e-07",
+      "min": "-3.1309701764309809e-06",
+      "nan": 0
+     },
+     "step_max": "3.3913371153732892e-06",
+     "step_min": "-3.2997389484908981e-06"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_1750/pitch_rate_<n>/wing_reference_frame/rotational_forces/time",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015717000000000001",
+      "min": "0.001137",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_1750/pitch_rate_<n>/wing_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_1750/pitch_rate_<n>/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_1750/pitch_rate_<n>/world_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "6.4750579999999988e-05",
+      "min": "-2.3762681e-05",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_45/pitch_axis_<n>em<n>/stroke_rate_1750/pitch_rate_<n>/world_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_60",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "cell",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_0",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "opaque",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_0{0}"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>",
+     "repeat": {
+      "count": 7,
+      "first": "stroke_rate_1000",
+      "last": "stroke_rate_750",
+      "slots": [
+       [
+        "250",
+        "500",
+        "750",
+        "1000",
+        "1250",
+        "1500",
+        "1750"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/kinematics/angles",
+     "shape": [
+      2559,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "43.890087499800003",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/kinematics/time",
+     "shape": [
+      1,
+      2559
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.025579999999999999",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000003062e-05",
+     "step_min": "9.9999999999995925e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/wing_reference_frame/f_total",
+     "shape": [
+      559,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "3.2037907444443635e-05",
+      "min": "-1.1215212714454376e-06",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/wing_reference_frame/time",
+     "shape": [
+      1,
+      559
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0055801000000000002",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.000000000000046e-05",
+     "step_min": "9.9999999999995925e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/world_reference_frame/f_total",
+     "shape": [
+      559,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "2.6698662500000003e-05",
+      "min": "-2.6526411000000001e-05",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_0/world_reference_frame/time",
+     "shape": [
+      1,
+      559
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0055801000000000002",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.000000000000046e-05",
+     "step_min": "9.9999999999995925e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>",
+     "repeat": {
+      "count": 42,
+      "first": "pitch_rate_1000",
+      "last": "pitch_rate_500",
+      "slots": [
+       [
+        "500",
+        "1000",
+        "1500",
+        "2000",
+        "2500",
+        "3000"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/kinematics/angles",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.8725875000000001",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/kinematics/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.00157",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "9.9239279430430281e-05",
+      "min": "-4.6643022683697491e-06",
+      "nan": 0
+     }
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_rotational",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "4.3148863459836076e-05",
+      "min": "-3.3262079808427353e-06",
+      "nan": 0
+     },
+     "step_max": "4.2276153283931554e-05",
+     "step_min": "-6.7161595623496389e-08"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_stroke",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "3.1970639292238552e-05",
+      "min": "-2.1983937474720376e-07",
+      "nan": 0
+     },
+     "step_max": "2.9737157055044388e-05",
+     "step_min": "1.8936566911848897e-07"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_total",
+     "shape": [
+      1,
+      4
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.0726635418750974e-06",
+      "min": "-5.1659048333861962e-06",
+      "nan": 0
+     },
+     "step_max": "1.4900893637790501e-06",
+     "step_min": "-1.8374424673765269e-06"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/time",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015717000000000001",
+      "min": "0.001137",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "6.5107879999999992e-05",
+      "min": "-5.0986490000000003e-05",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/ellipse/pitch_angle_60/pitch_axis_5em4/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly/pitch_angle_45",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_0",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_0/pitch_rate_<n>",
+     "repeat": {
+      "count": 6,
+      "first": "pitch_rate_1000",
+      "last": "pitch_rate_500",
+      "slots": [
+       [
+        "500",
+        "1000",
+        "1500",
+        "2000",
+        "2500",
+        "3000"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/kinematics/angles",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.2601",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/kinematics/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.00157",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "4.4386987388386241e-05",
+      "min": "-2.9921958701021051e-06",
+      "nan": 0
+     }
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/rotational_forces",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_rotational",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "9.3340326031686617e-06",
+      "min": "-2.6339585437702788e-06",
+      "nan": 0
+     },
+     "step_max": "9.3483234031686614e-06",
+     "step_min": "1.0522957745253446e-07"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/rotational_forces/time",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015717000000000001",
+      "min": "0.001137",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/world_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "3.7368450000000003e-05",
+      "min": "-2.5120310000000001e-05",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/world_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>",
+     "repeat": {
+      "count": 7,
+      "first": "stroke_rate_1000",
+      "last": "stroke_rate_750",
+      "slots": [
+       [
+        "250",
+        "500",
+        "750",
+        "1000",
+        "1250",
+        "1500",
+        "1750"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_0",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/kinematics/angles",
+     "shape": [
+      3256,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "56.0875874997",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/kinematics/time",
+     "shape": [
+      1,
+      3256
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.032550000000000003",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000003062e-05",
+     "step_min": "9.9999999999961231e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/wing_reference_frame/f_total",
+     "shape_max": [
+      1256,
+      3
+     ],
+     "shape_min": [
+      1130,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "2.9335072972925133e-05",
+      "min": "-1.9940278663480932e-06",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/wing_reference_frame/time",
+     "shape_max": [
+      1,
+      1256
+     ],
+     "shape_min": [
+      1,
+      1130
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0125501",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000001327e-05",
+     "step_min": "9.9999999999995925e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/world_reference_frame/f_total",
+     "shape_max": [
+      1256,
+      3
+     ],
+     "shape_min": [
+      1130,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "2.0768193000000003e-05",
+      "min": "-2.0557672999999997e-05",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/world_reference_frame/time",
+     "shape_max": [
+      1,
+      1256
+     ],
+     "shape_min": [
+      1,
+      1130
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0125501",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000001327e-05",
+     "step_min": "9.9999999999995925e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>",
+     "repeat": {
+      "count": 42,
+      "first": "pitch_rate_1000",
+      "last": "pitch_rate_500",
+      "slots": [
+       [
+        "500",
+        "1000",
+        "1500",
+        "2000",
+        "2500",
+        "3000"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/kinematics/angles",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.8725875000000001",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/kinematics/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.00157",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "7.3980417325200676e-05",
+      "min": "-5.1995192129230581e-06",
+      "nan": 0
+     }
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_rotational",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "3.4385319969778453e-05",
+      "min": "-3.1329812055090717e-06",
+      "nan": 0
+     },
+     "step_max": "3.3873184148465681e-05",
+     "step_min": "1.8713936154102052e-07"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_stroke",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "2.9324063840480725e-05",
+      "min": "-4.9985647586918101e-07",
+      "nan": 0
+     },
+     "step_max": "2.7041985513972008e-05",
+     "step_min": "2.5886000791084132e-07"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_total",
+     "shape_max": [
+      1,
+      42
+     ],
+     "shape_min": [
+      1,
+      5
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "-2.149274433324613e-07",
+      "min": "-4.4551402337403344e-06",
+      "nan": 0
+     },
+     "step_max": "1.2646728014538503e-06",
+     "step_min": "-1.2730341761618102e-06"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/time",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015717000000000001",
+      "min": "0.001137",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame/f_total",
+     "shape_max": [
+      158,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "6.0316419999999999e-05",
+      "min": "-2.7344587e-05",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame/time",
+     "shape_max": [
+      1,
+      158
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "9.9999999999998094e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito/pitch_angle_45",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_0",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_0/pitch_rate_<n>",
+     "repeat": {
+      "count": 10,
+      "first": "pitch_rate_1000",
+      "last": "pitch_rate_5000",
+      "slots": [
+       [
+        "500",
+        "1000",
+        "1500",
+        "2000",
+        "2500",
+        "3000",
+        "3500",
+        "4000",
+        "4500",
+        "5000"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/kinematics/angles",
+     "shape_max": [
+      225,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.2601",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/kinematics/time",
+     "shape_max": [
+      1,
+      225
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.00157",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "4.9999999999997963e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/f_total",
+     "shape_max": [
+      225,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "5.5318826516619781e-05",
+      "min": "-5.7114166746577763e-06",
+      "nan": 0
+     }
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/rotational_forces",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_rotational",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.7279246774653912e-05",
+      "min": "-5.4466491743978949e-06",
+      "nan": 0
+     },
+     "step_max": "1.7290137074653913e-05",
+     "step_min": "8.0546550869864425e-08"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/rotational_forces/time",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015717000000000001",
+      "min": "0.0011022",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/wing_reference_frame/time",
+     "shape_max": [
+      1,
+      225
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "4.9999999999999998e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "4.9999999999997963e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/world_reference_frame/f_total",
+     "shape_max": [
+      225,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "4.512966e-05",
+      "min": "-3.3034129999999998e-05",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_0/pitch_rate_<n>/world_reference_frame/time",
+     "shape_max": [
+      1,
+      225
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "4.9999999999999998e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "4.9999999999997963e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>",
+     "repeat": {
+      "count": 7,
+      "first": "stroke_rate_1000",
+      "last": "stroke_rate_750",
+      "slots": [
+       [
+        "250",
+        "500",
+        "750",
+        "1000",
+        "1250",
+        "1500",
+        "1750"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_0",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/kinematics/angles",
+     "shape": [
+      3256,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "56.0875874997",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/kinematics/time",
+     "shape": [
+      1,
+      3256
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.032550000000000003",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000003062e-05",
+     "step_min": "9.9999999999961231e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/wing_reference_frame/f_total",
+     "shape": [
+      1256,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "2.3769681895611807e-05",
+      "min": "-1.6836178414174764e-06",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/wing_reference_frame/time",
+     "shape": [
+      1,
+      1256
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0125501",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000001327e-05",
+     "step_min": "9.9999999999995925e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/world_reference_frame/f_total",
+     "shape": [
+      1256,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.7082848e-05",
+      "min": "-1.7010716e-05",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_0/world_reference_frame/time",
+     "shape": [
+      1,
+      1256
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0125501",
+      "min": "9.9999999999999995e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000001327e-05",
+     "step_min": "9.9999999999995925e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>",
+     "repeat": {
+      "count": 70,
+      "first": "pitch_rate_1000",
+      "last": "pitch_rate_5000",
+      "slots": [
+       [
+        "500",
+        "1000",
+        "1500",
+        "2000",
+        "2500",
+        "3000",
+        "3500",
+        "4000",
+        "4500",
+        "5000"
+       ]
+      ]
+     },
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/kinematics",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/kinematics/angles",
+     "shape_max": [
+      225,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "1.8725875000000001",
+      "min": "0",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/kinematics/time",
+     "shape_max": [
+      1,
+      225
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.00157",
+      "min": "0",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "4.9999999999997963e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/f_total",
+     "shape_max": [
+      225,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "8.3534600151733882e-05",
+      "min": "-7.4377776912267006e-06",
+      "nan": 0
+     }
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_rotational",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "4.3011913843630148e-05",
+      "min": "-6.0533068150132586e-06",
+      "nan": 0
+     },
+     "step_max": "4.2205339350997423e-05",
+     "step_min": "-2.0890621005494544e-09"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_stroke",
+     "shape": [
+      1,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "2.3733999628005451e-05",
+      "min": "-5.044508153655396e-07",
+      "nan": 0
+     },
+     "step_max": "2.1746151016709481e-05",
+     "step_min": "2.08797710766217e-07"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/f_total",
+     "shape": [
+      1,
+      4
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "-1.810890237591691e-07",
+      "min": "-7.5217845312426178e-06",
+      "nan": 0
+     },
+     "step_max": "1.6889775826323987e-06",
+     "step_min": "-1.8419333937489309e-06"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/rotational_forces/time",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015717000000000001",
+      "min": "0.0011022",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/time",
+     "shape_max": [
+      1,
+      225
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "4.9999999999999998e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "4.9999999999997963e-06"
+    },
+    {
+     "node": "struct",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame",
+     "shape": [
+      1,
+      1
+     ],
+     "shape_order": "matlab"
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame/f_total",
+     "shape_max": [
+      225,
+      3
+     ],
+     "shape_min": [
+      114,
+      3
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "6.6297279999999998e-05",
+      "min": "-3.530566e-05",
+      "nan": 0
+     }
+    },
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/simulations/mosquito/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame/time",
+     "shape_max": [
+      1,
+      225
+     ],
+     "shape_min": [
+      1,
+      114
+     ],
+     "shape_order": "matlab",
+     "stats": {
+      "inf": 0,
+      "max": "0.0015701000000000001",
+      "min": "4.9999999999999998e-08",
+      "nan": 0
+     },
+     "step_max": "1.0000000000000026e-05",
+     "step_min": "4.9999999999997963e-06"
+    }
+   ],
+   "sha256": "d782b1f0d48b596586991325d871169d6b850b92b7c8348ae14b5922dc4aed9b",
+   "structure": "18f9bfa976fc4bd84f344081137516d64f3988953a16cad2fbf5ee605d6f180c"
+  }
+ ],
+ "schema": 1,
+ "source_id": "van_veen_2019",
+ "tool": "mosquito_cfd.fly.inventory/1"
+}

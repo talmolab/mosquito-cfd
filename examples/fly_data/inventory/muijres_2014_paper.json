@@ -1,0 +1,13 @@
+{
+ "files": [
+  {
+   "bytes": 12664895,
+   "kind": "pdf",
+   "name": "Muijres_SM.pdf",
+   "sha256": "57b354d04e6017ee320d45fd2a8c55991eb28c38646a1fcb05fe510c87188221"
+  }
+ ],
+ "schema": 1,
+ "source_id": "muijres_2014_paper",
+ "tool": "mosquito_cfd.fly.inventory/1"
+}

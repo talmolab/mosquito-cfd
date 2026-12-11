@@ -792,7 +792,122 @@ class DocumentStatement:
 
 SOURCED: dict[str, FlyValue] = {}
 FIELD_UNITS: dict[str, FieldUnit] = {}
-STATEMENTS: dict[str, DocumentStatement] = {}
+SPECIES_OPTIONS = (
+    "D. melanogaster",
+    "D. hydei",
+    "Drosophila, species not named",
+    "fruit fly, genus not named",
+    "another species",
+    NOT_STATED,
+)
+
+_STATEMENTS = (
+    DocumentStatement(
+        name="muijres_2014_s1_species",
+        source_id="muijres_2014_paper",
+        file="Muijres_SM.pdf",
+        question="Which species are the flies whose flights Database S1 holds?",
+        options=SPECIES_OPTIONS,
+        reading="D. hydei",
+        locator="page 2, section Materials and Methods, Experimental Animals",
+        quote=(
+            "Experiments were performed on 1-5 day old Drosophila hydei (males and "
+            "females), from a laboratory stock"
+        ),
+    ),
+    DocumentStatement(
+        name="melis_2024_caltechdata_species",
+        source_id="melis_2024_preprint",
+        file="2023.06.29.547116v3.full.pdf",
+        question="Which species does the data of this deposit come from?",
+        options=SPECIES_OPTIONS,
+        reading="Drosophila, species not named",
+        locator="page 8, last sentence before section Methods",
+        quote=(
+            "despite the fact that Drosophila is a crown taxon, the analysis of its "
+            "wing hinge could provide general insight"
+        ),
+        note=(
+            "Read from the bioRxiv preprint, since the Nature main text was not "
+            "obtained; the deposit's README names no species. The preprint's Methods, "
+            "section Flies (page 8), gives only the genotypes of the imaged flies "
+            "(w[1118]; R22H05-Gal4 crossed with 20XUAS-IVS-GCaMP7f), which are "
+            "D. melanogaster stock names but do not state the species. Page 1 names "
+            "Drosophila melanogaster only for the confocal reconstruction of the hinge "
+            "morphology, and page 7 names D. hydei only for earlier free-flight "
+            "footage. The preprint has no data availability statement, so it does not "
+            "name the deposit; the link is the title and authors."
+        ),
+    ),
+    DocumentStatement(
+        name="flybody_2025_figshare_species",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        question=(
+            "Which species are the flies whose flights the flight-imitation data "
+            "come from?"
+        ),
+        options=SPECIES_OPTIONS,
+        reading="D. hydei",
+        locator="page 6, section Flight, first paragraph",
+        quote=(
+            "using imitation learning on high-speed videography data of freely flying "
+            "Drosophila hydei performing spontaneous saccades"
+        ),
+    ),
+    DocumentStatement(
+        name="van_veen_2019_species",
+        source_id="van_veen_2019_paper",
+        file="rsif.2019.0118.pdf",
+        question="Which species is the fruit fly wing of the simulated wing set?",
+        options=SPECIES_OPTIONS,
+        reading="D. hydei",
+        locator="page 3, section 2.1 Wing morphology",
+        quote=(
+            "we tested both the wing geometry of a fruit fly Drosophila hydei [8] and "
+            "a malaria mosquito Anopheles coluzzii"
+        ),
+        note=(
+            "The data are simulations of model wings, not recordings of animals. The "
+            "same page, section 2.2 Kinematic design, sets the simulated stroke and "
+            "pitch rates to span those of a fruit fly Drosophila hydei [15]. The "
+            "supplementary methods (van_veen_2019) say only 'fruit fly'."
+        ),
+    ),
+    DocumentStatement(
+        name="whitehead_2022_species",
+        source_id="whitehead_2022",
+        file="WhiteheadEtAl_2022.zip",
+        member="WhiteheadEtAl_2022_readme.txt",
+        question="Which species does the data of this deposit come from?",
+        options=SPECIES_OPTIONS,
+        reading="Drosophila, species not named",
+        locator="line 11",
+        quote=(
+            'Data for "Neuromuscular embodiment of feedback control elements in '
+            'Drosophila flight"'
+        ),
+    ),
+    DocumentStatement(
+        name="maya_2023_species",
+        source_id="maya_2023",
+        file="jeb245853_article_and_supplement.pdf",
+        question="Which species are the flies whose flights were recorded?",
+        options=SPECIES_OPTIONS,
+        reading="D. melanogaster",
+        locator=(
+            "page 2, section Materials and Methods, Experimental setup and camera "
+            "configuration analysis, first sentence"
+        ),
+        quote=(
+            "Fruit flies (Drosophila melanogaster Meigen 1831) were placed in a "
+            "transparent chamber"
+        ),
+    ),
+)
+STATEMENTS: dict[str, DocumentStatement] = {
+    statement.name: statement for statement in _STATEMENTS
+}
 # A printed total -> the entries that are its printed parts.
 TOTALS: dict[str, tuple[str, ...]] = {}
 # A conflict group -> {"chosen": <member name>, "because": <finding id or entry name>}.

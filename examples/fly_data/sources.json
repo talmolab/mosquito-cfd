@@ -1,1 +1,373 @@
-{"schema": 1, "sources": [], "not_obtained": []}
+{
+  "schema": 1,
+  "sources": [
+    {
+      "id": "muijres_2014_s1",
+      "kind": "dataset",
+      "citation": "Muijres, F. T., Elzinga, M. J., Melis, J. M., & Dickinson, M. H. (2014). Flies Evade Looming Targets by Executing Rapid Visually Directed Banked Turns. Science, 344(6180), 172–177. https://doi.org/10.1126/science.1248955",
+      "doi": "10.1126/science.1248955",
+      "licence": "none stated",
+      "landing_url": "https://authors.library.caltech.edu/records/fgsdt-n4t54",
+      "retrieved": "2026-12-10",
+      "files": [
+        {
+          "name": "1248955s1.zip",
+          "bytes": 48261891,
+          "sha256": "fa0b286e1e3a159641012d1365a2bdb142f375ea5bab3cb45b8e7530145a234c",
+          "publisher_checksum": "md5:d8b0614b569b8e9022bbfc488a02c8d0",
+          "checksum_note": "",
+          "url": "https://authors.library.caltech.edu/api/records/fgsdt-n4t54/files/1248955s1.zip/content"
+        }
+      ],
+      "commit": "",
+      "note": "CaltechAUTHORS states the rights as 'Other': 'No commercial reproduction, distribution, display or performance rights in this work are provided.' The record describes doi:10.1126/science.1248955 and holds the paper's supplementary files; which file is Database S1 is read from the supplementary PDF."
+    },
+    {
+      "id": "muijres_2014_paper",
+      "kind": "paper",
+      "citation": "Muijres, F. T., Elzinga, M. J., Melis, J. M., & Dickinson, M. H. (2014). Flies Evade Looming Targets by Executing Rapid Visually Directed Banked Turns. Science, 344(6180), 172–177. https://doi.org/10.1126/science.1248955",
+      "doi": "10.1126/science.1248955",
+      "licence": "none stated",
+      "landing_url": "https://authors.library.caltech.edu/records/fgsdt-n4t54",
+      "retrieved": "2026-12-10",
+      "files": [
+        {
+          "name": "Muijres_SM.pdf",
+          "bytes": 12664895,
+          "sha256": "57b354d04e6017ee320d45fd2a8c55991eb28c38646a1fcb05fe510c87188221",
+          "publisher_checksum": "md5:95f2a4d6fb335c7f66fd1b27aec7fea6",
+          "checksum_note": "",
+          "url": "https://authors.library.caltech.edu/api/records/fgsdt-n4t54/files/Muijres_SM.pdf/content"
+        }
+      ],
+      "commit": "",
+      "note": "CaltechAUTHORS states the rights as 'Other': 'No commercial reproduction, distribution, display or performance rights in this work are provided.' Supplementary materials only: the main text is behind the journal's paywall and is in neither CaltechAUTHORS nor Europe PMC, so it was not obtained."
+    },
+    {
+      "id": "melis_2024_caltechdata",
+      "kind": "dataset",
+      "citation": "Dickinson, M., Melis, J., & Siwanowicz, I. (2023). Data for: Machine learning reveals the control mechanics of the insect wing hinge. (Version 1.0) [Dataset]. CaltechDATA. https://doi.org/10.22002/AYPCY-CK464",
+      "doi": "10.22002/aypcy-ck464",
+      "licence": "CC0-1.0",
+      "landing_url": "https://data.caltech.edu/records/aypcy-ck464",
+      "retrieved": "2026-12-10",
+      "files": [
+        {
+          "name": "README.txt",
+          "bytes": 853,
+          "sha256": "d2fdefd001eec680dcfd630f7020dd604f51c10cfd4b689324f3701aa78123e1",
+          "publisher_checksum": "md5:9ee8e353e7d080bc941e8a0a3d6eac39",
+          "checksum_note": "",
+          "url": "https://data.caltech.edu/api/records/aypcy-ck464/files/README.txt/content"
+        },
+        {
+          "name": "flynet_data.zip",
+          "bytes": 1631147406,
+          "sha256": "6a681be4b5d1051e7693ea947808ec34f1a532d2276065d4f680e304ae0684b5",
+          "publisher_checksum": "md5:e02d2b3a569f13272fdda1136d111eb9",
+          "checksum_note": "",
+          "url": "https://data.caltech.edu/api/records/aypcy-ck464/files/flynet_data.zip/content"
+        },
+        {
+          "name": "main_muscle_and_wing_data.h5",
+          "bytes": 2642932080,
+          "sha256": "24d9355cb9004c7ab26dd1d64b8c9c7a9a0f224bacc61b1c439a658d131831b3",
+          "publisher_checksum": "md5:8aa8629237b5cc7f845c8fd23872c815",
+          "checksum_note": "",
+          "url": "https://data.caltech.edu/api/records/aypcy-ck464/files/main_muscle_and_wing_data.h5/content"
+        },
+        {
+          "name": "robofly_data.zip",
+          "bytes": 1321971545,
+          "sha256": "0051d121c4bd620e4bf7bae2fc121cda3a0d46dd4b71b463184572dd667f67b4",
+          "publisher_checksum": "md5:8e173da20b2b0e763f5f45de0dc47716",
+          "checksum_note": "",
+          "url": "https://data.caltech.edu/api/records/aypcy-ck464/files/robofly_data.zip/content"
+        }
+      ],
+      "commit": "",
+      "note": "CaltechDATA states the rights as 'Creative Commons Zero v1.0 Universal'. All files of the deposit."
+    },
+    {
+      "id": "melis_2024_paper",
+      "kind": "paper",
+      "citation": "Melis, J. M., Siwanowicz, I., & Dickinson, M. H. (2024). Machine learning reveals the control mechanics of an insect wing hinge. Nature, 628(8009), 795–803. https://doi.org/10.1038/s41586-024-07293-4",
+      "doi": "10.1038/s41586-024-07293-4",
+      "licence": "none stated",
+      "landing_url": "https://www.nature.com/articles/s41586-024-07293-4",
+      "retrieved": "2026-12-10",
+      "files": [
+        {
+          "name": "41586_2024_7293_MOESM1_ESM.pdf",
+          "bytes": 1368745,
+          "sha256": "c888765cebbfd26594bc5fdf13514a86c126e59b695c627fdd1059699070a51d",
+          "publisher_checksum": "",
+          "checksum_note": "the publisher prints no checksum for this file",
+          "url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41586-024-07293-4/MediaObjects/41586_2024_7293_MOESM1_ESM.pdf"
+        },
+        {
+          "name": "41586_2024_7293_MOESM2_ESM.pdf",
+          "bytes": 2751662,
+          "sha256": "7017c0b19864c38e15673097b35d73cbc9e6da3b2ed854e2ee9edde84292e5e6",
+          "publisher_checksum": "",
+          "checksum_note": "the publisher prints no checksum for this file",
+          "url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41586-024-07293-4/MediaObjects/41586_2024_7293_MOESM2_ESM.pdf"
+        }
+      ],
+      "commit": "",
+      "note": "Supplementary PDFs only. The article PDF link returned the publisher's login page, and Europe PMC lists the article as not open access, so the main text was not obtained. The landing page states no licence for the supplementary files."
+    },
+    {
+      "id": "melis_2024_preprint",
+      "kind": "paper",
+      "citation": "Melis, J. M., Siwanowicz, I., & Dickinson, M. H. (2024). Machine learning reveals the control mechanics of an insect wing hinge. bioRxiv, version 3, posted 2 February 2024. https://doi.org/10.1101/2023.06.29.547116",
+      "doi": "10.1101/2023.06.29.547116",
+      "licence": "none stated",
+      "landing_url": "https://www.biorxiv.org/content/10.1101/2023.06.29.547116v3",
+      "retrieved": "2026-12-08",
+      "files": [
+        {
+          "name": "2023.06.29.547116v3.full.pdf",
+          "bytes": 6519427,
+          "sha256": "9011e7169a24b80a34943ccd932615ae4359e9fdc5cdedb064b0edada2b2a686",
+          "publisher_checksum": "",
+          "checksum_note": "the publisher prints no checksum for this file",
+          "url": "https://www.biorxiv.org/content/10.1101/2023.06.29.547116v3.full.pdf"
+        }
+      ],
+      "commit": "",
+      "note": "The preprint of melis_2024_paper, not the published article: its text may differ from the Nature version, and it is used only until the Nature main text is obtained. Page 1 states 'All rights reserved. No reuse allowed without permission.' Downloaded by hand in a browser. A second download on 2026-12-10 had the same size and the same extracted text but differed in 46 bytes near the start of the file; the 2026-12-08 copy is the one recorded. The preprint has no data availability statement, so it does not name the CaltechDATA deposit itself."
+    },
+    {
+      "id": "flybody_2025_figshare",
+      "kind": "dataset",
+      "citation": "Vaxenburg, R., Siwanowicz, I., Merel, J., Robie, A., Morrow, C., Novati, G., Stefanidi, Z., Card, G., Reiser, M., Botvinick, M., Branson, K., Tassa, Y., & Turaga, S. (2025). MuJoCo fruit fly body model datasets supporting \"Whole-body physics simulation of fruit fly locomotion\" [Dataset]. Janelia Research Campus. https://doi.org/10.25378/JANELIA.25309105",
+      "doi": "10.25378/janelia.25309105",
+      "licence": "GPL-3.0-or-later",
+      "landing_url": "https://janelia.figshare.com/articles/dataset/25309105",
+      "retrieved": "2026-12-10",
+      "files": [
+        {
+          "name": "datasets_flight-imitation.zip",
+          "bytes": 12880076,
+          "sha256": "0d152331e38f2ca6bb1f3286c2500eab49b5ccef93c51a9cc9cff9bb6cd368d0",
+          "publisher_checksum": "md5:bb35ce27e07c4ffbd3d56ff6dec90905",
+          "checksum_note": "",
+          "url": "https://ndownloader.figshare.com/files/51196859"
+        }
+      ],
+      "commit": "",
+      "note": "figshare article version 4 states the licence as 'GPL 3.0+'. Only the flight imitation file was taken; the deposit's walking, confocal, anatomy, policy, checkpoint and grooming files were not."
+    },
+    {
+      "id": "vaxenburg_2025_paper",
+      "kind": "paper",
+      "citation": "Vaxenburg, R., Siwanowicz, I., Merel, J., Robie, A. A., Morrow, C., Novati, G., Stefanidi, Z., Both, G.-J., Card, G. M., Reiser, M. B., Botvinick, M. M., Branson, K. M., Tassa, Y., & Turaga, S. C. (2025). Whole-body physics simulation of fruit fly locomotion. Nature, 643(8074), 1312–1320. https://doi.org/10.1038/s41586-025-09029-4",
+      "doi": "10.1038/s41586-025-09029-4",
+      "licence": "CC-BY-4.0",
+      "landing_url": "https://www.nature.com/articles/s41586-025-09029-4",
+      "retrieved": "2026-12-10",
+      "files": [
+        {
+          "name": "s41586-025-09029-4.pdf",
+          "bytes": 23065733,
+          "sha256": "97448428f8037c0ff6b5e7ad643bb6e6c127b4d8220be4b9c810c6aa3042301e",
+          "publisher_checksum": "",
+          "checksum_note": "the publisher prints no checksum for this file",
+          "url": "https://www.nature.com/articles/s41586-025-09029-4.pdf"
+        },
+        {
+          "name": "41586_2025_9029_MOESM1_ESM.pdf",
+          "bytes": 759993,
+          "sha256": "0d5be379080045ad61c070c4e4f887ee800d82c05770f7276ce10dba77d714b9",
+          "publisher_checksum": "",
+          "checksum_note": "the publisher prints no checksum for this file",
+          "url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41586-025-09029-4/MediaObjects/41586_2025_9029_MOESM1_ESM.pdf"
+        },
+        {
+          "name": "41586_2025_9029_MOESM2_ESM.pdf",
+          "bytes": 1412556,
+          "sha256": "0018c8ff19aa6653fc53591e0f4c7a03f71be83ea70ac9005cfea778f0ec0a15",
+          "publisher_checksum": "",
+          "checksum_note": "the publisher prints no checksum for this file",
+          "url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41586-025-09029-4/MediaObjects/41586_2025_9029_MOESM2_ESM.pdf"
+        },
+        {
+          "name": "41586_2025_9029_MOESM3_ESM.pdf",
+          "bytes": 1448221,
+          "sha256": "6187150e66c8893c89f6fd4b57d30be85a8d5c1604b9098f44c49ba947a2c235",
+          "publisher_checksum": "",
+          "checksum_note": "the publisher prints no checksum for this file",
+          "url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41586-025-09029-4/MediaObjects/41586_2025_9029_MOESM3_ESM.pdf"
+        }
+      ],
+      "commit": "",
+      "note": "Open access; the landing page links the Creative Commons Attribution 4.0 licence. The article PDF and its supplementary PDFs; the supplementary videos were not taken."
+    },
+    {
+      "id": "flybody_code",
+      "kind": "git",
+      "citation": "TuragaLab/flybody (GitHub repository)",
+      "doi": "",
+      "licence": "Apache-2.0",
+      "landing_url": "https://github.com/TuragaLab/flybody",
+      "retrieved": "2026-12-10",
+      "files": [],
+      "commit": "d015e9bfe441bd90ae431bac24c55cb74bdbce26",
+      "note": "Head of the default branch on the retrieval date. Its pyproject.toml depends on dm_control without a version and pins no MuJoCo version."
+    },
+    {
+      "id": "vnl_playground_model",
+      "kind": "git",
+      "citation": "talmolab/vnl-playground (GitHub repository)",
+      "doi": "",
+      "licence": "BSD-3-Clause",
+      "landing_url": "https://github.com/talmolab/vnl-playground",
+      "retrieved": "2026-12-10",
+      "files": [],
+      "commit": "c1548057763637659307c242772bb02ec363b185",
+      "note": "The commit the design names (short form c154805)."
+    },
+    {
+      "id": "melis_2024_code",
+      "kind": "git",
+      "citation": "FlyRanch/mscode-melis-siwanowicz-dickinson (GitHub repository)",
+      "doi": "",
+      "licence": "MIT",
+      "landing_url": "https://github.com/FlyRanch/mscode-melis-siwanowicz-dickinson",
+      "retrieved": "2026-12-10",
+      "files": [],
+      "commit": "4dbfb3236fd8507b551cc7df178410c43c02731f",
+      "note": "Head of the default branch on the retrieval date. The repository declares git submodules (.gitmodules); they were not fetched."
+    },
+    {
+      "id": "mujoco_code",
+      "kind": "git",
+      "citation": "google-deepmind/mujoco (GitHub repository)",
+      "doi": "",
+      "licence": "Apache-2.0",
+      "landing_url": "https://github.com/google-deepmind/mujoco",
+      "retrieved": "2026-12-10",
+      "files": [],
+      "commit": "b85fdca54f0e0038b804af146a0b4e94199e00d0",
+      "note": "The commit of release tag 3.11.0, the MuJoCo version vnl_playground_model pins (mujoco==3.11.0 in its pyproject.toml). flybody_code pins none."
+    },
+    {
+      "id": "van_veen_2019",
+      "kind": "dataset",
+      "citation": "Veen, W. G. V., Leeuwen, J. L. V., & Muijres, F. T. (2019). Supplementary material from \"A chordwise offset of the wing-pitch axis enhances rotational aerodynamic forces on insect wings: a numerical study\". Figshare. https://doi.org/10.6084/M9.FIGSHARE.C.4526372",
+      "doi": "10.6084/m9.figshare.c.4526372",
+      "licence": "CC-BY-4.0",
+      "landing_url": "https://rs.figshare.com/collections/4526372",
+      "retrieved": "2026-12-10",
+      "files": [
+        {
+          "name": "rsif20190118_si_001.pdf",
+          "bytes": 1136739,
+          "sha256": "d7ddf1e2909ba0977dd5394c23e902fd60b2716428a6f609e808c453a360cb8f",
+          "publisher_checksum": "md5:0891588254120d01407b351cbb65b5fd",
+          "checksum_note": "",
+          "url": "https://ndownloader.figshare.com/files/15312608"
+        },
+        {
+          "name": "rsif20190118_si_002.mp4",
+          "bytes": 151316,
+          "sha256": "76829415150e34b9900bbedd05548118a90693a5a0f3f45df84c18e5793659c7",
+          "publisher_checksum": "md5:e0c802f6664248be3eec9f8949fb9bd7",
+          "checksum_note": "",
+          "url": "https://ndownloader.figshare.com/files/15312602"
+        },
+        {
+          "name": "rsif20190118_si_003.mat",
+          "bytes": 35675944,
+          "sha256": "d782b1f0d48b596586991325d871169d6b850b92b7c8348ae14b5922dc4aed9b",
+          "publisher_checksum": "md5:949eb5ce96127f27b62be275cb9cbef9",
+          "checksum_note": "",
+          "url": "https://ndownloader.figshare.com/files/15312605"
+        }
+      ],
+      "commit": "",
+      "note": "The three items of the figshare collection (Database S1, supplementary methods, Movie S1), each stating the licence as 'CC BY 4.0'."
+    },
+    {
+      "id": "van_veen_2019_paper",
+      "kind": "paper",
+      "citation": "van Veen, W. G., van Leeuwen, J. L., & Muijres, F. T. (2019). A chordwise offset of the wing-pitch axis enhances rotational aerodynamic forces on insect wings: a numerical study. Journal of the Royal Society Interface, 16, 20190118. https://doi.org/10.1098/rsif.2019.0118",
+      "doi": "10.1098/rsif.2019.0118",
+      "licence": "none stated",
+      "landing_url": "https://royalsocietypublishing.org/doi/10.1098/rsif.2019.0118",
+      "retrieved": "2026-12-11",
+      "files": [
+        {
+          "name": "rsif.2019.0118.pdf",
+          "bytes": 2298618,
+          "sha256": "9253e1298f0adedde51df9f34d37228e6b2f5787dca6b3dc638d0a8d7d70748d",
+          "publisher_checksum": "",
+          "checksum_note": "the publisher prints no checksum for this file",
+          "url": "https://royalsocietypublishing.org/doi/pdf/10.1098/rsif.2019.0118"
+        }
+      ],
+      "commit": "",
+      "note": "The main article of van_veen_2019. Page 1 states '2019 The Author(s) Published by the Royal Society. All rights reserved.' Downloaded by hand in a browser."
+    },
+    {
+      "id": "whitehead_2022",
+      "kind": "dataset",
+      "citation": "Whitehead, S., Leone, S., Lindsay, T., Meiselman, M., Cowan, N., dickinson, michael, Yapici, N., Stern, D., Shirangi, T., & Cohen, I. (2022). Data for: Neuromuscular embodiment of feedback control elements in Drosophila flight [Dataset]. Cornell University Library. https://doi.org/10.7298/6JDX-1J29",
+      "doi": "10.7298/6jdx-1j29",
+      "licence": "MIT",
+      "landing_url": "https://hdl.handle.net/1813/111360",
+      "retrieved": "2026-12-10",
+      "files": [
+        {
+          "name": "WhiteheadEtAl_2022.zip",
+          "bytes": 1658705322,
+          "sha256": "a0690ede524ac104e1b794e5f46e9eda36aa2a1ae3826c87f6168837af1e18ac",
+          "publisher_checksum": "md5:908d4ea678b337ec806bef7393932dad",
+          "checksum_note": "",
+          "url": "https://ecommons.cornell.edu/server/api/core/bitstreams/9ceb2b19-3a3f-4e95-b364-6abb73a6c52c/content"
+        },
+        {
+          "name": "WhiteheadEtAl_2022_readme.txt",
+          "bytes": 4380,
+          "sha256": "4bcd44858d492954e5689b7bd39d0bfed2d4c3836df1d58aef1699c6504ef0cc",
+          "publisher_checksum": "md5:1f33cc6d318da3a99469b9b189fffadd",
+          "checksum_note": "",
+          "url": "https://ecommons.cornell.edu/server/api/core/bitstreams/344ad621-54ec-4408-97ba-3a1694246906/content"
+        }
+      ],
+      "commit": "",
+      "note": "The record's description says 'This code is being shared under a MIT license.' and gives the MIT text; it states no separate licence for the data, and no rights field. The record's licence bundle holds a deposit agreement PDF that was not downloaded."
+    },
+    {
+      "id": "maya_2023",
+      "kind": "dataset",
+      "citation": "Maya, R., Lerner, N., Ben-Dov, O., Pons, A., & Beatus, T. (2023). A hull reconstruction–reprojection method for pose estimation of free-flying fruit flies. Journal of Experimental Biology, 226(21). https://doi.org/10.1242/jeb.245853",
+      "doi": "10.1242/jeb.245853",
+      "licence": "CC-BY-4.0",
+      "landing_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10629692/",
+      "retrieved": "2026-12-10",
+      "files": [
+        {
+          "name": "jeb245853_article_and_supplement.pdf",
+          "bytes": 4083598,
+          "sha256": "923fd62f079f2d022b7954dab474e2333839e9ae8c61ba6e9736d14fcf1b8c5a",
+          "publisher_checksum": "",
+          "checksum_note": "the publisher prints no checksum for this file",
+          "url": "https://journals.biologists.com/jeb/article/226/21/jeb245853/334548/"
+        },
+        {
+          "name": "jexbio-226-245853-s1.pdf",
+          "bytes": 4558047,
+          "sha256": "9095c0b4b9e08f19aed80bba04f1a2259063d018cb5ae1d8ff224ad9751fce46",
+          "publisher_checksum": "",
+          "checksum_note": "the publisher prints no checksum for this file",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/instance/10629692/bin/jexbio-226-245853-s1.pdf"
+        }
+      ],
+      "commit": "",
+      "note": "The article states it is distributed under the Creative Commons Attribution License (CC BY 4.0). Downloaded by hand in a browser: the journal answered scripts with 403, PubMed Central served a browser check page and Europe PMC answered 520. jeb245853_article_and_supplement.pdf is the journal's combined article and supplement download, renamed from DownloadCombinedArticleAndSupplmentPdf.pdf. The supplementary movies were not taken. The article cites code on a university GitHub server that was not fetched."
+    }
+  ],
+  "not_obtained": []
+}

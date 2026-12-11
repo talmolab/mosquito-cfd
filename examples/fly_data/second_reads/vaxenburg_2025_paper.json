@@ -1,0 +1,27 @@
+{
+ "reads": {
+  "flybody_2025_figshare_species": {
+   "answer": {
+    "quote": "We trained a steerable flight controller (Fig. 2a) using imitation learning on high-speed videography data of freely flying Drosophila hydei performing spontaneous saccades6 and forced evasion manoeuvres5.",
+    "reading": "D. hydei"
+   },
+   "prompt": {
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 6, section Flight, first paragraph",
+    "member": "",
+    "name": "flybody_2025_figshare_species",
+    "options": [
+     "D. melanogaster",
+     "D. hydei",
+     "Drosophila, species not named",
+     "fruit fly, genus not named",
+     "another species",
+     "not stated"
+    ],
+    "question": "Which species are the flies whose flights the flight-imitation data come from?"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "vaxenburg_2025_paper"
+}

@@ -90,6 +90,25 @@ there too. Downloaded files are untrusted: the spec's requirements on untrusted 
 no code from a cloned repository is run. Downloads are fetched with plain `curl -L --fail`,
 carrying no name, email or project name.
 
+### Why grouped nodes instead of one node per dataset? (added in PR 3)
+
+PR 2 described every dataset as its own node. On the real files that made two inventories larger
+than `MAX_TRACKED_BYTES`: the CaltechDATA deposit of Melis 2024 and the van Veen 2019 database each
+hold thousands of sibling groups with one layout (one per session, movie, muscle or simulation
+case), so their inventories grew with the number of recordings. Task 9.4 stopped there and the
+user chose to group repeated siblings (2026-12-10) over raising the cap or listing those files by
+identity only. Numbered siblings with one layout now become one node that records how many it
+stands for, the numbers in their names, and lengths and statistics merged across them. Every
+inventory field a finding or a stage 0b loader reads is kept, at its pattern path; what is lost
+is which statistic belongs to which recording, which the loaders read from the files or from the
+full, ungrouped inventories that `--ungrouped` writes to the data share (never into git).
+
+The first grouped build left the Melis inventory over the cap: one HDF5 file holds thousands of
+session groups whose `frames` are `float64` in some and `uint8` in others, and the first rule
+left two buckets that shared a pattern ungrouped. The user chose (2026-12-11) to group each such
+bucket at the pattern followed by `~1`, `~2`, numbered by key, so the layouts stay apart, over
+leaving dtype out of the key or exempting the file from the cap.
+
 ## Impact
 
 - **Affected specs:** new capability `fly-data-inventory`; none modified.
