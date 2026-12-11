@@ -35,8 +35,8 @@ only (its Re_P differs from the mosquito's), states each comparison with its dir
 values (requirement "The mosquito reference point is the rounded matched point") and state the
 grid-resolution check there according to `PILOT_STAGE`, a string constant of
 `tests/_flight_scale_blocks.py`:
-- `proposed`: that grid resolution there has not been checked and a pre-registered pilot is
-  proposed, with no link;
+- `proposed`: that grid resolution there has not been checked and that a pre-registered pilot is
+  proposed in OpenSpec change `add-mosquito-reference-point` (#201), with no link;
 - `registered`: the same, linking to `examples/mosquito_reference/PREREGISTRATION.md`;
 - `decided`: the pilot's outcome, read from the `outcome` field of
   `examples/mosquito_reference/mref_report.json`, linking to `examples/mosquito_reference/DECISION.md`.
@@ -128,8 +128,20 @@ SHALL:
    `dataclasses.replace`;
 3. make `check` raise an `AssertionError` whose named blocks equal the drift's declared set exactly.
 
-Every drift that moves the matched point, ℓ, ν or a `frequency` row SHALL name `frequency`. The
-four reference constants SHALL declare exactly these sets: `MOSQUITO_REF_PHI_AMP_DEG` and
+Every drift that changes a value the `frequency` block renders (the matched ν\*, ℓ for either
+choice, ν, the mosquito's maximum chord, the maximum-chord factor, or a row's deck frequency or
+ν\*) SHALL name `frequency`. In particular:
+- these drifts SHALL include `frequency` in their set: the registry entries `frequency`,
+  `arena_temperature`, `wing_length_R`, `wing_area_S` and `c_max`; the module inputs `CHORD`,
+  `VALIDATED_NU_STAR`, `VALIDATED_F_STAR`, `MOSQUITO_REF_F_STAR`, `MOSQUITO_REF_NU_STAR`, every
+  element of `PRELIM_GRID_FREQUENCY_FSTAR`, the USSA constants and `_ABSOLUTE_ZERO_C`;
+- these SHALL NOT: the registry entries `stroke_amplitude` and `S_yy` (the matched ν\* does not
+  depend on the mosquito's stroke amplitude); the module inputs `SPAN`, `R_TIP`, `R_GYRATION`,
+  `VALIDATED_PHI_AMP_DEG`, `VALIDATED_PITCH_AMP_DEG`, every element of
+  `PRELIM_GRID_STROKE_AMP_DEG` and `PRELIM_GRID_PITCH_AMP_DEG`, `MOSQUITO_REF_PHI_AMP_DEG` and
+  `MOSQUITO_REF_PITCH_AMP_DEG`.
+
+The four reference constants SHALL declare exactly these sets: `MOSQUITO_REF_PHI_AMP_DEG` and
 `MOSQUITO_REF_PITCH_AMP_DEG` {`matched`}; `MOSQUITO_REF_F_STAR` and `MOSQUITO_REF_NU_STAR`
 {`matched`, `frequency`}.
 
@@ -240,14 +252,16 @@ cannot move the reference point silently: a test detects the drift instead.
 `flight_scale` SHALL provide `equivalent_frequency(f_star, nu_star, registry=None) -> float`, the
 frequency in hertz that a deck frequency corresponds to under one stated choice:
 `f_star · ν / (ℓ² · nu_star)`, where ν is the kinematic viscosity of air at the arena temperature
-(`air_kinematic_viscosity_ussa1976`), and ℓ is the physical length of the deck's unit length,
-which is the simulated maximum chord. ℓ is chosen as the mosquito's mean chord divided by the
+(`air_kinematic_viscosity_ussa1976`), and ℓ is the physical length given to the deck's unit length
+(the simulated wing's nominal maximum chord). ℓ is chosen as the mosquito's mean chord divided by the
 simulated outline's mean chord in deck units, so that the two mean chords are equal, as in
 Definition L. It SHALL raise `ValueError` naming the argument for a non-positive or non-finite
 `f_star` or `nu_star`.
 
 The page SHALL hold a generated block `frequency`, rendered by `tests/_flight_scale_blocks.py`,
-placed directly after the `matched` block under its own heading. It SHALL contain:
+placed in its own `###` section directly after the section `### A matched configuration` that holds
+the `matched` block. One hand-written sentence outside the blocks, with no derived decimal, SHALL
+point to it from the comparison text. The block SHALL contain:
 
 - one row each for the exact matched point, the reference point's deck values, the validated
   point, and each level of `PRELIM_GRID_FREQUENCY_FSTAR` at `VALIDATED_NU_STAR`, with the deck
@@ -280,7 +294,7 @@ placed directly after the `matched` block under its own heading. It SHALL contai
 
 - **GIVEN** the rewritten page
 - **WHEN** the `frequency` block is read
-- **THEN** it comes directly after the `matched` block, under its own heading, and holds six rows
+- **THEN** it is in the `###` section directly after `### A matched configuration`, and holds six rows
   in the order above, ℓ = 0.99309 mm beside the mosquito's maximum chord 0.92969 mm, 28.5 °C,
   ν, "USSA 1976", the factor 1.1411 for equal maximum chords, and the sentence that only the ratio
   of deck frequency to ν\*, with φ₀, sets Re and that k does not depend on frequency

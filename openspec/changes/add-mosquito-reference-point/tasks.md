@@ -7,7 +7,8 @@ recipe: save the original bytes; mutate; run with `PYTHONDONTWRITEBYTECODE=1`; r
 saved bytes in a `finally`; never alongside another pytest run in the same tree.
 
 Commit messages say "advances #201, #237, #79", never a closing keyword. One CHANGELOG entry per
-PR, in its feature commit. Stop for the maintainer's approval before every push.
+PR, in its feature commit. Stop for the maintainer's approval before every push. PR dependencies
+(design D9): 2a-i and 2a-ii are independent; 2b needs 2a-ii; PR 3 needs 2b and #204's runs done.
 
 ## P. PR 1: proposal
 
@@ -23,8 +24,9 @@ PR, in its feature commit. Stop for the maintainer's approval before every push.
 ## 1. PR 2a-i: ν\* reaches the deck (design D1)
 
 - [ ] 1.1 **Tests first** in `tests/test_force_surrogate_sweep.py`:
-  - `render_inputs(..., nu_star=0.02774)` rewrites only the value token, keeping alignment and an
-    inline comment. Red: no such parameter (TypeError).
+  - `render_inputs(..., nu_star=0.02774)` rewrites only the value token, with the module's
+    deterministic formatter, keeping alignment and an inline comment. Red: no such parameter
+    (TypeError).
   - Without `nu_star` the `ns.vel_visc_coef` line is byte-unchanged; a base lacking the key raises
     `ValueError` naming it only when `nu_star` is given. (The first half is a regression guard,
     green today; the second is red.)
@@ -34,13 +36,16 @@ PR, in its feature commit. Stop for the maintainer's approval before every push.
     stale deck and manifest and (ii) a path that does not exist, raises `ValueError`; (i) is
     byte-identical afterwards and (ii) was not created. Red for inf and nan, and for 0 and −1 on
     (i) and (ii): today they raise only after the prune and `mkdir`.
-  - `test_default_nu_star_is_byte_neutral`, over every committed base deck. Red: no parameter.
-- [ ] 1.2 Implement in `sweep.py`. Green. `test_committed_sweep_matches_regeneration` and
+  - `test_default_nu_star_is_byte_neutral` over the three named base decks of the scenario. Red: no
+    parameter.
+- [ ] 1.2 Implement in `sweep.py` (`render_inputs` does not bounds-check `nu_star`, like its other
+      overrides; `generate_sweep` validates it before any prune or `mkdir`). Green.
+      `test_committed_sweep_matches_regeneration` and
       `test_committed_fine_corpus_matches_regeneration` pass **unmodified** (`git diff` shows no
       change to them).
 - [ ] 1.3 Docstrings: the `sweep.py` module docstring (the CC-7 bullet and the "Only the
       swept/derived keys..." sentence), `render_inputs` and `generate_sweep`. The CC-7 resolution
-      note in `docs/force_surrogate/roadmap.md` gets one sentence: since this change,
+      note in `docs/force_surrogate/roadmap.md` (L130–143) gets one sentence: since this change,
       `generate_sweep` writes its ν\* into every deck.
 - [ ] 1.4 Mutation testing: the rewrite, the validation order (validate after prune), the
       pass-through branch, each validation clause. CHANGELOG. Full suite, ruff, `openspec validate
@@ -48,14 +53,16 @@ PR, in its feature commit. Stop for the maintainer's approval before every push.
 
 ## 2. PR 2a-ii: reference point, table, guard (D2–D4)
 
-Commit order: 2.1–2.2 (guard) first; then 2.3–2.4 in one commit; then 2.5–2.8.
+Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
 
 - [ ] 2.1 **Tests first** for the guard exemption in `tests/test_grid_anchor_claims.py` and
       `tests/test_grid_anchor_tree.py`: cases (a)–(i) of the scenario "Only the generated frequency
       table may convert a deck frequency to hertz", plus the species and anchor cases, on temporary
-      copies. State which are red: (d)–(h) (no malformed-exemption check exists) and a page holding
+      copies, with markers built by `_flight_scale_blocks.begin`/`end`. Cases (d)–(h) are run twice,
+      with and without the converted-frequency sentence, and assert the specific malformed-exemption
+      message. State which are red: (d)–(h) (no malformed-exemption check exists) and a page holding
       the block (no exemption exists); (a)–(c) and (i) are regression guards, green today.
-- [ ] 2.2 Implement the exemption. Green. Commit before any page holds the block.
+- [ ] 2.2 Implement the exemption. Green. Commit (A) before any page holds the block.
 - [ ] 2.3 **Tests first** in `tests/test_flight_scale.py`:
   - the constants block has exactly the four names, each defined once, with the literal values
     21.33, 0.02774, 1.0 and 30.0 (an AST check);
@@ -65,32 +72,50 @@ Commit order: 2.1–2.2 (guard) first; then 2.3–2.4 in one commit; then 2.5–
   - the rounding helper returns the exact mismatch list: `[]` for the committed registry;
     `["MOSQUITO_REF_NU_STAR"]` with the registry's `frequency` ×1.1 (ν\* rounds to 0.02522);
     `["MOSQUITO_REF_PHI_AMP_DEG"]` with the registry's `stroke_amplitude` ×1.1 (φ₀ rounds to
-    23.46, ν\* stays 0.02774).
+    23.46, ν\* stays 0.02774);
+  - in `tests/test_flight_scale_blocks.py`: the matched block renders the four deck values and the
+    `proposed` sentence naming `add-mosquito-reference-point` (#201) with no link; the stage check
+    passes at `proposed` with no `PREREGISTRATION.md`.
 
-  Red: the constants are missing.
-- [ ] 2.4 Add the four constants with source comments (the α₀ comment points to the `reversal`
-      block and states the η condition), their `MODULE_INPUTS` entries and their `DRIFTS` entries
-      with the sets of the spec, in one commit. `git diff` on `constants.py` shows additions only.
+  Red: the constants and the sentence are missing.
+- [ ] 2.4 Commit (B): the four constants with source comments (the α₀ comment points to the
+      `reversal` block and states the η condition); their `MODULE_INPUTS` entries; the matched
+      block's rendering of them (their first read, so the AST test's "every listed entry is read"
+      holds); `PILOT_STAGE = "proposed"` and its entry in the AST test's exemption set; `DRIFTS`
+      entries {`matched`} for all four (no `frequency` block exists yet); `rewrite`. `git diff` on
+      `constants.py` shows additions only.
 - [ ] 2.5 **Tests first** for `flight_scale.equivalent_frequency`: the exact matched point gives
       the registry frequency (rel 1e-12; an identity, kept as an algebra check); the known answers
       579.06, 139.68, 118.73, 160.63; ℓ = 0.99309 mm; the mosquito's maximum chord 0.92969 mm;
       factor 1.1411 (rel 1e-4); `ValueError` naming the argument for 0, −1, inf, nan. Red.
       Implement. Green.
 - [ ] 2.6 **Tests first** for the `frequency` block in `tests/test_flight_scale_blocks.py`:
-      `frequency` in `BLOCKS` and in `ALL` (line 27); `check` names `frequency` after a digit edit;
-      the CHORD drift names {comparison, matched, frequency, headline} (test renamed to four
-      blocks); every drift that moves the matched point, ℓ or ν names `frequency`; the AST test
-      passes with `PILOT_STAGE` in the exemption set; the derived-value list includes the
-      `equivalent_frequency` outputs, ℓ, ν and the factor; the block-content scenario; the
-      stage scenario with `PILOT_STAGE = "proposed"`. Red. Implement the rendering and the
-      matched-block sentence; run `rewrite`. Green. Read the rendered page and confirm each stated
-      assumption.
-- [ ] 2.7 Docs: the roadmap's "Sweep design" links to the table (no value in hertz; update any
-      corrected-passage entry the guard keeps for that section); `docs/future-work.md` §1 (the
-      sentence at L52–53 on f\* and the caveat at L64–65) points to the table and the reference
-      point, in prose with no derived decimal; the "Low Re" table row (L121; round 1 said L119)
-      says the reference point lies above the sweep's Re and that its resolution is being checked.
-      CHANGELOG.
+  - `frequency` in `BLOCKS` and in `ALL` (line 27); `check` names `frequency` after a digit edit;
+  - the `DRIFTS` sets of the spec: `MOSQUITO_REF_F_STAR` and `MOSQUITO_REF_NU_STAR` widened to
+    {`matched`, `frequency`}; `frequency` added to `_P` users the spec lists (the SOURCED entries
+    `frequency`, `arena_temperature`, `wing_length_R`, `wing_area_S`, `c_max`; CHORD,
+    VALIDATED_NU_STAR, VALIDATED_F_STAR, the USSA constants, `_ABSOLUTE_ZERO_C`) and to every element
+    of `PRELIM_GRID_FREQUENCY_FSTAR`, including the middle level (`_LEVEL` at line 366, today
+    {`comparison`}); the CHORD scenario names {comparison, matched, frequency, headline} (test
+    renamed to four blocks); the entries the spec says SHALL NOT name `frequency` are unchanged;
+  - the derived-value list includes the `equivalent_frequency` outputs, ℓ, ν and the factor;
+  - the block-content scenario, including its placement in the `###` section after
+    `### A matched configuration`;
+  - the stage sentence at `registered` and at `decided`, each from a temporary
+    `examples/mosquito_reference/` (a `PREREGISTRATION.md`; a report with an outcome), and the
+    mispairing failures.
+
+  Red. Implement the rendering; add the pointer sentence; run `rewrite`. Green. Read the rendered
+  page and confirm each stated assumption.
+- [ ] 2.7 Docs, in commit (C):
+  - **Tests first** for the roadmap scenario "The roadmap links to the table and converts no deck
+    frequency": the "Sweep design" section links to the table; the frequency rule fires on no unit;
+    the only hertz value is Bomphrey's measurement. Red (no link). Edit the roadmap (update any
+    corrected-passage entry the guard keeps for that section). Green.
+  - `docs/future-work.md` §1 (the sentence at L52–53 on f\* and the caveat at L64–65) points to the
+    table and the reference point, in prose with no derived decimal; the "Low Re" table row (L121)
+    says the reference point lies above the sweep's Re and that its resolution is being checked.
+  - CHANGELOG, naming the guard's new exemption.
 - [ ] 2.8 Mutation testing: the rounding helper (digits, which constant is named), the
       `equivalent_frequency` formula (ℓ squared, the viscosity call, each guard), the exemption
       (marker match, file match, whole-line rule, each malformed case, rule scope), the DRIFTS
@@ -100,78 +125,103 @@ Commit order: 2.1–2.2 (guard) first; then 2.3–2.4 in one commit; then 2.5–
 
 ## 3. PR 2b: pilot tooling, pre-registration and decks (no runs; D5–D7)
 
-- [ ] 3.1 **Tests first**: the `PREREGISTRATION.md` constants block and the module agree both
-      ways (add, remove, change on either side fail, naming the constant). Red. Write the
-      pre-registration (runs, rule, constants, assumptions of D5) and the module's constants.
-      Green.
+Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
+
+- [ ] 3.1 Commit (A). **Tests first**: the `PREREGISTRATION.md` constants block and the module agree
+      both ways (add, remove, change on either side fail, naming the constant); the stage check at
+      `registered`. Red. Write the pre-registration (runs, probes, rule, constants, assumptions of
+      D5; no deck frequency converted to hertz), the module's constants, and set
+      `PILOT_STAGE = "registered"` with `rewrite`, in the same commit. Green.
 - [ ] 3.2 **Tests first**: the synthetic run table of the scenario "The run table is data"
-      (f\* ≠ 1, a fourth grid, `max_step` 30800 and 11000, which three grids form the triple). Red.
-      Implement the run table as data. Green.
-- [ ] 3.3 **Tests first** for decks: declared keys (subset and presence); every value of the
-      run-matrix table and each kinematics key (known answers, not recomputed by the module);
-      `UndeclaredKeyError`; `is_flapping_wing_deck` is True for all six; the decided-box checker
-      and the boundary table accept them; no `s\d+_f\d+_p\d+` name; `decks --check --pilot-dir` on
-      the six stale copies of the spec, writing nothing. Red. Implement rendering, the manifest and
-      `decks`. Green.
+      (f\* ≠ 1, a fourth grid, `max_step` 30800 and 11000, which three grids form the triple); the
+      committed `max_step` values 35200, 9900, 4400, 440. Red. Implement the run and probe tables as
+      data. Green.
+- [ ] 3.3 **Tests first** for decks, generated into temporary directories: declared keys (subset
+      and presence); every value of the run and probe tables and each kinematics key (known answers,
+      not recomputed by the module); probe decks differ from their run's deck only in `stop_time`
+      and `max_step`; `UndeclaredKeyError`; `is_flapping_wing_deck` is True for all nine; the
+      decided-box checker accepts them (its injectable form, on the temporary directory); no
+      `s\d+_f\d+_p\d+` name, on an injected path list with a positive control;
+      `decks --check --pilot-dir` on the six stale copies of the spec, writing nothing. Red.
+      Implement rendering, the manifest and `decks`. Green. (The boundary-table assertion on the
+      committed decks is in 3.8.)
 - [ ] 3.4 **Tests first** for grading:
-  - per-beat peaks (boundary peak to the later beat; a negative swing larger than the positive one;
-    duplicate t = 0 rows);
-  - every known answer of "Known-answer triples give each outcome", including (1.0, 1.1, 1.125) →
-    0.0092593;
+  - half-stroke windows and peaks: every case of "Half-stroke windows and peaks" (steps 5000–6999
+    and 7000–8999; sign removed; near-equal peaks in each window; 79 versus 80 steps from an edge; a
+    non-last duplicate t = 0 row larger than any later peak);
+  - every known answer of "Known-answer triples give each outcome", including medium = fine, p_obs
+    exactly 0.5 and 3.0, and (1.0, 1.1, 1.125) → 0.0092593;
   - equality at the threshold;
-  - the spy patched at `mosquito_reference.wing_grid_convergence_3grid`: 8 calls, argument order,
+  - the spy patched at `mosquito_reference.wing_grid_convergence_3grid`: 16 calls, argument order,
     r = 2.0, no safety factor;
-  - the frame and force-reference test;
-  - `NOT_GRADED` for each case of its scenario, and the admissible clamped final step.
+  - the frame and force-reference test (F/18.595 for `mref`; |CF_chord| ≤ 1e-12·F);
+  - `NOT_GRADED` for each case of its scenario, and the admissible clamped final step;
+  - probe admissibility, each case of "Probe admissibility".
 
   Red. Implement. Green.
 - [ ] 3.5 **Tests first**: the diagnostics list is written in the test from the spec requirement;
-      each replaced by NaN, 0, 1e9, −1 and deleted leaves the outcome unchanged; a NaN report writes
-      `null` and renders "n/a". Red. Implement the report. Green.
+      each diagnostic field of the outcome mapping replaced by NaN, 0, 1e9 and −1 leaves the
+      outcome unchanged; the layer known answers (Stokes 0.75/1.50/3.01 and 1.53/3.06/6.12;
+      convective 0.75/1.49/2.99 and 0.84/1.68/3.36); the T3c-window diagnostic truncates at
+      t < 1/f\* before calling `wing_grid_convergence_from_body_forces`; the hardware D drops
+      phase < `PHASE_START`; a NaN report writes `null` and renders "n/a". Red. Implement the
+      report. Green.
 - [ ] 3.6 **Tests first** for records and pins: `closure_problems_for` parity with
-      `closure_problems()` on the boundary pilot (committed pins, and one removed); the positive
-      control on this module; empty on this module; fixture records accepted; a changed pinned body
-      refused and then accepted with a `deviations.json` entry; each refusal of "Each refusal names
-      its cause"; `launch` refusals with injected `runner`/`is_ancestor`; a `probe` record kind.
-      Red. Implement `mosquito_reference_report.py` and `launch`/`record`. Green.
-- [ ] 3.7 **Tests first**: `protected.json` matches the tree, with the positive control;
-      `decision --check` on a fixture report passes, then fails after a one-character edit;
-      `git check-attr eol` gives `lf` under the pilot directory. Red. Implement; add the
-      `.gitattributes` line. Green.
-- [ ] 3.8 In ONE commit, `git add`-ed before running `test_boundary_table_matches_every_flapping_wing_deck`:
-      the six decks, the manifest, the `docs/coordinate-convention.md` row (family "Mosquito
-      reference pilot (decided box)") with the four scoped sentences of design D8 (unless #204 has
-      already merged them), and `README.md`. The README mirrors `examples/boundary_pilot/README.md`:
-      Files table, freeze, a `deviations.json` example, the launch rule, the reused code, hosts and
-      the cost of design D6, raw data on `Z:`. Also commit the A40 workflow manifest (non-preemptible,
-      36 h window) and set `PILOT_STAGE = "registered"` with `rewrite`.
+      `closure_problems()` on the boundary pilot, for the committed pins and each single pin
+      removed in turn; the positive control (removing `wing_convergence:wing_grid_convergence_3grid`
+      from this module's pins names it); empty on this module; fixture records accepted; a changed
+      pinned body refused and then accepted with a `deviations.json` entry; each refusal of "Each
+      refusal names its cause", including `python_minor`; `launch` refusals and the accepted safe
+      start, with injected `runner`/`is_ancestor`; a `probe` record kind. Red. Implement
+      `mosquito_reference_report.py` and `launch`/`record`. Green.
+- [ ] 3.7 **Tests first**: `protected.json` against an injected `git ls-files -s` listing (match;
+      a changed blob named; an added file under a protected glob named), and against the real tree
+      while the change directory exists; `decision --check` on a fixture report passes, then fails
+      after a one-character edit; `git check-attr eol` gives `lf` for a path with an extension and
+      an extension-less path, and no tracked file there holds `\r`. Red. Write `protected.json` by
+      hand from `git ls-files -s` of the globs of design D7; add the `.gitattributes` line and the
+      cluster workflow manifest `examples/mosquito_reference/cluster/fine_runs.yaml`
+      (non-preemptible, 36 h window). Green. Commit (B).
+- [ ] 3.8 Commit (C), `git add`-ed before running `test_boundary_table_matches_every_flapping_wing_deck`:
+      the nine decks and the manifest; the `docs/coordinate-convention.md` row (family "Mosquito
+      reference pilot (decided box)") and the five sentences of design D8 (unless #204 has made
+      them), with the new test in `tests/test_boundary_docs.py` that every table row whose decks are
+      not in the 72-deck predating list ends its family cell in "(decided box)"; the boundary-table
+      assertion on the committed decks; the examples tree line in `openspec/project.md`; `README.md`
+      (mirrors `examples/boundary_pilot/README.md`: Files table, freeze, a `deviations.json`
+      example, the launch rule, the reused code, hosts and the cost of design D6, raw data on `Z:`;
+      links to the flight-scale page and converts no deck frequency to hertz); CHANGELOG.
 - [ ] 3.9 Mutation testing on `mosquito_reference.py` and `mosquito_reference_report.py`: the
-      floor; `≤` versus `<`; the monotone, p_obs-band and phase-shift conditions; the outcome
-      precedence; `abs` in the peak; beat cutting; `/f*`; `max_step` rounding; the admissibility
-      checks (`dt_min_interior`, stop time, finite CSV); the declared-key set; ν\* per kinematics;
-      the manifest sha256; each refusal; the closure walk.
+      floor; `≤` versus `<`; the monotone (strict), p_obs-band (inclusive) and phase-shift
+      conditions; the interior-peak margin; the outcome precedence; `abs` in the peak; the window
+      bounds; `round` in N; `max_step` rounding; the admissibility checks (`dt_min_interior`, stop
+      time, finite CSV) and probe admissibility; the declared-key set; ν\* per kinematics; the
+      manifest sha256; each refusal; the closure walk.
 - [ ] 3.10 Full suite, ruff, `openspec validate --strict`; /review-pr, focused re-reviews,
       /pre-merge-check (which also runs `git diff --name-only origin/main...HEAD` against the
-      protected paths). The PR description states the freeze that starts at its merge.
+      protected paths and checks the freeze). The PR description states the freeze that starts at
+      its merge.
 
 ## 4. PR 3: runs and decision (only after #204 frees gh-04 and the maintainer's GPU go-ahead)
 
 - [ ] 4.1 Check that gh-04 is free (no #204 run active). Ask the maintainer for the GPU go-ahead,
       stating hosts, hours (design D6), the A40 window and the image digest.
 - [ ] 4.2 `launch` from a clean checkout of PR 2b's merge commit on `origin/main`; `launch.json`
-      records that SHA. Run, in order: the one-beat `VAL_F` probe on the A40 (check admissibility
-      and memory); the 400-step `VAL_C` probe on the A40; then the six runs. Check each run's
-      admissibility as it finishes.
-- [ ] 4.3 `record` each run and probe. Copy raw run directories to `Z:` and check file count and
-      CSV sha256 before deleting any local copy, with the maintainer's OK asked again.
-- [ ] 4.4 Commit the records, a reduced coefficient table, `mref_report.json` and `DECISION.md`;
-      tests: six records accepted, the report regenerates from the committed table, `decision
-      --check`. Set `PILOT_STAGE = "decided"` and `rewrite`. Draft comments on #201, #237, #79 and
-      #204 for approval.
+      records that SHA. Run, in order, on the A40: `VAL_F_PROBE` and `MREF_F_PROBE` (check
+      admissibility and memory), and `VAL_C_PROBE`. Start the six runs only if both fine probes are
+      admissible. Check each run's admissibility as it finishes.
+- [ ] 4.3 `record` each run and probe (under CI's Python minor). Copy raw run directories to `Z:`
+      and check file count and CSV sha256 before deleting any local copy, with the maintainer's OK
+      asked again.
+- [ ] 4.4 Commit the records, a reduced coefficient table, `mref_report.json` and `DECISION.md`
+      (no deck frequency converted to hertz); tests: nine records accepted, the report regenerates
+      from the committed table with `is_ancestor` injected, `decision --check`. Set
+      `PILOT_STAGE = "decided"` and `rewrite`. Update the `docs/future-work.md` "Low Re" row with
+      the outcome. Draft comments on #201, #237, #79 and #204 for approval.
 - [ ] 4.5 Full suite, /review-pr, focused re-reviews, /pre-merge-check.
 
 ## 5. Archive
 
 - [ ] 5.1 After PR 3 merges: `openspec archive add-mosquito-reference-point --yes` in a new
-      worktree, `openspec validate --strict --specs`, archive PR. Draft any follow-up issue for
-      approval before filing.
+      worktree, `openspec validate --strict --specs`, remove `protected.json` and its test, archive
+      PR. Draft any follow-up issue for approval before filing.

@@ -250,3 +250,67 @@ Line references are to the files in this directory after the revision. Abbreviat
 | "Peaks come from slicing `WingBodyFrameDecomposition` per beat, not `body_frame_overall_match`. Cut beats on iStep. Drop duplicate t = 0 rows with `deduplicate_init_iter_rows`" | Adopted (the same dedup #204 uses). | design.md:185–190; P:121–125 |
 | "`ns.fixed_dt` is not derived from f\*; this is fine only because f\* = 1 for both" | Stated in D3 and the pre-registration. | design.md:110–114; P:7–8 |
 | "Split the 'Pre-registered three-grid pilot' requirement into pre-registration and run matrix (spec S-2). Trim design Context and D10 (docs S2)." | Adopted. | P:3, P:22; design.md:3–30, D10 |
+
+## Round 2 (2026-12-10, proposal at `55ca020`): verdict BLOCKED
+
+Reviewers: 1 sonnet, 2 opus, 3 skipped, 4 sonnet, 5 sonnet, 6 opus. Every round-1 fix was found in
+place. The maths reviewer recomputed every number; all held except the probe time, the DRIFTS rule
+and the fine-grid CFL source (below). It reproduced round 1's convective-layer figures (they use the
+force-reference speed at the gyration radius) and F_ref(mref) = 18.595.
+
+**Maintainer decisions after round 2 (2026-12-10):** grade per half-stroke; add the L315–316
+sentence and a "(decided box)" test to the B6 wording; add a 400-step `MREF_F` probe; run the fine
+grids to t = 2.25; the maintainer tells #204's session (message drafted outside the repo).
+
+Line references below are to the files at the round-2 reconciliation commit. Round 1's references
+are to `55ca020`; four were off by about three lines, and are superseded here.
+
+## Round 2 reconciliation (2026-12-10)
+
+P = `specs/mosquito-reference-pilot/spec.md`, F = `specs/mosquito-flight-scale/spec.md`,
+S = `specs/force-surrogate/spec.md`, T = `tasks.md`, D = `design.md`, Pr = `proposal.md`.
+
+### Blocking
+
+| Finding | Fix | Where |
+|---|---|---|
+| 1. "The beat window cuts through the force peak … The beat-2 \|CF_normal\| peak of `CONFIRM_val` sits at phase 0.971 … the argmax can flip … T3c's chord … moves by 0.535 of a beat" | Per half-stroke (maintainer). Windows run reversal to reversal, cut on the step index; graded half-strokes centred at τ = 1.5 and 2.0; four (half-stroke, component) pairs; the peak must be interior, `EDGE_MARGIN` 0.02 beat (80 steps). Fine runs to t = 2.25 (`max_step` 9900) so both windows exist. Beat-1 report uses the half-strokes at τ = 0.5 and 1.0. | P:156–176, P:41, P:44, P:230–245; D:171–181; Pr:44 |
+| 2. "Task 2.4 commits the constants … but nothing reads them yet … Task 3.1 adds `PREREGISTRATION.md` while `PILOT_STAGE` is still `proposed`" | Commit (B) of PR 2a-ii adds the constants with the matched-block rendering that reads them, `PILOT_STAGE = "proposed"` and its exemption entry, and DRIFTS {matched} for all four; commit (C) widens. PR 2b commit (A) adds `PREREGISTRATION.md` and sets `registered` together. | T:81–87, T:98, T:134; D:346–360 |
+| 3. "The DRIFTS rule cannot be met. The matched ν\* does not depend on stroke, `S_yy`, `SPAN` or `R_TIP`" | Rule reworded to "every drift that changes a value the `frequency` block renders", with the explicit include and exclude sets (checked against `tests/test_flight_scale_blocks.py:348–386`). | F:131–143; T:95–103 |
+| 4. "The diagnostics-invariance test contradicts the refusal rule … perturb one input mapping … never by deletion" | The outcome function takes one mapping; the test perturbs its diagnostic fields with NaN, 0, 1e9 and −1 only. | P:191–195, P:297–299; T:162 |
+
+### Important
+
+| Finding | Fix | Where |
+|---|---|---|
+| "Probe admissibility and the probe decks are undefined … `MREF_F` … is never probed" | Probe table (`VAL_F_PROBE` 1 beat, `MREF_F_PROBE` 400 steps, `VAL_C_PROBE` 400 steps), probe decks = run deck with only `stop_time`/`max_step` changed, in the manifest with kind `probe`; probe admissibility defined; full runs need both fine probes admissible. | P:53–96; D:158–164; T:210–212 |
+| "the 400-step probe takes about a minute or two, not 'under a minute'" | "about 1–2 min". | D:225 |
+| "the 'T3c-window' diagnostic pools a different time window per grid. The reported beat 1 triple is the start-up spike" | Series truncated to t < 1/f\* first; beat-1 report uses half-strokes at τ = 0.5 and 1.0, clear of t = 0. | P:282–284, P:274 |
+| "'Temporal error is the same on every grid' overstates it" | "With dt fixed, the GCI measures the change with dx and IB kernel width at this dt; the space–time cross terms … are not separated." | D:153–156 |
+| "The cost-independent-of-dt assumption needs stating" | Stated. | D:215–217 |
+| "`the_arena_init_size` is an initial pool size, not a hard cap" | Reworded. | D:238–240 |
+| "T3c's own metadata records a fine-grid CFL of 0.224 … disagrees with my 0.272" | Both cited with sources; the divergence at 5e-4 is called empirical. | D:147–156 |
+| "Records … need `python_minor`" | Field added; refusal on mismatch; records made under CI's minor. | P:317–321, P:331, P:350; D:279–282; T:174 |
+| "`protected.json` needs a defined file set, blob hashing … and a time limit" | Hand-written, git blob hashes of `git ls-files` of enumerated globs; key set must equal the listing; test runs only while the change directory exists; archive removes it; the freeze is checked in /pre-merge-check. | P:378–384, P:396–403; D:284–297; T:178–184, T:226 |
+| "the `check-attr` test is green today" | Adds an extension-less path and a no-`\r` check. | P:416–419; T:180–181 |
+| "malformed-marker cases (d)–(h) already fire on the frequency rule" | (d)–(h) also run without the converted sentence and assert the specific message. | S:331–336; T:58–62 |
+| "the dedup test passes without deduplicating" | A non-last duplicate t = 0 row larger than any later peak. | P:242–244; T:153 |
+| "the `registered` and `decided` stages have no test task" | Added. | T:104–106, T:134 |
+| "neither the roadmap-link scenario nor the diagnostic values have a test" | Roadmap test task; layer known answers scenario. | T:111–114; P:301–307; T:164–165 |
+| "My B6 line locators are off by one" | D8 quotes each sentence's opening instead of line numbers, and adds the L315–316 sentence (maintainer). | D:317–334 |
+| "'(decided box)' isn't enforced by any test" | Test in `tests/test_boundary_docs.py`: rows not in the 72-deck predating list end in "(decided box)". | D:319–320; T:189–191 |
+| "The ℓ wording should match the roadmap's test-pinned 'nominal maximum chord'" | Unified. | F:255–256; D:81–82 |
+| "The proposal wrongly says the wording was 'agreed with #204'" | "approved by the maintainer (D8; #204's session told by the maintainer)". | Pr:52–54 |
+| "`openspec/project.md` and the future-work row next to #204's are missed conflicts" | Listed in D8's conflict paragraph and in Impact. | D:336–340; Pr:90–94 |
+| "Design D5 restates the spec's rule almost word for word" | D5 now cites the spec and gives reasons only. | D:130 |
+| "four reconciliation line references are off by about 3 lines" | Superseded by this table (see the note above). | this section |
+| "The dependencies between the PRs are unstated" | Stated in tasks, design and proposal. | T:10–11; D:346; Pr:99–101 |
+
+### Suggestions
+
+| Suggestion | Decision | Where |
+|---|---|---|
+| "Name the three base decks for the byte-neutral test, because two decks under `examples/` hold ν\* 0.01" | Adopted. | S:61–66; D:38–47; T:37–38 |
+| "add the 18.595 literal to the frame test" | Adopted (reproduced in round 2), with an absolute tolerance for the chord component. | P:245–253 |
+| "make the p_obs band edges inclusive" | Adopted, with scenarios at exactly 0.5 and 3.0. | P:173, P:209–210 |
+| Smaller items in the reports: define c = 1 and the time scale; drop B-labels from design headings; the `proposed` sentence names the change; one roadmap, not two; CHANGELOG names the exemption; `###` heading and pointer sentence; pilot README/PREREGISTRATION/DECISION convert no deck frequency to hertz; "pilot's tooling writes only"; `render_inputs` not bounds-checked, deterministic formatter; workflow manifest path; no coordinate-convention delta needed | Adopted. | D:198, D headings; F:39–40; D:309; T:118; F:262–264; P:14–15, P:390–391, T:190–191; P:372; D:30–33; D:233, Pr:90; Pr:83, D:314 |

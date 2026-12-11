@@ -58,9 +58,12 @@ number SHALL be recorded in the sweep manifest.
 - **And** the fine-grid pilot is not in this scenario, because its base deck was edited after its
   decks were generated (`examples/prelim_sweep_fine_pilot/sweep_provenance.json`)
 
-#### Scenario: The default ν\* is byte-neutral on every base deck
+#### Scenario: The default ν\* is byte-neutral on the corpus base decks
 
-- **Given** each committed base deck under `examples/`
+- **Given** the three base decks `examples/flapping_wing/inputs.3d.validation`,
+  `examples/prelim_sweep/base_inputs.3d.validation` and
+  `examples/prelim_sweep_fine_pilot/base_inputs.3d.fine`, named, not globbed (other decks under
+  `examples/` hold other ν\* values)
 - **When** `render_inputs` is called on it once with `nu_star = VALIDATED_NU_STAR` and once
   without `nu_star`, with the same other arguments
 - **Then** the two outputs are byte-identical
@@ -323,6 +326,12 @@ that rule fire, and the corrected text this change writes, which no rule may fir
 - **When** the guard runs on each
 - **Then** the page as generated passes; (a)–(c) and (i) fail on the frequency rule; (d)–(h) fail
   as a malformed exemption
+- **And** (d)–(h) each fail with the malformed-exemption message naming the file and the marker
+  fault (second pair, missing end, marker outside the page, end before begin, end without begin)
+  also when the converted-frequency sentence is removed, so the failure does not depend on that
+  sentence
+- **And** the markers in every case are built with `_flight_scale_blocks.begin("frequency")` and
+  `end("frequency")`
 - **And** a species name, and an anchor phrase, placed inside the block still fail on their rules
 
 #### Scenario: The roadmap links to the table and converts no deck frequency

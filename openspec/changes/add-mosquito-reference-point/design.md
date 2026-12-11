@@ -14,44 +14,45 @@
   that box at ν\* = 0.115 only, and says the reference point must confirm its own settling length.
 
 **Maintainer decisions (2026-12-10):**
-- start in parallel with #204;
-- the reference point is the matched configuration, α₀ = 30°;
-- the pilot runs three grids at once;
-- every pilot run uses `ns.fixed_dt = 2.5e-4` (review round 1, B1);
-- the pilot keeps its own tooling and does not reuse #204's (D7);
-- the pin-closure check is change 2's own, parity-tested against the boundary pilot's (D7);
-- the wording of the shared `## Boundary model` edit (D8).
+- start in parallel with #204; the reference point is the matched configuration, α₀ = 30°;
+- the pilot runs three grids at once, every run at `ns.fixed_dt = 2.5e-4`;
+- the pilot keeps its own tooling and its own pin-closure check, parity-tested (D7);
+- the wording of the shared `## Boundary model` edit (D8);
+- after review round 2: the graded peaks are taken per half-stroke, the fine runs run to t = 2.25,
+  and a 400-step `MREF_F` probe is added beside the one-beat `VAL_F` probe.
 
 **Standing constraints:** existing corpora, decks and run records are never edited; no fork
-change; notation φ₀, α₀, f\*, τ. No value comes from memory: every number below was computed on
-this branch with the repo's functions and committed records, and the locator is given.
+change; notation φ₀, α₀, f\*, τ (phase in beats). No value comes from memory: every number below
+was computed on this branch with the repo's functions and committed records, with its locator.
 
 ## D1. ν\* in the deck: fix the latent mismatch, keep bytes
 
 `render_inputs` gets `nu_star: float | None = None`. It treats `ns.vel_visc_coef` as it treats
-`ns.cfl`: the value token is rewritten in place, keeping alignment and inline comments, and a base
-without the key raises only when a value is supplied. `generate_sweep` always passes `nu_star`, and
-validates it (finite, > 0) before it prunes or creates anything, so a bad value leaves the output
-directory exactly as it was. Today only `compute_reynolds` checks ν\*, after the decks are written.
+`ns.cfl`: the value token is rewritten in place with the module's deterministic formatter, keeping
+alignment and inline comments; a base without the key raises only when a value is supplied; the
+value itself is not bounds-checked there, like the other overrides. `generate_sweep` always passes
+`nu_star` and validates it (finite, > 0) before it prunes or creates anything, so a bad value
+leaves the output directory as it was. Today only `compute_reynolds` checks ν\* (`<= 0` only),
+after the directory is created and stale decks are pruned (`sweep.py:503–518`).
 
-**Byte-identity, and what proves it.** Every committed base deck writes `ns.vel_visc_coef` with the
-token `0.115`, and `str(float(0.115))` is `"0.115"`. Two existing tests prove that regeneration
-changes no byte, because each compares a fresh generation with the committed files:
-`test_committed_sweep_matches_regeneration` (`tests/test_force_surrogate_sweep.py:1001`, coarse)
-and `test_committed_fine_corpus_matches_regeneration` (`tests/test_full_corpus_deck.py:187`, fine).
-They run unmodified.
+**Byte-identity, and what proves it.** The three committed base decks
+(`examples/flapping_wing/inputs.3d.validation`, `examples/prelim_sweep/base_inputs.3d.validation`,
+`examples/prelim_sweep_fine_pilot/base_inputs.3d.fine`) write `ns.vel_visc_coef` with the token
+`0.115`, and `str(float(0.115))` is `"0.115"`. `test_committed_sweep_matches_regeneration`
+(`tests/test_force_surrogate_sweep.py:1001`) and `test_committed_fine_corpus_matches_regeneration`
+(`tests/test_full_corpus_deck.py:187`) compare a fresh generation with the committed files, and run
+unmodified.
 
-The fine-grid pilot is **not** covered. Its base deck was edited after its decks were generated
-(`examples/prelim_sweep_fine_pilot/sweep_provenance.json:9`), so its committed decks cannot be
-regenerated, and `test_pilot_decks_are_byte_reproducible_from_generate_sweep`
-(`tests/test_fine_pilot_deck.py:93`) compares two fresh generations, which cannot fail on this
-change. A new test closes the gap for every base deck: `test_default_nu_star_is_byte_neutral`
-requires `render_inputs(base, ..., nu_star=VALIDATED_NU_STAR)` to equal `render_inputs(base, ...)`
-byte for byte, for each committed base deck.
+The fine-grid pilot is **not** covered: its base deck was edited after its decks were generated
+(`examples/prelim_sweep_fine_pilot/sweep_provenance.json:9`), and
+`test_pilot_decks_are_byte_reproducible_from_generate_sweep` (`tests/test_fine_pilot_deck.py:93`)
+compares two fresh generations. `test_default_nu_star_is_byte_neutral` closes the gap: for each of
+the three named base decks, `render_inputs(..., nu_star=VALIDATED_NU_STAR)` equals
+`render_inputs(...)` byte for byte. The decks are named, not globbed: other decks under `examples/`
+hold other ν\* values.
 
-**Why not the manifest schema or the dataset?** The manifest already has `nu_star`, top level and
-per config; only its truthfulness was wrong. `dataset._extract_config` is pinned by the boundary
-pilot's records and by #204, so a ν\* column there would break their pins during #204's freeze.
+**Why not the manifest schema or the dataset?** The manifest already has `nu_star`; only its
+truthfulness was wrong. `dataset._extract_config` is pinned by the boundary pilot and by #204.
 
 ## D2. The reference point as literals
 
@@ -62,29 +63,27 @@ pilot's records and by #204, so a ν\* column there would break their pins durin
 | `MOSQUITO_REF_F_STAR` | 1.0 | `VALIDATED_F_STAR`, at which the point is solved |
 | `MOSQUITO_REF_PITCH_AMP_DEG` | 30.0 | maintainer's choice; a corpus level |
 
-Rounding costs little: at the deck values k = 0.98802 against the mosquito's 0.98796 (rel
-6.0 × 10⁻⁵) and Re_L = 70.706 against 70.703 (rel 4.4 × 10⁻⁵). Re_P is 126.48 against the
-validated run's 100.13. (`flight_scale.reynolds_repo` is `compute_reynolds` times the maximum
-chord, which is 1 in deck units, so the two agree by construction; that is not a cross-check.)
+At the deck values k = 0.98802 against the mosquito's 0.98796 (rel 6.0 × 10⁻⁵) and Re_L = 70.706
+against 70.703 (rel 4.4 × 10⁻⁵). Re_P is 126.48 against the validated run's 100.13.
+(`flight_scale.reynolds_repo` is `compute_reynolds` times the maximum chord, which is 1 in deck
+units, so the two agree by construction; that is not a cross-check.)
 
-**α₀ = 30°** is a choice, not a match: the matched point does not set it. The page's `reversal`
-block gives the measured mean wingbeat's mid-stroke chord-to-stroke-plane angles as 30.2° on the
-downstroke and 33.5° on the upstroke, conditional on η = 90° being perpendicular to the stroke
-plane. The comment in `constants.py` says so.
+**α₀ = 30°** is a choice, not a match. The page's `reversal` block gives the measured mean
+wingbeat's mid-stroke chord-to-stroke-plane angles as 30.2° (downstroke) and 33.5° (upstroke),
+conditional on η = 90° being perpendicular to the stroke plane. The comment in `constants.py` says so.
 
 **Why literals?** A literal does not move when a sourced value is corrected; the rounding test fails
-and forces a deliberate update. A computed constant would shift every deck built from it unnoticed.
-
-**Names.** `_config_name` truncates φ₀ to whole degrees and carries no ν\*, so the pilot uses run
-names `MREF_*` and `VAL_*` and never goes through it.
+and forces a deliberate update. **Names:** `_config_name` truncates φ₀ and carries no ν\*, so the
+pilot uses run names `MREF_*` and `VAL_*`.
 
 ## D3. The equivalent-frequency table
 
-The deck's time unit is t_u = ℓ²ν\*/ν, so f = f\*·ν/(ℓ²ν\*). ℓ is the physical length given to the
-deck's unit length, which is the simulated maximum chord (`CHORD`). The table states one choice:
-- **ℓ = 0.99309 mm**, the length that makes the two mean chords equal (the chord of Definition L).
-  The page prints it beside the mosquito's maximum chord, 0.92969 mm, so a reader sees that the
-  simulated wing's maximum chord is then longer than the mosquito's.
+The deck's time unit is t_u = ℓ²ν\*/ν, so f = f\*·ν/(ℓ²ν\*), where ℓ is the physical length given to
+the deck's unit length (the simulated wing's nominal maximum chord, `CHORD`). The table states one
+choice:
+- **ℓ = 0.99309 mm**, which makes the two mean chords equal (the chord of Definition L). The block
+  prints it beside the mosquito's maximum chord, 0.92969 mm: under this choice the simulated wing's
+  maximum chord is longer than the mosquito's.
 - **ν = 1.5842 × 10⁻⁵ m²/s**, air at the arena's 28.5 °C (USSA 1976, as elsewhere on the page).
 
 | row | frequency, ν\* | Hz |
@@ -96,229 +95,211 @@ deck's unit length, which is the simulated maximum chord (`CHORD`). The table st
 | corpus level 1.0 | 1.0, 0.115 | 139.68 |
 | corpus level 1.15 | 1.15, 0.115 | 160.63 |
 
-The first row returns the measured 579 Hz because the matched point and ℓ use the same mean
-chords; it checks the algebra, not the physics. The independent known answers are the other rows,
-ℓ and the factor, each computed from sourced inputs.
-
-If ℓ is chosen instead to make the maximum chords equal (ℓ = 0.92969 mm), every row is ×1.1411,
-the square of the ratio of the two ℓ; the matched point becomes 660.7 Hz. The table states this.
+The first row returns the measured 579 Hz because the matched point and ℓ use the same mean chords;
+it checks the algebra, not the physics. The independent known answers are the other rows, ℓ and the
+factor. If ℓ is chosen to make the maximum chords equal (0.92969 mm), every row is ×1.1411 (the
+square of the ratio of the two ℓ); the matched point becomes 660.7 Hz.
 
 The block also says why the table is readable: k = πc̄/(2Φr₂) has no frequency in it, and
-Re_L ∝ Φ·f\*/ν\*, so at fixed φ₀ only f\*/ν\* matters and the corpus's frequency axis is a
+Re_L ∝ Φ·f\*/ν\*, so at fixed φ₀ only f\*/ν\* matters, and the corpus's frequency axis is a
 Reynolds-number axis. That is why f\* stays 1.0 at the reference point (decision of 2026-12-04).
+The block is a `###` section directly after `### A matched configuration`; one hand-written
+sentence in the page's comparison text points to it, with no derived decimal.
 
-**One time scale per deck.** ν\* and f\* fix t_u. `ns.fixed_dt`, `stop_time` and `max_step` are in
-deck time units. `stop_time` and `max_step` derive from f\* (as `derive_run_duration` does);
-`ns.fixed_dt` is a stability ceiling and is not derived from f\*. That is harmless here only
-because f\* = 1 for both kinematics (stated in the pre-registration).
+**One time scale per deck.** ν\* and f\* fix t_u; `stop_time` and `max_step` derive from f\*;
+`ns.fixed_dt` is a stability ceiling, not derived from f\*. That is harmless only because f\* = 1
+for both kinematics, which the pre-registration states.
 
 ## D4. The guard exemption
 
-The table necessarily puts a deck frequency and a value in hertz in one unit, which the frequency
-rule forbids everywhere. That rule stops *unconditional* claims, which change 1 removed. The
-table's conversions are conditional on the ℓ and ν it states, and `check()` fixes its text.
+The table puts a deck frequency and a value in hertz in one unit, which the frequency rule forbids
+everywhere. That rule stops *unconditional* claims; the table's conversions are conditional on the
+ℓ and ν it states, and `check()` fixes its text. Options: (a) exempt only the frequency rule, only
+strictly inside that block, only in that file (chosen); (b) detect a stated condition (rejected:
+phrase-based); (c) word the table around the pattern (rejected: passes the letter, defeats the
+intent). The exemption fails closed on every malformed marker layout; the cases are listed once, in
+the force-surrogate requirement and its scenario. The marker text comes from
+`_flight_scale_blocks.begin("frequency")` and `end("frequency")`, and tests build markers through
+those helpers, so no test file holds a literal marker.
 
-Options: (a) exempt only the frequency rule, only strictly inside that block's markers, only in
-that file (chosen); (b) detect a stated condition (rejected: phrase-based, easy to fool); (c) word
-the table around the pattern (rejected: passes the letter and defeats the intent).
-
-**Fail-closed.** The guard fails rather than exempts more text when:
-- the file has a second pair of the markers;
-- a full marker pair, or either marker alone, appears in any other file;
-- the end marker comes before the begin marker, or appears with no begin marker;
-- a begin marker has no end marker.
-
-A marker is recognised only as a whole line. A sentence that straddles a marker line with no blank
-line between them is split at the marker, so the part outside the block is scanned with every rule.
-Every other rule still applies inside the block, including the anchor rule.
-
-Specification text about the table, which the guard scans as effective text, never writes f\* next
-to a value with the unit symbol; it names rows and says "in hertz".
+New hand-written files the guard scans (the pilot's README, `PREREGISTRATION.md`, `DECISION.md`)
+never convert a deck frequency to hertz; they link to the page.
 
 ## D5. Pilot design
 
-**Why three grids and a paired control.** One run cannot show resolution. The existing 3-grid
-grader `wing_grid_convergence_3grid` gives an observed order and a fine-grid GCI per component.
-GCI depends on box, image, time step and window, so the pilot runs the validated point beside the
-reference point on the same grids, box, image and time step. Its question is "is the reference
-point resolved at least as well as the run we already accept?"
+The normative rule is the `mosquito-reference-pilot` spec; this section gives the reasons.
 
-**T3c, the earlier 3-grid study, is a cross-check only.** Its GCI_fine is 3.7% (normal) and 27.6%
-(chord) (`examples/flapping_wing/RESULTS.md:429`, `:443`; `docs/aerodynamics_validation/roadmap.md:98`),
-at beat 1, in the old 8 × 4 × 8 box. T3c's fine run used dt 2.5e-4 against 5e-4 on coarse and
-medium (`RESULTS.md:403`), so its GCI mixes spatial, temporal and IB-kernel refinement.
+**Why three grids and a paired control.** One run cannot show resolution. `wing_grid_convergence_3grid`
+gives an observed order and a fine-grid GCI. GCI depends on box, image, dt and window, so the
+validated point runs beside the reference point on the same grids, box, image and dt. The question is
+"is the reference point resolved at least as well as the run we already accept?", which the outcome
+names say: `AS_RESOLVED_AS_VAL`, `LESS_RESOLVED_THAN_VAL`, `INCONCLUSIVE`, `NOT_GRADED`.
 
-**Grids.** The decided box at dx = 0.125, 0.0625 and 0.03125:
+**T3c is a cross-check only.** Its GCI_fine is 3.7% (normal) and 27.6% (chord)
+(`examples/flapping_wing/RESULTS.md:429`, `:443`; `docs/aerodynamics_validation/roadmap.md:98`), at
+beat 1, in the old 8 × 4 × 8 box, with the fine run at dt 2.5e-4 against 5e-4 on coarse and medium
+(`RESULTS.md:403`), so it mixes spatial, temporal and IB-kernel refinement.
 
-| grid | `amr.n_cell` | cells |
-|---|---|---|
-| coarse | 64 96 64 | 393,216 |
-| medium | 128 192 128 | 3,145,728 |
-| fine | 256 384 256 | 25,165,824 |
+**Grids.** The decided box at dx = 0.125, 0.0625 and 0.03125: 64 × 96 × 64 (393,216 cells),
+128 × 192 × 128 (3,145,728) and 256 × 384 × 256 (25,165,824). All meet the cubic-cell rule
+(k = 8, 16, 32) and divide by `amr.max_grid_size = 32`.
 
-All three meet the cubic-cell rule (k = 8, 16, 32) and divide by `amr.max_grid_size = 32`.
+**Time step.** Every run uses `ns.fixed_dt = 2.5e-4` and `ns.cfl = 0.6`. T3c's fine run diverged at
+5e-4 at dx 0.03125 (`RESULTS.md:403`, `:451`; `run_metadata_t3c.json`, `csv_extraction.reason`).
+The cause is recorded as empirical: T3c gives CFL ≈ 0.45 at 5e-4 (`RESULTS.md:403`), below the 0.49
+the fine corpus held (`examples/prelim_sweep_fine/README.md:628`). At 2.5e-4 the fine-grid CFL is
+0.224 by T3c's own metadata (`run_metadata_t3c.json`, old box) and 0.272 from the boundary pilot's
+|u|max 33.95 for `val` (`examples/boundary_pilot/records/R3_val.json`, decided-box-sized far field,
+measured at dx 0.125); s55 gives 0.246. The limiter binds only above |u|max = 75. With dt fixed, the
+GCI measures the change with dx and IB kernel width at this dt; the space–time cross terms, which
+change with CFL (about 0.07, 0.14 and 0.27 across the triple for `val`), are not separated. Both
+kinematics share dt and 4,000 steps per beat, so the comparison between them stays fair.
 
-**Time step (B1, maintainer's decision).** Every run uses `ns.fixed_dt = 2.5e-4` and `ns.cfl = 0.6`.
-5e-4 is ruled out on the fine grid: T3c's fine `val` run diverged at 5e-4 at dx 0.03125
-(`RESULTS.md:403`, `:451`; `examples/flapping_wing/run_metadata_t3c.json`, `csv_extraction.reason`).
-The highest CFL any committed run has held stably is about 0.49 (`examples/prelim_sweep_fine/README.md:628`);
-5e-4 would put `val` at 0.543 on the fine grid. With dt fixed on all three grids, the triple varies
-dx and, with it, the IB kernel width (dv = h·d_nn², `wing_convergence.py` docstring); it does not
-vary dt, so the temporal error is the same on every grid and is not measured by the GCI.
+**Probes** (PR 3, on the A40, before the full runs): one beat of `VAL_F` (the CFL worst case) and
+400 steps of `MREF_F` (the viscosity worst case: it has never run, and its ν\* is 4.15× lower than any
+deck run so far). Each probe deck is its run's deck with only `stop_time` and
+`max_step` changed, and is in the manifest. The full runs start only if both are admissible. A
+400-step `VAL_C` probe on the A40 is the hardware check.
 
-CFL at dt 2.5e-4 on the fine grid: the boundary pilot's largest box recorded |u|max 33.95 for
-`val` (`examples/boundary_pilot/records/R3_val.json`, `u_abs_max`) and 30.75 for s55, so 0.272 and
-0.246. The CFL limit binds only above |u|max = 75 (0.6·dx/dt). `mref` (φ₀ 21.33°) moves slower.
-A run whose interior step falls below `fixed_dt` is inadmissible (below); there is no silent
-fallback, and a rerun at another dt is a deviation with its own PR.
+**Run length.** Coarse and medium cover 8 beats; fine runs to t = 2.25 (`max_step` 9,900).
+`max_step = ceil(round(1.1 · stop_time / fixed_dt, 9))` (35,200 for t = 8; 9,900 for t = 2.25;
+4,400 for t = 1; 440 for t = 0.1). The first 2.25 beats are the same in a 2.25-beat and
+an 8-beat run: the boundary pilot's control C1 reproduced committed corpus rows within 1.5 print
+units over 3,478 steps, and C4 matched bit for bit; the two decks differ only in `stop_time` and
+`max_step`, which act at the final, clamped step.
 
-**Stability probe.** Before the full runs, PR 3 runs one beat of `VAL_F` on the A40
-(`max_step` 4,400). It is also the memory probe: an arena failure shows at start-up. The full runs
-start only if it is admissible.
+**Why per half-stroke** (maintainer, after round 2). The stroke is φ = φ₀ sin 2πτ
+(`wing_kinematics.py:108`), so mid-strokes fall at τ ≡ 0 and ½ and reversals at ¼ and ¾. Round 2
+found that a beat window [1, 2) cuts at a mid-stroke: `CONFIRM_val`'s beat-2 |CF_normal| peak sits
+at τ = 1.971, and the two half-strokes' peaks differ by 0.5–4%, so the beat argmax can flip between
+them across grids. On T3c's own triple the chord argmax moves 0.535 of a beat between medium and
+fine. Windows that run from reversal to reversal put each mid-stroke peak in the interior. The
+graded cycle is the half-strokes centred at τ = 1.5 (φ falling) and τ = 2.0 (φ rising), clear of
+beat 1; that is why the fine runs reach t = 2.25. Each of |CF_normal| and |CF_chord| is graded in
+each half-stroke: four components. The peak must be an interior local maximum, at least
+`EDGE_MARGIN` = 0.02 of a beat (80 steps) from both window edges.
 
-**Beats.** Coarse and medium cover 8 beats, fine covers 2. Beat 2 is graded; beat 1 is reported.
-A deck's first two beats are the same in a 2-beat and an 8-beat run, because the solver is
-deterministic for a fixed deck and image: the boundary pilot's control C1 reproduced committed
-corpus rows within 1.5 print units. `max_step = ceil(round(1.1 · beats / f\* / dt, 9))`: 35,200 for
-8 beats and 8,800 for 2, at f\* = 1.
+**The rule's other choices.** `GCI_FLOOR = 0.05` keeps a very well-resolved control from failing a
+merely well-resolved reference point; a fixed absolute threshold was rejected because T3c's accepted
+chord GCI was 27.6%. The observed-order band [0.5, 3] excludes p ≤ 0, NaN GCIs and orders an IB
+method does not reach (T3c: 1.37–1.38). `MAX_PHASE_SHIFT = 0.05` of a beat between medium and fine,
+within one half-stroke, checks that the three values are the same peak. Beats are cut on the step
+index (4,000 steps per beat at every grid, because dt is fixed), so float time cannot move a
+boundary.
 
-**Peaks.** Per run: drop the duplicate t = 0 rows the base deck's `ns.init_iter = 2` writes, with
-`dataset.deduplicate_init_iter_rows` (as #204 does); reconstruct body-frame coefficients with
-`reconstruct_wing_body_forces` and slice its `WingBodyFrameDecomposition` per beat, not
-`body_frame_overall_match`, which pools the window. Beats are cut on the step index: beat b holds
-steps with t in [(b − 1)/f\*, b/f\*), so a peak on a boundary belongs to the later beat. The peak is
-the maximum of |CF_c| in the beat; its phase within the beat is kept.
+**The outcome function** takes one mapping: the graded peaks, phases and admissibility per run, and
+the diagnostics. The rule reads only the first three; the invariance test perturbs the diagnostics
+in that mapping.
 
-**Outcome rule**, per component c ∈ {normal, chord}, at beat 2. A component is **comparable** when,
-for both kinematics:
-- `wing_grid_convergence_3grid` returns (a `ValueError`, such as |cf_fine| at its floor, makes
-  the component not comparable);
-- the triple is monotone, and `observed_order` is finite and within [0.5, 3] (`P_OBS_MIN`,
-  `P_OBS_MAX`), so p ≤ 0, NaN GCI and implausible orders are excluded;
-- the peak's phase moves by at most `MAX_PHASE_SHIFT = 0.05` of a beat between the medium and fine
-  grids, so the three values are the same peak.
-
-A comparable component **passes** when `gci_fine(mref) ≤ max(gci_fine(val), GCI_FLOOR)`, with
-`GCI_FLOOR = 0.05`, and **fails** otherwise. The outcome, first that applies:
-1. `NOT_GRADED` if any run is missing, refused or inadmissible, naming each run and why;
-2. `LESS_RESOLVED_THAN_VAL` if a component fails, naming only the failing components;
-3. `INCONCLUSIVE` if a component is not comparable, naming it and the reason;
-4. `AS_RESOLVED_AS_VAL` otherwise.
-
-The names say what is measured: resolution relative to the accepted run, not absolute resolution.
-The floor keeps a very well-resolved control from failing a merely well-resolved reference point;
-a fixed absolute threshold was rejected because T3c's accepted chord GCI was already 27.6%.
-
-**Admissibility.** A run is admissible when its record is accepted, it reached `stop_time`, its
-force CSV has no non-finite value, and `dt_min_interior` (every step except the final step, which
-the solver clamps onto `stop_time`; `boundary_pilot_report.parse_run_log`) equals `fixed_dt` to rel
-1 × 10⁻⁹. A final step of 0.0002499999990 is admissible; an interior step of 1.25e-4 is not.
-
-**Reported beside the outcome** (never read by it):
-- per component: `gci_fine` for both, the ratio gci(mref)/max(gci(val), floor), p_obs, and the
-  peak phase per grid;
-- beat 1's triples and GCI;
-- beat-2 mean and RMS |CF| per run, and the time-series distance D between successive grids
-  (`boundary_pilot.distance`);
-- on coarse and medium: |peak(b2) − peak(b8)|/peak(b8) per component, flagged when it exceeds that
-  component's `gci_fine` (the beat-2 peak is then not a settled quantity at that grid);
-- the beat-to-beat distance over the 8 beats, with the boundary pilot's D;
-- the T3c-window values for `val` beside T3c's published GCI;
-- the Stokes layer and the convective layer in cells (below);
-- measured seconds per step, wall time, and the hardware check (D6).
-
-**Assumptions the pilot makes and states** (in the pre-registration and the report):
-- **Box.** The decided box was measured on the coarse grid, over 4 beats, at ν\* 0.115 only. The
-  pilot assumes it holds at ν\* 0.02774 and on finer grids; it does not test this.
-- **Settling.** #204 settles the box at ν\* 0.115 only and says the reference point must confirm its
-  own settling length. This pilot grades beat 2 and does not claim the flow is settled there: the
-  viscous time c²/ν\* is 36 beats for `mref` against 8.7 for `val`. The b2-against-b8 flag and the
-  8-beat D are what a later corpus uses to size its settling length.
-- **Kinematics.** The pilot tests OUR sinusoidal pitch-through-horizontal waveform at the mosquito's
+**Assumptions the pilot states** (pre-registration and report):
+- **Box.** The decided box was measured on the coarse grid, over 4 beats, at ν\* 0.115 only.
+- **Settling.** #204 settles the box at ν\* 0.115 only. This pilot grades the half-strokes around
+  τ = 1.5 and 2.0 and does not claim settled flow there: the viscous time c²/ν\* (c = 1, the deck's
+  unit length) is 36 beats for `mref` against 8.7 for `val`. The late-cycle flag and the 8-beat
+  distance are what a later corpus uses to size its settling length.
+- **Kinematics.** The pilot tests our sinusoidal pitch-through-horizontal waveform at the mosquito's
   k and Re_L, not mosquito kinematics (#142).
-- **Layers.** The Stokes layer √(2ν\*/ω) at f\* = 1 is 0.094 for `mref` and 0.191 for `val`: 0.75,
-  1.50, 3.01 cells for `mref` and 1.53, 3.06, 6.12 for `val`. The convective layer c̄/√Re_L
-  (c̄ = π/4, the simulated mean chord) is 0.093 for `mref` and 0.105 for `val`: 0.75, 1.49, 2.99
-  cells against 0.84, 1.68, 3.36. So the 4.15× lower ν\* thins the Stokes layer 2.0×, but the
-  convective layer only 1.12×. The pilot is less of a stretch than the ν\* ratio suggests.
+- **Layers.** The Stokes layer √(2ν\*/(2πf\*)) is 0.094 for `mref` and 0.191 for `val`: 0.75, 1.50,
+  3.01 cells against 1.53, 3.06, 6.12. Two convective-layer scales are reported, because the choice
+  moves the absolute cells by about 12% and not the ratio:
+  - c̄/√Re_L (c̄ = π/4, mean speed at r₂): 0.75, 1.49, 2.99 cells for `mref`, 0.84, 1.68, 3.36 for
+    `val`;
+  - c_max/√Re_c with Re_c = u_ref·c_max/ν\*, u_ref = 2πf\*φ₀·`R_GYRATION` (the force-reference
+    speed): 0.67, 1.34, 2.67 for `mref`, 0.75, 1.50, 3.01 for `val` (round 1's figures).
+
+  The 4.15× lower ν\* thins the Stokes layer 2.0× but the convective layer only 1.12×.
 
 ## D6. Cost, hosts and memory
 
-At dt 2.5e-4, from the boundary pilot's records and the fine corpus's run metadata:
+At dt 2.5e-4, from the boundary pilot's records and the fine corpus's run metadata. The rates were
+all measured at dt 5e-4; per-step cost is assumed independent of dt (smaller dt usually needs fewer
+solver iterations, so the estimate should be conservative).
 
-| grid | host | s/step (source) | steps / `max_step` | hours per run (nominal / at cap) |
+| run | host | s/step (source) | steps / `max_step` | hours (nominal / at cap) |
 |---|---|---|---|---|
 | coarse, 8 beats | gh-04 A5000 | 0.1456 (`CONFIRM_val`, same box and cells) | 32,000 / 35,200 | 1.29 / 1.42 |
 | medium, 8 beats | gh-04 A5000 | 0.743–0.840 (`R2_val`, `R_val`, scaled per cell) | 32,000 / 35,200 | 6.6–7.5 / 7.3–8.2 |
-| fine, 2 beats | A40 | 5.36–6.43 (`R3_val` 2.129e-7, fine-corpus median 2.556e-7 s per cell-step) | 8,000 / 8,800 | 11.9–14.3 / 13.1–15.7 |
+| fine, t = 2.25 | A40 | 5.36–6.43 (`R3_val` 2.129e-7; fine-corpus median 2.556e-7 s per cell-step) | 9,000 / 9,900 | 13.4–16.1 / 14.7–17.7 |
 | `VAL_F` probe, 1 beat | A40 | as fine | 4,000 / 4,400 | 6.0–7.1 / 6.6–7.9 |
+| `MREF_F` probe, 400 steps | A40 | as fine | 400 / 440 | 0.6–0.7 / 0.7–0.8 |
+| `VAL_C` hardware probe, 400 steps | A40 | about 1–2 min (`c4_probe_CUR_WALL_s55`: 67.6 s at half the cells) | 400 / 440 | — |
 
 - **gh-04:** about 16–19 h for the four runs, one at a time.
-- **A40:** about 24–31 h for the two fine runs. They can run in parallel on two GPUs, so the wall
-  time is about 12–16 h after the 6–8 h probe. The 400-step `VAL_C` hardware probe takes under a
-  minute.
-- **Time limit.** The slowest fine-corpus node ran at 3.94e-7 s per cell-step
-  (`run_metadata_s35_f085_p30.json`), which would give 24.2 h at the cap, above the cluster
-  template's 20 h `maxDuration`. The fine runs therefore run at the non-preemptible priority with a
-  raised window (36 h), as #204 plans for its R3, set in the workflow manifest PR 2b commits.
+- **A40:** about 27–35 h for the two fine runs, which can run in parallel (wall time about 15–18 h),
+  plus about 7–9 h of probes first: about 34–44 h of A40 time in all.
+- **Time limit.** The slowest fine-corpus node (3.94e-7 s per cell-step,
+  `run_metadata_s35_f085_p30.json`) would give 27.2 h at the cap, above the cluster template's 20 h
+  `maxDuration`. The fine runs therefore run at the non-preemptible priority with a 36 h window, from
+  a workflow manifest PR 2b commits as `examples/mosquito_reference/cluster/fine_runs.yaml`.
 
-Per-cell rates on one GPU vary by about 20% between boxes (R3 against the fine corpus), so these are
-estimates; PR 3 reports the measured values.
-
-**Memory.** The fine corpus peaked at `arena_max_mib` 7,998 at 8,388,608 cells on the A40, with no
-arena cap set. The fine pilot grid has exactly 3× those cells, so about 23.4 GiB, under the 32 GiB
-cap (`boundary_pilot.ARENA_BYTES["a40"]`). Coarse and medium use the 12 GiB A5000 cap; the medium
-grid has fewer cells than `R2`, which ran within it.
+**Memory.** The fine corpus reported `arena_max_mib` 7,998 at 8,388,608 cells on the A40, with no
+`amrex.the_arena_init_size` set. The fine pilot grid has exactly 3× those cells, so about 23.4 GiB.
+`amrex.the_arena_init_size` (34359738368 on the A40, 12884901888 on the A5000; the boundary pilot's
+`ARENA_BYTES`) is AMReX's initial pool size, not a hard cap; the probes show whether the fine grid
+fits the A40.
 
 **Mixed hardware in one triple.** Coarse and medium run on the A5000 and fine on the A40. The
-boundary pilot's control C4 found every coefficient's D at most 0.01·τ_c between the two GPUs.
-The pilot repeats that check: a 400-step `VAL_C` probe on the A40 against the first 400 steps of
-the gh-04 `VAL_C` run.
+boundary pilot's control C4 matched bit for bit between the two GPUs. The `VAL_C` hardware probe
+repeats the check: each coefficient's distance D (the boundary pilot's normalised time-series
+distance, `boundary_pilot.distance`) against the first 400 steps of the gh-04 `VAL_C` run, after
+dropping phase < `PHASE_START` (0.05 of a beat), as C4 did.
 
 ## D7. Tooling, pins and freeze
 
-**Own modules, not #204's (maintainer's decision, 2026-12-10).** #204's proposal says later pilots
-can add decks and a pre-registration to its tooling without analysis code. That does not fit this
-pilot: #204's gated module has no 3-grid GCI grader and is frozen from its PR 1 merge to its
-archive, so this pilot's grader cannot go there; and #204's renderer overrides only box, output,
-stop and arena keys, not ν\*, the kinematics, `fixed_dt` or `cfl`. Reusing it would make PR 2b wait
-for #204's PR 1 and bind this pilot to unwritten interfaces. So the pilot shares only helpers
-already on `main`, without editing them:
-- `boundary_pilot._deck_items`, `box_deck_values`, `ARENA_BYTES`, `distance`;
+**Own modules, not #204's (maintainer's decision).** #204's proposal says later pilots can add decks
+and a pre-registration to its tooling without analysis code. That does not fit this pilot: #204's
+gated module has no 3-grid GCI grader and is frozen from its PR 1 merge to its archive, and its
+renderer overrides only box, output, stop and arena keys. So the pilot shares only helpers already on
+`main`, without editing them:
+- `boundary_pilot._deck_items`, `box_deck_values`, `ARENA_BYTES`, `distance`, `PHASE_START`;
 - `boundary_pilot_report.references`, `_find_definition`, `dependency_hashes`, `parse_run_log`,
   `write_json`;
 - `wing_convergence.wing_grid_convergence_3grid`;
 - `flapping_wing.reconstruct_wing_body_forces`, `WingBodyFrameDecomposition`;
-- `dataset.deduplicate_init_iter_rows`.
+- `dataset.deduplicate_init_iter_rows`, applied to the CSV rows before reconstruction (the
+  deduplicated rows are written to a temporary CSV, because `reconstruct_wing_body_forces` reads a
+  path).
 
 **Modules.**
-- `benchmarks/mosquito_reference.py` (gated): constants, the run table as data, deck rendering
-  with a declared key set, the manifest, per-beat peaks, admissibility, the outcome rule,
+- `benchmarks/mosquito_reference.py` (gated): constants, the run table as data, deck rendering with
+  a declared key set, the manifest, half-stroke peaks, admissibility, the outcome function,
   `GATED_FILES` and the `PINNED_*` tuples.
-- `benchmarks/mosquito_reference_report.py` (ungated): records, record checks, `launch`, report,
-  the decision block, and `closure_problems_for`.
+- `benchmarks/mosquito_reference_report.py` (ungated): records, record checks, `launch`, report, the
+  decision block, `closure_problems_for`.
 - `scripts/mosquito_reference.py`: `decks [--check] [--pilot-dir]`, `launch`, `record`, `report`,
   `decision [--check]`.
 
-**Pin closure (B4, maintainer's decision).** `boundary_pilot_report.closure_problems` hard-wires
-`GATED_MODULE` (lines 40, 254, 262), and `bp.GATED_FILES` is hard-wired too, so it cannot check this
-module. `closure_problems_for(gated_module, functions, classes, constants)` takes the module as an
-argument and reuses `references` and `_find_definition`. A parity test requires it to return
-exactly `closure_problems()`'s result on the boundary pilot (both with the committed pins and with
-one pin removed), so it cannot drift from the original. A positive control: removing one pin of this
-module makes it report that dependency. #204 writes its own check; it may later import this one.
+**Pin closure (maintainer's decision).** `boundary_pilot_report.closure_problems` hard-wires
+`GATED_MODULE` (lines 40, 254, 262) and `bp.GATED_FILES`. `closure_problems_for(gated_module,
+functions, classes, constants)` takes the module as an argument and reuses `references` and
+`_find_definition`. A parity test requires it to equal `closure_problems()` on the boundary pilot
+for the committed pins and for every single-pin removal; a positive control removes
+`wing_convergence:wing_grid_convergence_3grid`, which only this module uses, and expects it named.
 
-**Protected files (B5).** CI checks out at depth 1, so a test cannot diff against `origin/main`.
-Instead `examples/mosquito_reference/protected.json` holds the sha256 of every protected file, and a
-test compares the tree with it, with a positive control (a changed copy is reported, naming it).
-The `git diff --name-only origin/main...HEAD` check moves to /pre-merge-check. Tests that need git
-take `runner=` and `is_ancestor=` arguments, so they run without history.
+**Records** carry `python_minor`, as the boundary pilot's do, because `dependency_sha256` hashes
+`ast.dump`, which differs between Python minors; records are made under CI's minor (3.11), and a
+record from another minor is refused, naming the field.
 
-**Freeze.** From PR 2b's merge to PR 3's merge, as in the spec. `deviations.json` follows the
-boundary pilot's format.
+**Protected files.** CI checks out at depth 1, so a test cannot diff against `origin/main`.
+`examples/mosquito_reference/protected.json` is written by hand in PR 2b (no generator) and holds
+the git blob hash (`git ls-files -s`, which works at depth 1 and is independent of `core.autocrlf`)
+of every tracked file under these globs: `examples/boundary_pilot/**`, `examples/prelim_sweep/**`,
+`examples/prelim_sweep_fine/**`, `examples/prelim_sweep_fine_pilot/**`, `examples/settling_check/**`,
+`examples/flapping_wing/inputs.3d.*`, `examples/flapping_wing/run_metadata*.json`, and the four
+modules `settling.py`, `boundary_pilot.py`, `boundary_pilot_report.py`, `wing_convergence.py`. A test
+requires the key set to equal `git ls-files` of those globs and each hash to match, with a positive
+control. Pinned definitions inside unprotected files (`constants.py`, `dataset.py`,
+`flapping_wing.py`) are covered by the boundary pilot's committed-records test. The test runs while
+`openspec/changes/add-mosquito-reference-point/` exists, as #204's does; the archive PR removes
+`protected.json`. The diff check (`git diff --name-only origin/main...HEAD`) runs in
+/pre-merge-check. Tests that need git take `runner=` and `is_ancestor=`.
 
-**Line endings.** `.gitattributes` gets `examples/mosquito_reference/** eol=lf`, checked by a
-`git check-attr` test, as the boundary pilot has.
+**Launch.** `launch` runs on gh-04 from a clean checkout of one commit on `origin/main` and writes
+`launch.json` (start commit) outside the checkout. The cluster runs use the committed workflow
+manifest from the same commit, and their records name it in `orchestration`.
+
+**Freeze.** From PR 2b's merge to PR 3's merge, as in the spec. **Line endings:**
+`.gitattributes` gets `examples/mosquito_reference/** eol=lf`.
 
 ## D8. Interaction with #204 (`add-production-box-settling`)
 
@@ -326,78 +307,78 @@ boundary pilot's format.
 |---|---|---|
 | new code | `mosquito_reference*.py` | `production_settling*.py` |
 | specs | `force-surrogate`, `mosquito-flight-scale`, new `mosquito-reference-pilot` | new `production-box-settling`, `coordinate-convention` |
-| docs | flight-scale page, two roadmaps, future-work §1, one row and four sentences in `coordinate-convention.md`, CHANGELOG | one row and one sentence in `coordinate-convention.md`, CHANGELOG |
+| docs | flight-scale page, the force-surrogate roadmap, future-work §1, `openspec/project.md` tree, one row and five sentences in `coordinate-convention.md`, CHANGELOG | one row and one sentence in `coordinate-convention.md`, future-work, `openspec/project.md`, CHANGELOG |
 | pinned by the other | nothing | `dataset.*`, `constants` CHORD/DT/RHO/R_GYRATION/SPAN, `settling.*`, `boundary_pilot.PINNED_*` |
 
-This change edits none of #204's pinned definitions. `constants.py` gains four names, and pins
-are per definition, so none moves. It edits no file under `examples/boundary_pilot/`, which #204's
-protected-files test covers.
+This change edits none of #204's pinned definitions and no file under `examples/boundary_pilot/`,
+which #204's protected-files test covers. It needs no `coordinate-convention` delta: its decks are
+new decks in the decided box, not study decks.
 
-**The `## Boundary model` section (B6).** Its sentences at `docs/coordinate-convention.md:303`,
-`:313`, `:322` and `:345–348` say every deck in the table uses the 8 × 4 × 8 y-periodic box. A
-decided-box row from either change makes that false. Both changes make the same edit (wording
-approved by the maintainer):
-- one table, because `tests/test_boundary_docs.py:725` reads every table line of the section as
-  one table; a new row's family cell ends in "(decided box)";
-- L303: "Every family that predates the decision (every row not marked "decided box") shares the
-  8 × 4 × 8 domain and the y period."
-- L313: "**Span (y).** Every deck that predates the decision is periodic in y with period 4."
-- L322: "**Lift direction (z).** Of the decks that predate the decision, all except the validation
-  demo and its convergence decks use z slip walls, `2 0 4`."
-- L345–348: "... and gets its own row in the table above, marked "decided box". The decks that
-  predate the decision are unchanged and keep the boundaries described here."
+**The `## Boundary model` section** (wording approved by the maintainer; sent to #204's session by
+the maintainer). One table, because `tests/test_boundary_docs.py:725` reads every table line of the
+section as one table. A decided-box row's family cell ends in "(decided box)", and a new test
+requires that of every row whose decks are not in the 72-deck predating list. The five sentences:
+- "Every family shares the 8 × 4 × 8 domain…" → "Every family that predates the decision (every row
+  not marked "decided box") shares the 8 × 4 × 8 domain and the y period."
+- "**Span (y).** Every deck above is periodic…" → "**Span (y).** Every deck that predates the
+  decision is periodic in y with period 4."
+- "A run models a spanwise row of identical wings…" → "A run of a deck that predates the decision
+  models a spanwise row of identical wings flapping in sync, not a single wing. That period was not
+  chosen to model an isolated wing."
+- "**Lift direction (z).** Every deck in the table except…" → "**Lift direction (z).** Of the decks
+  that predate the decision, all except the validation demo and its convergence decks use z slip
+  walls, `2 0 4`."
+- "…gets its own row in the table above. The decks already in the table are unchanged…" → "…gets its
+  own row in the table above, marked "decided box". The decks that predate the decision are
+  unchanged and keep the boundaries described here."
 
-Whichever change merges first makes the edit; the second adds only its row. CHANGELOG conflicts
-are resolved by keeping both entries. gh-04 is the one shared resource: PR 3 waits for #204.
+Whichever change merges first makes the five edits; the second adds only its row. Expected textual
+conflicts on the second merge, all resolved by keeping both sides and re-running
+`tests/test_boundary_docs.py`: the table's last row, `docs/CHANGELOG.md`, `.gitattributes`, the
+examples tree in `openspec/project.md`, and adjacent rows of `docs/future-work.md` (#204's row
+about L120, this change's "Low Re" row L121). gh-04 is the one shared resource: PR 3 waits for #204.
 
 ## D9. Delivery
 
-1. **PR 1, proposal:** this directory.
-2. **PR 2a-i, ν\* in the deck (D1):** `sweep.py`, its docstrings, the force-surrogate roadmap's CC-7
-   note, tests, CHANGELOG.
-3. **PR 2a-ii, reference point, table and guard (D2–D4):** constants, `equivalent_frequency`, the
-   `frequency` block, the matched-block sentence (stage `proposed`), the guard exemption, the Sweep
-   design link, future-work §1, tests, CHANGELOG. Commit order inside it:
-   1. the guard exemption and its tests, before any page carries the `frequency` block;
-   2. the four constants, `MODULE_INPUTS`, the `DRIFTS` entries and the first read of the
-      constants, in one commit (`equivalent_frequency` reads no `MOSQUITO_REF_*` constant before
-      it);
-   3. the block, the rewritten page and its tests.
+1. **PR 1, proposal.**
+2. **PR 2a-i, ν\* in the deck (D1):** `sweep.py` and its docstrings, the CC-7 note, tests,
+   CHANGELOG.
+3. **PR 2a-ii, reference point, table, guard (D2–D4):** independent of 2a-i (it does not use
+   `nu_star`); the two may merge in either order. Commits:
+   1. the guard exemption and its tests (green: the page has no block yet);
+   2. the four constants with `MODULE_INPUTS`, the matched block's rendering of the reference point
+      (the first read), `PILOT_STAGE = "proposed"` with its exemption entry, `DRIFTS` sets
+      `{matched}` for all four, and `rewrite`;
+   3. `equivalent_frequency`, the `frequency` block, the widened `DRIFTS` sets, `ALL`, `rewrite`,
+      the roadmap link, future-work §1, CHANGELOG (naming the guard's new exemption).
+4. **PR 2b, pilot tooling** (depends on 2a-ii, for the constants, `PILOT_STAGE` and the page; not on
+   2a-i). Commits:
+   1. `PREREGISTRATION.md`, the module's constants, `PILOT_STAGE = "registered"` and `rewrite`;
+   2. run table, peaks, grading, report, records, `closure_problems_for`, script, `protected.json`,
+      the `.gitattributes` line, the cluster workflow manifest, tests (decks generated in temporary
+      directories only);
+   3. the six run decks, three probe decks and the manifest, the `coordinate-convention.md` row and
+      sentences (unless #204 made them) with the "(decided box)" test, the `openspec/project.md`
+      tree line, README, CHANGELOG; `git add` before the table test runs.
 
-   Neither 2a PR touches a pilot file, and both can merge independently of #204.
-4. **PR 2b, pilot tooling:** pre-registration, README, modules, script, `protected.json`, workflow
-   manifest, decks and manifest, the `.gitattributes` line, the `## Boundary model` edit, the
-   matched-block stage `registered`, tests on fixtures, CHANGELOG. The decks, manifest,
-   `coordinate-convention.md` row and README go in one commit, `git add`-ed before the table test
-   runs (an untracked deck is invisible to it). Its description states the freeze it starts.
-5. **PR 3, runs and decision,** after #204 frees gh-04 and the maintainer's GPU go-ahead: probes,
-   six runs, records, a reduced coefficient table, `mref_report.json`, `DECISION.md`, the stage
-   `decided`. Raw run directories go to `Z:` with file-count and CSV-sha256 checks before any local
-   copy is deleted (the maintainer's OK asked again).
-6. **Archive PR.**
+   The PR description states the freeze its merge starts.
+5. **PR 3, runs and decision**, after #204 frees gh-04 and the maintainer's GPU go-ahead: probes,
+   six runs, records, a reduced coefficient table, `mref_report.json`, `DECISION.md`,
+   `PILOT_STAGE = "decided"`, the future-work "Low Re" row. Raw run directories go to `Z:` with
+   file-count and CSV-sha256 checks before any local copy is deleted (the maintainer's OK asked
+   again).
+6. **Archive PR**, which also removes `protected.json` and its test.
 
 One CHANGELOG entry per PR, in its feature commit.
 
-**The matched-block sentence, per stage (B7).** `tests/_flight_scale_blocks.py` holds
-`PILOT_STAGE`, a string constant in the AST test's exemption set:
-- `proposed` (PR 2a-ii): "Grid resolution there has not been checked; a pre-registered pilot is
-  proposed." No link.
-- `registered` (PR 2b): the same, with "pre-registered" linking to
-  `examples/mosquito_reference/PREREGISTRATION.md`.
-- `decided` (PR 3): the outcome, read from the `outcome` field of
-  `examples/mosquito_reference/mref_report.json`, with a link to `DECISION.md`.
-
-A test requires the stage to agree with the files (`proposed`: no pre-registration; `registered`:
-pre-registration, no report; `decided`: a report), and, at `decided`, that a temporary report with
-another outcome makes `check` name exactly `matched`. The block never calls the point a
-recommendation for a corpus; any later corpus decision is a separate change.
+**The matched-block sentence, per stage.** `PILOT_STAGE` in `tests/_flight_scale_blocks.py` selects
+it (`mosquito-flight-scale` spec). At `proposed` the sentence names the change
+(`add-mosquito-reference-point`, #201) instead of a link.
 
 ## D10. Risks
 
-- **The fine run is unstable or slower than estimated.** The one-beat `VAL_F` probe finds both
-  before the full runs (D5, D6).
-- **Memory above 32 GiB.** The probe finds it at start-up. The response is a deviation (a higher
-  cap), not a coarser grid.
+- **The fine run is unstable, slower than estimated, or does not fit.** The probes find all three
+  before the full runs.
 - **Non-monotone triples or implausible orders.** Common in IB runs, because the IB kernel width
   scales with dx. The outcome is `INCONCLUSIVE`, which says three grids do not settle the question.
 - **The guard exemption is misused.** It fails closed (D4), and the blocks test fixes its text.
