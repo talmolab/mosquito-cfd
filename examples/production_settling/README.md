@@ -41,6 +41,16 @@ Check that the decks and manifest still regenerate byte for byte (Windows and Li
 uv run python scripts/production_settling.py decks --check
 ```
 
+`decks` removes a deck that is no longer generated and names it. It writes nothing while a file
+that is not a deck (its name does not start with `inputs.3d.`) is under `decks/` or `reference/`.
+
+## Plotfile times
+
+The solver writes a plotfile on the first step that reaches each multiple of `amr.plot_per`; it
+does not shorten the step to land on it. So each of the 20 frames per beat is up to one step
+(dt = 5e-4, under 0.06% of a beat) after its nominal phase. Field analyses read the plotfile's
+own time.
+
 ## The pilot's CSVs (C5 references)
 
 The C5 control compares four study runs with the boundary pilot's runs, whose force CSVs are on the
