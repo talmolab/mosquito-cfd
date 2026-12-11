@@ -44,7 +44,16 @@ kinematics, never by run name. A run table SHALL be refused, naming the problem,
 - more than one `reference_3` row;
 - a `production` kinematics without a `reference` row;
 - a `reference_3` kinematics without a `reference_2` row;
-- two rows with the same role and kinematics.
+- two rows with the same role and kinematics;
+- a run name that is not letters, digits and `_`, or two run names equal when case is ignored
+  (each name becomes a file name, and a Windows checkout ignores case);
+- a box that is not its role's (`production`, `noise` and `probe` in `production`; `reference`,
+  `reference_2` and `reference_3` in `R`, `R2` and `R3`);
+- frames that are not a whole number of at least 1;
+- a `probe` kinematics without a `production` row, probe overrides other than `max_step=400`, or
+  overrides on a row that is not the probe.
+
+Roles are selected through one function that refuses an unknown role.
 
 #### Scenario: The run table and boxes
 

@@ -314,8 +314,8 @@ decks under `examples/production_settling/reference/` are boundary-study decks o
 production settling study and have no row (list 2 of the requirement "New flapping-wing
 decks use the decided box"); they are described in
 [`examples/production_settling/README.md`](../examples/production_settling/README.md).
-In this section, "a deck that predates the decision" means one of the closed list of hand-written
-decks in list 1 of that requirement, all of them in the table's rows not marked "decided box";
+In this section, "a deck that predates the decision" means one of the 72 decks of the closed list in
+list 1 of that requirement, all of them in the table's rows not marked "decided box";
 the boundary-pilot decks are boundary-study decks (list 2), so the statements below about decks
 that predate the decision do not cover them.
 

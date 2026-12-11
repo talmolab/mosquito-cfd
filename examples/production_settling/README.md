@@ -47,7 +47,7 @@ that is not a deck (its name does not start with `inputs.3d.`) is under `decks/`
 ## Plotfile times
 
 The solver writes a plotfile on the first step that reaches each multiple of `amr.plot_per`; it
-does not shorten the step to land on it. So each of the 20 frames per beat is up to one step
+does not shorten the step to land on it. So each frame is up to one step
 (dt = 5e-4, under 0.06% of a beat) after its nominal phase. Field analyses read the plotfile's
 own time.
 
