@@ -94,17 +94,17 @@ Worked example (from PR #231):
 
 **Key:** *A. coluzzii* $\mathrm{Re}_P = 118.6$, $k = 0.988$
 
-**Panel:** Corpus $\mathrm{Re}_P$ 42.6–90.5, $k$ 0.383–0.602
-
-**Equation:** $k = \pi \bar{c} / (2 \Phi r_2)$
-
-**Symbols:** $\bar{c}$ mean chord, $\Phi = 2\phi_0$ total stroke (rad), $r_2$ radius of gyration
+**Panel:** Our 27 corpus configurations span $\mathrm{Re}_P$ 42.6–90.5 and $k$ 0.383–0.602; Lowering $\nu^*$ can match $\mathrm{Re}_P$, but only a smaller stroke raises $k$
 
 **Scope:** 27 configurations at $\nu^* = 0.115$; from kinematics, no CFD
 
+**Equation:** $k = \pi \bar{c} / (2 \Phi r_2)$
+
+**Terms:** $\mathrm{Re}_{P}$ peak stroke speed at mid-span times maximum chord, over kinematic viscosity; $k$ reduced frequency; $\bar{c}$ mean chord; $\Phi$ total stroke angle, peak to peak, equal to $2\phi_0$ in radians; $r_2$ radius of gyration of the wing; $\phi_0$ stroke half-amplitude, quoted in degrees; $\nu^*$ nondimensional kinematic viscosity of the corpus runs
+
 **Why:** Where our training runs sit relative to real *Anopheles coluzzii* flight.
 
-**Result:** Re_P and k (–): mosquito 118.6 and 0.988; our 27 training configurations at ν* 0.115 span 42.6–90.5 and 0.383–0.602; values from kinematics, no CFD.
+**Result:** Re_P and k (–): mosquito 118.6 and 0.988; our 27 corpus configurations at ν* 0.115 span 42.6–90.5 and 0.383–0.602; values from kinematics, no CFD.
 
 **Conclusion:** The mosquito is 1.31–2.79× higher in Re_P and 1.64–2.58× higher in k; lowering ν* can match Re, but only a smaller stroke raises k.
 

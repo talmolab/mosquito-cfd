@@ -649,7 +649,7 @@ Commit 8b1b: `feat(weekly-report): every item has a figure or a no_figure reason
 Commit 8b2: `feat(weekly-report): terms, definitions slides and builds (advances #257)`. One
 commit, because the Terms grammar breaks the plan tests and the golden plan together.
 
-- [ ] 8.3a Lint. Write first, and watch fail: one test per new or revised Report Lint scenario
+- [x] 8.3a Lint. Write first, and watch fail: one test per new or revised Report Lint scenario
   (Symbol atoms, every row of the known-answer table, including the unknown-command row through
   `lint_report`; Every symbol defined, including the second item that lacks `k`; Terms entry
   forms, every case; Plain-text symbols, every location; Terms numbers traced; the revised Word
@@ -671,7 +671,7 @@ commit, because the Terms grammar breaks the plan tests and the golden plan toge
     tests (about lines 601–623, 644, 695, 747); `item["symbols"]` in
     `tests/test_weekly_report_cli.py` (about line 396); `role="symbols"` in
     `tests/test_weekly_report_deck.py` (about lines 449–451).
-- [ ] 8.3b Plan. Write first, and watch fail: the revised Slide Plan scenarios (Plan shape;
+- [x] 8.3b Plan. Write first, and watch fail: the revised Slide Plan scenarios (Plan shape;
   Builds, with the no-panel, no-Also and text-only-term cases), Math Lines (Math lines wrap to
   their box, with `TERMS_WIDTH_IN`; `ROLE_STYLE` with `equation` 24 pt and `term`), Deck Speaker
   Notes (Notes on every slide; Optional blocks, with `NO FIGURE` and the `EQUATION` condition).
@@ -823,7 +823,9 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     trigger and seed scans; Terms tracing outside math; the 8-entry and 14-word caps; the panel
     lower bound; the `**Equation:**`-requires-`**Terms:**` check; `definitions` set only with
     Terms; each `builds` list and edge case; the definitions, `EQUATION` and `NO FIGURE` notes
-    blocks and their conditions; `TERMS_WIDTH_IN`.
+    blocks and their conditions; `TERMS_WIDTH_IN`. Done: 67 of 68 mutants killed, two of them
+    after the rejected-entry test was made to name each fault; the survivor (a `no_figure`
+    reason on an item with a figure) is unreachable, because the lint rejects that entry.
   - **8b2, plan.** The plan's `no_figure` field and `figure` `null` for a `no_figure` item.
   - **8c, compare.** Each `compare_deck` rule, including the definitions slide's position, title,
     links and pictures and each `builds` check (name, order, click, entrance, effect, duration

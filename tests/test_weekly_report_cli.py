@@ -386,18 +386,18 @@ def test_plan_only_deck(isolated, capsys, stand_in):
         FIXTURES / "good" / "deck.json"
     ).read_bytes()
     plan = json.loads((folder / "deck.json").read_text(encoding="utf-8"))
-    images = [
-        line["image"]
-        for item in plan["items"]
-        for line in [
+    images = []
+    for item in plan["items"]:
+        definitions = item["definitions"] or {"equation": None, "terms": []}
+        lines = [
             item["key"],
             *item["panel"],
-            item["equation"],
-            item["symbols"],
             item["scope"],
+            definitions["equation"],
+            *definitions["terms"],
         ]
-        if line and line.get("image")
-    ]
+        images += [line["image"] for line in lines if line and line.get("image")]
+    assert any("-term-" in image for image in images), images
     assert images and all((folder / image).is_file() for image in images)
     script = (folder / "make_deck.js").read_text(encoding="ascii")
     assert "house_style.js" in script and "buildWeeklyDeck" in script

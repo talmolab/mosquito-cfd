@@ -34,6 +34,11 @@
         "source": "the boundary pilot decks were merged (#255)."
       }
     ],
+    "builds": [
+      "also-1",
+      "also-2",
+      "next-1"
+    ],
     "next": [
       {
         "image": null,
@@ -43,31 +48,72 @@
           }
         ],
         "source": "Decide the boundary model (y-periodic span or far-field box)."
-      },
-      {
-        "image": null,
-        "runs": [
-          {
-            "text": "Start the settling-domain check."
-          }
-        ],
-        "source": "Start the settling-domain check."
       }
     ],
-    "notes": "WHAT TO SAY\nAlso:\n1. The IAMReX upstream survey was filed (https://github.com/talmolab/mosquito-cfd/pull/240)\n2. the boundary pilot decks were merged (#255 (https://github.com/talmolab/mosquito-cfd/pull/255)).\nNext:\n1. Decide the boundary model (y-periodic span or far-field box).\n2. Start the settling-domain check.\n\nSOURCES\nhttps://github.com/talmolab/mosquito-cfd/pull/240: https://github.com/talmolab/mosquito-cfd/pull/240\n#255: https://github.com/talmolab/mosquito-cfd/pull/255"
+    "notes": "WHAT TO SAY\nAlso:\n1. The IAMReX upstream survey was filed (https://github.com/talmolab/mosquito-cfd/pull/240)\n2. the boundary pilot decks were merged (#255 (https://github.com/talmolab/mosquito-cfd/pull/255)).\nNext:\n1. Decide the boundary model (y-periodic span or far-field box).\n\nSOURCES\nhttps://github.com/talmolab/mosquito-cfd/pull/240: https://github.com/talmolab/mosquito-cfd/pull/240\n#255: https://github.com/talmolab/mosquito-cfd/pull/255"
   },
   "items": [
     {
+      "builds": [
+        "key",
+        "panel-1",
+        "panel-2"
+      ],
       "claim": "Lift peaks twice per beat in this fixture",
-      "equation": {
-        "image": "deck/1-equation.png",
-        "runs": [
-          {
-            "math": true,
-            "text": "$C_L = 1.2\\,\\sin^2(2\\pi\\tau)$"
-          }
+      "definitions": {
+        "builds": [
+          "term-1",
+          "term-2",
+          "term-3"
         ],
-        "source": "$C_L = 1.2\\,\\sin^2(2\\pi\\tau)$"
+        "equation": {
+          "image": "deck/1-equation.png",
+          "runs": [
+            {
+              "math": true,
+              "text": "$C_L = 1.2\\,\\sin^2(2\\pi\\tau)$"
+            }
+          ],
+          "source": "$C_L = 1.2\\,\\sin^2(2\\pi\\tau)$"
+        },
+        "notes": "WHAT TO SAY\nEach click adds one term. Read each symbol and its meaning aloud.\n\nTERMS\n1. C_L lift coefficient, lift over dynamic pressure times wing area\n2. analytic curve: the exact formula above, with no noise\n3. \\tau phase in the beat, one beat long\n\nEQUATION\nC_L = 1.2\\,\\sin^2(2\\pi\\tau)",
+        "terms": [
+          {
+            "image": "deck/1-term-1.png",
+            "runs": [
+              {
+                "math": true,
+                "text": "$C_L$"
+              },
+              {
+                "text": " lift coefficient, lift over dynamic pressure times wing area"
+              }
+            ],
+            "source": "$C_L$ lift coefficient, lift over dynamic pressure times wing area"
+          },
+          {
+            "image": null,
+            "runs": [
+              {
+                "text": "analytic curve: the exact formula above, with no noise"
+              }
+            ],
+            "source": "analytic curve: the exact formula above, with no noise"
+          },
+          {
+            "image": "deck/1-term-3.png",
+            "runs": [
+              {
+                "math": true,
+                "text": "$\\tau$"
+              },
+              {
+                "text": " phase in the beat, one beat long"
+              }
+            ],
+            "source": "$\\tau$ phase in the beat, one beat long"
+          }
+        ]
       },
       "figure": {
         "alt": "Lab-frame lift over one beat, normalized by F_ref.",
@@ -101,23 +147,33 @@
           "url": "https://github.com/talmolab/mosquito-cfd/issues/237"
         }
       ],
+      "no_figure": null,
       "notes": "WHAT TO SAY\n1. Why: Test fixture: a synthetic lift-like curve that exercises the figure slide and the notes.\n2. Result: Lab-frame C_L (–), normalized by F_ref, peaks at 1.2 twice per beat over 101 phase samples; its RMSE against the analytic curve is 0.0 (1 seed); grid uncertainty unknown.\n3. Conclusion: The curve is synthetic, so it supports no physical claim.\n\nIN PLAIN TERMS\nThe number is the typical gap between two curves; a gap above 0.1 would mean the plot is wrong.\n\nTHE ERROR, DEFINED\nRMSE is the root-mean-square difference between the plotted and the analytic C_L over the 101 phase samples, in units of C_L.\n\nDETAILS IF ASKED\nLab-frame lift over one beat, normalized by F_ref.\nfile: figures/lift.png\norigin: generated\nsha256: 0a82cd4d7a1d268a939ff607fd8b4978d84adc506cd78d855737f66069de81dd\nscript: scripts/lift.py\n\nSOURCES\nmerged_pr #231: https://github.com/talmolab/mosquito-cfd/pull/231",
       "panel": [
         {
           "image": "deck/1-panel-1.png",
           "runs": [
             {
-              "text": "RMSE "
+              "text": "The plotted curve matches the analytic curve with an RMSE of "
             },
             {
               "math": true,
               "text": "$0.0$"
             },
             {
-              "text": " against the analytic curve (1 seed)"
+              "text": " (1 seed)"
             }
           ],
-          "source": "RMSE $0.0$ against the analytic curve (1 seed)"
+          "source": "The plotted curve matches the analytic curve with an RMSE of $0.0$ (1 seed)"
+        },
+        {
+          "image": null,
+          "runs": [
+            {
+              "text": "Lift peaks twice in each beat, once in each half-stroke"
+            }
+          ],
+          "source": "Lift peaks twice in each beat, once in each half-stroke"
         }
       ],
       "scope": {
@@ -128,31 +184,14 @@
           }
         ],
         "source": "Synthetic curve, 101 phase samples; no CFD"
-      },
-      "symbols": {
-        "image": "deck/1-symbols.png",
-        "runs": [
-          {
-            "math": true,
-            "text": "$\\tau$"
-          },
-          {
-            "text": " phase in the beat; "
-          },
-          {
-            "math": true,
-            "text": "$C_L$"
-          },
-          {
-            "text": " lift coefficient"
-          }
-        ],
-        "source": "$\\tau$ phase in the beat; $C_L$ lift coefficient"
       }
     },
     {
+      "builds": [
+        "key"
+      ],
       "claim": "The grid is a synthetic sweep, not real flight",
-      "equation": null,
+      "definitions": null,
       "figure": null,
       "key": {
         "image": null,
@@ -169,19 +208,19 @@
           "url": "https://github.com/talmolab/mosquito-cfd/pull/242"
         }
       ],
-      "notes": "WHAT TO SAY\n1. Why: Several docs tied our configuration grid to a misread published stroke amplitude.\n2. Result: Bomphrey et al. 2017 measured male Culex quinquefasciatus: its 39 deg stroke is peak-to-peak, so the half-amplitude is about 19.5 deg, below our φ₀ of 35–55 deg.\n3. Conclusion: The grid is a synthetic parameter sweep, not a sample of real mosquito flight.\n\nSOURCES\nmerged_pr #242: https://github.com/talmolab/mosquito-cfd/pull/242",
+      "no_figure": "a decision about framing; nothing to plot",
+      "notes": "WHAT TO SAY\n1. Why: Several docs tied our configuration grid to a misread published stroke amplitude.\n2. Result: Bomphrey et al. 2017 measured male Culex quinquefasciatus: its 39 deg stroke is peak-to-peak, so the half-amplitude is about 19.5 deg, below our φ₀ of 35–55 deg.\n3. Conclusion: The grid is a synthetic parameter sweep, not a sample of real mosquito flight.\n\nNO FIGURE\na decision about framing; nothing to plot\n\nSOURCES\nmerged_pr #242: https://github.com/talmolab/mosquito-cfd/pull/242",
       "panel": [],
-      "scope": null,
-      "symbols": null
+      "scope": null
     }
   ],
   "report_date": "2026-12-07",
-  "schema_version": 1,
+  "schema_version": 2,
   "style": {
     "equation": {
       "bold": false,
       "color": "#1E293B",
-      "pt": 20
+      "pt": 24
     },
     "key": {
       "bold": true,
@@ -198,10 +237,10 @@
       "color": "#64748B",
       "pt": 11
     },
-    "symbols": {
+    "term": {
       "bold": false,
-      "color": "#64748B",
-      "pt": 11
+      "color": "#1E293B",
+      "pt": 16
     }
   },
   "title_slide": {

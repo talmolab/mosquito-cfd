@@ -86,22 +86,71 @@ def test_plan_shape(tmp_path):
     from PIL import Image
 
     _, plan = _plan(tmp_path)
-    assert plan["schema_version"] == 1 and plan["report_date"] == "2026-12-07"
+    assert plan["schema_version"] == 2 and plan["report_date"] == "2026-12-07"
     assert [i["claim"] for i in plan["items"]] == [
         "Lift peaks twice per beat in this fixture",
         "The grid is a synthetic sweep, not real flight",
     ]
-    figure = plan["items"][0]["figure"]
+    first, second = plan["items"]
+    figure = first["figure"]
     with Image.open(GOOD / "figures" / "lift.png") as image:
         assert (figure["width_px"], figure["height_px"]) == image.size
     assert figure["file"] == "figures/lift.png"
     assert figure["alt"] == "Lab-frame lift over one beat, normalized by F_ref."
-    assert plan["items"][1]["figure"] is None
+    assert first["no_figure"] is None
+    assert second["figure"] is None
+    assert second["no_figure"] == _spec()["no_figure"][0]["reason"]
+    definitions = first["definitions"]
+    assert set(definitions) == {"equation", "terms", "builds", "notes"}
+    assert definitions["equation"]["source"] == r"$C_L = 1.2\,\sin^2(2\pi\tau)$"
+    assert [t["source"] for t in definitions["terms"]] == [
+        "$C_L$ lift coefficient, lift over dynamic pressure times wing area",
+        "analytic curve: the exact formula above, with no noise",
+        r"$\tau$ phase in the beat, one beat long",
+    ]
+    assert second["definitions"] is None
+    assert "equation" not in first and "symbols" not in first
     assert len(plan["closing"]["also"]) == 2
-    assert len(plan["closing"]["next"]) == 2
+    assert len(plan["closing"]["next"]) == 1
     assert set(plan["title_slide"]) == {"date", "notes"}
     assert plan["title_slide"]["date"] == "7 December 2026"
     assert plan["style"] == wr.ROLE_STYLE
+
+
+def test_role_style():
+    """Math Lines: ROLE_STYLE is the one source of the slide roles' text style."""
+    assert wr.ROLE_STYLE == {
+        "key": {"pt": 20, "color": "#0E7490", "bold": True},
+        "panel": {"pt": 14, "color": "#1E293B", "bold": False},
+        "scope": {"pt": 11, "color": "#64748B", "bold": False},
+        "equation": {"pt": 24, "color": "#1E293B", "bold": False},
+        "term": {"pt": 16, "color": "#1E293B", "bold": False},
+    }
+
+
+def test_builds(tmp_path):
+    """Scenario: Builds (good/; no panel; no Also; a text-only term keeps its index)."""
+    _, plan = _plan(tmp_path)
+    first = plan["items"][0]
+    assert first["builds"] == ["key", "panel-1", "panel-2"]
+    assert first["definitions"]["builds"] == ["term-1", "term-2", "term-3"]
+    assert plan["closing"]["builds"] == ["also-1", "also-2", "next-1"]
+    assert plan["items"][1]["builds"] == ["key"]
+    terms = first["definitions"]["terms"]
+    assert [t["image"] for t in terms] == [
+        "deck/1-term-1.png",
+        None,
+        "deck/1-term-3.png",
+    ]
+
+    md = (GOOD / "report.md").read_text(encoding="utf-8")
+    panel = next(line for line in md.splitlines() if line.startswith("**Panel:**"))
+    also = next(line for line in md.splitlines() if line.startswith("**Also:**"))
+    no_panel = md.replace(panel + "\n\n", "").replace(also + "\n\n", "")
+    _, plan = _plan(tmp_path / "bare", md=no_panel)
+    assert plan["items"][0]["builds"] == ["key"]
+    assert plan["closing"]["builds"] == ["next-1"]
+    assert plan["closing"]["also"] == []
 
 
 def test_title_split(tmp_path):
@@ -125,8 +174,11 @@ def test_math_lines_get_an_image_path(tmp_path):
     item = (
         "### Second item\n\n"
         r"**Key:** *A. coluzzii* $\mathrm{Re}_P = 118.6$" + "\n\n"
-        "**Panel:** Corpus spans 42.6–90.5; no CFD\n\n"
+        "**Panel:** Our corpus spans Reynolds numbers from 42.6 to 90.5 at one "
+        "viscosity; This comparison uses the kinematics only and runs no CFD\n\n"
         r"**Scope:** 27 configurations at $\nu^* = 0.115$" + "\n\n"
+        r"**Terms:** $\mathrm{Re}_P$ peak-stroke Reynolds number; $\nu^*$ "
+        "nondimensional viscosity\n\n"
         "**Why:** w.\n\n**Result:** Re_P 118.6, 42.6–90.5, 27 configurations, 0.115.\n\n"
         "**Conclusion:** c.\n\n**In plain terms:** p.\n\n**Defined:** d.\n\n"
     )
@@ -139,9 +191,15 @@ def test_math_lines_get_an_image_path(tmp_path):
     assert {"text": r"$\mathrm{Re}_P = 118.6$", "math": True} in second["key"]["runs"]
     assert [p["image"] for p in second["panel"]] == [None, None]
     assert second["scope"]["image"] == "deck/2-scope.png"
+    assert [t["image"] for t in second["definitions"]["terms"]] == [
+        "deck/2-term-1.png",
+        "deck/2-term-2.png",
+    ]
+    assert second["definitions"]["equation"] is None
     first = plan["items"][0]
     assert first["panel"][0]["image"] == "deck/1-panel-1.png"
-    assert first["equation"]["image"] == "deck/1-equation.png"
+    assert first["panel"][1]["image"] is None
+    assert first["definitions"]["equation"]["image"] == "deck/1-equation.png"
 
 
 def test_inline_runs(tmp_path):
@@ -256,8 +314,18 @@ def test_plan_holds_no_machine_path_or_person(tmp_path):
             for v in value:
                 yield from strings(v)
 
+    # The definitions notes read each symbol as its LaTeX source, without dollars: there,
+    # every backslash must start a known math command.
+    commands = (
+        wr._LETTER_COMMANDS | wr._FONT_COMMANDS | wr._ACCENTS | wr._NON_SYMBOLS
+    ) | {r"\,"}
+    for item in plan["items"]:
+        if item["definitions"]:
+            notes = item["definitions"].pop("notes")
+            for match in re.finditer(r"\\(?:[A-Za-z]+|.)", notes):
+                assert match.group(0) in commands, (match.group(0), notes)
     for value in strings(plan):
-        # A backslash belongs only to LaTeX inside a math span, never to a Windows path.
+        # Elsewhere a backslash belongs only to LaTeX inside a math span, never to a path.
         assert "\\" not in value or "$" in value, value
         assert not re.search(r"\b[A-Za-z]:[\\/]", value), value
     user = getpass.getuser()
@@ -442,15 +510,13 @@ def test_math_lines_wrap_to_the_panel_width(tmp_path, stand_in):
     from PIL import Image
 
     text = (
-        r"$\bar{c}$ mean chord, $\Phi = 2\phi_0$ total stroke (rad), "
-        r"$r_2$ radius of gyration"
+        r"Mosquito $\mathrm{Re}_P = 118.6$ and $k = 0.988$ against a corpus at "
+        r"$\nu^* = 0.115$"
     )
     narrow = tmp_path / "narrow.png"
     wide = tmp_path / "wide.png"
-    deck.render_math_line(
-        text, narrow, role="symbols", max_width_in=deck.PANEL_WIDTH_IN
-    )
-    deck.render_math_line(text, wide, role="symbols", max_width_in=deck.WIDE_WIDTH_IN)
+    deck.render_math_line(text, narrow, role="panel", max_width_in=deck.PANEL_WIDTH_IN)
+    deck.render_math_line(text, wide, role="panel", max_width_in=deck.WIDE_WIDTH_IN)
     with Image.open(narrow) as a, Image.open(wide) as b:
         assert a.size[0] <= deck.PANEL_WIDTH_IN * deck.MATH_DPI + 0.1 * deck.MATH_DPI
         assert a.size[1] > 1.5 * b.size[1]  # wrapped onto more lines
@@ -473,11 +539,39 @@ def test_math_image_widths_follow_the_layout(tmp_path, monkeypatch, stand_in):
     plan = deck.build_plan(folder, _spec(), window=WINDOW)
     plan["items"][0]["scope"]["image"] = "deck/1-scope.png"
     deck.write_math_images(folder, plan)
+    assert deck.TERMS_WIDTH_IN == 8.8
     assert seen["1-key.png"] == deck.PANEL_WIDTH_IN  # the first item has a figure
+    assert seen["1-panel-1.png"] == deck.PANEL_WIDTH_IN
     assert seen["1-scope.png"] == deck.WIDE_WIDTH_IN
+    assert seen["1-equation.png"] == deck.WIDE_WIDTH_IN
+    assert seen["1-term-1.png"] == deck.TERMS_WIDTH_IN
+    assert seen["1-term-3.png"] == deck.TERMS_WIDTH_IN
+    assert "1-term-2.png" not in seen  # a text-only entry is measured, never written
     plan["items"][0]["figure"] = None
     deck.write_math_images(folder, plan)
     assert seen["1-key.png"] == deck.WIDE_WIDTH_IN
+    assert seen["1-panel-1.png"] == deck.WIDE_WIDTH_IN
+
+
+@pytest.mark.parametrize("entry", [0, 1])
+def test_terms_entry_that_wraps_is_refused(tmp_path, stand_in, entry):
+    """Math Lines: a Terms entry that would wrap raises, naming the item and the entry.
+
+    Entry 0 holds math; entry 1 is text only, and is measured all the same. Nothing is written.
+    """
+    folder = _copy_good(tmp_path)
+    plan = deck.build_plan(folder, _spec(), window=WINDOW)
+    term = plan["items"][0]["definitions"]["terms"][entry]
+    long = " ".join(["unwrappable"] * 14)
+    term["runs"] = [*term["runs"], {"text": " " + long}]
+    (folder / "deck").mkdir()
+    (folder / "deck" / "9-key.png").write_bytes(b"stale")
+    with pytest.raises(ValueError) as caught:
+        deck.write_math_images(folder, plan)
+    message = str(caught.value)
+    assert "Lift peaks twice per beat" in message, message
+    assert f"Terms entry {entry + 1}" in message, message
+    assert [p.name for p in (folder / "deck").iterdir()] == ["9-key.png"]
 
 
 def test_refuses_without_the_text_font(tmp_path):
@@ -500,7 +594,7 @@ def test_stale_images_removed(tmp_path, monkeypatch, stand_in):
     assert (folder / "deck" / "notes.txt").read_bytes() == b"keep me"
     expected = {
         line["image"]
-        for _, line in deck._plan_lines(plan)
+        for _, _, line in deck._plan_lines(plan)
         if line.get("image") is not None
     }
     assert {p.relative_to(folder).as_posix() for p in written} == expected
@@ -547,6 +641,21 @@ def test_notes_on_every_slide(tmp_path):
         for ref in spec["references"]:
             if ref["item_title"] == title:
                 assert ref["url"] in item["notes"]
+    definitions = plan["items"][0]["definitions"]["notes"]
+    assert definitions == (
+        "WHAT TO SAY\n"
+        "Each click adds one term. Read each symbol and its meaning aloud.\n"
+        "\n"
+        "TERMS\n"
+        "1. C_L lift coefficient, lift over dynamic pressure times wing area\n"
+        "2. analytic curve: the exact formula above, with no noise\n"
+        "3. \\tau phase in the beat, one beat long\n"
+        "\n"
+        "EQUATION\n"
+        "C_L = 1.2\\,\\sin^2(2\\pi\\tau)"
+    )
+    reason = spec["no_figure"][0]["reason"]
+    assert f"NO FIGURE\n{reason}" in plan["items"][1]["notes"]
 
 
 def test_optional_blocks(tmp_path):
@@ -558,8 +667,19 @@ def test_optional_blocks(tmp_path):
         for h in ("IN PLAIN TERMS", "THE ERROR, DEFINED", "DETAILS IF ASKED", "SOURCES")
     ]
     assert order == sorted(order)
+    assert "NO FIGURE" not in full
     for heading in ("IN PLAIN TERMS", "THE ERROR, DEFINED", "DETAILS IF ASKED"):
         assert heading not in bare
+    assert bare.index("WHAT TO SAY") < bare.index("NO FIGURE") < bare.index("SOURCES")
+
+    md = (GOOD / "report.md").read_text(encoding="utf-8")
+    equation = next(
+        line for line in md.splitlines() if line.startswith("**Equation:**")
+    )
+    _, plan = _plan(tmp_path / "no-equation", md=md.replace(equation + "\n\n", ""))
+    notes = plan["items"][0]["definitions"]["notes"]
+    assert "TERMS\n" in notes and "EQUATION" not in notes
+    assert plan["items"][0]["definitions"]["equation"] is None
 
 
 def test_title_notes(tmp_path):

@@ -5,8 +5,10 @@
 here:
 
 - :func:`build_plan` / :func:`write_plan`: the slide plan ``deck.json`` (Slide Plan): one item
-  slide per item with its claim, PR links, key, panel, equation, symbols, scope and figure, a
-  title slide and a closing slide, and the speaker notes of every slide (Deck Speaker Notes);
+  slide per item with its claim, PR links, key, panel, scope and figure; a definitions slide
+  before it with the equation and the Terms entries; a title slide and a closing slide; the
+  lines each slide reveals one click at a time; and the speaker notes of every slide (Deck
+  Speaker Notes);
 - :func:`render_math_line` / :func:`write_math_images`: each slide line that holds math,
   rendered whole to a transparent PNG with Calibri words and Computer Modern math (Math Lines);
 - :func:`write_week_script`: the week's ``make_deck.js``, which calls the helper on the plan.
@@ -16,6 +18,7 @@ matplotlib is imported only inside the functions that draw.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import os
@@ -28,12 +31,14 @@ from typing import Any
 
 from mosquito_cfd import weekly_report as wr
 
-PLAN_SCHEMA_VERSION = 1
+PLAN_SCHEMA_VERSION = 2
 MATH_DPI = 300
 # The widths a math line wraps to (House Style Deck): the side panel beside a figure, and the
 # full content width for the scope line and for an item without a figure.
 PANEL_WIDTH_IN = 2.95
 WIDE_WIDTH_IN = 9.2
+# The width of a Terms entry's box on the definitions slide; an entry must fit on one line.
+TERMS_WIDTH_IN = 8.8
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _MONTHS = (
@@ -50,7 +55,7 @@ _MONTHS = (
     "November",
     "December",
 )
-_ROLES = ("key", "panel", "equation", "symbols", "scope")
+_ROLES = ("key", "panel", "scope", "equation", "term")
 
 
 # ---------------------------------------------------------------------------
@@ -206,7 +211,10 @@ def _figure_details(figure: Mapping[str, Any]) -> list[str]:
 
 
 def _item_notes(
-    item: wr.ReportItem, spec: Mapping[str, Any], figure: Mapping[str, Any] | None
+    item: wr.ReportItem,
+    spec: Mapping[str, Any],
+    figure: Mapping[str, Any] | None,
+    no_figure: str | None,
 ) -> str:
     labels = item.labels
     say = [
@@ -218,6 +226,8 @@ def _item_notes(
         blocks.append(("IN PLAIN TERMS", [_note_text(labels["In plain terms"])]))
     if "Defined" in labels:
         blocks.append(("THE ERROR, DEFINED", [_note_text(labels["Defined"])]))
+    if no_figure is not None:
+        blocks.append(("NO FIGURE", [no_figure]))
     if figure is not None:
         blocks.append(("DETAILS IF ASKED", _figure_details(figure)))
     sources = [
@@ -226,6 +236,21 @@ def _item_notes(
         if ref.get("item_title") == item.title
     ]
     blocks.append(("SOURCES", sources or ["None listed."]))
+    return _blocks(*blocks)
+
+
+def _definitions_notes(terms: Sequence[str], equation: str | None) -> str:
+    say = ["Each click adds one term. Read each symbol and its meaning aloud."]
+    numbered = [
+        f"{i}. {wr.render_inline(term).replace('$', '')}"
+        for i, term in enumerate(terms, 1)
+    ]
+    blocks: list[tuple[str, Sequence[str]]] = [
+        ("WHAT TO SAY", say),
+        ("TERMS", numbered),
+    ]
+    if equation is not None:
+        blocks.append(("EQUATION", [wr.render_inline(equation).replace("$", "")]))
     return _blocks(*blocks)
 
 
@@ -306,6 +331,11 @@ def build_plan(
         raise ValueError("report.md fails the lint:\n- " + "\n- ".join(problems))
     report = wr.parse_report(text)
 
+    no_figure = {
+        entry.get("item_title"): entry.get("reason")
+        for entry in spec.get("no_figure", [])
+        if isinstance(entry, Mapping)
+    }
     items: list[dict[str, Any]] = []
     claims: list[str] = []
     for number, item in enumerate(report.items, 1):
@@ -327,19 +357,35 @@ def build_plan(
             if "Panel" in labels
         ]
         figure_entry, figure = _figure_entry(folder, item, spec)
+        reason = no_figure.get(item.title) if figure_entry is None else None
+        definitions = None
+        if "Terms" in labels:
+            terms = wr.split_terms(labels["Terms"])
+            definitions = {
+                "equation": line("Equation", "equation")
+                if "Equation" in labels
+                else None,
+                "terms": [
+                    line("Terms", "term", index, entry)
+                    for index, entry in enumerate(terms, 1)
+                ],
+                "builds": [f"term-{index}" for index in range(1, len(terms) + 1)],
+                "notes": _definitions_notes(terms, labels.get("Equation")),
+            }
         items.append(
             {
                 "claim": claim_text,
                 "links": [{"text": t, "url": u} for t, u in links],
                 "key": line("Key", "key"),
                 "panel": panel,
-                "equation": line("Equation", "equation")
-                if "Equation" in labels
-                else None,
-                "symbols": line("Symbols", "symbols") if "Symbols" in labels else None,
                 "scope": line("Scope", "scope") if "Scope" in labels else None,
                 "figure": figure_entry,
-                "notes": _item_notes(item, spec, figure if figure_entry else None),
+                "no_figure": reason,
+                "definitions": definitions,
+                "builds": ["key"] + [f"panel-{k}" for k in range(1, len(panel) + 1)],
+                "notes": _item_notes(
+                    item, spec, figure if figure_entry else None, reason
+                ),
             }
         )
 
@@ -359,6 +405,8 @@ def build_plan(
         "closing": {
             "also": [_line(part, None) for part in parts],
             "next": [_line(bullet, None) for bullet in report.bullets],
+            "builds": [f"also-{k}" for k in range(1, len(parts) + 1)]
+            + [f"next-{k}" for k in range(1, len(report.bullets) + 1)],
             "notes": _closing_notes(parts, report.bullets, report.also),
         },
     }
@@ -460,24 +508,11 @@ def _wrapped(artist, tokens: Sequence[str], renderer, max_width_in: float) -> st
     return "\n".join(lines)
 
 
-def render_math_line(
-    line: str | Sequence[Mapping[str, Any]],
-    path: Path | str,
-    *,
-    role: str,
-    max_width_in: float = WIDE_WIDTH_IN,
-) -> Path:
-    """Render a whole slide line, words and math, to a transparent PNG (Math Lines).
+@contextlib.contextmanager
+def _laid_out(runs: Sequence[Mapping[str, Any]], role: str, max_width_in: float):
+    """Lay a line out, wrapped to ``max_width_in``; yield ``(figure, artist)``.
 
-    ``line`` is the label's Markdown text or its plan runs. Words are set in
-    ``REPORT_TEXT_FONT`` (read when called), bold when the role is bold; math in Computer
-    Modern; size and colour from ``ROLE_STYLE``. A line wider than ``max_width_in`` wraps
-    between words, so the deck helper never shrinks it. 300 dpi, tight box.
-
-    Raises:
-        ValueError: an unknown role, a word font that does not resolve to
-            ``REPORT_TEXT_FONT_FILE`` (so a machine without Calibri refuses rather than
-            falling back), or a missing glyph. Nothing is written.
+    The checks of :func:`render_math_line` run first: the role, the word font and the glyphs.
     """
     if role not in wr.ROLE_STYLE:
         raise ValueError(
@@ -489,9 +524,7 @@ def render_math_line(
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
-    runs = _runs(line) if isinstance(line, str) else list(line)
     source = _mathtext_source(runs)
-    target = Path(path)
     wr._register_bundled_fonts("cm*.ttf", "STIX*.ttf")
     weight = "bold" if style["bold"] else "normal"
     with matplotlib.rc_context(
@@ -530,6 +563,40 @@ def render_math_line(
         artist.set_text(
             _wrapped(artist, _run_tokens(runs), canvas.get_renderer(), max_width_in)
         )
+        yield fig, artist
+
+
+def line_count(
+    line: str | Sequence[Mapping[str, Any]], *, role: str, max_width_in: float
+) -> int:
+    """How many lines ``line`` takes when wrapped to ``max_width_in`` (nothing is written)."""
+    runs = _runs(line) if isinstance(line, str) else list(line)
+    with _laid_out(runs, role, max_width_in) as (_, artist):
+        return artist.get_text().count("\n") + 1
+
+
+def render_math_line(
+    line: str | Sequence[Mapping[str, Any]],
+    path: Path | str,
+    *,
+    role: str,
+    max_width_in: float = WIDE_WIDTH_IN,
+) -> Path:
+    """Render a whole slide line, words and math, to a transparent PNG (Math Lines).
+
+    ``line`` is the label's Markdown text or its plan runs. Words are set in
+    ``REPORT_TEXT_FONT`` (read when called), bold when the role is bold; math in Computer
+    Modern; size and colour from ``ROLE_STYLE``. A line wider than ``max_width_in`` wraps
+    between words, so the deck helper never shrinks it. 300 dpi, tight box.
+
+    Raises:
+        ValueError: an unknown role, a word font that does not resolve to
+            ``REPORT_TEXT_FONT_FILE`` (so a machine without Calibri refuses rather than
+            falling back), or a missing glyph. Nothing is written.
+    """
+    runs = _runs(line) if isinstance(line, str) else list(line)
+    target = Path(path)
+    with _laid_out(runs, role, max_width_in) as (fig, _):
         target.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(
             prefix=f".{target.name}.", suffix=".png", dir=target.parent
@@ -553,41 +620,63 @@ def render_math_line(
 
 
 def _plan_lines(plan: Mapping[str, Any]):
-    """(role, line) of every slide line in the plan's items."""
+    """(role, width, line) of every slide line in the plan's items, in slide order.
+
+    A key or panel line wraps at ``PANEL_WIDTH_IN`` beside a figure and at ``WIDE_WIDTH_IN``
+    otherwise; the scope line and the equation at ``WIDE_WIDTH_IN``; a Terms entry at
+    ``TERMS_WIDTH_IN``.
+    """
     for item in plan.get("items", []):
-        yield "key", item["key"]
+        side = PANEL_WIDTH_IN if item.get("figure") else WIDE_WIDTH_IN
+        definitions = item.get("definitions") or {}
+        if definitions.get("equation") is not None:
+            yield "equation", WIDE_WIDTH_IN, definitions["equation"]
+        for term in definitions.get("terms", []):
+            yield "term", TERMS_WIDTH_IN, term
+        yield "key", side, item["key"]
         for part in item.get("panel", []):
-            yield "panel", part
-        for role in ("equation", "symbols", "scope"):
-            if item.get(role) is not None:
-                yield role, item[role]
+            yield "panel", side, part
+        if item.get("scope") is not None:
+            yield "scope", WIDE_WIDTH_IN, item["scope"]
+
+
+def _check_terms_fit(plan: Mapping[str, Any]) -> None:
+    """Every Terms entry, with or without math, fits on one line of its box."""
+    for item in plan.get("items", []):
+        definitions = item.get("definitions") or {}
+        for index, term in enumerate(definitions.get("terms", []), 1):
+            lines = line_count(term["runs"], role="term", max_width_in=TERMS_WIDTH_IN)
+            if lines > 1:
+                raise ValueError(
+                    f"item {item.get('claim')!r} Terms entry {index} wraps to {lines} "
+                    f"lines at {TERMS_WIDTH_IN} in; the definitions slide has one line "
+                    f"per entry, so shorten it: {term.get('source')!r}"
+                )
 
 
 def write_math_images(folder: Path | str, plan: Mapping[str, Any]) -> list[Path]:
     """Render every plan line with an ``image`` to that path (Math Lines).
 
-    ``folder/deck/`` is created if needed, and its ``*.png`` files (only those) are removed
-    first, so a line that no longer holds math leaves no stale image. A panel line wraps at
-    ``PANEL_WIDTH_IN`` beside a figure and at ``WIDE_WIDTH_IN`` otherwise; the scope line
-    always spans ``WIDE_WIDTH_IN``.
+    Every Terms entry is measured first, and one that would wrap raises before anything is
+    written or removed. Then ``folder/deck/`` is created if needed, and its ``*.png`` files
+    (only those) are removed, so a line that no longer holds math leaves no stale image.
+    Each line wraps at the width :func:`_plan_lines` gives it.
     """
     folder = Path(folder)
+    _check_terms_fit(plan)
     deck_dir = folder / "deck"
     deck_dir.mkdir(exist_ok=True)
     for stale in deck_dir.glob("*.png"):
         stale.unlink()
     written: list[Path] = []
-    for item in plan.get("items", []):
-        panel_width = PANEL_WIDTH_IN if item.get("figure") else WIDE_WIDTH_IN
-        for role, line in _plan_lines({"items": [item]}):
-            if not line.get("image"):
-                continue
-            width = WIDE_WIDTH_IN if role == "scope" else panel_width
-            written.append(
-                render_math_line(
-                    line["runs"], folder / line["image"], role=role, max_width_in=width
-                )
+    for role, width, line in _plan_lines(plan):
+        if not line.get("image"):
+            continue
+        written.append(
+            render_math_line(
+                line["runs"], folder / line["image"], role=role, max_width_in=width
             )
+        )
     return written
 
 

@@ -296,7 +296,22 @@ def test_example_without_its_plain_terms_line_fails():
         for line in block.splitlines()
         if not line.startswith("**In plain terms:**")
     )
-    assert wr.lint_report(_wrap(stripped), _example_spec(block)) != []
+    title = next(line[4:] for line in block.splitlines() if line.startswith("### "))
+    problems = wr.lint_report(_wrap(stripped), _example_spec(block))
+    assert any(
+        title in p and "'**In plain terms:**'" in p and "Result" in p for p in problems
+    ), problems
+
+
+def test_example_without_its_terms_line_fails():
+    """Scenario: Example without its Terms line fails (its key holds math)."""
+    block = _worked_example(_doc())
+    assert "**Terms:**" in block
+    stripped = "\n".join(
+        line for line in block.splitlines() if not line.startswith("**Terms:**")
+    )
+    problems = wr.lint_report(_wrap(stripped), _example_spec(block))
+    assert any(p.startswith("terms:") for p in problems), problems
 
 
 def test_example_without_its_definition_fails():

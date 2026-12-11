@@ -47,9 +47,9 @@ def _item(
     *,
     key="A key line.",
     panel=None,
-    equation=None,
-    symbols=None,
     scope=None,
+    equation=None,
+    terms=None,
     why="A reason.",
     result="A result.",
     conclusion="A conclusion.",
@@ -61,9 +61,9 @@ def _item(
         lines.append(f"**Key:** {key}")
     for label, value in (
         ("Panel", panel),
-        ("Equation", equation),
-        ("Symbols", symbols),
         ("Scope", scope),
+        ("Equation", equation),
+        ("Terms", terms),
     ):
         if value is not None:
             lines.append(f"**{label}:** {value}")
@@ -600,30 +600,52 @@ def _lint_item(**kwargs):
     return _lint(_report([_item("Item", **kwargs)]))
 
 
+def _term_entries(count, words):
+    """``count`` term entries (``tK: …``), each ``words`` words long."""
+    return "; ".join(f"t{k}: " + _words(words - 1) for k in range(1, count + 1))
+
+
 def test_word_caps_for_slide_labels():
-    """Scenario: Word caps (Key 11, Panel part 13, Symbols 16, Scope 16)."""
+    """Scenario: Word caps (Key 11, Panel part 21 or 5, Terms entry 15, Scope 16)."""
     assert _has(_lint_item(key=_words(11)), "length", "Key", "11")
-    assert _has(_lint_item(panel=_words(13)), "length", "Panel part 1", "13")
-    symbols = _lint_item(equation="$x$", symbols=_words(16))
-    assert _has(symbols, "length", "Symbols", "16")
+    assert _has(_lint_item(panel=_words(21)), "length", "Panel part 1", "21")
+    short = _lint_item(panel=_words(6) + "; " + _words(5))
+    assert _has(short, "length", "Panel part 2", "5", "at least 6"), short
+    terms = _lint_item(terms=_term_entries(1, 15))
+    assert _has(terms, "length", "Terms entry 1", "15"), terms
     assert _has(_lint_item(scope=_words(16)), "length", "Scope", "16")
     assert _has(_lint_item(conclusion=_words(31)), "length", "Conclusion", "31")
 
 
 def test_word_caps_for_slide_labels_at_the_boundary():
-    """Scenario: Word caps at the boundary (Key 10, two Panel parts of 12, Symbols and Scope 15)."""
-    title = (
-        " ".join(f"t{i}" for i in range(12)) + f" ([#1]({URL_231}), [#2]({URL_242}))"
-    )
+    """Scenario: Word caps at the boundary.
+
+    A claim of 12 words before a group of three links, Key 10, Panel parts of 20 and 6, eight
+    Terms entries of 14, Scope 15, a Result of 30 and the three spoken labels at 70.
+    """
+    links = f"[#1]({URL_231}), [#2]({URL_242}), [#3](https://github.com/x/y/pull/3)"
+    title = " ".join(f"t{i}" for i in range(12)) + f" ({links})"
     item = _item(
         title,
         key=_words(10),
-        panel=_words(12) + "; " + _words(12),
+        panel=_words(20) + "; " + _words(6),
         scope=_words(15),
+        terms=_term_entries(8, 14),
+        why=_words(20),
+        result=_words(30),
+        conclusion=_words(20),
     )
-    assert _length(_lint(_report([item]))) == []
-    item = _item("Eq", equation="$x$", symbols=_words(15))
-    assert _length(_lint(_report([item]))) == []
+    problems = _lint(_report([item], bullets=(_words(15),)))
+    assert _length(problems) == [], problems
+    assert not _has(problems, "entries"), problems
+
+
+def test_terms_entry_count():
+    """Scenario: Terms entry forms (9 entries return a count problem, 8 pass)."""
+    nine = _lint_item(terms=_term_entries(9, 3))
+    assert _has(nine, "terms:", "Item", "9 entries"), nine
+    eight = _lint_item(terms=_term_entries(8, 3))
+    assert not _has(eight, "terms:"), eight
 
 
 def test_title_link_group():
@@ -643,8 +665,11 @@ def test_title_link_group():
     [
         ({"key": None}, ("Item", "Key")),
         ({"panel": "x", "scope": "y"}, None),  # order is fine
-        ({"equation": "$x$"}, ("Item", "Symbols")),
-        ({"symbols": "x"}, ("Item", "Equation")),
+        ({"scope": "y", "equation": "$x$", "terms": "$x$ a value"}, None),
+        ({"equation": "$x$"}, ("grammar", "Item", "Equation", "Terms")),
+        # No math, so only the Equation-needs-Terms rule catches it.
+        ({"equation": "x"}, ("grammar", "Item", "Equation", "Terms")),
+        ({"key": "Shows $k$"}, ("grammar", "Item", "Terms")),
         ({"panel": "a; b; c"}, ("Item", "3 parts")),
         ({"key": "Shows 118.6"}, ("Item", "Scope")),
     ],
@@ -656,6 +681,23 @@ def test_slide_labels_in_order(kwargs, words):
         assert not _has(problems, "grammar"), problems
     else:
         assert _has(problems, *words), problems
+
+
+def test_terms_before_equation_is_out_of_order():
+    """Scenario: Slide labels in order (``**Terms:**`` before ``**Equation:**``)."""
+    swapped = (
+        "### Item\n**Key:** k.\n**Terms:** $x$ a value\n**Equation:** $x$\n"
+        "**Why:** a.\n**Result:** b.\n**Conclusion:** c."
+    )
+    problems = _lint(_report([swapped]))
+    assert _has(problems, "grammar", "Item", "order"), problems
+
+
+def test_retired_symbols_label():
+    """Scenario: Slide labels in order (a ``**Symbols:**`` line)."""
+    item = _item("Item").replace("**Why:**", "**Symbols:** $x$ a value\n**Why:**")
+    problems = _lint(_report([item]))
+    assert _has(problems, "grammar", "Item", "Symbols", "Terms"), problems
 
 
 def test_slide_labels_order_and_one_image():
@@ -694,7 +736,7 @@ def test_panel_split_outside_math_and_links():
         ({"plain": "$k = 0.988$"}, "Item"),
         ({"defined": "$k = 0.988$"}, "Item"),
         ({"key": "One $ dollar"}, "Item"),
-        ({"equation": "$k$ and $c$", "symbols": "k, c"}, "Item"),
+        ({"equation": "$k$ and $c$", "terms": "$k$ one; $c$ two"}, "Item"),
         ({"panel": f"$k = 0.988$ [#231]({URL_231})", "scope": "s"}, "Item"),
         ({"key": "*A. coluzzii's* $k$"}, "Item"),
     ],
@@ -738,7 +780,7 @@ def test_math_placement_in_also_and_next(where, text):
 def test_math_placement_accepted(kwargs):
     """Scenario: Math placement (the accepted forms)."""
     problems = _lint_item(**kwargs)
-    assert not _has(problems, "math"), problems
+    assert not [p for p in problems if p.startswith("math:")], problems
     assert not _has(problems, "HTML"), problems
 
 
@@ -746,7 +788,7 @@ def test_math_placement_accepted(kwargs):
     ("kwargs", "words"),
     [
         ({"panel": r"$\frac{a}{$", "scope": "s"}, ("Item", r"\frac{a}{", "typeset")),
-        ({"equation": "$x₀$", "symbols": "x"}, ("Item", "U+2080")),
+        ({"equation": "$x₀$", "terms": "$x$ a value"}, ("Item", "U+2080")),
         ({"key": r"$\alpha_0 = 45°$"}, ("Item", "U+00B0", r"^\circ")),
     ],
 )
@@ -840,6 +882,299 @@ def test_seed_count_on_the_slide(key, scope, flagged):
     )
     seeds = [p for p in problems if "seed count on the" in p]
     assert bool(seeds) is flagged, problems
+
+
+# Report Lint, "Symbol atoms": every row of the known-answer table.
+_SYMBOL_ATOMS = [
+    (
+        [
+            r"$\mathrm{Re}_P = 118.6$",
+            r"$\mathrm{Re}_{P}$",
+            r"$\text{Re}_P$",
+            r"$\operatorname{Re}_{\mathrm{P}}$",
+        ],
+        [r"\mathrm{Re}_P"],
+    ),
+    (
+        [r"$k = \pi \bar{c} / (2 \Phi r_2)$", r"$k=\pi\bar c/(2\Phi r_{2})$"],
+        ["k", r"\bar{c}", r"\Phi", "r_2"],
+    ),
+    ([r"$\overline{c}$"], [r"\bar{c}"]),
+    ([r"$\nu^* = 0.115$", r"$\nu^{*}$"], [r"\nu^*"]),
+    ([r"$\phi_0 = 45^\circ$", r"$\phi_{0}$", r"$\phi_0=35^{\circ}$"], [r"\phi_0"]),
+    ([r"$\varphi$"], [r"\varphi"]),
+    ([r"$R^2 = 0.91$", r"$R^{2}$"], ["R^2"]),
+    ([r"$R = 3\,\mathrm{mm}$"], ["R"]),
+    ([r"$x^2 + y^{-1}$"], ["x", "y"]),
+    ([r"$C_{F,z} = -0.5$", r"$C_{F, z}$"], ["C_{F,z}"]),
+    ([r"$C_{\mathrm{L}}$", r"$C_L$"], ["C_L"]),
+    ([r"$u_\infty$", r"$u_{\infty}$"], [r"u_{\infty}"]),
+    ([r"$\Delta t = 5\times10^{-4}\,\mathrm{s}$"], [r"\Delta t"]),
+    ([r"$\Delta\phi$"], [r"\Delta \phi"]),
+    ([r"$f'$", r"$f^\prime$"], ["f'"]),
+    ([r"$\mathbf{u}$", r"$\boldsymbol{u}$"], [r"\mathbf{u}"]),
+    ([r"$m_j \times g_k$"], ["m_j", "g_k"]),
+    ([r"$\lambda N$"], [r"\lambda", "N"]),
+    ([r"$\ell$"], [r"\ell"]),
+    ([r"$N = 27$"], ["N"]),
+    ([r"$F = 2\,\mathrm{mN}$"], ["F"]),
+    ([r"$\mathrm{N}$"], [r"\mathrm{N}"]),
+    ([r"$\mathrm{g}$"], [r"\mathrm{g}"]),
+    (
+        [
+            r"$5\times10^{-4}$",
+            r"$12\%$",
+            r"$\mathbf{0.91}$",
+            r"$\frac{1}{2}$",
+            r"$\pi$",
+            r"$40\,\mu\mathrm{m}$",
+            r"$200\,\mathrm{Hz}$",
+            r"$3\,\mathrm{mm}^4$",
+            r"$9.8\,\mathrm{m}\,\mathrm{s}^{-2}$",
+        ],
+        [],
+    ),
+    ([r"$\frac{F}{q S}$"], ["F", "q", "S"]),
+    ([r"$\sqrt{q S}^{-1} F$"], ["q", "S", "F"]),
+    ([r"$k = \frac{\pi\bar{c}}{2\Phi r_2}$"], ["k", r"\bar{c}", r"\Phi", "r_2"]),
+    ([r"$x^n$"], ["x", "n"]),
+    ([r"$r_2^2$"], ["r_2"]),
+    ([r"$\rho U^2 (R)^2$"], [r"\rho", "U", "R"]),
+    ([r"$\phi_0 \sin 2\pi\tau$"], [r"\phi_0", r"\tau"]),
+    ([r"$c_{\max}$"], [r"c_{\max}"]),
+    ([r"$\Delta\mathrm{Re}$"], [r"\Delta \mathrm{Re}"]),
+    ([r"$10^{n}$"], ["n"]),
+]
+_SYMBOL_PROBLEMS = [
+    (r"$\mathsf{F}$", r"\mathsf"),
+    (r"$\mathcal{L}$", r"\mathcal"),
+    (r"$\foo$", r"\foo"),
+    (r"$\hat{\mathbf{u}}$", r"\hat"),
+    (r"$\mathbf{F_x}$", r"\mathbf"),
+]
+
+
+@pytest.mark.parametrize(
+    ("span", "expected"),
+    [(span, expected) for spans, expected in _SYMBOL_ATOMS for span in spans],
+)
+def test_symbol_atoms(span, expected):
+    """Scenario: Symbol atoms (every row of the known-answer table)."""
+    assert wr.math_symbols(span) == expected
+
+
+def test_symbol_atoms_table_size():
+    """The table has the 60 spans the spec lists (so a dropped row is noticed)."""
+    spans = [span for spans, _ in _SYMBOL_ATOMS for span in spans]
+    assert len(spans) + len(_SYMBOL_PROBLEMS) == 60
+
+
+@pytest.mark.parametrize(("span", "command"), _SYMBOL_PROBLEMS)
+def test_symbol_atoms_unknown_command(span, command):
+    """Scenario: Symbol atoms (the last row raises, and the lint names the command)."""
+    with pytest.raises(ValueError, match=re.escape(command)):
+        wr.math_symbols(span)
+    problems = _lint_item(key=f"Shows {span}", terms="$x$ a value")
+    assert _has(problems, "terms:", "Item", command), problems
+
+
+_RE_P_TERMS = (
+    r"$\mathrm{Re}_{P}$ peak stroke speed at mid-span times maximum chord, over kinematic"
+    r" viscosity; $k$ reduced frequency; $\bar{c}$ mean chord; $\Phi$ total stroke"
+    r" angle, peak to peak, equal to $2\phi_0$ in radians; $r_2$ radius of gyration of"
+    r" the wing"
+)
+_RE_P_KEY = r"Mosquito $\mathrm{Re}_P = 118.6$, $k = 0.988$"
+_RE_P_EQUATION = r"$k = \pi \bar{c} / (2 \Phi r_2)$"
+_PHI_0_ENTRY = r"; $\phi_0$ stroke half-amplitude, quoted in degrees"
+
+
+def _terms_problems(items):
+    return [p for p in _lint(_report(items)) if p.startswith("terms:")]
+
+
+def _symbol_item(title="Item", key=_RE_P_KEY, terms=_RE_P_TERMS):
+    return _item(
+        title,
+        key=key,
+        scope="s",
+        equation=_RE_P_EQUATION,
+        terms=terms,
+        result="Re_P 118.6, k 0.988, 0.9.",
+        plain="p.",
+        defined="d.",
+    )
+
+
+def test_every_symbol_defined():
+    """Scenario: Every symbol defined."""
+    only_phi = _terms_problems([_symbol_item()])
+    assert len(only_phi) == 1, only_phi
+    assert "'Item'" in only_phi[0] and r"\phi_0" in only_phi[0], only_phi
+    assert _terms_problems([_symbol_item(terms=_RE_P_TERMS + _PHI_0_ENTRY)]) == []
+
+
+def test_every_symbol_defined_missing_and_twice():
+    """Scenario: Every symbol defined (no ``$k$`` entry; a second ``$k$`` entry)."""
+    no_k = _RE_P_TERMS.replace("; $k$ reduced frequency", "")
+    problems = _terms_problems([_symbol_item(terms=no_k)])
+    assert any("'Item'" in p and "uses k " in p for p in problems), problems
+    twice = _terms_problems([_symbol_item(terms=_RE_P_TERMS + "; $k$ again")])
+    assert _has(twice, "'Item'", "twice"), twice
+
+
+def test_every_symbol_defined_per_item():
+    """Scenario: Every symbol defined (coverage is per item)."""
+    second = _item(
+        "Second", key="Shows $k = 0.9$", scope="s", terms=r"$\nu$ a viscosity"
+    )
+    problems = _terms_problems([_symbol_item(), second])
+    assert any("'Second'" in p and "uses k " in p for p in problems), problems
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"key": "Shows $q$ here", "terms": "$x$ a value"},
+        {"panel": "The panel sentence shows $q$ on the slide", "terms": "$x$ a value"},
+        {"scope": "Holds for $q$ only", "terms": "$x$ a value"},
+        {"equation": "$x = q$", "terms": "$x$ a value"},
+        {"terms": "$x$ a value, equal to $2q$"},
+        {"terms": "$x = q$ a value"},
+    ],
+)
+def test_every_symbol_defined_in_each_location(kwargs):
+    """Report Lint, Symbol coverage: Key, Panel, Scope, Equation and Terms atoms all count.
+
+    The last case: only the head (the first atom of an entry's first span) is defined by it.
+    """
+    problems = _terms_problems([_item("Item", **kwargs)])
+    assert _has(problems, "'Item'", "uses q "), problems
+
+
+def test_term_entries_split_outside_code_spans():
+    """Scenario: Terms entry forms (each code-span term is its own head)."""
+    terms = "`ns.cfl: 0.6`: the CFL cap; `ns.cfl: 0.7`: a looser cap"
+    item = _item("Item", terms=terms, result="0.6 and 0.7.")
+    assert _terms_problems([item]) == []
+
+
+@pytest.mark.parametrize(
+    ("entry", "words"),
+    [
+        ("the flow slides along it", ("Terms entry 2", "neither")),
+        ("$k$", ("Terms entry 2", "no meaning")),
+        ("slip $k$: a term", ("Terms entry 2", "neither")),
+        (f"no-slip wall: see [#231]({URL_231})", ("Terms holds a link",)),
+        (r"$^\circ$ degrees", ("Terms entry 2", "no atom")),
+    ],
+)
+def test_terms_entry_forms_rejected(entry, words):
+    """Scenario: Terms entry forms (each rejected form names the item and the fault)."""
+    problems = _terms_problems(
+        [_item("Item", terms="slip wall: the flow slides along it; " + entry)]
+    )
+    assert _has(problems, "'Item'", *words), problems
+
+
+def test_terms_entry_forms_accepted():
+    """Scenario: Terms entry forms (a term entry; '; ' in math; ': ' in code)."""
+    term = "slip wall: the flow slides along it but not through it"
+    assert _terms_problems([_item("Item", terms=term)]) == []
+    in_math = "$x$ a value; $f(x; x)$ a function of x"
+    assert _terms_problems([_item("Item", terms=in_math)]) == []
+    code = "`ns.cfl: 0.6`: the solver's CFL cap"
+    item = _item("Item", terms=code, result="CFL cap 0.6.", plain="p.")
+    assert _terms_problems([item]) == []
+
+
+def test_terms_trailing_separator_is_an_empty_entry():
+    """Scenario: Terms entry forms (a trailing '; ')."""
+    problems = _terms_problems([_item("Item", terms="slip wall: a wall; ")])
+    assert _has(problems, "'Item'", "empty"), problems
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "char"),
+    [
+        ({"key": "Stroke φ₀ is 35 degrees", "scope": "s", "result": "35."}, "φ"),
+        ({"panel": "R² of 0.91", "scope": "s", "result": "0.91."}, "²"),
+        ({"scope": "40 µm", "result": "40."}, "µ"),
+    ],
+)
+def test_plain_text_symbols_on_slide_lines(kwargs, char):
+    """Scenario: Plain-text symbols (Key, Panel, Scope)."""
+    problems = _terms_problems([_item("Item", **kwargs)])
+    assert _has(problems, "'Item'", char), problems
+
+
+def test_plain_text_symbols_in_claim_and_next():
+    """Scenario: Plain-text symbols (a claim; a Next bullet)."""
+    assert _has(_terms_problems([_item("Fit at ν* fails")]), "ν")
+    md = _report([_item("Item")], bullets=("Vary φ₀ next.",))
+    problems = [p for p in _lint(md) if p.startswith("terms:")]
+    assert _has(problems, "Next bullet 1", "φ"), problems
+    also = _report([_item("Item")], also="Tooling for ν* sweeps.")
+    problems = [p for p in _lint(also) if p.startswith("terms:")]
+    assert _has(problems, "Also part 1", "ν"), problems
+
+
+def test_plain_text_symbols_allowed():
+    """Scenario: Plain-text symbols (math on the Key, a Why line, a code span)."""
+    ok = _item(
+        "Item",
+        key=r"Stroke $\phi_0$ varies",
+        terms=r"$\phi_0$ stroke half-amplitude",
+        panel="The `ν` flag sets the viscosity for every run",
+        why="φ₀ is the stroke half-amplitude.",
+    )
+    assert _terms_problems([ok]) == []
+
+
+def test_terms_numbers_traced():
+    """Scenario: Terms numbers traced."""
+    entry = "$N$ number of corpus configurations, 27 in all"
+    problems = _lint_item(terms=entry)
+    assert _has(problems, "numbers", "Item", "27"), problems
+    clean = _lint_item(
+        terms=r"$\Phi$ total stroke angle, equal to $2\phi_0$ in radians; "
+        r"$\phi_0$ half-amplitude measured by Bomphrey et al. 2017"
+    )
+    assert not _has(clean, "numbers"), clean
+
+
+@pytest.mark.parametrize(
+    "citation",
+    ["Bomphrey et al. 2017", "Bomphrey et al., 2017", "Bomphrey et al. (2017)"],
+)
+def test_citation_year_not_traced(citation):
+    """Report Lint: a citation year is not traced; a single-author year is."""
+    panel = f"The stroke was measured by {citation} in another species"
+    assert not _has(_lint_item(panel=panel, scope="s"), "numbers")
+    single = _lint_item(
+        panel="The stroke was measured by Bomphrey 2017 in a lab", scope="s"
+    )
+    assert _has(single, "numbers", "2017"), single
+
+
+def test_terms_code_span_numbers_traced():
+    """Report Lint: a code span's numbers are traced."""
+    problems = _lint_item(terms="`ns.cfl: 0.6`: the solver's CFL cap", plain="p.")
+    assert _has(problems, "numbers", "0.6"), problems
+
+
+def test_terms_seed_metric_needs_a_seed_count():
+    """Scenario: Terms numbers traced (a seed metric in Terms needs a slide seed count)."""
+    problems = _lint_item(terms="$R^2$ coefficient of determination", defined="d.")
+    assert _has(problems, "seed count on the", "Item"), problems
+
+
+def test_equation_and_terms_trigger_the_definition():
+    """Report Lint: the Defined trigger reads Equation and Terms too."""
+    equation = _lint_item(equation=r"$e = 12\%$", terms="$e$ a value")
+    assert _has(equation, "Defined", "Equation"), equation
+    terms = _lint_item(terms="$e$ the RMSE of the fit")
+    assert _has(terms, "Defined", "Terms"), terms
 
 
 def _figure_problems(md, no_figure=None, figures=()):

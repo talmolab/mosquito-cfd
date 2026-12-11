@@ -4,13 +4,13 @@
 
 **Key:** Peak lab-frame $C_L = 1.2$, twice per beat
 
-**Panel:** RMSE $0.0$ against the analytic curve (1 seed)
+**Panel:** The plotted curve matches the analytic curve with an RMSE of $0.0$ (1 seed); Lift peaks twice in each beat, once in each half-stroke
+
+**Scope:** Synthetic curve, 101 phase samples; no CFD
 
 **Equation:** $C_L = 1.2\,\sin^2(2\pi\tau)$
 
-**Symbols:** $\tau$ phase in the beat; $C_L$ lift coefficient
-
-**Scope:** Synthetic curve, 101 phase samples; no CFD
+**Terms:** $C_L$ lift coefficient, lift over dynamic pressure times wing area; analytic curve: the exact formula above, with no noise; $\tau$ phase in the beat, one beat long
 
 ![Lift over one beat](figures/lift.png)
 
@@ -39,4 +39,3 @@
 ## Next
 
 - Decide the boundary model (y-periodic span or far-field box).
-- Start the settling-domain check.

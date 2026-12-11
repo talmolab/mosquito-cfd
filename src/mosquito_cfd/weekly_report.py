@@ -1311,9 +1311,9 @@ def slide_numbers(text: str) -> list[str]:
 ROLE_STYLE: dict[str, dict[str, Any]] = {
     "key": {"pt": 20, "color": "#0E7490", "bold": True},
     "panel": {"pt": 14, "color": "#1E293B", "bold": False},
-    "equation": {"pt": 20, "color": "#1E293B", "bold": False},
-    "symbols": {"pt": 11, "color": "#64748B", "bold": False},
     "scope": {"pt": 11, "color": "#64748B", "bold": False},
+    "equation": {"pt": 24, "color": "#1E293B", "bold": False},
+    "term": {"pt": 16, "color": "#1E293B", "bold": False},
 }
 
 
@@ -1344,10 +1344,321 @@ def check_math(span: str) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
+# Symbol atoms (Report Lint, "Symbol atoms")
+# ---------------------------------------------------------------------------
+
+_GREEK_LOWER = (
+    "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi "
+    "rho sigma tau upsilon phi chi psi omega"
+).split()
+_GREEK_UPPER = "Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega".split()
+# \pi is a constant, never a symbol: it is listed with the non-symbols, not here.
+_LETTER_COMMANDS = frozenset(
+    {"\\" + name for name in _GREEK_LOWER + _GREEK_UPPER if name != "pi"}
+    | {r"\varphi", r"\vartheta", r"\varepsilon", r"\ell"}
+)
+_FONT_COMMANDS = frozenset({r"\mathrm", r"\mathbf", r"\mathit"})
+_ACCENTS = frozenset({r"\bar", r"\hat", r"\tilde", r"\dot", r"\ddot", r"\vec"})
+_NON_SYMBOLS = frozenset(
+    (
+        r"\pi \times \cdot \approx \sim \propto \leq \geq \neq \pm \mp \frac \sqrt \circ "
+        r"\prime \infty \partial \nabla \sum \int \to \% \sin \cos \tan \exp \log \ln \max "
+        r"\min \ldots \cdots \quad"
+    ).split()
+)
+_UNITS = frozenset("m mm cm s ms Hz kHz rad deg N mN Pa kg g K W J min h d".split())
+_REWRITES = {
+    r"\text": r"\mathrm",
+    r"\operatorname": r"\mathrm",
+    r"\boldsymbol": r"\mathbf",
+    r"\overline": r"\bar",
+}
+_DROPPED = frozenset({r"\,", r"\;", r"\!", "\\ ", r"\left", r"\right"})
+_SUBSCRIPT_WRAPPER = re.compile(r"\\(?:mathrm|text|operatorname)\{([A-Za-z]+)\}")
+
+
+class MathSymbolError(ValueError):
+    """A math span holds a command, font argument or accent argument the atoms rule rejects."""
+
+
+class _Token(NamedTuple):
+    kind: str  # "cmd", "group", "op", "letter", "num" or "char"
+    text: str  # as written (a group: its inner text)
+    inner: tuple = ()  # a group's tokens
+
+
+def _math_tokens(span: str) -> list[_Token]:
+    """Step 1 and 2: tokens, with the rewrites applied and the spacing commands dropped."""
+    tokens: list[_Token] = []
+    i = 0
+    while i < len(span):
+        c = span[i]
+        if c.isspace():
+            i += 1
+        elif c == "\\":
+            match = re.match(r"\\[A-Za-z]+", span[i:])
+            name = match.group(0) if match else span[i : i + 2]
+            i += len(name)
+            if name not in _DROPPED:
+                tokens.append(_Token("cmd", _REWRITES.get(name, name)))
+        elif c == "{":
+            depth, j = 0, i
+            while j < len(span):
+                depth += {"{": 1, "}": -1}.get(span[j], 0)
+                if depth == 0:
+                    break
+                j += 1
+            inner = span[i + 1 : j]
+            tokens.append(_Token("group", inner, tuple(_math_tokens(inner))))
+            i = j + 1
+        elif c in "_^'":
+            tokens.append(_Token("op", c))
+            i += 1
+        elif c.isascii() and c.isalpha():
+            tokens.append(_Token("letter", c))
+            i += 1
+        else:
+            match = re.match(r"\d+(?:\.\d+)?", span[i:])
+            if match:
+                tokens.append(_Token("num", match.group(0)))
+                i += len(match.group(0))
+            else:
+                tokens.append(_Token("char", c))
+                i += 1
+    return tokens
+
+
+def _check_commands(tokens: Sequence[_Token], span: str) -> None:
+    """Step 3: every command is known; any other fails closed."""
+    for token in tokens:
+        if token.kind == "group":
+            _check_commands(token.inner, span)
+        elif token.kind == "cmd" and not (
+            token.text in _LETTER_COMMANDS
+            or token.text in _FONT_COMMANDS
+            or token.text in _ACCENTS
+            or token.text in _NON_SYMBOLS
+        ):
+            raise MathSymbolError(
+                f"unknown command {token.text} in {span}; use a Greek letter, \\mathrm, "
+                "\\mathbf or \\mathit"
+            )
+
+
+def _at(tokens: Sequence[_Token], i: int) -> _Token | None:
+    return tokens[i] if i < len(tokens) else None
+
+
+def _unit_at(tokens: Sequence[_Token], i: int) -> bool:
+    token, arg = _at(tokens, i), _at(tokens, i + 1)
+    return (
+        token is not None
+        and token.kind == "cmd"
+        and token.text == r"\mathrm"
+        and arg is not None
+        and arg.kind == "group"
+        and arg.text.strip() in _UNITS
+    )
+
+
+def _script_arg(tokens: Sequence[_Token], i: int) -> tuple[list[_Token], str, int]:
+    """The argument of ``_`` or ``^`` at ``i``: its tokens, its text and the next index.
+
+    ``-`` and a number count as one argument, so ``^-3`` is one unit.
+    """
+    token = _at(tokens, i)
+    if token is None:
+        return [], "", i
+    if token.kind == "char" and token.text == "-":
+        after = _at(tokens, i + 1)
+        if after is not None and after.kind == "num":
+            return [token, after], "-" + after.text, i + 2
+    if token.kind == "group":
+        return list(token.inner), token.text, i + 1
+    return [token], token.text, i + 1
+
+
+def _is_power(text: str) -> bool:
+    """A number, ``-`` and a number, or a degree sign: dropped from the atom."""
+    value = text.replace(" ", "")
+    return bool(re.fullmatch(r"-?\d+(?:\.\d+)?", value)) or value == r"\circ"
+
+
+def _skip_superscript(
+    tokens: Sequence[_Token], i: int, atoms: list[str], span: str
+) -> int:
+    """A superscript on a number, a group or ``)``: dropped if a power, else read again."""
+    token = _at(tokens, i)
+    if token is None or token.kind != "op" or token.text != "^":
+        return i
+    arg, text, after = _script_arg(tokens, i + 1)
+    if not _is_power(text):
+        atoms += _atoms(arg, span)
+    return after
+
+
+def _base(tokens: Sequence[_Token], i: int, span: str) -> tuple[str, int] | None:
+    """The base at ``i`` in canonical form and the next index, or ``None``."""
+    token = _at(tokens, i)
+    if token is None:
+        return None
+    if token.kind == "letter":
+        return token.text, i + 1
+    if token.kind != "cmd":
+        return None
+    if token.text in _LETTER_COMMANDS:
+        if token.text in (r"\Delta", r"\delta"):
+            joined = _base(tokens, i + 1, span)
+            if joined is not None:
+                return f"{token.text} {joined[0]}", joined[1]
+        return token.text, i + 1
+    if token.text in _FONT_COMMANDS:
+        arg = _at(tokens, i + 1)
+        letters = (
+            arg.text.strip()
+            if arg is not None and arg.kind == "group"
+            else (arg.text if arg is not None and arg.kind == "letter" else "")
+        )
+        shown = arg.text if arg is not None else ""
+        if not re.search(r"[A-Za-z]", shown):
+            return None  # a bold number: the group is read again, and holds no atom
+        if not re.fullmatch(r"[A-Za-z]+", letters):
+            raise MathSymbolError(
+                f"{token.text}{{{shown}}} in {span}: a font command takes letters only; "
+                f"write the subscript outside it"
+            )
+        return f"{token.text}{{{letters}}}", i + 2
+    if token.text in _ACCENTS:
+        arg = _at(tokens, i + 1)
+        inner = list(arg.inner) if arg is not None and arg.kind == "group" else [arg]
+        if (
+            len(inner) == 1
+            and inner[0] is not None
+            and (
+                inner[0].kind == "letter"
+                or (inner[0].kind == "cmd" and inner[0].text in _LETTER_COMMANDS)
+            )
+        ):
+            return f"{token.text}{{{inner[0].text}}}", i + 2
+        shown = arg.text if arg is not None else ""
+        raise MathSymbolError(
+            f"{token.text}{{{shown}}} in {span}: an accent takes one letter or one Greek "
+            "letter"
+        )
+    return None
+
+
+def _subscript_text(arg: Sequence[_Token], text: str) -> str:
+    if len(arg) == 1 and arg[0].kind != "group":
+        return arg[0].text
+    return _SUBSCRIPT_WRAPPER.sub(r"\1", text).replace(" ", "")
+
+
+def _atoms(tokens: Sequence[_Token], span: str) -> list[str]:
+    """Step 4: the atoms of ``tokens``, in order, in canonical form."""
+    atoms: list[str] = []
+    after_number = False  # a number or a unit came last, so a unit may follow
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        if token.kind == "num":
+            i = _skip_superscript(tokens, i + 1, atoms, span)
+            after_number = True
+            continue
+        if after_number:
+            if (token.kind == "cmd" and token.text == r"\cdot") or (
+                token.kind == "char" and token.text == "/"
+            ):
+                i += 1
+                continue
+            if (
+                token.kind == "cmd"
+                and token.text == r"\mu"
+                and _unit_at(tokens, i + 1)
+                and i > 0
+                and tokens[i - 1].kind == "num"
+            ):
+                i += 1
+                continue
+            if _unit_at(tokens, i):
+                i = _skip_superscript(tokens, i + 2, atoms, span)
+                continue
+        after_number = False
+        found = _base(tokens, i, span)
+        if found is None:
+            if token.kind == "group":
+                atoms += _atoms(token.inner, span)
+                i = _skip_superscript(tokens, i + 1, atoms, span)
+            elif token.kind == "char" and token.text == ")":
+                i = _skip_superscript(tokens, i + 1, atoms, span)
+            elif token.kind == "op" and token.text == "^":
+                i = _skip_superscript(tokens, i, atoms, span)
+            elif token.kind == "op" and token.text == "_":
+                i = _script_arg(tokens, i + 1)[2]
+            else:
+                i += 1
+            continue
+        base, i = found
+        sub = sup = ""
+        again: list[list[_Token]] = []
+        for _ in range(2):
+            token = _at(tokens, i)
+            if token is None or token.kind != "op":
+                break
+            if token.text == "_" and not sub:
+                arg, text, i = _script_arg(tokens, i + 1)
+                value = _subscript_text(arg, text)
+                sub = f"_{value}" if len(value) == 1 else f"_{{{value}}}"
+            elif token.text == "^" and not sup:
+                arg, text, i = _script_arg(tokens, i + 1)
+                value = text.strip()
+                if value == "*":
+                    sup = "^*"
+                elif value == r"\prime":
+                    sup = "'"
+                elif _is_power(value):
+                    if base in ("R", "r") and value == "2":
+                        sup = "^2"
+                else:
+                    again.append(arg)
+            elif token.text == "'" and not sup:
+                sup = "'"
+                i += 1
+            else:
+                break
+        if sup == "^2" and sub:
+            sup = ""
+        atoms.append(base + sub + sup)
+        for arg in again:
+            atoms += _atoms(arg, span)
+    return atoms
+
+
+def math_symbols(span: str) -> list[str]:
+    r"""The symbols of one math span, in order, in one canonical form (Report Lint).
+
+    The span is read in four steps: tokens; the rewrites (``\text`` and ``\operatorname`` to
+    ``\mathrm``, ``\boldsymbol`` to ``\mathbf``, ``\overline`` to ``\bar``, ``\left`` and
+    ``\right`` dropped); the command classes, failing closed on any other command; then the
+    atoms. Units after a number, powers and degree signs are not atoms.
+
+    Raises:
+        MathSymbolError: an unknown command, a font command around anything but letters, or
+            an accent on anything but one letter or Greek letter.
+    """
+    text = span.strip()
+    if len(text) >= 2 and text.startswith("$") and text.endswith("$"):
+        text = text[1:-1]
+    tokens = _math_tokens(text)
+    _check_commands(tokens, span)
+    return _atoms(tokens, span)
+
+
+# ---------------------------------------------------------------------------
 # Report lint
 # ---------------------------------------------------------------------------
 
-SLIDE_LABELS = ("Key", "Panel", "Equation", "Symbols", "Scope")
+SLIDE_LABELS = ("Key", "Panel", "Scope", "Equation", "Terms")
 NOTES_LABELS = ("Why", "Result", "Conclusion", "In plain terms", "Defined")
 _LABELS = SLIDE_LABELS + NOTES_LABELS
 _REQUIRED = ("Key", "Why", "Result", "Conclusion")
@@ -1384,8 +1695,10 @@ _MAX_SPOKEN_WORDS = 70
 _MAX_TITLE_WORDS = 12
 _MAX_KEY_WORDS = 10
 _MAX_PANEL_PARTS = 2
-_MAX_PANEL_WORDS = 12
-_MAX_SYMBOLS_WORDS = 15
+_MIN_PANEL_WORDS = 6
+_MAX_PANEL_WORDS = 20
+_MAX_TERMS = 8
+_MAX_TERM_WORDS = 14
 _MAX_SCOPE_WORDS = 15
 _MAX_NEXT_WORDS = 15
 _MAX_ALSO_PARTS = 4
@@ -1459,6 +1772,142 @@ def _raw_html_problems(lines: Sequence[str]) -> list[str]:
                 f"HTML: raw HTML in {line.strip()!r}; no tags, and write k < n with spaces"
             )
     return problems
+
+
+# ---------------------------------------------------------------------------
+# Terms entries (Report Lint, "Terms entries" and "Symbol coverage")
+# ---------------------------------------------------------------------------
+
+_PLAIN_SYMBOL = re.compile(
+    "[\u0370-\u03ff\u1f00-\u1fff\u00b5\u00b2\u00b3\u00b9\u2070-\u209f]"
+)
+_CITATION_YEAR = re.compile(r"et al\.,? \(?(\d{4})\)?")
+
+
+def _protected(text: str, *groups: str) -> list[tuple[int, int]]:
+    return [
+        (m.start(), m.end())
+        for m in _INLINE.finditer(text)
+        if any(m.group(g) is not None for g in groups)
+    ]
+
+
+def split_terms(text: str) -> list[str]:
+    """The Terms line's entries: split at each ``; `` outside a math or code span.
+
+    A trailing ``;`` leaves an empty last entry, which the lint reports.
+    """
+    protected = _protected(text, "code", "math")
+    entries: list[str] = []
+    start = 0
+    for match in re.finditer(r"; |;$", text):
+        if any(a <= match.start() < b for a, b in protected):
+            continue
+        entries.append(text[start : match.start()])
+        start = match.end()
+    entries.append(text[start:])
+    return [entry.strip() for entry in entries]
+
+
+def _split_term(entry: str) -> tuple[str, str] | None:
+    """A term entry's term and meaning, split at the first ``: `` outside a code span."""
+    protected = _protected(entry, "code")
+    for match in re.finditer(r": ", entry):
+        if not any(a <= match.start() < b for a, b in protected):
+            return entry[: match.start()].strip(), entry[match.end() :].strip()
+    return None
+
+
+def _span_atoms(span: str, where: str, problems: list[str]) -> list[str] | None:
+    try:
+        return math_symbols(span)
+    except MathSymbolError as exc:
+        problems.append(f"terms: {where}: {exc}")
+        return None
+
+
+def _item_terms(item: ReportItem, name: str) -> list[str]:
+    """The Terms grammar and Symbol coverage of one item."""
+    problems: list[str] = []
+    labels = item.labels
+    heads: list[str] = []
+    used: list[str] = []
+    for label in ("Key", "Panel", "Scope", "Equation"):
+        for span in math_spans(labels.get(label, "")):
+            used += _span_atoms(span, f"{name} {label}", problems) or []
+    terms = labels.get("Terms")
+    if terms is not None:
+        if any(run.url for run in inline_runs(terms)):
+            problems.append(
+                f"terms: {name} Terms holds a link; put links in the title's link group"
+            )
+        entries = split_terms(terms)
+        if len(entries) > _MAX_TERMS:
+            problems.append(
+                f"terms: {name} Terms has {len(entries)} entries; at most {_MAX_TERMS}"
+            )
+        for index, entry in enumerate(entries, start=1):
+            where = f"{name} Terms entry {index}"
+            if not entry:
+                problems.append(f"terms: {where} is empty (a stray '; '?)")
+                continue
+            spans = math_spans(entry)
+            first = _MATH_SPAN_RE.match(entry)
+            if first:
+                if not entry[first.end() :].split():
+                    problems.append(
+                        f"terms: {where} gives a symbol but no meaning: {entry!r}"
+                    )
+                atoms = _span_atoms(spans[0], where, problems)
+                if atoms == []:
+                    problems.append(
+                        f"terms: {where} defines no symbol: {spans[0]} has no atom"
+                    )
+                elif atoms:
+                    heads.append(atoms[0])
+                    used += atoms[1:]
+                rest = spans[1:]
+            else:
+                split = _split_term(entry)
+                if (
+                    split is None
+                    or "$" in split[0]
+                    or any(run.url for run in inline_runs(split[0]))
+                    or not split[0]
+                    or not split[1].split()
+                ):
+                    problems.append(
+                        f"terms: {where} is neither '$symbol$ meaning' nor "
+                        f"'term: meaning': {entry!r}"
+                    )
+                else:
+                    heads.append(split[0].lower())
+                rest = spans
+            for span in rest:
+                used += _span_atoms(span, where, problems) or []
+    for head in dict.fromkeys(h for h in heads if heads.count(h) > 1):
+        problems.append(f"terms: {name} defines {head} twice")
+    defined = set(heads)
+    for atom in dict.fromkeys(used):
+        if atom not in defined:
+            problems.append(
+                f"terms: {name} uses {atom} but its Terms line does not define it"
+            )
+    return problems
+
+
+def _plain_symbols(where: str, text: str) -> list[str]:
+    """Greek letters and Unicode sub- or superscripts outside math and code spans."""
+    return [
+        f"terms: {where} shows {char!r} (U+{ord(char):04X}) as plain text; write the "
+        "symbol in $…$ and define it in Terms"
+        for char in dict.fromkeys(_PLAIN_SYMBOL.findall(_outside_math(text)))
+    ]
+
+
+def _without_citation_years(text: str) -> str:
+    """``text`` with the year of each ``et al.`` citation blanked (it is never traced)."""
+    return _CITATION_YEAR.sub(lambda m: m.group(0).replace(m.group(1), " "), text)
 
 
 class ReportItem(NamedTuple):
@@ -1550,6 +1999,12 @@ def parse_report(report_md: str) -> ParsedReport:
             match = _LABEL_LINE.match(line)
             if match:
                 label = match.group(1).strip()
+                if label == "Symbols":
+                    problems.append(
+                        f"grammar: {name} uses the retired '**Symbols:**' label; "
+                        "write '**Terms:**'"
+                    )
+                    continue
                 if label not in _LABELS:
                     problems.append(
                         f"grammar: {name} has an unknown label '**{label}:**'"
@@ -1584,13 +2039,25 @@ def _item_grammar(item: ReportItem, name: str) -> list[str]:
     positions = [_LABELS.index(label) for label in item.order]
     if positions != sorted(positions):
         problems.append(
-            f"grammar: {name} labels are out of order; use Key, Panel, Equation, Symbols, "
-            "Scope, then Why, Result, Conclusion, In plain terms, Defined"
+            f"grammar: {name} labels are out of order; use Key, Panel, Scope, Equation, "
+            "Terms, then Why, Result, Conclusion, In plain terms, Defined"
         )
-    if ("Equation" in item.labels) != ("Symbols" in item.labels):
-        problems.append(
-            f"grammar: {name} needs '**Equation:**' and '**Symbols:**' together"
-        )
+    if "Terms" not in item.labels:
+        if "Equation" in item.labels:
+            problems.append(
+                f"grammar: {name} has '**Equation:**' without '**Terms:**'; the "
+                "definitions slide needs both"
+            )
+        with_math = [
+            label
+            for label in ("Key", "Panel", "Scope", "Equation")
+            if math_spans(item.labels.get(label, ""))
+        ]
+        if with_math:
+            problems.append(
+                f"grammar: {name} {with_math[0]} holds math but the item has no "
+                "'**Terms:**' line defining its symbols"
+            )
     if len(item.images) > 1:
         problems.append(
             f"grammar: {name} has {len(item.images)} image lines; at most one "
@@ -1616,15 +2083,23 @@ def _item_lengths(item: ReportItem, name: str, claim: str) -> list[str]:
                 f"length: {name} Panel has {len(parts)} parts; at most {_MAX_PANEL_PARTS}"
             )
         for index, part in enumerate(parts, start=1):
+            words = count_words(part)
+            _cap(problems, f"{name} Panel part {index}", words, _MAX_PANEL_WORDS)
+            if words < _MIN_PANEL_WORDS:
+                problems.append(
+                    f"length: {name} Panel part {index} has {words} words; at least "
+                    f"{_MIN_PANEL_WORDS} (a full sentence)"
+                )
+    if "Terms" in labels:
+        for index, entry in enumerate(split_terms(labels["Terms"]), start=1):
             _cap(
                 problems,
-                f"{name} Panel part {index}",
-                count_words(part),
-                _MAX_PANEL_WORDS,
+                f"{name} Terms entry {index}",
+                count_words(entry),
+                _MAX_TERM_WORDS,
             )
-    for label, cap in (("Symbols", _MAX_SYMBOLS_WORDS), ("Scope", _MAX_SCOPE_WORDS)):
-        if label in labels:
-            _cap(problems, f"{name} {label}", count_words(labels[label]), cap)
+    if "Scope" in labels:
+        _cap(problems, f"{name} Scope", count_words(labels["Scope"]), _MAX_SCOPE_WORDS)
     total = 0
     for label in _SPOKEN:
         words = count_words(labels.get(label, ""))
@@ -1708,8 +2183,10 @@ def _item_numbers(item: ReportItem, name: str) -> list[str]:
     notes = set(slide_numbers(labels.get("Result", ""))) | set(
         slide_numbers(labels.get("Conclusion", ""))
     )
-    for label in ("Key", "Panel", "Scope"):
-        for number in slide_numbers(labels.get(label, "")):
+    traced = [(label, labels.get(label, "")) for label in ("Key", "Panel", "Scope")]
+    traced.append(("Terms", _MATH_SPAN_RE.sub(" ", labels.get("Terms", ""))))
+    for label, text in traced:
+        for number in slide_numbers(_without_citation_years(text)):
             if number not in notes:
                 problems.append(
                     f"numbers: {name} {label} shows {number} but the Result and "
@@ -1722,7 +2199,8 @@ def _item_numbers(item: ReportItem, name: str) -> list[str]:
             f"content: {name} shows a number on the slide without a '**Scope:**' line"
         )
     slide = [labels.get(label, "") for label in ("Key", "Panel", "Scope")]
-    if any(_SEED_METRIC.search(normalize_trigger(text)) for text in slide) and not any(
+    shown = [*slide, labels.get("Equation", ""), labels.get("Terms", "")]
+    if any(_SEED_METRIC.search(normalize_trigger(text)) for text in shown) and not any(
         seed_count_ok(text) for text in slide
     ):
         problems.append(
@@ -1747,6 +2225,8 @@ def _item_content(item: ReportItem, name: str) -> list[str]:
             "Key",
             "Panel",
             "Scope",
+            "Equation",
+            "Terms",
             "Result",
             "Conclusion",
             "In plain terms",
@@ -1798,6 +2278,7 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
         if _unescaped_dollars(bullet):
             problems.append(f"math: Next bullet {index} holds '$'; write words")
         problems += _no_markup_symbols(f"Next bullet {index}", bullet)
+        problems += _plain_symbols(f"Next bullet {index}", bullet)
 
     if report.also is not None:
         if not report.also:
@@ -1814,6 +2295,7 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
                 if _unescaped_dollars(part):
                     problems.append(f"math: Also part {index} holds '$'; write words")
                 problems += _no_markup_symbols(f"Also part {index}", part)
+                problems += _plain_symbols(f"Also part {index}", part)
 
     item_text: dict[str, str] = {}
     for item in report.items:
@@ -1825,6 +2307,10 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
         problems += _item_math(item, name, claim)
         problems += _item_numbers(item, name)
         problems += _item_content(item, name)
+        problems += _item_terms(item, name)
+        problems += _plain_symbols(f"{name} title", claim)
+        for label, line in _slide_lines(item.labels):
+            problems += _plain_symbols(f"{name} {label}", line)
 
     problems += _raw_html_problems(lines)
 
