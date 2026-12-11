@@ -152,7 +152,7 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
       The test's failure message for a `\r` names the re-checkout step of 1.1. Mutate: skip
       always; the `\r` check removed; a deviation matched by path only; one path dropped from the
       set. Then `protected_files` and an empty `protected_deviations.json`.
-- [ ] 2.9 Before pushing PR 1a: confirm the four pilot CSVs on the share still match their
+- [x] 2.9 Before pushing PR 1a: confirm the four pilot CSVs on the share still match their
       records' `force_csv_sha256`, and write the result in the PR body. The PR body also says that
       other Windows worktrees must check `docker/build-args.env` out again.
 
