@@ -405,11 +405,19 @@ def _config_name(config: dict[str, float]) -> str:
     )
 
 
-def _write_json(path: Path, data: Any) -> None:
-    """Write JSON deterministically: sorted keys, indent=2, UTF-8, LF, trailing newline."""
+def _json_text(data: Any) -> str:
+    """Serialise JSON deterministically: sorted keys, indent=2, trailing newline.
+
+    Kept separate from the write so a value json cannot serialise raises before any file is
+    touched, instead of leaving a file emptied mid-stream.
+    """
+    return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+
+
+def _write_text(path: Path, text: str) -> None:
+    """Write ``text`` as UTF-8 with LF newlines regardless of platform."""
     with open(path, "w", encoding="utf-8", newline="") as handle:
-        json.dump(data, handle, sort_keys=True, indent=2, ensure_ascii=False)
-        handle.write("\n")
+        handle.write(text)
 
 
 def _git_commit() -> str | None:
@@ -504,14 +512,20 @@ def generate_sweep(
             non-finite, if ``configs`` is empty/malformed, if two configs map to the same
             file name (``_config_name`` is lossy — integer degrees, 0.01 frequency steps), if
             the base lacks a targeted key (``ns.vel_visc_coef`` always), or if a rendered deck
-            fails the safety lint. All validation, including rendering every deck, runs
-            before the output directory is created or pruned.
+            fails the safety lint.
+
+    All validation, including rendering every deck and serialising the manifest and
+    provenance (a value json cannot write raises ``TypeError``), runs before the output
+    directory is created or pruned.
     """
     # Validate before touching output_dir: a bad value must leave a stale corpus intact and
     # create nothing. Coerce once so the decks, Reynolds and the manifest share one float.
     if isinstance(nu_star, bool) or not isinstance(nu_star, numbers.Real):
         raise TypeError(f"nu_star must be a real number (got {type(nu_star).__name__})")
-    nu_star = float(nu_star)
+    try:
+        nu_star = float(nu_star)
+    except OverflowError:
+        nu_star = math.inf  # a huge int: refused below as not finite
     if not math.isfinite(nu_star) or nu_star <= 0:
         raise ValueError(f"nu_star must be finite and positive (got {nu_star})")
     base_path = Path(base_inputs_path)
@@ -533,7 +547,8 @@ def generate_sweep(
         )
 
     # Render, lint and size every deck in memory first, so a base missing a targeted key, a
-    # deck-safety landmine or a non-finite Reynolds number raises before any prune or mkdir.
+    # deck-safety landmine or a non-finite Reynolds number raises before any prune or mkdir
+    # (the manifest and provenance are serialised before it too, below).
     rendered: list[tuple[str, str, dict[str, Any]]] = []
     for index, config in enumerate(configs):
         max_step, stop_time = derive_run_duration(
@@ -545,7 +560,8 @@ def generate_sweep(
         name = names[index]
         if not math.isfinite(reynolds):
             raise ValueError(
-                f"config {name!r}: reynolds is not finite ({reynolds}) at nu_star={nu_star}"
+                f"config {name!r}: reynolds is not finite ({reynolds}) at "
+                f"nu_star={nu_star}, r_mid={r_mid}"
             )
         rel_path = f"inputs/inputs.3d.{name}"
         deck = render_inputs(
@@ -581,20 +597,7 @@ def generate_sweep(
             record["cfl"] = cfl
         rendered.append((rel_path, deck, record))
 
-    output_dir = Path(output_dir)
-    inputs_dir = output_dir / "inputs"
-    inputs_dir.mkdir(parents=True, exist_ok=True)
-    # Prune any decks from a previous (larger) run so a shrunk config set leaves no orphans
-    # that the manifest doesn't list (the manifest is rewritten fully below).
-    for stale_deck in inputs_dir.glob("inputs.3d.*"):
-        stale_deck.unlink()
-
-    config_records: list[dict[str, Any]] = []
-    for rel_path, deck, record in rendered:
-        with open(output_dir / rel_path, "w", encoding="utf-8", newline="") as handle:
-            handle.write(deck)
-        config_records.append(record)
-
+    config_records = [record for _, _, record in rendered]
     holdout_names = [r["name"] for r in config_records if r["split"] == "holdout"]
     manifest = {
         "schema_version": 1,
@@ -615,8 +618,7 @@ def generate_sweep(
         },
         "configs": config_records,
     }
-    _write_json(output_dir / "sweep_manifest.json", manifest)
-    write_units_sidecar(output_dir / "sweep_manifest.units.json", _MANIFEST_UNITS)
+    manifest_text = _json_text(manifest)
 
     # This dict is written verbatim below -- it has no knowledge of any hand-added top-level key
     # (e.g. a corpus's "supersession_history" list flagging stale prior cluster runs).
@@ -667,5 +669,19 @@ def generate_sweep(
                 "realized timestep below it (issue #92)."
             ),
         }
-    _write_json(output_dir / "sweep_provenance.json", provenance)
+    provenance_text = _json_text(provenance)
+
+    # Every check and every serialisation above runs before the first side effect below.
+    output_dir = Path(output_dir)
+    inputs_dir = output_dir / "inputs"
+    inputs_dir.mkdir(parents=True, exist_ok=True)
+    # Prune any decks from a previous (larger) run so a shrunk config set leaves no orphans
+    # that the manifest doesn't list (the manifest is rewritten fully below).
+    for stale_deck in inputs_dir.glob("inputs.3d.*"):
+        stale_deck.unlink()
+    for rel_path, deck, _ in rendered:
+        _write_text(output_dir / rel_path, deck)
+    _write_text(output_dir / "sweep_manifest.json", manifest_text)
+    write_units_sidecar(output_dir / "sweep_manifest.units.json", _MANIFEST_UNITS)
+    _write_text(output_dir / "sweep_provenance.json", provenance_text)
     return manifest

@@ -714,14 +714,72 @@ def test_generate_sweep_requires_nu_star_key_before_touching_disk(tmp_path, stal
         assert not out.exists()
 
 
-def test_generate_sweep_deck_safety_failure_leaves_a_stale_dir_untouched(tmp_path):
+@pytest.mark.parametrize("stale", [True, False], ids=["stale_dir", "absent_dir"])
+def test_generate_sweep_deck_safety_failure_touches_nothing(tmp_path, stale):
     """Every deck is rendered and linted before the prune, so a landmine deletes nothing."""
     out = tmp_path / "out"
-    before = _seed_stale_corpus(out)
+    before = _seed_stale_corpus(out) if stale else None
     base = _write_base(tmp_path, _NU_BASE + "ns.prescribed_vel = 1\n")
     with pytest.raises(ValueError, match=r"ns\.prescribed_vel"):
         generate_sweep(base, out, configs=_micro_configs(), n_holdout=0, timestamp=TS)
-    assert _tree_bytes(out) == before
+    if stale:
+        assert _tree_bytes(out) == before
+    else:
+        assert not out.exists()
+
+
+# Arguments json cannot serialise. Before, _write_json emptied the manifest (or provenance) and
+# failed mid-stream after the decks were rewritten; both are now serialised before the prune.
+_UNSERIALISABLE = {
+    "cfl_float32": {"cfl": np.float32(0.6)},
+    "plot_int_int64": {"plot_int": np.int64(100)},
+    "timestamp_object": {"timestamp": object()},
+    # Only in the manifest (cfl and plot_int are also in the provenance, which would fail first).
+    "seed_int64": {"seed": np.int64(7)},
+}
+
+
+@pytest.mark.parametrize("kwargs", _UNSERIALISABLE.values(), ids=_UNSERIALISABLE)
+@pytest.mark.parametrize("stale", [True, False], ids=["stale_dir", "absent_dir"])
+def test_generate_sweep_unserialisable_sidecar_touches_nothing(tmp_path, kwargs, stale):
+    """A manifest or provenance value json cannot write raises before mkdir and the prune."""
+    out = tmp_path / "out"
+    before = _seed_stale_corpus(out) if stale else None
+    call = {"timestamp": TS, **kwargs}
+    with pytest.raises(TypeError, match="not JSON serializable"):
+        generate_sweep(BASE_INPUTS, out, configs=_micro_configs(), n_holdout=0, **call)
+    if stale:
+        assert _tree_bytes(out) == before
+    else:
+        assert not out.exists()
+
+
+def test_generate_sweep_rejects_an_int_nu_star_too_large_for_float(tmp_path):
+    """A huge int is numbers.Real but overflows float(): a ValueError naming nu_star."""
+    out = tmp_path / "out"
+    with pytest.raises(ValueError, match=_BAD_NU_STAR_MESSAGE):
+        generate_sweep(
+            BASE_INPUTS,
+            out,
+            configs=_micro_configs(),
+            n_holdout=0,
+            nu_star=10**400,
+            timestamp=TS,
+        )
+    assert not out.exists()
+
+
+def test_non_finite_reynolds_message_names_r_mid(tmp_path):
+    """The non-finite Reynolds refusal names both inputs it depends on."""
+    with pytest.raises(ValueError, match=r"nu_star=0\.115, r_mid=inf"):
+        generate_sweep(
+            BASE_INPUTS,
+            tmp_path / "out",
+            configs=_micro_configs(),
+            n_holdout=0,
+            r_mid=float("inf"),
+            timestamp=TS,
+        )
 
 
 _BAD_NU_STAR_TYPES = [True, "0.05", Decimal("0.05"), None]
@@ -778,10 +836,11 @@ def test_generate_sweep_records_the_deck_value_as_a_float(tmp_path, value):
             assert repr(nu) == repr(expected)
 
 
-def test_generate_sweep_rejects_a_nu_star_that_makes_reynolds_infinite(tmp_path):
+@pytest.mark.parametrize("stale", [True, False], ids=["stale_dir", "absent_dir"])
+def test_generate_sweep_rejects_a_nu_star_that_makes_reynolds_infinite(tmp_path, stale):
     """A subnormal nu_star is finite and positive but overflows Re: refused before the prune."""
     out = tmp_path / "out"
-    before = _seed_stale_corpus(out)
+    before = _seed_stale_corpus(out) if stale else None
     with pytest.raises(ValueError, match="reynolds"):
         generate_sweep(
             BASE_INPUTS,
@@ -791,7 +850,10 @@ def test_generate_sweep_rejects_a_nu_star_that_makes_reynolds_infinite(tmp_path)
             nu_star=5e-324,
             timestamp=TS,
         )
-    assert _tree_bytes(out) == before
+    if stale:
+        assert _tree_bytes(out) == before
+    else:
+        assert not out.exists()
 
 
 @pytest.mark.parametrize("key", sorted(TARGET_KEYS))
