@@ -1017,3 +1017,23 @@ def protected_problems(
                 f"{PROTECTED_DEVIATIONS}: {entry['path']} is not a protected path"
             )
     return out
+
+
+# --------------------------------------------------------------------------- active change
+# Spec requirement "Files the study reads are unchanged": the protected-files check and the pins
+# test run while the change folder exists, through this one predicate.
+
+CHANGES_DIR = "openspec/changes"
+ARCHIVE_DIR = "openspec/changes/archive"
+
+
+def change_active(repo_root: Path | str) -> bool:
+    """Whether ``openspec/changes/add-production-box-settling/`` exists under ``repo_root``."""
+    return (Path(repo_root) / CHANGES_DIR / CHANGE_NAME).is_dir()
+
+
+def change_known(repo_root: Path | str) -> bool:
+    """Whether the change folder or its archive (``archive/<date>-<change>/``) exists."""
+    root = Path(repo_root)
+    archived = any(p.is_dir() for p in (root / ARCHIVE_DIR).glob(f"*-{CHANGE_NAME}"))
+    return change_active(root) or archived
