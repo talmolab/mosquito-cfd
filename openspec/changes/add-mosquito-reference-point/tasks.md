@@ -76,7 +76,7 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
       marker form one unit, so the reported unit was not the sentence alone. Added beyond the
       list: two begin markers before one end; a marker that is not a whole line (malformed); a
       marker in a specification (malformed); a line next to a marker is scanned once.
-- [ ] 2.3 **Tests first** in `tests/test_flight_scale.py`:
+- [x] 2.3 **Tests first** in `tests/test_flight_scale.py`:
   - the constants block has exactly the four names, each defined once, with the literal values
     21.33, 0.02774, 1.0 and 30.0 (an AST check);
   - the rounded matched point equals `MOSQUITO_REF_PHI_AMP_DEG`/`MOSQUITO_REF_NU_STAR`;
@@ -92,13 +92,19 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
     (line 158) asserts the new sentence instead of "#204", which the block no longer names.
 
   Red: the constants and the sentence are missing.
-- [ ] 2.4 Commit (B): the four constants with source comments (the α₀ comment points to the
+- [x] 2.4 Commit (B): the four constants with source comments (the α₀ comment points to the
       `reversal` block and states the η condition); their `MODULE_INPUTS` entries; the matched
       block's rendering of them (their first read, so the AST test's "every listed entry is read"
       holds); `PILOT_STAGE = "proposed"` and its entry in the AST test's exemption set (with any
       other UPPER_CASE constant the stage check defines, such as a pilot-directory path); `DRIFTS`
       entries {`matched`} for all four (no `frequency` block exists yet); `rewrite`. `git diff` on
       `constants.py` shows additions only.
+      Notes: change 1's `test_no_constant_is_named_after_a_species` forbade the four names; by the
+      maintainer's decision (2026-12-11) the `force-surrogate` delta now MODIFIES "Preliminary
+      kinematic sweep grid" to exempt exactly those four, and the test lists them literally
+      (design D2). The stage check (`stage_problems`, `PILOT_DIR`, `_STAGE_FILES`) and its
+      mispairing tests landed here rather than in 2.6; the `registered`/`decided` sentences
+      stay in 2.6. Mutation: 26 mutants of commit B killed.
 - [ ] 2.5 **Tests first** for `flight_scale.equivalent_frequency`: the exact matched point gives
       the registry frequency (rel 1e-12; an identity, kept as an algebra check); the known answers
       579.06, 139.68, 118.73, 160.63; ℓ = 0.99309 mm; the mosquito's maximum chord 0.92969 mm;

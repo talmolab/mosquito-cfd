@@ -76,6 +76,13 @@ conditional on η = 90° being perpendicular to the stroke plane. The comment in
 and forces a deliberate update. **Names:** `_config_name` truncates φ₀ and carries no ν\*, so the
 pilot uses run names `MREF_*` and `VAL_*`.
 
+**The species-name rule.** `fix-mosquito-anchor-claims` forbade any constant in `constants.py`
+whose name carries a mosquito genus, epithet or the word "mosquito", because the grid's old
+`AEDES_*` names claimed a source they did not have. The reference point does come from the
+mosquito, so the `force-surrogate` delta modifies "Preliminary kinematic sweep grid" to exempt
+exactly the four `MOSQUITO_REF_*` names, listed literally in the test (maintainer's decision,
+2026-12-11, found during PR 2a-ii).
+
 ## D3. The equivalent-frequency table
 
 The deck's time unit is t_u = ℓ²ν\*/ν, so f = f\*·ν/(ℓ²ν\*), where ℓ is the physical length given to

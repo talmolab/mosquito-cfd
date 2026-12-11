@@ -45,6 +45,20 @@ PRELIM_GRID_STROKE_AMP_DEG = (35.0, 45.0, 55.0)  # stroke half-amplitude levels 
 PRELIM_GRID_FREQUENCY_FSTAR = (0.85, 1.0, 1.15)  # dimensionless frequency levels (f*)
 PRELIM_GRID_PITCH_AMP_DEG = (30.0, 45.0, 60.0)  # pitch half-amplitude levels [deg]
 
+# Mosquito reference point (add-mosquito-reference-point, #201): the matched configuration of
+# docs/mosquito-flight-scale.md ("A matched configuration"), where our outline reproduces the
+# Anopheles coluzzii reduced frequency k and Definition L Reynolds number Re_L. Written as
+# literals so that a corrected sourced value cannot move the point silently: a test rounds
+# flight_scale.matched_point() and fails on a mismatch.
+MOSQUITO_REF_PHI_AMP_DEG = 21.33  # matched_point()["phi0_deg"], 4 s.f. [deg]
+MOSQUITO_REF_NU_STAR = 0.02774  # matched_point()["nu_star"], 4 s.f. (ns.vel_visc_coef)
+MOSQUITO_REF_F_STAR = 1.0  # VALIDATED_F_STAR, at which the matched point is solved
+# alpha_0 is the maintainer's choice (2026-12-10), a PRELIM_GRID_PITCH_AMP_DEG level; the matched
+# point does not set it. The measured mid-stroke chord-to-stroke-plane angles are in the page's
+# `reversal` block, stated there conditional on eta = 90 deg being perpendicular to the stroke
+# plane.
+MOSQUITO_REF_PITCH_AMP_DEG = 30.0  # pitch half-amplitude [deg]
+
 # Held-out split for the eventual predicted-vs-CFD figure (CC-4): seeded, non-corner.
 N_HOLDOUT = 6  # number of held-out configs (training-exclusion label only)
 HOLDOUT_SEED = 20260609  # fixed seed for reproducible holdout selection

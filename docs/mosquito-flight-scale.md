@@ -178,7 +178,9 @@ The stroke and viscosity at which our outline would reproduce the mosquito's k a
 | --- | --- | --- |
 | 21.33° | 0.02774 | 126.5 |
 
-This point matches the mosquito's k and Re_L only; its Re_P (126.5) differs from the mosquito's (118.6). At f* = 1.0 that Re_P is above the validated run's (100.1) and outside the corpus range (42.6–90.5). Its ν* is 4.15× lower than the validated 0.115. Grid resolution there has not been checked. It is a reference point for the #204 corpus decision, not a recommendation.
+This point matches the mosquito's k and Re_L only; its Re_P (126.5) differs from the mosquito's (118.6). At f* = 1.0 that Re_P is above the validated run's (100.1) and outside the corpus range (42.6–90.5). Its ν* is 4.15× lower than the validated 0.115.
+
+The reference point's deck values are φ₀ = 21.33°, α₀ = 30°, f* = 1.0 and ν* = 0.02774 (`MOSQUITO_REF_*` in `constants.py`): φ₀ and ν* rounded to four significant figures; α₀ is chosen, not matched. Grid resolution there has not been checked; a pre-registered pilot is proposed in OpenSpec change `add-mosquito-reference-point` (#201). It is a reference point, not a recommendation for a corpus.
 <!-- flight-scale:matched end -->
 
 ## Stroke reversal

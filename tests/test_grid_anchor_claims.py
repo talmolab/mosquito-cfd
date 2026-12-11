@@ -448,13 +448,46 @@ def test_old_constant_names_are_gone():
         assert not hasattr(constants, OLD_PREFIX + suffix)
 
 
-def test_no_constant_is_named_after_a_species():
-    named = [
-        attr
-        for attr in dir(constants)
-        if any(word in attr.lower() for word in _SPECIES_NAMES)
+# The mosquito reference point (add-mosquito-reference-point, #201): the rounded matched point
+# of the Anopheles coluzzii comparison, so these names state a true source. Exactly these four.
+REFERENCE_POINT_NAMES = frozenset(
+    {
+        "MOSQUITO_REF_PHI_AMP_DEG",
+        "MOSQUITO_REF_NU_STAR",
+        "MOSQUITO_REF_F_STAR",
+        "MOSQUITO_REF_PITCH_AMP_DEG",
+    }
+)
+
+
+def species_named(names: Iterable[str]) -> list[str]:
+    """The names that carry a species word, other than the four reference-point names."""
+    return [
+        name
+        for name in names
+        if name not in REFERENCE_POINT_NAMES
+        and any(word in name.lower() for word in _SPECIES_NAMES)
     ]
-    assert named == []
+
+
+def test_no_constant_is_named_after_a_species():
+    assert species_named(dir(constants)) == []
+    # The exemption is used: all four reference-point names exist in the module.
+    assert REFERENCE_POINT_NAMES <= set(dir(constants))
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "MOSQUITO_REF_REYNOLDS",
+        "MOSQUITO_REF_NU_STAR_2",
+        "MOSQUITO_STROKE_AMP_DEG",
+        "COLUZZII_FREQUENCY",
+        "REF_MOSQUITO_NU_STAR",
+    ],
+)
+def test_only_the_four_reference_names_are_exempt(name):
+    assert species_named([*REFERENCE_POINT_NAMES, name]) == [name]
 
 
 # --------------------------------------------------------------------------------------------

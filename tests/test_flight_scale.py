@@ -5,6 +5,7 @@ Every expected value here was recomputed independently in the proposal reviews; 
 read back from the implementation.
 """
 
+import ast
 import dataclasses
 import json
 import math
@@ -489,6 +490,92 @@ def test_known_answers_for_ratios_and_reversal():
     assert n["r_gyration_ratio"] == pytest.approx(1.01278, rel=1e-5)
     assert n["measured_vs_model_length"] == pytest.approx(0.99790, rel=1e-5)
     assert n["s_yy_vs_stored"] == pytest.approx(0.99972, rel=1e-5)
+
+
+# ---------------------------------------------------------------------------
+# The mosquito reference point (add-mosquito-reference-point, design D2)
+# ---------------------------------------------------------------------------
+
+_CONSTANTS_SRC = _REPO / "src" / "mosquito_cfd" / "force_surrogate" / "constants.py"
+_REFERENCE = {
+    "MOSQUITO_REF_PHI_AMP_DEG": 21.33,
+    "MOSQUITO_REF_NU_STAR": 0.02774,
+    "MOSQUITO_REF_F_STAR": 1.0,
+    "MOSQUITO_REF_PITCH_AMP_DEG": 30.0,
+}
+
+
+def reference_point_mismatches(registry=None) -> list[str]:
+    """The rounded constants that no longer equal the matched point, rounded to 4 s.f."""
+    mp = fs.matched_point(registry)
+    rounded = {
+        "MOSQUITO_REF_PHI_AMP_DEG": float(f"{mp['phi0_deg']:.4g}"),
+        "MOSQUITO_REF_NU_STAR": float(f"{mp['nu_star']:.4g}"),
+    }
+    return [name for name, value in rounded.items() if getattr(c, name) != value]
+
+
+def test_reference_constants_are_four_literals_defined_once():
+    """Spec "The mosquito reference point is the rounded matched point": literals, by AST."""
+    tree = ast.parse(_CONSTANTS_SRC.read_text(encoding="utf-8"))
+    found: dict[str, list[object]] = {}
+    for node in ast.walk(tree):
+        targets = []
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
+        for target in targets:
+            if isinstance(target, ast.Name) and target.id.startswith("MOSQUITO_REF"):
+                literal = value.value if isinstance(value, ast.Constant) else value
+                found.setdefault(target.id, []).append(literal)
+    assert found == {name: [v] for name, v in _REFERENCE.items()}
+    for name, value in _REFERENCE.items():
+        assert getattr(c, name) == value
+        assert type(getattr(c, name)) is float
+
+
+def test_reference_constants_are_the_rounded_matched_point():
+    """Spec "The constants are the matched point, rounded"."""
+    assert reference_point_mismatches() == []
+    mp = fs.matched_point()
+    assert c.MOSQUITO_REF_PHI_AMP_DEG == float(f"{mp['phi0_deg']:.4g}")
+    assert c.MOSQUITO_REF_NU_STAR == float(f"{mp['nu_star']:.4g}")
+    assert c.MOSQUITO_REF_F_STAR == c.VALIDATED_F_STAR
+    assert c.MOSQUITO_REF_PITCH_AMP_DEG in c.PRELIM_GRID_PITCH_AMP_DEG
+
+
+def test_rounding_keeps_the_match():
+    """Spec "Rounding keeps the match": k and Re_L at the deck values, rel 1e-4."""
+    m = fs.comparison()["mosquito"]
+    sim = fs.sim_planform()
+    stroke = 2 * c.MOSQUITO_REF_PHI_AMP_DEG
+    k = fs.reduced_frequency(stroke, sim.mean_chord, sim.r2)
+    re_l = fs.reynolds_mean_chord_r2(
+        stroke, c.MOSQUITO_REF_F_STAR, sim.r2, sim.mean_chord, c.MOSQUITO_REF_NU_STAR
+    )
+    assert k == pytest.approx(m["k"], rel=1e-4)
+    assert re_l == pytest.approx(m["re_l"], rel=1e-4)
+    # Design D2's values, recomputed on the branch.
+    assert k == pytest.approx(0.98802, rel=1e-4)
+    assert re_l == pytest.approx(70.706, rel=1e-4)
+
+
+@pytest.mark.parametrize(
+    ("entry", "named", "nu_rounded", "phi_rounded"),
+    [
+        ("frequency", ["MOSQUITO_REF_NU_STAR"], 0.02522, 21.33),
+        ("stroke_amplitude", ["MOSQUITO_REF_PHI_AMP_DEG"], 0.02774, 23.46),
+    ],
+)
+def test_a_moved_sourced_value_is_caught(entry, named, nu_rounded, phi_rounded):
+    """Spec "A moved sourced value is caught": the exact list, and only the one constant."""
+    reg = dict(fs.SOURCED)
+    reg[entry] = dataclasses.replace(reg[entry], value=1.1 * reg[entry].value)
+    assert reference_point_mismatches(reg) == named
+    mp = fs.matched_point(reg)
+    assert float(f"{mp['nu_star']:.4g}") == nu_rounded
+    assert float(f"{mp['phi0_deg']:.4g}") == phi_rounded
 
 
 def test_mosquito_re_is_higher_than_every_simulation_value():

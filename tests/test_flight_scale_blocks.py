@@ -154,7 +154,65 @@ def test_matched_block_carries_its_caveat():
     assert f"{mp['nu_factor']:.2f}× lower than the validated" in block
     assert "matches the mosquito's k and Re_L only" in block
     assert "outside the corpus range" in block
-    assert "#204" in block
+    assert _PROPOSED in block
+    assert "#204" not in block
+    assert "not a recommendation for a corpus" in block
+
+
+_DECK_VALUES = "φ₀ = 21.33°, α₀ = 30°, f* = 1.0 and ν* = 0.02774"
+_PROPOSED = (
+    "Grid resolution there has not been checked; a pre-registered pilot is proposed in "
+    "OpenSpec change `add-mosquito-reference-point` (#201)."
+)
+
+
+def test_matched_block_gives_the_reference_deck_values():
+    """Spec: the matched block gives the reference point's deck values."""
+    block = fb.render("matched")
+    assert f"The reference point's deck values are {_DECK_VALUES}" in block
+    assert "`MOSQUITO_REF_*`" in block
+
+
+def test_matched_block_names_the_proposal_without_a_link():
+    """At ``proposed`` the sentence names the change and links nothing."""
+    assert fb.PILOT_STAGE == "proposed"
+    block = fb.render("matched")
+    assert _PROPOSED in block
+    assert "](" not in block
+    assert "PREREGISTRATION" not in block
+
+
+def test_the_committed_pilot_stage_is_consistent():
+    assert fb.PILOT_DIR == _REPO / "examples" / "mosquito_reference"
+    assert not (fb.PILOT_DIR / "PREREGISTRATION.md").exists()
+    assert fb.stage_problems() == []
+
+
+@pytest.mark.parametrize(
+    ("stage", "files", "ok"),
+    [
+        ("proposed", (), True),
+        ("proposed", ("PREREGISTRATION.md",), False),
+        ("proposed", ("mref_report.json",), False),
+        ("registered", ("PREREGISTRATION.md",), True),
+        ("registered", (), False),
+        ("registered", ("PREREGISTRATION.md", "mref_report.json"), False),
+        ("decided", ("PREREGISTRATION.md", "mref_report.json"), True),
+        ("decided", ("PREREGISTRATION.md",), False),
+        ("decided", ("mref_report.json",), False),
+        ("decided", (), False),
+        ("planned", (), False),
+    ],
+)
+def test_stage_check_pairs_each_stage_with_its_files(tmp_path, stage, files, ok):
+    """Spec "The pilot sentence follows the pilot's stage": any other pairing fails."""
+    for name in files:
+        (tmp_path / name).write_text("x", encoding="utf-8")
+    problems = fb.stage_problems(stage=stage, pilot_dir=tmp_path)
+    if ok:
+        assert problems == []
+    else:
+        assert problems and all(repr(stage) in p for p in problems), problems
 
 
 def test_matched_caveat_renders_the_other_branches(monkeypatch):
@@ -377,6 +435,10 @@ MODULE_DRIFTS: dict[tuple[str, str], set[str] | tuple[set[str], ...]] = {
     ("constants", "PRELIM_GRID_STROKE_AMP_DEG"): (_P, _LEVEL, _P),
     ("constants", "PRELIM_GRID_FREQUENCY_FSTAR"): (_P, _LEVEL, _P),
     ("constants", "PRELIM_GRID_PITCH_AMP_DEG"): (_LEVEL, _LEVEL, _LEVEL),
+    ("constants", "MOSQUITO_REF_PHI_AMP_DEG"): {"matched"},
+    ("constants", "MOSQUITO_REF_PITCH_AMP_DEG"): {"matched"},
+    ("constants", "MOSQUITO_REF_F_STAR"): {"matched"},  # + frequency in commit C
+    ("constants", "MOSQUITO_REF_NU_STAR"): {"matched"},  # + frequency in commit C
     ("flight_scale", "USSA_BETA"): _USSA,
     ("flight_scale", "USSA_SUTHERLAND_S_K"): _USSA,
     ("flight_scale", "USSA_R_STAR"): _USSA,
@@ -508,6 +570,9 @@ EXEMPT = {
     "_LENGTH_TO_M",  # exact SI prefixes for registry length units
     "_UNIT",  # unit suffix strings
     "_LABELS",  # row labels
+    "PILOT_STAGE",  # a stage name, not a number
+    "PILOT_DIR",  # path
+    "_STAGE_FILES",  # stage -> which pilot files must exist (booleans)
 }
 
 # Modules whose UPPER_CASE attributes are inputs, by the last part of their import path.

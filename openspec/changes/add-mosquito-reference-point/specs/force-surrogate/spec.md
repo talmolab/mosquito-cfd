@@ -393,3 +393,67 @@ that rule fire, and the corrected text this change writes, which no rule may fir
   ranges and rationale)
 - **When** the guard's table of (file, stale phrase, required phrase) is checked
 - **Then** each stale phrase is absent and each required phrase is present
+
+### Requirement: Preliminary kinematic sweep grid
+
+The force-surrogate module SHALL build the preliminary kinematic sweep grid as a pure function of
+its level inputs, defaulting to the levels of the committed `prelim_sweep` and `prelim_sweep_fine`
+corpora: stroke half-amplitude φ₀ ∈ {35, 45, 55}° (70°, 90° and 110° peak-to-peak), dimensionless
+frequency f\* ∈ {0.85, 1.0, 1.15}, and pitch half-amplitude α₀ ∈ {30, 45, 60}° (60°, 90° and 120°
+peak-to-peak, about α = 0, where the chord lies in the horizontal stroke plane); 27
+configurations. Each configuration SHALL carry the documented schema keys `stroke_amp_deg`,
+`frequency_fstar`, `pitch_amp_deg` — the same keys as the committed
+`tests/fixtures/micro_sweep.json` fixture, so the generator is testable cluster-free against it.
+
+The default levels SHALL be defined as the named constants `PRELIM_GRID_STROKE_AMP_DEG`,
+`PRELIM_GRID_FREQUENCY_FSTAR` and `PRELIM_GRID_PITCH_AMP_DEG` in
+`mosquito_cfd.force_surrogate.constants`, with the values above. The levels are the project's own
+choices and are not anchored on measured mosquito kinematics. No constant in that module SHALL
+carry a mosquito genus, a species epithet or the word "mosquito" in its name (the list of names
+is in the test), except the four mosquito reference-point constants `MOSQUITO_REF_PHI_AMP_DEG`,
+`MOSQUITO_REF_NU_STAR`, `MOSQUITO_REF_F_STAR` and `MOSQUITO_REF_PITCH_AMP_DEG` (requirement "The
+mosquito reference point is the rounded matched point" of `mosquito-flight-scale`), whose names
+state a true source: they are the rounded matched point of the *Anopheles coluzzii* comparison.
+The exemption is exactly those four names, listed literally in the test. The comment above the
+three grid constants SHALL say that the levels are half-amplitudes and are not anchored on
+measured mosquito kinematics.
+
+#### Scenario: Default grid cardinality and levels
+
+- **Given** `build_kinematic_grid` is called with no arguments
+- **Then** it returns 27 configurations whose `stroke_amp_deg` values are drawn from {35, 45, 55}, `frequency_fstar` from {0.85, 1.0, 1.15}, and `pitch_amp_deg` from {30, 45, 60}
+- **And** every (stroke, frequency, pitch) combination appears exactly once
+
+#### Scenario: Config schema matches the micro-sweep fixture
+
+- **Given** the committed `tests/fixtures/micro_sweep.json` (2 configs with keys `stroke_amp_deg, frequency_fstar, pitch_amp_deg`)
+- **When** it is loaded and passed to the generator as the config list
+- **Then** the generator accepts it without a schema error and produces exactly 2 input files (cluster-free, no RunAI/GPU/plotfiles)
+
+#### Scenario: Malformed or empty config rejected
+
+- **Given** a config list that is empty, or a config dict missing a required key (e.g. no `pitch_amp_deg`) or carrying an unknown key
+- **When** it is passed to the generator
+- **Then** it raises `ValueError` naming the offending config/key rather than emitting an underspecified or zero-file sweep
+
+#### Scenario: The constants carry the grid's values under species-free names
+
+- **Given** `mosquito_cfd.force_surrogate.constants`
+- **When** its attributes are listed
+- **Then** `PRELIM_GRID_STROKE_AMP_DEG == (35.0, 45.0, 55.0)`, `PRELIM_GRID_FREQUENCY_FSTAR ==
+  (0.85, 1.0, 1.15)` and `PRELIM_GRID_PITCH_AMP_DEG == (30.0, 45.0, 60.0)`
+- **And** the three earlier names are absent, and no attribute name other than the four
+  `MOSQUITO_REF_*` reference-point names matches the test's list of genus, epithet and common
+  names
+- **And** a fifth constant whose name contains "mosquito", or one of the four names with another
+  suffix, fails the test
+
+#### Scenario: Every stroke level is above the measured strokes
+
+- **Given** the smallest stroke level as a peak-to-peak value (twice the level)
+- **When** it is compared with the measured mean peak-to-peak strokes
+- **Then** it is larger than the *Anopheles coluzzii* mean in the `flight_scale` registry
+  (`stroke_amplitude`, whose unit is degrees and whose note says peak-to-peak) and larger than
+  that mean plus three standard deviations
+- **And** it is larger than the male *Culex* mean of Bomphrey et al. 2017 (39°, peak-to-peak) and
+  larger than that mean plus three standard deviations (4° each)
