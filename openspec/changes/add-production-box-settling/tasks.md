@@ -67,7 +67,7 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
       when): decks, manifest, `pins.json`, `deviations.json`, `protected_deviations.json`,
       `launch.json`, `records/`, data products; the pilot CSV location.
 - [x] 1.3 **Tests first** (`tests/test_production_settling.py`), scenario "Constants agree": the
-      ten constants and the run table agree across the module, `PREREGISTRATION.md` and the
+      eleven constants (`R3_RETRY_HOURS` added after the PR 1a review) and the run table agree across the module, `PREREGISTRATION.md` and the
       effective spec. One helper finds the spec in `openspec/changes/.../specs/` while the change
       is active and in `openspec/specs/production-box-settling/spec.md` after the archive, tested
       on temporary trees for both. Then the constants.
@@ -133,7 +133,9 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
       120); keep both sides and re-run the test file.
 - [x] 2.5 **Tests first**, scenario "The workflow's values", with the literal expected values
       written in the test (`activeDeadlineSeconds: 216000`, the `maxDuration` string, one GPU and no node
-      selector: design D2, "Why no node selector"). The test reads the YAML with a small line parser of its own (PyYAML is not a
+      selector: design D2, "Why no node selector"). After the PR 1a review the retry window is
+      `R3_RETRY_HOURS` = 18 h (design D2, "Why an 18 h retry window"), and the test also checks
+      where each key sits and that the container's arguments take the checked parameters. The test reads the YAML with a small line parser of its own (PyYAML is not a
       dependency), and checks that `cluster/argo/README.md` names the file. Then
       `examples/production_settling/cluster/R3_s55.yaml`, in its own commit.
 - [x] 2.6 In a separate `docs:` commit:
@@ -244,6 +246,10 @@ PREREGISTRATION.md src/mosquito_cfd/benchmarks/production_settling.py` is empty.
       - confirm the pod is Running, not Pending, since `activeDeadlineSeconds` counts Pending
         time;
       - at about hour 10, project the finish from the run log and report to the user.
+      - submit with `-p timestamp=<ISO-8601>`: the file's default `unset` is a placeholder;
+      - after a retry, AMReX has renamed the earlier attempt's plotfiles to `plt*.old.*` in
+        `runs/R3_s55/` (up to about 50 GB per attempt): list them, and delete them with the
+        user's OK before the record and the copy to `Z:`.
 
       Record; copy to `Z:` and verify as in 7.3.
 

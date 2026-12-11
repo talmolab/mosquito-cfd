@@ -146,12 +146,18 @@ runai-talmo-lab` shows `priorityClassName: high` (checked 2026-12-10). The numer
 `high` is not visible: the `argo-user` service account cannot list priority classes, so this
 design does not state it. This study commits its workflow file,
 `examples/production_settling/cluster/R3_s55.yaml` (requirement "Cluster workflow for the R3
-run"), with the template's run step inlined. Its windows are 60 h:
+run"), with the template's run step inlined. Its deadline is 60 h and its retry window 18 h:
 - 60 h is 46% above the measured 41 h. `activeDeadlineSeconds` counts time spent Pending, so a
   long wait for a GPU shortens the run's margin; the launch check (task 7.4) confirms the pod is
   Running before the clock matters.
 - With no checkpoints, a retry restarts from step 0, so a failure after about hour 19 cannot
   finish inside the window and makes the outcome `inadmissible`.
+- **Why an 18 h retry window** (PR 1a review, user decision 2026-12-11). Argo checks the retry
+  `maxDuration` only before it starts a retry. A 60 h `maxDuration` would start a retry after a
+  late failure that cannot finish, and that retry would hold a non-preemptible A40 until the
+  deadline. 60 h less the measured 41.1 h is 18.9 h; `R3_RETRY_HOURS` = 18 leaves a margin. On
+  gpu-node8 (5.02 s/step, 38.8 h) a retry started between hours 18 and 21 could still have
+  finished; that case is given up for a bound on wasted GPU time.
 - A check at about hour 10 projects the finish time from the run log and reports to the user.
 - The pilot's 2026-12-07 quota check found about 8 GPUs of non-preemptible headroom. It is
   re-checked at launch.
