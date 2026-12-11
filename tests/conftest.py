@@ -109,3 +109,25 @@ def no_repo_above(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             "run with --basetemp outside any repository"
         )
     return tmp_path
+
+
+def fly_data_root_value() -> Path:
+    """The fly data root named by ``FLY_DATA_ROOT`` (add-fly-data-inventory).
+
+    Skips when the variable is unset or empty. A root that ``data_root()`` refuses is a
+    ``ValueError``, so a misconfigured machine fails instead of silently skipping the data tests.
+    """
+    from mosquito_cfd.fly.paths import data_root
+
+    root = data_root()
+    if root is None:
+        pytest.skip(
+            "FLY_DATA_ROOT is not set: tests that read downloaded fly data are skipped"
+        )
+    return root
+
+
+@pytest.fixture
+def fly_data_root() -> Path:
+    """The fly data root, for tests that read downloaded fly data."""
+    return fly_data_root_value()

@@ -66,7 +66,10 @@ unset or empty, and SHALL fail, not skip, when it is set to a root that `data_ro
 import time without touching the file system. Importing any `mosquito_cfd.fly` module SHALL
 succeed when that directory is absent (as in an installed wheel or a Docker image). A function
 that reads a committed record SHALL raise `FileNotFoundError` whose message says the records live
-under `examples/fly_data/` in a source checkout.
+under `examples/fly_data/` in a source checkout. A function that lists the inventories or the
+second reads SHALL return none when the records directory exists and its `inventory` or
+`second_reads` subdirectory does not (no record of that kind has been committed yet), and SHALL
+raise that `FileNotFoundError` when the records directory itself is absent.
 
 #### Scenario: The data directory is the repository's
 
@@ -76,9 +79,11 @@ under `examples/fly_data/` in a source checkout.
 
 #### Scenario: An absent data directory fails only on use
 
-- **GIVEN** `REPO_DATA_DIR` patched to a directory that does not exist
-- **WHEN** the fly modules are imported, then `load_sources()` is called
-- **THEN** the import succeeds and `load_sources()` raises `FileNotFoundError` naming
+- **GIVEN** a copy of the package with no `examples/fly_data` beside it
+- **WHEN** every fly module is imported in a new interpreter, then the readers are called
+- **THEN** the import succeeds, `load_inventories()`, `inventory_texts()` and
+  `load_second_reads()` raise `FileNotFoundError` naming the records directory, and
+  `load_sources()` raises `FileNotFoundError` naming
   `examples/fly_data`
 
 ### Requirement: Missing optional libraries fail loudly
@@ -106,19 +111,24 @@ tests SHALL NOT skip because a library is missing; a missing library is a failur
 `mosquito_cfd.fly.sources.load_sources()` SHALL read the committed manifest
 `examples/fly_data/sources.json` into a mapping from source id to source.
 
-Each source SHALL carry an id (fully matching `[a-z0-9_]+`, unique), a kind (`dataset`, `paper`
+Each source SHALL carry an id (fully matching `[a-z0-9_]+`, not a Windows device name, unique),
+a kind (`dataset`, `paper`
 or `git`), a citation, a DOI (empty only for kind `git`), a licence as the landing page states
 it (an SPDX id or `none stated`), a landing URL, a retrieval date in `YYYY-MM-DD` form, its files
 (none for kind `git`, at least one otherwise), a commit (40 lowercase hexadecimal characters for
 kind `git`, empty otherwise) and a note.
 
-Each file SHALL carry a plain name with no directory part (unique within its source), a
+Each file SHALL carry a plain name with no directory part: a name with no `/` that
+`safe_extract` would accept as a member name, so no backslash, colon, NUL, control character (C0, DEL or C1), text-direction mark,
+`<>"|?*`, Windows device name or trailing dot or space. Names SHALL be unique within their
+source after Unicode NFC and case folding. Each file SHALL also carry a
 non-negative integer size (not a bool), our SHA-256 (64 lowercase hexadecimal characters), the
 publisher's checksum as `md5:<32 hex>`, `sha1:<40 hex>`, `sha256:<64 hex>` or empty, a checksum
 note that is required when the publisher's checksum is empty, and an `http` or `https` URL.
 
 The manifest SHALL also hold `not_obtained`, a list of `{id, reason}` records for expected
-sources that could not be downloaded, each id fully matching `[a-z0-9_]+`, unique, not also a
+sources that could not be downloaded, each id fully matching `[a-z0-9_]+`, not a Windows device
+name, unique, not also a
 source id, and each reason non-empty. The consistency check and the inventory page both read
 this list; nothing else records it.
 
@@ -281,7 +291,10 @@ zip, its member names. The file's extension SHALL never be read.
 with no temporary directory left beside it, when:
 - a member name has a `..` component (reason `parent`), starts with `/` or `//` (`absolute`),
   contains a backslash (`backslash`), contains a colon, as in a drive letter or an alternate data
-  stream (`colon`), contains a NUL (`nul`), is empty or has an empty or `.` component (`empty`),
+  stream (`colon`), contains a NUL (`nul`), contains `<`, `>`, `"`, `|`, `?`, `*`, a control
+  character (C0, DEL or C1) or a mark that changes the direction text is shown in (U+061C,
+  U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), letters and punctuation of any script
+  being accepted (`character`), is empty or has an empty or `.` component (`empty`),
   has a component that is a Windows device name with or without an extension (`reserved`), or has
   a component ending in a dot or a space (`trailing`);
 - a member is a symlink: created on Unix with the `S_IFLNK` file type (`symlink`);
@@ -290,10 +303,14 @@ with no temporary directory left beside it, when:
 - a member is encrypted (`encrypted`);
 - the declared total size exceeds `MAX_EXTRACT_BYTES`, or the bytes written while extracting
   exceed it whatever the declared sizes say (`size`);
+- the archive has more than `MAX_EXTRACT_MEMBERS` members (`count`);
+- the archive's directory cannot be read, a member's data fails its CRC or cannot be inflated
+  whatever its compression (deflate, bzip2 or LZMA), or a member is stored with a method that
+  cannot be read (`corrupt`), with the underlying error as the cause; a failure to write the
+  extracted file is not corruption and is raised as it is;
 - `dest` exists and is not empty (`not empty`).
 
-A member whose data fails its CRC or cannot be read SHALL also leave `dest` absent or empty and
-no temporary directory. Directory members SHALL be created. The function SHALL return the
+The rules on names are the same on every operating system. Directory members SHALL be created. The function SHALL return the
 extracted files, as paths under `dest`, sorted by their POSIX path relative to `dest`. It SHALL
 NOT extract archives nested inside the archive. The rule on backslashes is the same on every
 operating system.
@@ -351,8 +368,21 @@ operating system.
 
 - **GIVEN** an archive whose second member has a corrupted CRC
 - **WHEN** `safe_extract` runs
-- **THEN** it raises, the destination is absent or empty, and the parent lists the same entries
-  before and after
+- **THEN** it raises `UnsafeArchive` with reason `corrupt`, the destination is absent or empty,
+  and the parent lists the same entries before and after
+
+#### Scenario: An archive that cannot be read is refused
+
+- **GIVEN** a file that starts like a zip and has no readable directory, an archive whose member
+  is stored with an unknown method, and an archive whose member cannot be inflated
+- **WHEN** `safe_extract` runs on each
+- **THEN** each raises `UnsafeArchive` with reason `corrupt` and leaves nothing behind
+
+#### Scenario: Too many members are refused
+
+- **GIVEN** `MAX_EXTRACT_MEMBERS` set to 3, an archive of three members and one of four
+- **WHEN** `safe_extract` runs on each
+- **THEN** the first extracts and the second raises `UnsafeArchive` with reason `count`
 
 #### Scenario: A non-empty destination is refused
 
@@ -448,15 +478,21 @@ A node SHALL carry `path` and `node`, one of `dataset`, `group`, `struct`, `cell
   dataspace), and `shape_order: "matlab"` on every node of a MATLAB file, whose shapes are
   reported in MATLAB order (for v7.3 this reverses the HDF5 order);
 - `dtype`, the numpy dtype name without byte order (`>f8` is `float64`);
-- `attrs`: string and scalar attributes, formatted as values below; bytes decoded as UTF-8 or
-  omitted when they do not decode; array and empty attributes omitted; every attribute kept under
+- `attrs`: string and scalar attributes, formatted as values below; an array attribute of
+  exactly one element formatted as that element; bytes decoded as UTF-8, and a string or bytes
+  attribute that is not valid UTF-8 omitted; other array attributes and empty attributes omitted;
+  every attribute kept under
   the name it has, including unit-like names (`units`, `unit`, `Units`, `UNITS`) and fill-value
   names (`_FillValue`, `missing_value`, `fill_value`);
 - `stats` for real numeric datasets only (integer and floating dtypes, not bool and not complex):
   `min` and `max` over finite values, or `"none"` when there is none, and integer counts `nan` and
-  `inf`; computed in bounded chunks whatever the dataset's shape;
-- `step_min` and `step_max` for one-dimensional real numeric datasets with at least two elements:
-  the least and greatest difference between consecutive finite elements;
+  `inf`; computed in bounded chunks whatever the dataset's shape; a negative zero reported as
+  `"0"`;
+- `step_min` and `step_max` for real numeric vectors, that is datasets with exactly one axis of
+  two or more elements and every other axis of length one (so a MATLAB N×1 or 1×N array counts):
+  the least and greatest difference between consecutive finite elements, exact for every integer
+  type, with a negative zero reported as `"0"`; both are left out when a difference between
+  two finite floats is too large for a float, so no statistic is ever `inf`;
 - `elements` and `sampled: true` on a MATLAB v5 struct or cell array with more than one element,
   whose element 0 alone is described beneath it; `elements: 0` with nothing beneath for an empty
   one, and on an empty MATLAB v7.3 array;
@@ -470,7 +506,20 @@ complex, char and logical data SHALL have no `stats`. MATLAB v7.3 files SHALL be
 HDF5 with the `#refs#` group hidden and a reference dataset shown as a `cell` whose first element
 is described at `path + "{0}"`. A MATLAB v7.3 dataset whose `MATLAB_empty` attribute is set
 stores the array's dimensions as its data: it SHALL be a `dataset` node whose shape is those
-dimensions (in MATLAB order), with `elements: 0` and no `stats`. A MATLAB v7.3 dataset whose
+dimensions (in MATLAB order), with `elements: 0` and no `stats`. This applies only to a
+one-dimensional integer dataset of at most `MAX_MATLAB_DIMS` non-negative elements; the attribute
+on any other dataset SHALL be ignored, so no dataset is read whole on its account. A group
+reached a second time, by a hard link, a cycle or a reference, SHALL be recorded as a `link` node
+`hard:<path it was described at>` and not described again, unless it is reached through fewer
+references than before: it is then described again at the new path, because the earlier
+description may have been cut short at `MAX_REF_DEPTH`. An `.npy` whose header gives a
+negative axis length, or more data than the file holds, SHALL be `unreadable`. A MATLAB v5 file
+whose variables declare more than `MAX_MAT5_BYTES` bytes once inflated SHALL NOT be loaded and
+SHALL give one `unreadable` node with error `TooLargeToLoad`. The count is read from the 8-byte
+tag of each variable; a compressed variable's stream is fed to the inflater in small pieces
+only until its first 8 bytes come out, however far into the stream that is, so the check
+itself inflates no data; it counts stored bytes, so a sparse matrix counts by what it stores, and
+it trusts what the file declares. A MATLAB v7.3 dataset whose
 `MATLAB_class` is `char` (stored as `uint16`) or `logical` (stored as `uint8`) SHALL have no
 `stats`. MATLAB v5 files are loaded whole by scipy: variables beginning
 `__` are skipped, function handles and MATLAB objects are `opaque`, and a cell array's first
@@ -537,11 +586,97 @@ truncated SHALL give a node `{"path": <where reading stopped>, "node": "unreadab
 - **THEN** the first four appear under their own names, the next three are omitted, and the
   last is `format(float(np.float32(0.1)), ".17g")`
 
+#### Scenario: A one-element array attribute is kept and non-UTF-8 text is omitted
+
+- **GIVEN** a dataset whose `units` attribute is a one-element string array, whose `nested`
+  attribute is `[[2.5]]` and which has an empty array attribute; and a dataset whose
+  variable-length string `units` attribute and fixed-length bytes attribute hold Latin-1 bytes
+- **WHEN** each is described
+- **THEN** the first has `units` as the element's text and `nested` as `"2.5"`, the empty array
+  is omitted, both Latin-1 attributes are omitted, and every recorded attribute encodes as UTF-8
+
 #### Scenario: A time vector shows its step
 
 - **GIVEN** a one-dimensional dataset `[0, 2, 4, 7]`
 - **WHEN** it is described
 - **THEN** `step_min` is `"2"` and `step_max` is `"3"`
+
+#### Scenario: A vector stored with unit axes shows its step
+
+- **GIVEN** `[0, 2, 4, 7]` stored with shape 4×1, 1×4 and 1×4×1, in HDF5, MATLAB v7.3, MATLAB v5
+  and npy files
+- **WHEN** each is described
+- **THEN** `step_min` is `"2"` and `step_max` is `"3"`, and an array with two axes longer than
+  one, or with one element, has neither field
+
+#### Scenario: Integer steps are exact across the whole range of the type
+
+- **GIVEN** an int8 vector `[-128, 127, -128]` and vectors spanning the range of int16, int32,
+  uint8, int64 and uint64
+- **WHEN** each is described
+- **THEN** the int8 steps are `"-255"` and `"255"`, and every other pair is the exact difference
+
+#### Scenario: Negative zero is reported as zero
+
+- **GIVEN** float vectors `[0.0, -0.0]`, `[-0.0, 0.0]` and `[-0.0, -0.0]`
+- **WHEN** each is described
+- **THEN** `min`, `max`, `step_min` and `step_max` are all `"0"`
+
+#### Scenario: A group reached by two names is described once
+
+- **GIVEN** an HDF5 file of 40 nested groups in which every group is linked from its parent under
+  two names
+- **WHEN** it is described
+- **THEN** each group is described once, at the first name in sorted order, and the second name
+  is a `link` node `hard:<that path>`
+
+#### Scenario: MATLAB_empty on data that cannot be dimensions is ignored
+
+- **GIVEN** MATLAB v7.3 datasets with `MATLAB_empty` set whose data is longer than
+  `MAX_MATLAB_DIMS`, two-dimensional, floating, or holds a negative integer
+- **WHEN** each is described
+- **THEN** each is an ordinary `dataset` node with `stats`, read in bounded blocks
+
+#### Scenario: A MATLAB v5 file over the load budget is not loaded
+
+- **GIVEN** a compressed MATLAB v5 file of two variables, and the same variables saved without
+  compression
+- **WHEN** the declared bytes of each are counted, and the compressed file is described with
+  `MAX_MAT5_BYTES` set one below its declared bytes, then to exactly them
+- **THEN** both counts equal the uncompressed file's size less its 128-byte header, with only 8
+  bytes inflated per compressed variable, and the same holds for variables of random content
+  and for a stream whose first 300 bytes inflate to nothing; the first description gives one `unreadable` node
+  with error `TooLargeToLoad` without calling `scipy.io.loadmat` or `scipy.io.whosmat`, and
+  the second describes both variables
+
+#### Scenario: A sparse matrix is within the load budget
+
+- **GIVEN** a MATLAB v5 file holding a 100000 by 100000 sparse matrix with two stored values
+- **WHEN** it is described
+- **THEN** its variables are described and none is `unreadable`
+
+#### Scenario: A step too large for a float is left out
+
+- **GIVEN** an `.npy` vector `[-1.7e308, 1.7e308, -1.7e308]`
+- **WHEN** it is described, whole and one element per read
+- **THEN** the node has `stats` and no `step_min` or `step_max`, no warning is raised, and
+  `node_problems` reports nothing
+
+#### Scenario: A group cut short at the depth limit is described in full when reached sooner
+
+- **GIVEN** a MATLAB v7.3 file with `MAX_REF_DEPTH` set to 2, in which a struct holding a cell
+  is reached through two references from one variable and through one from a later variable
+- **WHEN** it is described
+- **THEN** the struct's cell is `opaque` under the first variable and is a `cell` whose element
+  is described under the second; and a struct reached twice through one reference each is
+  described once and linked once
+
+#### Scenario: An npy header that promises impossible data is unreadable
+
+- **GIVEN** `.npy` files whose headers give shape `(4294967296, 4294967296)`, `(-1,)` and
+  `(2, -3)` with 8 bytes of data
+- **WHEN** each is described
+- **THEN** each gives one `unreadable` node
 
 #### Scenario: Statistics are the same in chunks
 
@@ -619,6 +754,15 @@ truncated SHALL give a node `{"path": <where reading stopped>, "node": "unreadab
 - **WHEN** each is described
 - **THEN** each gives an `unreadable` node naming the exception class, and nothing is raised
 
+#### Scenario: One unreadable child does not hide its siblings
+
+- **GIVEN** an HDF5 file in which reading one dataset fails, and one in which listing one
+  group's members fails
+- **WHEN** each is described
+- **THEN** the failing dataset is an `unreadable` node and its siblings are described; the
+  failing group is one `unreadable` node in the group's place, so no path has two nodes, and
+  the other groups are described
+
 ### Requirement: Inventories are built only from verified files
 
 `mosquito_cfd.fly.inventory.build_inventory(source, source_dir, scratch)` SHALL verify every file
@@ -626,7 +770,11 @@ of a `dataset` source against the manifest before describing any, and SHALL refu
 `paper` source directory holding a file, subdirectory or symlink the manifest does not list. A
 `git` source's directory is a clone and is not checked for unlisted entries; instead
 `check_git_head(source, source_dir)` SHALL report a clone whose `HEAD` is not the manifest's
-commit, and where `FLY_DATA_ROOT` is set a data-gated test SHALL apply it to every git source.
+commit. `HEAD` is read from the clone's files without running git: a ref is followed only
+under `refs/` of that clone, never through `..` or a backslash, and whatever it resolves to
+SHALL be exactly 40 lowercase hexadecimal characters, else the clone is reported. A work tree
+whose `.git` is a file (a linked work tree or a separate git directory) SHALL be reported as
+such, not as a missing clone. Where `FLY_DATA_ROOT` is set a data-gated test SHALL apply it to every git source.
 `build_inventory` SHALL extract
 each archive into a new directory under `scratch`, never beside the data, and describe each
 member, with member paths in POSIX form relative to the archive root. It SHALL return
@@ -748,13 +896,41 @@ Without the data, the suite SHALL check that:
 - each committed file equals `dumps` of its own parsed content;
 - each stored `structure` equals the signature recomputed from its nodes;
 - every node is well formed: a known node type, shapes of non-negative integers, statistics that
-  parse as exact integers or round-trip through `.17g`, integer counts, and nodes sorted by path.
+  are exact integers without leading zeros or finite numbers that round-trip through `.17g`
+  (never `nan`, `inf` or `-0`), integer counts, a text `path`, `dtype` and `link`, `attrs` an
+  object of text values, nodes sorted by path, and no path described twice;
+- the document is well formed: exactly the top-level keys, an integer `schema`, `files` a list
+  of objects with integer sizes, each file and member carrying exactly its keys and a kind of
+  `FILE_KINDS`, and `members` a list of objects with text paths, sorted by path.
+
+A malformed inventory SHALL be reported as problems, never raised: a test SHALL replace or
+delete every key and list item of a built dataset inventory and of a paper inventory, at every
+depth, with values of each JSON type, and no replacement may raise.
 
 Where `FLY_DATA_ROOT` is set, a data-gated test SHALL rebuild every committed inventory from the
 files and require the committed text exactly. A committed inventory whose source directory is
 missing SHALL fail that test, and its message SHALL state how many inventories were rebuilt. The
 committed inventories are checked against the files only where `FLY_DATA_ROOT` is set; CI checks
 their consistency, not their origin.
+
+#### Scenario: A malformed inventory is reported, not raised
+
+- **GIVEN** a committed inventory changed in one way, each case parametrised: an extra or
+  missing top-level key; a bool or float `schema`; `files` that is not a list; a file entry that
+  is not an object; a float size; an unknown or missing kind; an extra file or member key;
+  `members` that is not a list; a member that is not an object or has no text path; members
+  out of order; a statistic of `nan`, `inf`, `007` or `-0`; a path described twice
+- **WHEN** the consistency check runs
+- **THEN** it reports each and raises nothing
+
+#### Scenario: A clone's HEAD is followed only to a commit inside the clone
+
+- **GIVEN** clones whose `HEAD` names a ref that climbs out of `.git` with `..` or a backslash
+  to a file holding a commit id, an absolute path, a file outside `refs/`, a ref file holding
+  other text, and text that is not a commit id
+- **WHEN** `read_git_head` reads each
+- **THEN** each raises `ValueError` whose message holds none of the file's content, and a ref
+  among several packed refs resolves to its own commit
 
 #### Scenario: Inventory files match the manifest's ids
 
@@ -805,7 +981,13 @@ exists in that file or, for an archive, in that member. A path in an archive fil
 `python -m mosquito_cfd.fly.inventory <source_id> ...` and `... --all` SHALL write one inventory
 per source to the inventory directory, reading data under `FLY_DATA_ROOT` and using a temporary
 scratch directory. The command SHALL exit non-zero, naming the problem, when the variable is
-unset, when a source id is not in the manifest, or when a source directory is missing.
+unset, when a source id is not in the manifest, when a source directory is missing, or when an
+inventory cannot be built or written; it SHALL then name the source, and for a refused or
+corrupt archive the file, and SHALL have written no inventory when one cannot be built,
+encoded or written: the inventories are written under temporary names and renamed into place
+only when every one was written. A source id given twice is written once. `build_inventory` SHALL raise
+`ValueError` naming the file for an archive `safe_extract` refuses, and the rebuild SHALL report
+it as a problem of that source.
 
 #### Scenario: Fields are found where they are
 
@@ -822,6 +1004,15 @@ unset, when a source id is not in the manifest, or when a source directory is mi
   source directory missing
 - **WHEN** the command runs
 - **THEN** it exits non-zero naming `FLY_DATA_ROOT`, the id, and the directory respectively
+
+#### Scenario: A corrupt archive is named, and nothing is written
+
+- **GIVEN** a manifest of two sources, the second holding a verified zip whose member data is
+  corrupt; and separately a second source whose inventory cannot be encoded as UTF-8
+- **WHEN** `build_inventory`, the rebuild and the command run
+- **THEN** `build_inventory` raises `ValueError` naming the file, the rebuild reports one problem
+  for that source, and the command exits non-zero with one `error:` line and writes no inventory,
+  the first source's included
 
 #### Scenario: The command line writes inventories
 
@@ -912,7 +1103,16 @@ its own fields only and SHALL raise `ValueError` for any breach of:
 - `source_id`, fully matching `[a-z0-9_]+`; one entry has one source, so a value printed in a
   paper and in code are two entries (suffixes `_paper` and `_code`);
 - `locator`, non-empty, identifying one printed number: a table cell, line, sentence, equation or
-  `path:line`. A locator that names only a page is refused;
+  `path:line`. A locator that names only a page is refused: one that mentions a page, or
+  holds no letter at all, SHALL also hold one of the terms of `LOCATOR_TERMS` (section, sect,
+  sec, §, figure, fig, table, tab, equation, eqn, eq, line, sentence, paragraph, para, caption,
+  legend, footnote, row, column, col, cell), matched without regard to case as a whole word
+  with an optional plural `s` (`Figs.` and `rows` are terms; `tableau`, `online` and `linear`
+  are not). A page is mentioned by `p` or `pp` followed by a dot or a space, or by `pg` or
+  `page(s)`, standing as a word of its own and followed by a number in digits, in roman
+  numerals or with one letter before the digits (`p. 12`, `p.12`, `pp. 3–4`, `page IV`,
+  `p. S4`); `P1`, and `p3d` or `page1` inside a file path, are not pages, so a `path:line`
+  locator whose path holds no space is never refused for its path. A locator that mentions no page is free text;
 - `effective` in {`in effect`, `overridden`, `default only`, `not applicable`}; `overridden`
   requires `override_locator`, and any other value forbids it;
 - `element`, `list_start` and `of_length`, all set or all unset, for a value that is one member
@@ -966,13 +1166,23 @@ nothing").
 `not applicable`, or when the entry belongs to a conflict group that has no resolution or whose
 resolution chose another member.
 
+#### Scenario: A locator that names more than a page is accepted
+
+- **GIVEN** the locators `page 12, Table 2`, `p. 12, second sentence`, `p. 12, Fig. 3 caption`,
+  `§2.2, p. 4`, `p. 7, Eq. 3`, `Fig 2B, p. 6`, `Results, p. 5, 2nd para`, `a/model.xml:2`,
+  `src/p3d/solver.cpp:12`, `docs/page1.md:3`, `P1 cross, Methods`, `line 3` and `the option
+  element of the compiler`
+- **WHEN** an entry is constructed with each
+- **THEN** each is accepted
+
 #### Scenario: A malformed single field is refused
 
 - **GIVEN** a valid entry changed in one field, each case parametrised: an empty name; an unknown
   quantity, species or condition; a NaN, infinite or `True` value; `value=None` with an empty note;
   an empty or 241-character quote with a value; kind `secondary` with an empty note; a negative,
   NaN or infinite spread; `n` of `0`, `-1`, `1.5` or `True`; a whitespace-only locator; a locator
-  `p. 12` that names only a page; a `source_id` `Bad-Id`; a unit the alias table does not know
+  that names only a page (`p. 12`, `p. 12.`, `pg 12`, `12`, `page 12 of the PDF`, `p. 12, left`,
+  `Methods, p. 4`, `pp. 12–14`); a `source_id` `Bad-Id`; a unit the alias table does not know
 - **WHEN** it is constructed
 - **THEN** each case raises `ValueError` naming its field
 
@@ -1084,7 +1294,8 @@ locator, never the value, unit, qualifier, convention, side, spread, count or qu
 SHALL be either `no number printed there` or a record with `value_text`, `unit`, `qualifier`,
 `convention`, `side`, `spread`, `spread_kind`, `n`, `n_of`, `quote` and, for a list element,
 `position`, the 0-based position of the value within the printed list, and `list_length`, the
-number of members the printed list has. A `#unit` read is given the entry name, the unit's
+number of members the printed list has. `n`, `position` and `list_length` SHALL be integers: a
+float or a bool that equals the entry's count is reported as differing. A `#unit` read is given the entry name, the unit's
 source file and the unit locator, and answers with `units_stated` (a list of strings, the units
 printed at the locator) and `quote`.
 
@@ -1180,15 +1391,31 @@ review (see "Heuristic checks list items for review and fail nothing").
 
 `mosquito_cfd.fly.numbers.numbers_in(text)` SHALL return every number in `text`, in order, as a
 float, and is the parser used by the registry, the second-read checks and the restatement scan.
-It SHALL read: a sign from `-`, `+` or the Unicode minus written directly before a digit or a
-decimal point, except that a hyphen or en dash directly after a digit, with no space, separates
-a range and is not a sign; decimals with or without a leading or trailing digit; exponent forms
+It SHALL read: a sign from `-`, `+`, the Unicode minus or an en dash written directly before a
+digit or a decimal point, except that a hyphen directly after a digit, with no space,
+separates a range and is not a sign, and that an en dash is a minus (as text taken from a PDF
+often prints it) unless it directly follows something a range can end with: a digit, a letter
+of any script, one of the unit marks `°`, `%`, `‰`, `′`, `″`, or a closing bracket `)`, `]`,
+`}` (`5°–10°` is 5 and 10, `(2)–(3)` is 2 and 3). After anything else, such as white space,
+an opening bracket, a comparison sign, a quotation mark, Markdown emphasis or code marks, a
+table bar or another dash, it is a minus (`**–3**` is −3); decimals with or without a leading or trailing digit; exponent forms
 `e`, `× 10^n`, `x 10^n` and `× 10` followed by superscript digits and sign, each parsed as the
-equivalent `e` literal; a comma followed by exactly three digits, or a thin or narrow no-break
+equivalent `e` literal, with an en dash accepted as the exponent's minus; a comma followed by exactly three digits, or a thin or narrow no-break
 space followed by exactly three digits, as a thousands separator; any other comma or space as a
 separator. On text holding only unsigned plain decimals it SHALL agree with
 `tests/_spec_claims.number_tokens`, which is sign-blind and does not read exponents, so that
 parser is not reused.
+
+#### Scenario: A minus printed as an en dash is read as a minus
+
+- **GIVEN** the texts `–12.5°`, `angle was –12.5`, `(–0.5, 0.5)`, `2 –3`, `2–3`,
+  `2 – 3`, `pp. 12–14`, `4e–07`, `5°–10°`, `2 furlong–3 furlong`, `IL–3`, `–2––1`,
+  `**–3**`, `≠–3`, `“–3”` and `(2)–(3)`
+- **WHEN** `numbers_in` reads each
+- **THEN** it returns `[-12.5]`, `[-12.5]`, `[-0.5, 0.5]`, `[2, -3]`, `[2, 3]`, `[2, 3]`,
+  `[12, 14]`, `[4e-07]`, `[5, 10]`, `[2, 3]`, `[3]`, `[-2, -1]`, `[-3]`, `[-3]`, `[-3]` and
+  `[2, 3]`, and a `FlyValue` of `-12.5` is accepted for the second text while
+  one of `12.5` is refused
 
 #### Scenario: Printed forms are read as numbers
 
@@ -1274,7 +1501,9 @@ are normalised.
 `quote_at_line(text, n, quote)` SHALL report a quote that is not contained in line `n` of
 `text`. Where `FLY_DATA_ROOT` is set, a test SHALL apply it to every `FieldUnit` and every
 statement with a reading other than `not stated` whose doc file or member is `text`, reading a
-member from the archive extracted into scratch. A
+member from the archive extracted into scratch. A file SHALL be read or extracted only when it
+has the size and SHA-256 its committed inventory records; a file that does not, or whose
+inventory records none, SHALL be reported and left unread. A
 documented unit SHALL be rendered marked as documented and never merged with a unit the file
 states.
 
@@ -1319,6 +1548,14 @@ states.
 - **WHEN** the data-gated test runs
 - **THEN** it applies `quote_at_line` to the downloaded file or the extracted member and fails if
   the quote is not there
+
+#### Scenario: A text file is read only when it matches its inventory
+
+- **GIVEN** a README whose bytes were changed after its inventory was written, one that grew,
+  and one whose inventory records no size or hash
+- **WHEN** the text-quote check runs
+- **THEN** it reports `sha256`, `bytes` and the missing identity respectively, and extracts no
+  archive of an unverified file
 
 ### Requirement: Statements printed only in prose are recorded and second-read
 
@@ -1505,6 +1742,14 @@ for review".
   is relative to the repository root with forward slashes.
 
 Rendering SHALL follow these rules:
+- no rendered block opens an HTML comment: every `<!--` in a block's text is written
+  `&lt;!--`, so text from a downloaded file or a record cannot forge a marker;
+- the blocks of a page lie apart: `check` and `rewrite` SHALL fail, leaving every file
+  untouched, when a marker is missing, duplicated or reversed, when a marker shares its line
+  with anything but white space, or when one block starts inside another;
+- archive members are grouped by kind and structure, so members without nodes of different
+  kinds are never shown as one structure; a sampled struct's `element 0 of N` covers every
+  member of its group, counting a struct of one element as 1;
 - archive members that share a structure render once, headed "N files with this structure" with
   the first and last member path; the other members are listed only in the committed JSON, which
   the page says; each shape axis that varies renders as a range;
@@ -1653,8 +1898,11 @@ The restatement scan SHALL read the fly documents: `docs/fly/**/*.md`,
 `docs/superpowers/specs/*fly*.md` and `openspec/changes/add-fly-*/**/*.md`, plus the `answer`
 and `note` of every finding in `examples/fly_data/findings.json`. Plans under
 `docs/superpowers/plans/` and the mosquito pages are not scanned. Outside the generated blocks, a
-scan line is a Markdown paragraph, list item or table row with its line breaks collapsed. Before
-matching, a list item SHALL drop its label (an ordered-list number such as `7.`, or the item
+scan line is a Markdown paragraph, list item or table row with its line breaks collapsed. A
+generated block runs from a line that is exactly a begin marker to the next line that is exactly
+an end marker; a marker quoted inside a sentence is prose, a begin marker that no end marker
+line follows starts no block and so hides nothing, and scanning resumes after each block. Before
+matching, a list item SHALL drop its label, which is read only at the start of the scan line (an ordered-list number such as `7.`, or the item
 number after a task checkbox, such as the `8.6` of `- [ ] 8.6`), and the scan SHALL NOT read
 numbers inside a backtick span whose content is an identifier (a letter or underscore followed by
 letters, digits, underscores and dots): the scan masks those spans' digits before it calls
@@ -1708,6 +1956,29 @@ Until then the design's own values appear as items in the `review` block.
   followed by `= -0.00037`, `-0.00037 s` and `-0.00037 apples`
 - **WHEN** the scan runs
 - **THEN** the first three are hits and the fourth is not
+
+#### Scenario: Only a label at the start of a line is dropped
+
+- **GIVEN** the lines `The number of runs was 7919. Those were repeated.` with the entry of
+  `7919` `runs`, and `It spans 1 - 2.5 furlong.` and `Margins of 5 - 10 furlong.` with entries
+  of `2.5`, `12.5` and `510` furlong
+- **WHEN** the scan runs
+- **THEN** the `7919` and `2.5` entries are hits and the `12.5` and `510` entries are not
+
+#### Scenario: The scan resumes after each generated block
+
+- **GIVEN** a page with a restated value before its first block, inside two blocks, between
+  them and after the last, and a document that quotes a begin marker inside a sentence
+- **WHEN** the scan runs
+- **THEN** the three restatements outside the blocks are hits at their lines, the two inside
+  are not, and the quoted marker does not stop the scan
+
+#### Scenario: Text from a file or a record cannot forge a marker
+
+- **GIVEN** an inventory whose unit attribute, node path and link hold a block marker, and a
+  manifest, registry entry, statement and finding that hold one
+- **WHEN** the pages are rewritten twice and checked
+- **THEN** no block holds `<!--`, the check passes, and the second rewrite changes nothing
 
 #### Scenario: List-item labels and backticked identifiers are not numbers
 

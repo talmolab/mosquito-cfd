@@ -1,0 +1,94 @@
+{
+ "files": [
+  {
+   "bytes": 393,
+   "kind": "zip",
+   "members": [
+    {
+     "kind": "npy",
+     "nodes": [
+      {
+       "dtype": "int32",
+       "node": "dataset",
+       "path": "/",
+       "shape": [
+        4
+       ],
+       "stats": {
+        "inf": 0,
+        "max": "7",
+        "min": "0",
+        "nan": 0
+       },
+       "step_max": "3",
+       "step_min": "2"
+      }
+     ],
+     "path": "a/values.npy",
+     "structure": "d53873c48ce446404fac5dfac6ddcb0ff1abb91b2229ccebd4ec1bd2bd9b8bf4"
+    },
+    {
+     "kind": "text",
+     "nodes": [
+      {
+       "attrs": {
+        "first_line": "synthetic member, not data",
+        "lines": "1"
+       },
+       "node": "text",
+       "path": "/"
+      }
+     ],
+     "path": "b/readme.txt",
+     "structure": "a5e07f3e9bcb3f2cb6f432da30ab950fd536fd6104b24b9fe7432169b312dccd"
+    }
+   ],
+   "name": "bundle.zip",
+   "sha256": "672b25d0fa582fec418313036196595eb83e006adb6e7d4295c20dab88ec2b54"
+  },
+  {
+   "bytes": 102,
+   "kind": "text",
+   "name": "notes.txt",
+   "nodes": [
+    {
+     "attrs": {
+      "first_line": "# synthetic notes for the golden inventory (not data)",
+      "lines": "3"
+     },
+     "node": "text",
+     "path": "/"
+    }
+   ],
+   "sha256": "013bb80e03f041850de12605de14c19c88e2fe2dba081643ee01d69a10553f19",
+   "structure": "a5e07f3e9bcb3f2cb6f432da30ab950fd536fd6104b24b9fe7432169b312dccd"
+  },
+  {
+   "bytes": 176,
+   "kind": "npy",
+   "name": "table.npy",
+   "nodes": [
+    {
+     "dtype": "float64",
+     "node": "dataset",
+     "path": "/",
+     "shape": [
+      2,
+      3
+     ],
+     "stats": {
+      "inf": 0,
+      "max": "4.25",
+      "min": "-2",
+      "nan": 1
+     }
+    }
+   ],
+   "sha256": "460d989ce8944700263b4ac349dcacc1ecfd217c92f1b1aeba13c14d37f785e7",
+   "structure": "7b472a4f173c94a30bc9cfe979381b7925cdf4951ac62ddf68c6e4721a7ac653"
+  }
+ ],
+ "schema": 1,
+ "source_id": "golden",
+ "tool": "mosquito_cfd.fly.inventory/1"
+}
