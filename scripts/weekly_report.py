@@ -6,7 +6,7 @@ Subcommands (all print JSON on success; every error is one line on stderr and a 
     init     --reports-dir DIR --date YYYY-MM-DD [--overwrite-draft]
     classify FILE|- [--start YYYY-MM-DD --end YYYY-MM-DD]
     lint     FOLDER SPEC.json
-    deck     FOLDER SPEC.json [--deck-style DIR] [--plan-only]
+    deck     FOLDER SPEC.json [--deck-style DIR] [--preview DIR] [--plan-only]
     metadata FOLDER SPEC.json [--repo PATH]
 
 ``classify`` reads the JSON that ``gh pr list/view --json number,title,url,mergedAt,files``
@@ -18,9 +18,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
-import subprocess  # noqa: F401  (patched by tests to prove no gh call is made)
+import shutil
+import subprocess
 import sys
+import tempfile
+import uuid
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -28,6 +32,11 @@ from typing import Any
 from mosquito_cfd import weekly_report as wr
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+CHECK_SCRIPT = REPO_ROOT / "scripts" / "weekly_report_deck_check.ps1"
+NODE_TIMEOUT_S = 120
+CHECK_TIMEOUT_S = 300
+# The helper packages whose installed version must equal package-lock.json's.
+HELPER_PACKAGES = ("pptxgenjs", "image-size")
 _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
@@ -199,8 +208,183 @@ def _text_font_ok() -> None:
         )
 
 
+def _locked_versions(path: Path) -> dict[str, str]:
+    """``{package: version}`` from an npm lock file's ``packages`` table."""
+    try:
+        packages = json.loads(path.read_text(encoding="utf-8")).get("packages", {})
+    except (OSError, ValueError, AttributeError) as exc:
+        raise CliError(f"cannot read {path}: {exc}") from exc
+    return {
+        key.removeprefix("node_modules/"): entry.get("version")
+        for key, entry in packages.items()
+        if key.startswith("node_modules/") and isinstance(entry, dict)
+    }
+
+
+def _build_preflight(helper: Path) -> tuple[str, str]:
+    """Node, PowerShell and the helper's installed packages; returns both programs."""
+    node = shutil.which("node")
+    if node is None:
+        raise CliError("node is not on PATH; install Node 22 to build the deck")
+    powershell = shutil.which("powershell")
+    if powershell is None:
+        raise CliError(
+            "powershell (Windows PowerShell) is not on PATH; the deck check needs it"
+        )
+    fix = f"run `npm ci --ignore-scripts` in {helper}"
+    installed_lock = helper / "node_modules" / ".package-lock.json"
+    if not installed_lock.is_file():
+        raise CliError(f"the deck-style helper's {installed_lock} is missing; {fix}")
+    wanted = _locked_versions(helper / "package-lock.json")
+    installed = _locked_versions(installed_lock)
+    for name in HELPER_PACKAGES:
+        if wanted.get(name) is None or installed.get(name) != wanted[name]:
+            raise CliError(
+                f"{name} {installed.get(name)} is installed but package-lock.json pins "
+                f"{wanted.get(name)}; {fix}"
+            )
+    return node, powershell
+
+
+def _node_error(stderr: str) -> str:
+    """The line of Node's stderr that names the error: the first ``Error`` line, else the last."""
+    lines = [line.strip() for line in (stderr or "").splitlines() if line.strip()]
+    for line in lines:
+        if line.startswith("Error"):
+            return line
+    return lines[-1] if lines else "no error output"
+
+
+def _run_node(node: str, folder: Path, helper: Path, temp: Path) -> None:
+    env = {**os.environ, "NODE_PATH": str(helper / "node_modules")}
+    try:
+        proc = subprocess.run(
+            [node, "make_deck.js", str(temp)],
+            cwd=str(folder),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=NODE_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise CliError(
+            f"node make_deck.js timed out after {NODE_TIMEOUT_S} s building the deck"
+        ) from exc
+    if proc.returncode != 0:
+        raise CliError(f"node make_deck.js failed: {_node_error(proc.stderr)}")
+    if not temp.is_file():
+        raise CliError(f"node make_deck.js exited 0 but wrote no deck at {temp}")
+
+
+def _run_check(powershell: str, temp: Path, out: Path, preview: Path) -> Any:
+    args = [
+        powershell,
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(CHECK_SCRIPT),
+        "-Deck",
+        str(temp),
+        "-Out",
+        str(out),
+        "-Preview",
+        str(preview),
+    ]
+    try:
+        proc = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=CHECK_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise CliError(
+            "PowerPoint did not respond; close any PowerPoint dialog, or end POWERPNT in "
+            "Task Manager"
+        ) from exc
+    if proc.returncode == 2:
+        raise CliError("PowerPoint is not available")
+    if proc.returncode != 0:
+        lines = [line for line in (proc.stderr or "").splitlines() if line.strip()]
+        detail = lines[-1].strip() if lines else f"exit {proc.returncode}"
+        raise CliError(f"the deck check script failed: {detail}")
+    try:
+        return json.loads(out.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise CliError(f"the deck check script wrote no readable JSON: {exc}") from exc
+
+
+def _remove_temp(path: Path) -> bool:
+    """Remove a temporary deck; ``False`` when it is still there (PowerPoint holds it)."""
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _build_deck(
+    deck: Any,
+    plan: dict[str, Any],
+    folder: Path,
+    helper: Path,
+    tools: tuple[str, str],
+    preview_arg: Path | None,
+) -> dict[str, Any]:
+    """Steps 7 to 11: Node, the PowerPoint check, the comparison, and the move into place."""
+    node, powershell = tools
+    folder = folder.resolve()
+    temp = folder / f".report-{uuid.uuid4().hex}.pptx"
+    work = Path(tempfile.mkdtemp(prefix="weekly-report-check-"))
+    preview = (
+        preview_arg.resolve()
+        if preview_arg is not None
+        else Path(tempfile.mkdtemp(prefix="weekly-report-preview-"))
+    )
+    target = folder / "report.pptx"
+    try:
+        _run_node(node, folder, helper, temp)
+        observed = _run_check(powershell, temp, work / "observed.json", preview)
+        problems, extra = deck.compare_deck(plan, observed)
+        if problems:
+            raise CliError(
+                f"the deck does not match its plan ({len(problems)} problem(s)): "
+                + "; ".join(problems)
+            )
+        try:
+            os.replace(temp, target)
+        except OSError as exc:
+            raise CliError(
+                f"cannot replace {target} (is it open in PowerPoint?): {exc}"
+            ) from exc
+    except BaseException as exc:
+        if preview_arg is None:
+            shutil.rmtree(preview, ignore_errors=True)
+        if not _remove_temp(temp):
+            raise CliError(
+                f"{_one_line(exc)}; the temporary deck could not be removed and is left "
+                f"at {temp}"
+            ) from exc
+        raise
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return {
+        "deck": str(target),
+        "uri": target.as_uri(),
+        "preview": str(preview),
+        "extra_slides": extra,
+    }
+
+
 def cmd_deck(args: argparse.Namespace) -> int:
-    """Write the slide plan, its math images and make_deck.js (the deck build comes later)."""
+    """Write the plan, its math images and make_deck.js; then build and check the deck."""
     from mosquito_cfd import weekly_report_deck as deck
 
     spec = _read_json(args.spec)
@@ -215,16 +399,15 @@ def cmd_deck(args: argparse.Namespace) -> int:
     window = wr.report_window(folder.resolve().parent, day)
     helper = _helper_dir(folder, args.deck_style)
     _text_font_ok()
-    if not args.plan_only:
-        raise CliError(
-            "the deck build (Node and the PowerPoint check) arrives in a later commit; "
-            "run with --plan-only"
-        )
+    tools = None if args.plan_only else _build_preflight(helper)
     plan_path = deck.write_plan(folder, spec, window=window)
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     deck.write_math_images(folder, plan)
     deck.write_week_script(folder, helper)
-    _emit({"plan": str(plan_path.resolve())})
+    if tools is None:
+        _emit({"plan": str(plan_path.resolve())})
+        return 0
+    _emit(_build_deck(deck, plan, folder, helper, tools, args.preview))
     return 0
 
 
@@ -288,6 +471,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--plan-only",
         action="store_true",
         help="write deck.json, the math images and make_deck.js, and stop",
+    )
+    p.add_argument(
+        "--preview",
+        type=Path,
+        help="the folder for the slide PNGs (default: a new temporary folder)",
     )
     p.set_defaults(handler=cmd_deck)
 

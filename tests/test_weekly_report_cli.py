@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -403,13 +404,419 @@ def test_plan_only_deck(isolated, capsys, stand_in):
     assert "house_style.js" in script and "buildWeeklyDeck" in script
 
 
-def test_deck_without_plan_only_waits_for_the_build(isolated, capsys, stand_in):
-    """The deck build (Node and PowerPoint) arrives in a later commit: a nonzero exit."""
-    folder = _report_folder(isolated)
-    code, _, err = _run(
-        _deck_argv(folder, "--deck-style", str(_helper(isolated))), capsys
+# ---------------------------------------------------------------------------
+# deck: the build through Node and the PowerPoint check (the deck fakes)
+# ---------------------------------------------------------------------------
+
+HELPER_VERSIONS = {"pptxgenjs": "4.0.1", "image-size": "1.1.1", "jszip": "3.10.2"}
+FAKE_DECK = b"PK fake deck from the fake node\n"
+
+
+def _lock(versions: dict[str, str]) -> str:
+    packages = {f"node_modules/{name}": {"version": v} for name, v in versions.items()}
+    return json.dumps({"lockfileVersion": 3, "packages": packages})
+
+
+def _built_helper(root: Path, installed: dict[str, str] | None = None) -> Path:
+    """A deck-style helper whose node_modules agrees with package-lock.json (unless told)."""
+    helper = _helper(root)
+    (helper / "package-lock.json").write_text(_lock(HELPER_VERSIONS), encoding="utf-8")
+    modules = helper / "node_modules"
+    modules.mkdir(exist_ok=True)
+    (modules / ".package-lock.json").write_text(
+        _lock(installed or HELPER_VERSIONS), encoding="utf-8"
     )
-    assert code != 0 and "--plan-only" in err and len(err.strip().splitlines()) == 1
+    return helper
+
+
+def _inside(path: Path, folder: Path) -> bool:
+    return path.resolve().is_relative_to(folder.resolve())
+
+
+class FakeTools:
+    """The deck fakes: ``shutil.which`` and ``subprocess.run`` on the CLI module.
+
+    ``node`` is one of: write, fail, silent, timeout. ``check`` is one of: good, nobom, exit1,
+    exit2, nonjson, drop, extra, timeout.
+    """
+
+    def __init__(self, folder: Path, helper: Path, node="write", check="good"):
+        self.folder, self.helper = folder, helper
+        self.node, self.check = node, check
+        self.missing: set[str] = set()
+        self.calls: list[str] = []
+        self.temp: Path | None = None
+        self.out: Path | None = None
+        self.preview: Path | None = None
+
+    def which(self, name):
+        return None if name in self.missing else f"/fake/bin/{name}"
+
+    def run(self, args, **kw):
+        assert isinstance(args, list), args
+        assert not kw.get("shell"), kw
+        program = Path(args[0]).stem.lower()
+        if program == "node":
+            return self._node(args, kw)
+        if program == "powershell":
+            return self._check(args, kw)
+        pytest.fail(f"deck ran an unexpected program: {args}")
+
+    def _node(self, args, kw):
+        self.calls.append("node")
+        assert Path(kw["cwd"]).resolve() == self.folder.resolve()
+        assert kw["env"]["NODE_PATH"] == str(self.helper / "node_modules")
+        assert kw.get("timeout") == 120
+        assert args[1] == "make_deck.js"
+        temp = Path(args[2])
+        assert temp.is_absolute() and temp.suffix == ".pptx"
+        assert temp.parent.resolve() == self.folder.resolve()
+        assert not temp.exists()
+        self.temp = temp
+        if self.node == "timeout":
+            raise subprocess.TimeoutExpired(args, 120)
+        if self.node == "fail":
+            stderr = (
+                "/vault/deck-style/house_style.js:120\n"
+                "    throw new Error(message);\n"
+                "    ^\n\n"
+                "Error: no shape named panel-3 for its builds\n"
+                "    at withTiming (/vault/deck-style/house_style.js:120:11)\n"
+                "    at async buildWeeklyDeck (/vault/deck-style/house_style.js:300:5)\n"
+                "Node.js v22.11.0\n"
+            )
+            return subprocess.CompletedProcess(args, 1, "", stderr)
+        if self.node == "write":
+            temp.write_bytes(FAKE_DECK)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    def _check(self, args, kw):
+        self.calls.append("powershell")
+        assert kw.get("timeout") == 300
+        assert args[1:6] == [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(REPO_ROOT / "scripts" / "weekly_report_deck_check.ps1"),
+        ]
+        named = dict(zip(args[6::2], args[7::2], strict=True))
+        deck_path, out, preview = (
+            Path(named[k]) for k in ("-Deck", "-Out", "-Preview")
+        )
+        assert all(p.is_absolute() for p in (deck_path, out, preview))
+        assert deck_path == self.temp and deck_path.read_bytes() == FAKE_DECK
+        assert not _inside(out, self.folder) and not _inside(preview, self.folder)
+        self.out, self.preview = out, preview
+        if self.check == "timeout":
+            raise subprocess.TimeoutExpired(args, 300)
+        if self.check == "exit1":
+            return subprocess.CompletedProcess(
+                args, 1, "", "weekly_report_deck_check: cannot open the deck\n"
+            )
+        if self.check == "exit2":
+            return subprocess.CompletedProcess(args, 2, "", "")
+        text = (FIXTURES / "good" / "observed.json").read_text(encoding="utf-8")
+        assert "φ₀" in text and "–" in text
+        if self.check == "nonjson":
+            text = "PowerPoint said hello"
+        if self.check == "drop":
+            slides = json.loads(text)
+            del slides[-2]
+            text = json.dumps(slides, ensure_ascii=False)
+        if self.check == "extra":
+            slides = json.loads(text)
+            slides.append({**slides[-1], "index": len(slides) + 1, "title": "Backup"})
+            text = json.dumps(slides, ensure_ascii=False)
+        bom = b"" if self.check == "nobom" else b"\xef\xbb\xbf"
+        out.write_bytes(bom + text.encode("utf-8"))
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+
+def _install(tools, monkeypatch, run=None):
+    """Swap the CLI module's own ``subprocess`` and ``shutil`` names, never the shared modules."""
+    monkeypatch.setattr(
+        cli,
+        "subprocess",
+        types.SimpleNamespace(
+            run=run or tools.run,
+            TimeoutExpired=subprocess.TimeoutExpired,
+            CompletedProcess=subprocess.CompletedProcess,
+        ),
+    )
+    monkeypatch.setattr(
+        cli, "shutil", types.SimpleNamespace(which=tools.which, rmtree=shutil.rmtree)
+    )
+
+
+@pytest.fixture
+def deck_fakes(isolated, monkeypatch, stand_in):
+    """A good/ copy, a built helper and the deck fakes installed on the CLI module."""
+    folder = _report_folder(isolated)
+    helper = _built_helper(isolated)
+    tools = FakeTools(folder, helper)
+    _install(tools, monkeypatch)
+    return tools
+
+
+def _build_argv(tools, *extra):
+    return _deck_argv(tools.folder, "--deck-style", str(tools.helper), *extra)
+
+
+def _leftovers(tools) -> list[Path]:
+    """Temporary decks in FOLDER, and the JSON if it outlived the run."""
+    left = [p for p in tools.folder.glob("*.pptx") if p.name != "report.pptx"]
+    if tools.out is not None and tools.out.exists():
+        left.append(tools.out)
+    return left
+
+
+@pytest.mark.parametrize("preview", [False, True])
+def test_deck_written(deck_fakes, capsys, preview, tmp_path):
+    """Scenario: Deck written (default preview folder, and --preview DIR)."""
+    tools = deck_fakes
+    extra = []
+    given = tmp_path / "preview here"
+    if preview:
+        extra = ["--preview", str(given)]
+    code, out, err = _run(_build_argv(tools, *extra), capsys)
+    assert code == 0, err
+    report = tools.folder / "report.pptx"
+    assert report.read_bytes() == FAKE_DECK
+    printed = _json(out)
+    assert printed["deck"] == str(report.resolve())
+    assert printed["uri"] == report.resolve().as_uri()
+    assert printed["uri"].startswith("file:///") and " " not in printed["uri"]
+    assert printed["extra_slides"] == []
+    assert Path(printed["preview"]) == tools.preview
+    if preview:
+        assert tools.preview == given.resolve()
+    else:
+        assert not _inside(tools.preview, tools.folder)
+    assert tools.calls == ["node", "powershell"]
+    assert _leftovers(tools) == []
+
+
+def test_deck_written_with_a_hand_added_slide(deck_fakes, capsys):
+    deck_fakes.check = "extra"
+    code, out, err = _run(_build_argv(deck_fakes), capsys)
+    assert code == 0, err
+    assert _json(out)["extra_slides"] == [6]
+
+
+def test_deck_written_reads_json_without_a_bom(deck_fakes, capsys):
+    deck_fakes.check = "nobom"
+    code, _, err = _run(_build_argv(deck_fakes), capsys)
+    assert code == 0, err
+
+
+def test_deck_written_in_a_folder_with_a_space(isolated, monkeypatch, stand_in, capsys):
+    folder = isolated / "my reports" / DATE
+    shutil.copytree(FIXTURES / "good", folder)
+    tools = FakeTools(folder, _built_helper(isolated))
+    _install(tools, monkeypatch)
+    code, out, err = _run(_build_argv(tools), capsys)
+    assert code == 0, err
+    assert "%20" in _json(out)["uri"]
+
+
+FAILED_DECK = [
+    ("node fails", {"node": "fail"}, ["Error: no shape named panel-3 for its builds"]),
+    ("node writes nothing", {"node": "silent"}, ["node", "no deck"]),
+    ("node times out", {"node": "timeout"}, ["node", "timed out"]),
+    ("check exits 1", {"check": "exit1"}, ["cannot open the deck"]),
+    ("check exits 2", {"check": "exit2"}, ["PowerPoint is not available"]),
+    ("check times out", {"check": "timeout"}, ["PowerPoint did not respond"]),
+    ("check writes non-JSON", {"check": "nonjson"}, ["JSON"]),
+    ("JSON drops a slide", {"check": "drop"}, ["slide"]),
+]
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize(
+    ("setup", "words"),
+    [(s, w) for _, s, w in FAILED_DECK],
+    ids=[name for name, _, _ in FAILED_DECK],
+)
+def test_failed_deck_leaves_no_file(deck_fakes, capsys, setup, words, existing):
+    """Scenario: Failed deck leaves no file (Node and check-script failures)."""
+    tools = deck_fakes
+    for key, value in setup.items():
+        setattr(tools, key, value)
+    report = tools.folder / "report.pptx"
+    if existing:
+        report.write_bytes(b"PK last week's approved deck\n")
+    code, _, err = _run(_build_argv(tools), capsys)
+    assert code != 0
+    assert "Traceback" not in err and len(err.strip().splitlines()) == 1, err
+    for word in words:
+        assert word in err, (word, err)
+    if existing:
+        assert report.read_bytes() == b"PK last week's approved deck\n"
+    else:
+        assert not report.exists()
+    assert _leftovers(tools) == []
+    if tools.preview is not None:
+        assert (
+            not tools.preview.exists()
+        )  # the default preview folder goes with the run
+
+
+def test_failed_deck_keeps_a_given_preview_folder(deck_fakes, capsys, tmp_path):
+    tools = deck_fakes
+    tools.check = "drop"
+    given = tmp_path / "keep me"
+    given.mkdir()
+    (given / "notes.txt").write_text("mine", encoding="utf-8")
+    code, _, _ = _run(_build_argv(tools, "--preview", str(given)), capsys)
+    assert code != 0
+    assert (given / "notes.txt").read_text(encoding="utf-8") == "mine"
+
+
+def test_node_error_line_falls_back_to_the_last_line(deck_fakes, capsys, monkeypatch):
+    tools = deck_fakes
+
+    def node_without_error_line(args, **kw):
+        if Path(args[0]).stem.lower() == "node":
+            return subprocess.CompletedProcess(
+                args, 1, "", "first line\nsegfault, last\n\n"
+            )
+        return tools.run(args, **kw)
+
+    _install(tools, monkeypatch, run=node_without_error_line)
+    code, _, err = _run(_build_argv(tools), capsys)
+    assert code != 0 and "segfault, last" in err and "first line" not in err
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_report_pptx_that_cannot_be_replaced(deck_fakes, capsys, monkeypatch, existing):
+    """Scenario: Failed deck leaves no file (``report.pptx`` open in PowerPoint)."""
+    tools = deck_fakes
+    report = tools.folder / "report.pptx"
+    if existing:
+        report.write_bytes(b"PK open in PowerPoint\n")
+    real_replace = cli.os.replace
+
+    def replace(src, dst):
+        if Path(dst).name == "report.pptx":
+            raise PermissionError(13, "The process cannot access the file", str(dst))
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(cli.os, "replace", replace)
+    code, _, err = _run(_build_argv(tools), capsys)
+    assert code != 0 and "report.pptx" in err and "Traceback" not in err
+    assert "open in PowerPoint" in err
+    assert len(err.strip().splitlines()) == 1
+    assert (
+        report.read_bytes() == b"PK open in PowerPoint\n"
+        if existing
+        else not report.exists()
+    )
+    assert _leftovers(tools) == []
+
+
+def test_leftover_temporary_deck_is_named(deck_fakes, capsys, monkeypatch):
+    """Scenario: Failed deck leaves no file (PowerPoint still holds the temporary deck)."""
+    tools = deck_fakes
+    tools.check = "drop"
+    real_remove = cli.os.remove
+
+    def remove(path):
+        if Path(path).suffix == ".pptx" and _inside(Path(path), tools.folder):
+            raise PermissionError(13, "The process cannot access the file", str(path))
+        return real_remove(path)
+
+    monkeypatch.setattr(cli.os, "remove", remove)
+    code, _, err = _run(_build_argv(tools), capsys)
+    assert code != 0 and "Traceback" not in err and len(err.strip().splitlines()) == 1
+    assert "slide" in err
+    assert tools.temp is not None and str(tools.temp) in err
+    assert tools.temp.exists()
+    assert not tools.out.exists()
+
+
+def test_failed_plan_never_runs_the_tools(deck_fakes, capsys):
+    """A lint failure stops before Node and PowerPoint."""
+    tools = deck_fakes
+    md = tools.folder / "report.md"
+    text = md.read_text(encoding="utf-8")
+    old = "**Conclusion:** The curve is synthetic"
+    md.write_text(
+        text.replace(old, "**Conclusion:** " + "word " * 31 + "The curve is synthetic"),
+        encoding="utf-8",
+        newline="\n",
+    )
+    code, _, err = _run(_build_argv(tools), capsys)
+    assert code != 0 and "words" in err and tools.calls == []
+    assert not (tools.folder / "report.pptx").exists()
+
+
+def test_failed_deck_missing_png_never_runs_the_tools(deck_fakes, capsys):
+    tools = deck_fakes
+    (tools.folder / "figures" / "lift.png").unlink()
+    code, _, err = _run(_build_argv(tools), capsys)
+    assert code != 0 and "figures/lift.png" in err and tools.calls == []
+    assert len(err.strip().splitlines()) == 1
+
+
+def _snapshot_plan(folder: Path):
+    deck_dir = folder / "deck"
+    images = (
+        {p.name: p.read_bytes() for p in deck_dir.iterdir()}
+        if deck_dir.exists()
+        else None
+    )
+    return (folder / "deck.json").read_bytes(), images
+
+
+@pytest.mark.parametrize(
+    ("case", "word"),
+    [
+        ("no node_modules", "node_modules"),
+        ("other pptxgenjs", "npm ci"),
+        ("other image-size", "npm ci"),
+        ("no installed lock", "npm ci"),
+        ("no node", "node"),
+        ("no powershell", "powershell"),
+    ],
+)
+def test_deck_preflight_exits_when_a_tool_is_missing(deck_fakes, capsys, case, word):
+    """Scenario: Deck exits when a tool is missing (helper, Node, PowerShell)."""
+    tools = deck_fakes
+    modules = tools.helper / "node_modules"
+    if case == "no node_modules":
+        shutil.rmtree(modules)
+    elif case == "other pptxgenjs":
+        (modules / ".package-lock.json").write_text(
+            _lock({**HELPER_VERSIONS, "pptxgenjs": "3.12.0"}), encoding="utf-8"
+        )
+    elif case == "other image-size":
+        (modules / ".package-lock.json").write_text(
+            _lock({**HELPER_VERSIONS, "image-size": "2.0.0"}), encoding="utf-8"
+        )
+    elif case == "no installed lock":
+        (modules / ".package-lock.json").unlink()
+    elif case == "no node":
+        tools.missing.add("node")
+    elif case == "no powershell":
+        tools.missing.add("powershell")
+    before = _snapshot_plan(tools.folder)
+    code, _, err = _run(_build_argv(tools), capsys)
+    assert code != 0 and word in err, err
+    assert "Traceback" not in err and len(err.strip().splitlines()) == 1
+    assert _snapshot_plan(tools.folder) == before
+    assert tools.calls == []
+    assert not (tools.folder / "make_deck.js").exists()
+
+
+def test_plan_only_needs_no_node_or_powershell(deck_fakes, capsys):
+    """``--plan-only`` skips the Node and PowerShell preflight."""
+    tools = deck_fakes
+    tools.missing |= {"node", "powershell"}
+    shutil.rmtree(tools.helper / "node_modules")
+    code, _, err = _run(_build_argv(tools, "--plan-only"), capsys)
+    assert code == 0, err
+    assert tools.calls == []
 
 
 def test_failed_plan_leaves_one_line(isolated, capsys, stand_in):

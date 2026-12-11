@@ -745,7 +745,7 @@ Commit 8c: `feat(weekly-report): compare the deck with its plan (advances #257)`
 Commit 8d: `feat(weekly-report): build and check the deck through the vault helper (advances
 #257)`.
 
-- [ ] 8.6 Build. Write first, and watch fail: the CLI scenarios Failed deck leaves no file
+- [x] 8.6 Build. Write first, and watch fail: the CLI scenarios Failed deck leaves no file
   (every case), Deck exits when a tool is missing (every case), and Deck written, with the fakes
   as the spec describes them (including the fake that fails on any program other than `node`
   and `powershell`). Then implement the preflight and steps 7–11, with timeouts, the one-line Node
