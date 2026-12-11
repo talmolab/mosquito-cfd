@@ -12,6 +12,8 @@ here:
 - :func:`render_math_line` / :func:`write_math_images`: each slide line that holds math,
   rendered whole to a transparent PNG with Calibri words and Computer Modern math (Math Lines);
 - :func:`write_week_script`: the week's ``make_deck.js``, which calls the helper on the plan.
+- :func:`compare_deck`: the plan against what PowerPoint read back from the deck (House Style
+  Deck), through ``scripts/weekly_report_deck_check.ps1``.
 
 matplotlib is imported only inside the functions that draw.
 """
@@ -716,3 +718,211 @@ def write_week_script(folder: Path | str, helper_dir: Path | str) -> Path:
     if not target.exists():
         _write_bytes_atomic(target, week_script(folder, helper_dir).encode("ascii"))
     return target
+
+
+# ---------------------------------------------------------------------------
+# Deck check (House Style Deck)
+# ---------------------------------------------------------------------------
+
+FADE_EFFECT = 10  # msoAnimEffectFade
+BUILD_SECONDS = 0.3
+BUILD_TOLERANCE_S = 0.01
+DEFINITIONS_TITLE = "Terms and symbols"
+_BUILD_KEYS = ("shape", "click", "entrance", "effect", "duration")
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _is_strings(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+def _build_row_ok(row: Any) -> bool:
+    return (
+        isinstance(row, dict)
+        and all(key in row for key in _BUILD_KEYS)
+        and isinstance(row["shape"], str)
+        and isinstance(row["click"], bool)
+        and isinstance(row["entrance"], bool)
+        and _is_int(row["effect"])
+        and _is_number(row["duration"])
+    )
+
+
+# What each observed key must be, and how a problem describes it.
+_OBSERVED_KEYS: dict[str, tuple[Any, str]] = {
+    "title": (lambda v: isinstance(v, str), "a string"),
+    "hyperlinks": (_is_strings, "a list of strings"),
+    "pictures": (_is_int, "an integer"),
+    "notes": (lambda v: isinstance(v, str), "a string"),
+    "fonts": (_is_strings, "a list of strings"),
+    "builds": (
+        lambda v: isinstance(v, list) and all(_build_row_ok(r) for r in v),
+        "a list of {shape, click, entrance, effect, duration} rows of the right types",
+    ),
+}
+
+
+def _line_urls(lines: Sequence[Mapping[str, Any] | None]) -> list[str]:
+    return [
+        run["url"] for line in lines if line for run in line["runs"] if run.get("url")
+    ]
+
+
+def _image_count(lines: Sequence[Mapping[str, Any] | None]) -> int:
+    return sum(1 for line in lines if line and line.get("image"))
+
+
+def _expected_slides(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """One entry per plan slide; a key set to ``None`` is not checked on that slide."""
+    slides: list[dict[str, Any]] = [
+        {
+            "title": None,
+            "hyperlinks": None,
+            "pictures": None,
+            "builds": [],
+            "notes": plan["title_slide"]["notes"],
+        }
+    ]
+    for item in plan["items"]:
+        links = [link["url"] for link in item["links"]]
+        definitions = item["definitions"]
+        if definitions:
+            slides.append(
+                {
+                    "title": DEFINITIONS_TITLE,
+                    "hyperlinks": links,
+                    "pictures": _image_count(
+                        [definitions["equation"], *definitions["terms"]]
+                    ),
+                    "builds": list(definitions["builds"]),
+                    "notes": definitions["notes"],
+                }
+            )
+        lines = [item["key"], *item["panel"], item["scope"]]
+        slides.append(
+            {
+                "title": item["claim"],
+                "hyperlinks": links + _line_urls(lines),
+                "pictures": (1 if item["figure"] else 0) + _image_count(lines),
+                "builds": list(item["builds"]),
+                "notes": item["notes"],
+            }
+        )
+    closing = plan["closing"]
+    slides.append(
+        {
+            "title": None,
+            "hyperlinks": _line_urls([*closing["also"], *closing["next"]]),
+            "pictures": None,
+            "builds": list(closing["builds"]),
+            "notes": closing["notes"],
+        }
+    )
+    return slides
+
+
+def _normal_notes(text: str) -> str:
+    text = re.sub(r"\r\n|\r|\x0b", "\n", text)
+    return "\n".join(line.rstrip() for line in text.split("\n"))
+
+
+def _slide_problems(number: int, want: Mapping[str, Any], got: Any) -> list[str]:
+    where = f"slide {number}"
+    if not isinstance(got, dict):
+        return [f"{where}: not a slide object"]
+    problems: list[str] = []
+    valid: dict[str, Any] = {}
+    for key, (check, kind) in _OBSERVED_KEYS.items():
+        if key not in got:
+            problems.append(f"{where}: {key} is missing")
+        elif not check(got[key]):
+            problems.append(f"{where}: {key} is not {kind}")
+        else:
+            valid[key] = got[key]
+
+    if (
+        want["title"] is not None
+        and "title" in valid
+        and valid["title"] != want["title"]
+    ):
+        problems.append(f"{where}: title {valid['title']!r}, plan {want['title']!r}")
+    if (
+        want["hyperlinks"] is not None
+        and "hyperlinks" in valid
+        and valid["hyperlinks"] != want["hyperlinks"]
+    ):
+        problems.append(
+            f"{where}: hyperlinks {valid['hyperlinks']}, plan {want['hyperlinks']}"
+        )
+    if (
+        want["pictures"] is not None
+        and "pictures" in valid
+        and valid["pictures"] != want["pictures"]
+    ):
+        problems.append(
+            f"{where}: pictures {valid['pictures']}, plan {want['pictures']}"
+        )
+    if "notes" in valid and _normal_notes(valid["notes"]) != _normal_notes(
+        want["notes"]
+    ):
+        problems.append(f"{where}: notes differ from the plan's")
+    if "fonts" in valid:
+        others = sorted(set(valid["fonts"]) - {"Calibri"})
+        if others:
+            problems.append(f"{where}: fonts other than Calibri: {', '.join(others)}")
+    if "builds" in valid:
+        rows = valid["builds"]
+        names = [row["shape"] for row in rows]
+        if names != want["builds"]:
+            problems.append(f"{where}: builds {names}, plan {want['builds']}")
+        wrong = [
+            row["shape"]
+            for row in rows
+            if not (
+                row["click"]
+                and row["entrance"]
+                and row["effect"] == FADE_EFFECT
+                and abs(row["duration"] - BUILD_SECONDS) <= BUILD_TOLERANCE_S
+            )
+        ]
+        if wrong:
+            problems.append(
+                f"{where}: builds not a {BUILD_SECONDS} s Fade entrance on click: "
+                f"{', '.join(wrong)}"
+            )
+    return problems
+
+
+def compare_deck(plan: Mapping[str, Any], observed: Any) -> tuple[list[str], list[int]]:
+    """Compare the plan with what PowerPoint read back from the deck (House Style Deck).
+
+    Args:
+        plan: The slide plan (``deck.json``).
+        observed: The check script's JSON: one object per slide.
+
+    Returns:
+        ``(problems, extra_slides)``. Each problem names its slide. ``extra_slides`` holds the
+        1-based numbers of the slides after the closing slide, which are hand-added and not
+        checked. A malformed ``observed`` gives problems, never an exception.
+    """
+    if not isinstance(observed, list):
+        return ["observed: not a list of slide objects"], []
+    expected = _expected_slides(plan)
+    problems: list[str] = []
+    if len(observed) < len(expected):
+        problems.append(
+            f"slide count: the deck has {len(observed)} slides, the plan {len(expected)}"
+        )
+    for number, (want, got) in enumerate(
+        zip(expected, observed, strict=False), start=1
+    ):
+        problems.extend(_slide_problems(number, want, got))
+    extra = list(range(len(expected) + 1, len(observed) + 1))
+    return problems, extra

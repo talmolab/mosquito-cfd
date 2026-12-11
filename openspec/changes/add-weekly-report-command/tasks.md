@@ -691,7 +691,11 @@ commit, because the Terms grammar breaks the plan tests and the golden plan toge
 
 Vault, no repo commit:
 
-- [ ] 8.4 Helper. Draft `scripts/weekly_report_deck_check.ps1` in the worktree first
+- [x] 8.4 Helper. (Done 2026-12-11: the user approved the slides; helper committed in the vault
+  as `be04f03`, not pushed. Ctrl+V cannot be driven over COM, so the paste check used
+  `Slides.InsertFromFile` (Reuse Slides) into a copy of the 2026-11-24 deck, which kept every
+  build; the user waived a by-hand Ctrl+V. The click order was checked by reading back
+  `TimeLine.MainSequence`, and the user ran Slide Show by hand and confirmed it.) Draft `scripts/weekly_report_deck_check.ps1` in the worktree first
   (uncommitted; it is committed unchanged in 8c, or recaptured if it changes). It reads
   `TimeLine.MainSequence` into `builds`, with each effect's shape, trigger, exit flag,
   `EffectType` and `Timing.Duration`. Then, in the real vault, write `deck-style/`
@@ -728,7 +732,7 @@ Vault, no repo commit:
 
 Commit 8c: `feat(weekly-report): compare the deck with its plan (advances #257)`.
 
-- [ ] 8.5 Compare. Write first, and watch fail: the House Style Deck scenarios that run in CI
+- [x] 8.5 Compare. Write first, and watch fail: the House Style Deck scenarios that run in CI
   (Plan and deck agree; Each compare rule detects, one test per table row; Tolerated
   differences; Item without a figure), which fail because `compare_deck` does not exist yet.
   Then implement `compare_deck`. The check script and `observed.json` already exist from 8.4, so
