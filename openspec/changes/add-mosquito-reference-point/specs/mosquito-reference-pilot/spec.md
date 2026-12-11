@@ -11,8 +11,11 @@ graded without a settling claim; the waveform is our sinusoidal one, not mosquit
 It SHALL hold a constants block between the markers `<!-- mref-constants:start -->` and
 `<!-- mref-constants:end -->`, one `NAME = value` per line. The gated module
 `mosquito_cfd.benchmarks.mosquito_reference` SHALL hold the same constants, and a test SHALL require
-the block and the module to agree in both directions (same names, equal values). The file SHALL NOT
-convert a deck frequency to hertz; it links to `docs/mosquito-flight-scale.md` instead.
+the block and the module to agree in both directions (same names, equal values). The file's run
+and probe tables SHALL sit between `<!-- mref-runs:start -->` and `<!-- mref-runs:end -->`,
+rendered from the module's run and probe tables, and a test SHALL require them to equal that
+rendering. The file SHALL NOT convert a deck frequency to hertz; it links to
+`docs/mosquito-flight-scale.md` instead.
 
 #### Scenario: The block and the module agree
 
@@ -47,11 +50,13 @@ Every run SHALL set `ns.fixed_dt = 0.00025`, `ns.cfl = 0.6`, `amr.plot_int = -1`
 `amr.check_int = -1`, and the eleven keys of the `boundary-decided` block at the block's values.
 `max_step` SHALL be `ceil(round(1.1 · stop_time / fixed_dt, 9))`. The run table SHALL be data: the
 generator and the grader take it as an argument, and no function names a run. The image SHALL be
-the boundary pilot's, by digest. No run, deck or file under `examples/mosquito_reference/` SHALL use
-a corpus configuration name (a name matching `s\d+_f\d+_p\d+`).
+the boundary pilot's, by digest. No run name, and no path under `examples/mosquito_reference/`,
+SHALL be a corpus configuration name (a name matching `s\d+_f\d+_p\d+`); the rule is about names
+and paths, not file contents (`protected.json` lists corpus paths).
 
 The pilot SHALL also have three probes, run on the A40 before the full runs. Each probe deck SHALL
-be its run's deck with only `stop_time` and `max_step` changed:
+be its run's deck with only `stop_time` and `max_step` changed; `VAL_C_PROBE` therefore keeps
+`VAL_C`'s `amrex.the_arena_init_size` (12884901888) although it runs on the A40:
 
 | probe | deck of | `stop_time` | `max_step` | checks |
 |---|---|---|---|---|
@@ -60,8 +65,9 @@ be its run's deck with only `stop_time` and `max_step` changed:
 | `VAL_C_PROBE` | `VAL_C` | 0.1 | 440 | hardware: A40 against gh-04 |
 
 A probe is admissible when it reached its own `stop_time`, its `dt_min_interior` equals
-`ns.fixed_dt` to rel 1 × 10⁻⁹, its force CSV has no non-finite value, and its log shows no arena
-allocation failure. The full runs SHALL start only if `VAL_F_PROBE` and `MREF_F_PROBE` are both
+`ns.fixed_dt` to rel 1 × 10⁻⁹, its force CSV has no non-finite value, and no line of its log
+matches the module's `ARENA_FAILURE_PATTERNS` (AMReX's out-of-memory abort text, exercised by a
+fixture log). The full runs SHALL start only if `VAL_F_PROBE` and `MREF_F_PROBE` are both
 admissible.
 
 #### Scenario: The run table is data
@@ -115,8 +121,10 @@ with exactly the keys of the requirement "Pilot run matrix" set: the eleven box 
 `ns.cfl`, `max_step`, `stop_time`, `amr.plot_int`, `amr.check_int` and
 `amrex.the_arena_init_size`. Any other override SHALL raise `UndeclaredKeyError` naming the key.
 The manifest SHALL record, per deck, its sha256, kind (`run` or `probe`), kinematics, grid spacing,
-ν\*, host class, `stop_time` and `max_step`, and at the top level the base deck's path and sha256
-and the image digest.
+ν\*, host class, `stop_time` and `max_step`, and at the top level the base deck's path and sha256,
+the wing geometry file's path and sha256 (`wing_vertex`: `examples/flapping_wing/wing.vertex`,
+which the decks name in `particle_inputs.geometry_file` and `launch` copies into the run
+directory), and the image digest.
 
 #### Scenario: Each deck sets exactly the declared keys, at the tabled values
 
@@ -149,6 +157,13 @@ and the image digest.
 - **THEN** it exits non-zero and names exactly the changed, missing or orphan file, and the copy is
   byte-identical afterwards
 
+#### Scenario: The committed decks match the generator
+
+- **GIVEN** the committed `examples/mosquito_reference/`
+- **WHEN** `decks --check` runs on it
+- **THEN** it exits zero and writes nothing
+- **AND** `decks --pilot-dir` on a temporary directory changes no tracked file outside it
+
 ### Requirement: The resolution outcome is decided by a pre-registered rule
 
 The pilot's outcome SHALL be computed by the rule below from per-half-stroke force peaks.
@@ -163,8 +178,11 @@ with n in [round((c − ¼)·N), round((c + ¼)·N)). The graded half-strokes ar
 **Peaks.** For each kinematics, graded half-stroke, grid and component c ∈ {`normal`, `chord`}, the
 grader SHALL drop duplicate t = 0 rows with `dataset.deduplicate_init_iter_rows`, reconstruct
 body-frame coefficients with `reconstruct_wing_body_forces`, and take the maximum of `|CF_c|` in the
-window, with its phase in beats. The maximum SHALL be an interior local maximum, at least
-`EDGE_MARGIN` = 0.02 of a beat from both window edges. It SHALL pass the coarse, medium and fine
+window, with its phase in beats. Each graded window SHALL hold every step index in its range, and
+a repeated step index other than 0 (which `deduplicate_init_iter_rows` refuses) makes the run
+inadmissible. The maximum, at step n in the window [lo, hi), SHALL be interior: with
+m = ceil(`EDGE_MARGIN`·N) steps and `EDGE_MARGIN` = 0.02 of a beat, n − lo ≥ m and
+(hi − 1) − n ≥ m. It SHALL pass the coarse, medium and fine
 peaks to `wing_grid_convergence_3grid` with r = 2 and its default safety factor.
 
 **Comparable, pass, fail.** Each of the four (half-stroke, component) pairs is graded. A pair is
@@ -207,7 +225,9 @@ non-finite value written as `null`, and the decision block SHALL render `null` a
   - a non-monotone `val` triple gives `INCONCLUSIVE`;
   - a triple whose medium and fine values are equal gives `INCONCLUSIVE`;
   - a monotone triple with p_obs ≤ 0, with p_obs = 0.4, and with p_obs = 3.5 each give
-    `INCONCLUSIVE`; triples with p_obs exactly 0.5 and exactly 3.0 are comparable;
+    `INCONCLUSIVE`; the triple (1.0, 1.5, 1.5625), whose p_obs is exactly 3.0, is comparable;
+    the comparability predicate called directly accepts p_obs = 0.5 and rejects 0.4999 (no float
+    triple gives exactly 0.5 through the grader);
   - |cf_fine| at the grader's floor (a `ValueError`) gives `INCONCLUSIVE`, not an exception;
   - a medium-to-fine phase shift of 0.06 of a beat gives `INCONCLUSIVE`;
   - a failing pair and a non-comparable one together give `LESS_RESOLVED_THAN_VAL`
@@ -237,10 +257,12 @@ non-finite value written as `null`, and the decision block SHALL render `null` a
   - a peak whose largest excursion is negative is taken with the sign removed;
   - two near-equal peaks, one in each half-stroke, are each found in their own window, whichever is
     larger;
-  - a maximum 79 steps from a window edge is not interior and makes its pair not comparable, and one
-    80 steps from the edge is interior;
-  - a duplicate t = 0 row that is not the last of its run, with a value larger than any later peak,
-    changes nothing
+  - with m = 80, a maximum at n − lo = 79 or at (hi − 1) − n = 79 is not interior and makes its
+    pair not comparable, and one at 80 on either side is interior;
+  - a CSV with `ns.init_iter` duplicate t = 0 rows is graded, and the rows passed to
+    `reconstruct_wing_body_forces` (seen by a spy) have unique step indices;
+  - a CSV with a repeated step index 5500 makes the run inadmissible, naming the step;
+  - a CSV missing step 6000 makes the run inadmissible, naming the window
 
 #### Scenario: Frame and force reference
 
@@ -275,18 +297,22 @@ The report SHALL give, without gating:
   peak phase per grid;
 - the same for the beat-1 half-strokes centred at τ = 0.5 and 1.0;
 - mean and RMS |CF| per run over [1.25, 2.25), and the distance D between successive grids' series
-  over that window (`boundary_pilot.distance`);
-- for the coarse and medium runs: |peak(late) − peak(graded)|/peak(late) per pair, where the late
-  half-strokes are those centred at τ = 7.0 and 7.5, flagged when it exceeds that pair's
-  `gci_fine`; and the beat-to-beat D over the 8 beats;
-- for `val`, the T3c-window values: each series truncated to t < 1/f\*, then
-  `wing_grid_convergence_from_body_forces` with its default window, beside T3c's published
-  `gci_fine`;
+  over that window (`boundary_pilot.distance`, called with the window's rows as the single frame
+  of each list and `beat` = 2, so no start-up rows are dropped);
+- for the coarse and medium runs: |peak(late) − peak(graded)|/peak(late) per pair, flagged when it
+  exceeds that pair's `gci_fine`, where the late half-strokes are the run's last two complete
+  half-strokes, paired by stroke direction (τ = 7.5 with 1.5, φ falling; τ = 7.0 with 2.0, φ rising,
+  for an 8-beat run at f\* = 1), and "n/a" when a run has no complete late half-stroke of that
+  direction after the graded ones; and the beat-to-beat D over the run's beats;
+- for `val`, the T3c-window values (each series truncated to t < 1/f\*, then
+  `wing_grid_convergence_from_body_forces` with its default window) and T3c's own half-stroke
+  centred at τ = 0.5 graded by this pilot's rule, beside T3c's published `gci_fine`;
 - the Stokes layer √(2ν\*/(2πf\*)) and the convective layer c̄/√Re_L in cells at each grid
   spacing, for each kinematics;
 - measured seconds per step, peak GPU memory if the run log gives it, and wall time per run;
-- the hardware check: each coefficient's D between `VAL_C_PROBE` on the A40 and the first 440 steps
-  of the gh-04 `VAL_C` run, after dropping phase < `boundary_pilot.PHASE_START`.
+- the hardware check: each coefficient's D between `VAL_C_PROBE` on the A40 and the gh-04 `VAL_C`
+  rows with t < 0.1 (steps 0–399), with `boundary_pilot.distance` called with those rows as the
+  single frame and `beat` = 1, which drops phase < `boundary_pilot.PHASE_START`.
 
 The outcome rule SHALL NOT read any of these values.
 
@@ -376,9 +402,15 @@ its tasks list. It SHALL NOT edit any existing deck, corpus, run record, file un
 `add-production-box-settling`.
 
 While `openspec/changes/add-mosquito-reference-point/` exists,
-`examples/mosquito_reference/protected.json` SHALL map each tracked file under the protected globs
-listed in it to its git blob hash (`git ls-files -s`), and a test SHALL require its key set to equal
-`git ls-files` of those globs and each hash to match. From the merge of the PR that adds
+`examples/mosquito_reference/protected.json` SHALL map each file the pilot reads or reuses to its
+git blob hash (`git ls-files -s`): `examples/flapping_wing/inputs.3d.validation`,
+`examples/flapping_wing/wing.vertex`, the boundary pilot's records and decks that the design cites
+(`examples/boundary_pilot/records/*.json`, `examples/boundary_pilot/decks/*`), and
+`src/mosquito_cfd/force_surrogate/settling.py`, and `boundary_pilot.py`, `boundary_pilot_report.py`
+and `wing_convergence.py` under `src/mosquito_cfd/benchmarks/`. The test SHALL hold these globs
+itself, and SHALL require the JSON's key set
+to equal `git ls-files` of them and each hash to match. That the change edits no existing deck,
+corpus or run record is checked by /pre-merge-check on the PR's diff. From the merge of the PR that adds
 `PREREGISTRATION.md` until the merge of the PR that adds the records, no commit to `main` SHALL
 change `PREREGISTRATION.md`, `mosquito_reference.py`, or any definition the module pins, except
 through an entry in `deviations.json`; /pre-merge-check checks this.
@@ -386,17 +418,18 @@ through an entry in `deviations.json`; /pre-merge-check checks this.
 The decision SHALL be written to `examples/mosquito_reference/DECISION.md` as a generated block,
 `<!-- mref-decision:start -->` to `<!-- mref-decision:end -->`, rendered from `mref_report.json` by
 `scripts/mosquito_reference.py decision`, with `decision --check` failing on any difference. The
-results PR SHALL commit the records, the report, `DECISION.md` and a reduced coefficient table from
-which the report regenerates in CI. `DECISION.md` and the pilot's README SHALL NOT convert a deck
+results PR SHALL commit the records, the report, `DECISION.md` and a reduced coefficient table, a
+CSV, from which the report regenerates in CI. `DECISION.md` and the pilot's README SHALL NOT convert a deck
 frequency to hertz.
 
 #### Scenario: Protected files are untouched
 
-- **GIVEN** `protected.json` and an injected `git ls-files -s` listing
+- **GIVEN** `protected.json`, the test's globs and an injected `git ls-files -s` listing
 - **WHEN** the listing is compared with `protected.json`
 - **THEN** the committed listing matches
-- **AND** a listing with one blob hash changed is reported, naming that file, and a listing with
-  one file added under a protected glob is reported, naming that file
+- **AND** a listing with one blob hash changed is reported, naming that file; a listing with one
+  file added under a protected glob is reported, naming that file; and a `protected.json` with one
+  key removed is reported, naming that file
 
 #### Scenario: The decision block matches the report
 
@@ -413,7 +446,8 @@ frequency to hertz.
 
 #### Scenario: Pilot files are LF
 
-- **GIVEN** a path with an extension and an extension-less path under `examples/mosquito_reference/`
+- **GIVEN** `examples/mosquito_reference/LAUNCH` and `examples/mosquito_reference/records/x.log`,
+  which no other `.gitattributes` rule matches
 - **WHEN** `git check-attr eol` is asked for each
-- **THEN** both answer `lf`
+- **THEN** both answer `lf` (today both answer `unspecified`)
 - **AND** no tracked file under the directory contains `\r`

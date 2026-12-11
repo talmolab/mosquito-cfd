@@ -314,3 +314,47 @@ S = `specs/force-surrogate/spec.md`, T = `tasks.md`, D = `design.md`, Pr = `prop
 | "add the 18.595 literal to the frame test" | Adopted (reproduced in round 2), with an absolute tolerance for the chord component. | P:245–253 |
 | "make the p_obs band edges inclusive" | Adopted, with scenarios at exactly 0.5 and 3.0. | P:173, P:209–210 |
 | Smaller items in the reports: define c = 1 and the time scale; drop B-labels from design headings; the `proposed` sentence names the change; one roadmap, not two; CHANGELOG names the exemption; `###` heading and pointer sentence; pilot README/PREREGISTRATION/DECISION convert no deck frequency to hertz; "pilot's tooling writes only"; `render_inputs` not bounds-checked, deterministic formatter; workflow manifest path; no coordinate-convention delta needed | Adopted. | D:198, D headings; F:39–40; D:309; T:118; F:262–264; P:14–15, P:390–391, T:190–191; P:372; D:30–33; D:233, Pr:90; Pr:83, D:314 |
+
+## Round 3 (2026-12-10, focused, proposal at `212fe3d`): NEEDS REVISION, no structural blocker
+
+Reviewers: two opus, one on maths and physics, one on spec, TDD, commit order and #204 overlap. The
+maths reviewer found no blocking item: the half-stroke rule puts every peak of all 66 committed `val`
+and corpus runs inside its window by ≥ 0.074 beat, grades T3c's τ = 0.5 half-stroke comparable
+(normal GCI 0.037, chord 0.238, phase shifts ≤ 0.002 beat), and every number was reproduced. The
+other reviewer found one red commit, two round-2 fixes that still could not fail, and gaps.
+
+## Round 3 reconciliation (2026-12-10)
+
+Same abbreviations as round 2. Line references are to the files at the round-3 reconciliation commit.
+
+| Finding | Fix | Where |
+|---|---|---|
+| "(B) 2.3–2.4: RED. `test_matched_block_carries_its_caveat` (tests/test_flight_scale_blocks.py:158) asserts `\"#204\" in block`" | Task 2.3 updates that test to the new sentence; task 4.4 updates its "not been checked" assertion at `decided`, in the same commit as the report and the stage. | T:79–81, T:233–237 |
+| "the dedup test passes without deduplicating … a t = 0 row is never inside any window" (still not fixed) | Dedup made observable: a spy sees unique step indices; a repeated step 5500 makes the run inadmissible; a missing step 6000 too (every window must be complete). | P:181–183, P:262–266; T:157–158 |
+| "the check-attr test is green today … `lf` for … inputs.3d.MREF_C, README.md and protected.json, but `unspecified` for … LAUNCH and records/x.log" | The scenario names those two paths and says they are `unspecified` today. | P:447–450; T:192–193 |
+| "ℓ wording … S:193–194 still says '(the simulated wing's maximum chord)'" | "nominal" added. | S:193–194 |
+| Maths IMPORTANT 1 / spec IMPORTANT: "Late half-strokes are fixed literals, which conflicts with 'the run table is data'" | Late half-strokes are each run's last two complete ones, paired by stroke direction (7.5↔1.5, 7.0↔2.0 at 8 beats), "n/a" when absent; tested from the synthetic table. | P:302–306; T:175–178 |
+| Both: "hardware-check length is inconsistent … 440 … 400" | gh-04 rows with t < 0.1 (steps 0–399); `distance` called with one frame, `beat` = 1. | P:313–315 |
+| "No positive `decks --check` on the committed directory" | New scenario; also that `decks --pilot-dir` changes nothing outside its directory. | P:160–165; T:150–151, T:204–205 |
+| "`wing.vertex` is unpinned" | `wing_vertex` path and sha256 in the manifest; `launch` copies it; in `protected.json`. | P:124–127, P:405–407 |
+| "The pre-registered run table is not tied to the module" | `mref-runs` block rendered from the module's tables, tested both ways. | P:14–18; T:136–138 |
+| "`\r` check versus a binary coefficient table" | The reduced coefficient table is a CSV. | P:421–422; T:234 |
+| Both: "p_obs exactly 0.5 cannot be constructed in floats" | (1.0, 1.5, 1.5625) for exactly 3.0; the predicate tested directly at 0.5 and 0.4999. | P:228–230; T:159–161 |
+| "#204 overlap introduced by this revision … '(decided box)' … two sentences … tests/test_boundary_docs.py" | If #204 merges first, PR 2b replaces its sentences and suffixes its row; the test skips `STUDY_PATHS` rows, with a negative control and the converse; #204's two sentences and test file in D8's table and conflict list. | D:313, D:338–344; T:200–205 |
+| "Where the converted-sentence literals live (task 2.1)" | Defined in `tests/test_grid_anchor_claims.py` (excluded) and imported. | T:60–62 |
+| "(C) 2.5–2.7: green on one condition … ν in e-notation" | e-notation required in the block (spec), design and task. | F:270; D:87–88; T:106–107 |
+| "Any other UPPER_CASE path constant the stage check defines … also needs an EXEMPT entry" | Task 2.4 says so. | T:87–88 |
+| Spec SUGGESTION "EDGE_MARGIN measurement"; maths SUGGESTION 1 | m = ceil(EDGE_MARGIN·N); n − lo ≥ m and (hi − 1) − n ≥ m; the scenario tests both edges. | P:183–186, P:260–261 |
+| "Arena-failure pattern: name the log text" | `ARENA_FAILURE_PATTERNS`, exercised by a fixture log. | P:68–70; T:167–168 |
+| "`boundary_pilot.distance` … state how it is called" | Stated for both windows. | P:299–301, P:313–315 |
+| "Protected globs: list them in the test or spec … consider narrowing to the files the pilot reads, as #204 did" | Narrowed to the files the pilot reads or reuses, listed in the spec and held by the test; deleting a key is reported; no-edit of corpora checked on the PR diff. | P:404–414, P:429–432; D:287–295 |
+| "`fine_runs.yaml`: add a content test" | Added to 3.7. | T:194–195 |
+| "Probe decks on the A40: state that `VAL_C_PROBE` keeps `VAL_C`'s 12 GiB arena" | Stated. | P:58–59 |
+| "Corpus-name rule … paths and run names, not file contents" | Stated. | P:53–55 |
+| Maths SUGGESTION 3: "'4.15× lower than any deck run so far' is not literally true" (the production deck ran ν\* 0.01) | "4.15× below the validated and corpus value, and its f\*/ν\* is 36 against 8.7". | D:160–161 |
+| Maths SUGGESTION 4: "'67.6 s at half the cells' is wrong" | "a third". | D:226 |
+| Maths SUGGESTION 6: "The T3c cross-check is not like-for-like" | T3c's τ = 0.5 half-stroke graded by this rule is also reported. | P:307–309; T:175 |
+| Maths SUGGESTION 2, 5 | Covered by the p_obs and window-completeness rows above. | — |
+
+Note: `settling.py` is under `src/mosquito_cfd/force_surrogate/`, not `benchmarks/`; the protected
+list says so (P:408).

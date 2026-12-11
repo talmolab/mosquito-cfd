@@ -58,7 +58,9 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
 - [ ] 2.1 **Tests first** for the guard exemption in `tests/test_grid_anchor_claims.py` and
       `tests/test_grid_anchor_tree.py`: cases (a)–(i) of the scenario "Only the generated frequency
       table may convert a deck frequency to hertz", plus the species and anchor cases, on temporary
-      copies, with markers built by `_flight_scale_blocks.begin`/`end`. Cases (d)–(h) are run twice,
+      copies, with markers built by `_flight_scale_blocks.begin`/`end`. The violating sentences
+      are defined in `tests/test_grid_anchor_claims.py` (excluded from the tree scan) and imported
+      by `tests/test_grid_anchor_tree.py`, which the scan reads. Cases (d)–(h) are run twice,
       with and without the converted-frequency sentence, and assert the specific malformed-exemption
       message. State which are red: (d)–(h) (no malformed-exemption check exists) and a page holding
       the block (no exemption exists); (a)–(c) and (i) are regression guards, green today.
@@ -75,13 +77,15 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
     23.46, ν\* stays 0.02774);
   - in `tests/test_flight_scale_blocks.py`: the matched block renders the four deck values and the
     `proposed` sentence naming `add-mosquito-reference-point` (#201) with no link; the stage check
-    passes at `proposed` with no `PREREGISTRATION.md`.
+    passes at `proposed` with no `PREREGISTRATION.md`; `test_matched_block_carries_its_caveat`
+    (line 158) asserts the new sentence instead of "#204", which the block no longer names.
 
   Red: the constants and the sentence are missing.
 - [ ] 2.4 Commit (B): the four constants with source comments (the α₀ comment points to the
       `reversal` block and states the η condition); their `MODULE_INPUTS` entries; the matched
       block's rendering of them (their first read, so the AST test's "every listed entry is read"
-      holds); `PILOT_STAGE = "proposed"` and its entry in the AST test's exemption set; `DRIFTS`
+      holds); `PILOT_STAGE = "proposed"` and its entry in the AST test's exemption set (with any
+      other UPPER_CASE constant the stage check defines, such as a pilot-directory path); `DRIFTS`
       entries {`matched`} for all four (no `frequency` block exists yet); `rewrite`. `git diff` on
       `constants.py` shows additions only.
 - [ ] 2.5 **Tests first** for `flight_scale.equivalent_frequency`: the exact matched point gives
@@ -100,7 +104,8 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
     renamed to four blocks); the entries the spec says SHALL NOT name `frequency` are unchanged;
   - the derived-value list includes the `equivalent_frequency` outputs, ℓ, ν and the factor;
   - the block-content scenario, including its placement in the `###` section after
-    `### A matched configuration`;
+    `### A matched configuration` and ν in e-notation (`1.5842e-05`; "× 10⁻⁵" would make
+    `test_every_rendered_decimal_is_derived_or_an_input[frequency]` read "1.5842");
   - the stage sentence at `registered` and at `decided`, each from a temporary
     `examples/mosquito_reference/` (a `PREREGISTRATION.md`; a report with an outcome), and the
     mispairing failures.
@@ -128,8 +133,9 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
 Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
 
 - [ ] 3.1 Commit (A). **Tests first**: the `PREREGISTRATION.md` constants block and the module agree
-      both ways (add, remove, change on either side fail, naming the constant); the stage check at
-      `registered`. Red. Write the pre-registration (runs, probes, rule, constants, assumptions of
+      both ways (add, remove, change on either side fail, naming the constant); the run and probe
+      tables between the `mref-runs` markers equal the module's rendering (a one-digit edit fails);
+      the stage check at `registered`. Red. Write the pre-registration (runs, probes, rule, constants, assumptions of
       D5; no deck frequency converted to hertz), the module's constants, and set
       `PILOT_STAGE = "registered"` with `rewrite`, in the same commit. Green.
 - [ ] 3.2 **Tests first**: the synthetic run table of the scenario "The run table is data"
@@ -141,29 +147,35 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       not recomputed by the module); probe decks differ from their run's deck only in `stop_time`
       and `max_step`; `UndeclaredKeyError`; `is_flapping_wing_deck` is True for all nine; the
       decided-box checker accepts them (its injectable form, on the temporary directory); no
-      `s\d+_f\d+_p\d+` name, on an injected path list with a positive control;
+      `s\d+_f\d+_p\d+` name, on an injected path list with a positive control; `decks --pilot-dir`
+      on a temporary directory changes no tracked file outside it; the manifest's `wing_vertex`;
       `decks --check --pilot-dir` on the six stale copies of the spec, writing nothing. Red.
       Implement rendering, the manifest and `decks`. Green. (The boundary-table assertion on the
       committed decks is in 3.8.)
 - [ ] 3.4 **Tests first** for grading:
   - half-stroke windows and peaks: every case of "Half-stroke windows and peaks" (steps 5000–6999
-    and 7000–8999; sign removed; near-equal peaks in each window; 79 versus 80 steps from an edge; a
-    non-last duplicate t = 0 row larger than any later peak);
-  - every known answer of "Known-answer triples give each outcome", including medium = fine, p_obs
-    exactly 0.5 and 3.0, and (1.0, 1.1, 1.125) → 0.0092593;
+    and 7000–8999; sign removed; near-equal peaks in each window; 79 versus 80 steps from each edge;
+    the dedup spy; a repeated step 5500 and a missing step 6000 each inadmissible);
+  - every known answer of "Known-answer triples give each outcome", including medium = fine, the
+    triple (1.0, 1.5, 1.5625) at p_obs exactly 3.0, the predicate at p_obs 0.5 and 0.4999, and
+    (1.0, 1.1, 1.125) → 0.0092593;
   - equality at the threshold;
   - the spy patched at `mosquito_reference.wing_grid_convergence_3grid`: 16 calls, argument order,
     r = 2.0, no safety factor;
   - the frame and force-reference test (F/18.595 for `mref`; |CF_chord| ≤ 1e-12·F);
   - `NOT_GRADED` for each case of its scenario, and the admissible clamped final step;
-  - probe admissibility, each case of "Probe admissibility".
+  - probe admissibility, each case of "Probe admissibility", the arena case from a fixture log
+    holding AMReX's out-of-memory abort text.
 
   Red. Implement. Green.
 - [ ] 3.5 **Tests first**: the diagnostics list is written in the test from the spec requirement;
       each diagnostic field of the outcome mapping replaced by NaN, 0, 1e9 and −1 leaves the
       outcome unchanged; the layer known answers (Stokes 0.75/1.50/3.01 and 1.53/3.06/6.12;
       convective 0.75/1.49/2.99 and 0.84/1.68/3.36); the T3c-window diagnostic truncates at
-      t < 1/f\* before calling `wing_grid_convergence_from_body_forces`; the hardware D drops
+      t < 1/f\* before calling `wing_grid_convergence_from_body_forces`, and T3c's τ = 0.5
+      half-stroke is graded by the pilot's rule; the late half-strokes are the run's last two complete
+      ones paired by stroke direction (7.5↔1.5, 7.0↔2.0 at 8 beats; "n/a" for a run too short, from
+      the synthetic table); the hardware D uses the gh-04 rows with t < 0.1 and drops
       phase < `PHASE_START`; a NaN report writes `null` and renders "n/a". Red. Implement the
       report. Green.
 - [ ] 3.6 **Tests first** for records and pins: `closure_problems_for` parity with
@@ -177,16 +189,21 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
 - [ ] 3.7 **Tests first**: `protected.json` against an injected `git ls-files -s` listing (match;
       a changed blob named; an added file under a protected glob named), and against the real tree
       while the change directory exists; `decision --check` on a fixture report passes, then fails
-      after a one-character edit; `git check-attr eol` gives `lf` for a path with an extension and
-      an extension-less path, and no tracked file there holds `\r`. Red. Write `protected.json` by
-      hand from `git ls-files -s` of the globs of design D7; add the `.gitattributes` line and the
+      after a one-character edit; `git check-attr eol` gives `lf` for
+      `examples/mosquito_reference/LAUNCH` and `records/x.log` (red today: `unspecified`), and no
+      tracked file there holds `\r`; a content test of the cluster workflow manifest (image digest,
+      deck paths, non-preemptible priority, 36 h window), as #204 has for its R3 workflow. Red. Write `protected.json` by
+      hand from `git ls-files -s` of the globs the test holds (spec; design D7); add the `.gitattributes` line and the
       cluster workflow manifest `examples/mosquito_reference/cluster/fine_runs.yaml`
       (non-preemptible, 36 h window). Green. Commit (B).
 - [ ] 3.8 Commit (C), `git add`-ed before running `test_boundary_table_matches_every_flapping_wing_deck`:
       the nine decks and the manifest; the `docs/coordinate-convention.md` row (family "Mosquito
       reference pilot (decided box)") and the five sentences of design D8 (unless #204 has made
-      them), with the new test in `tests/test_boundary_docs.py` that every table row whose decks are
-      not in the 72-deck predating list ends its family cell in "(decided box)"; the boundary-table
+      them; if #204 merged first with its own wording, replace its sentences with the five and add
+      "(decided box)" to its row), with the new test in `tests/test_boundary_docs.py` that every
+      table row whose decks are not in the 72-deck predating list, and not in `STUDY_PATHS`, ends its
+      family cell in "(decided box)", with a negative control and the converse (no predating row
+      carries it); `decks --check` passes on the committed directory; the boundary-table
       assertion on the committed decks; the examples tree line in `openspec/project.md`; `README.md`
       (mirrors `examples/boundary_pilot/README.md`: Files table, freeze, a `deviations.json`
       example, the launch rule, the reused code, hosts and the cost of design D6, raw data on `Z:`;
@@ -213,10 +230,11 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
 - [ ] 4.3 `record` each run and probe (under CI's Python minor). Copy raw run directories to `Z:`
       and check file count and CSV sha256 before deleting any local copy, with the maintainer's OK
       asked again.
-- [ ] 4.4 Commit the records, a reduced coefficient table, `mref_report.json` and `DECISION.md`
-      (no deck frequency converted to hertz); tests: nine records accepted, the report regenerates
-      from the committed table with `is_ancestor` injected, `decision --check`. Set
-      `PILOT_STAGE = "decided"` and `rewrite`. Update the `docs/future-work.md` "Low Re" row with
+- [ ] 4.4 In one commit (the stage check pairs the report with the stage): the records, the reduced
+      coefficient table as CSV, `mref_report.json`, `DECISION.md` (no deck frequency converted to
+      hertz), `PILOT_STAGE = "decided"` and `rewrite`, and `test_matched_block_carries_its_caveat`
+      updated ("not been checked" is false at `decided`); tests: nine records accepted, the report
+      regenerates from the committed table with `is_ancestor` injected, `decision --check`. Update the `docs/future-work.md` "Low Re" row with
       the outcome. Draft comments on #201, #237, #79 and #204 for approval.
 - [ ] 4.5 Full suite, /review-pr, focused re-reviews, /pre-merge-check.
 

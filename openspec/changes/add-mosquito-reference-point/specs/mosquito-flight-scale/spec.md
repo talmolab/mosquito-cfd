@@ -267,7 +267,7 @@ point to it from the comparison text. The block SHALL contain:
   point, and each level of `PRELIM_GRID_FREQUENCY_FSTAR` at `VALIDATED_NU_STAR`, with the deck
   frequency, ν\* and the equivalent frequency;
 - the assumptions: ℓ in millimetres beside the mosquito's maximum chord in millimetres, the
-  temperature, ν and its standard (USSA 1976);
+  temperature, ν in e-notation (as the page already writes it) and its standard (USSA 1976);
 - the factor by which every row changes if ℓ is chosen instead so that the maximum chords are
   equal;
 - the statement that only the ratio of the deck frequency to ν\*, together with φ₀, sets the

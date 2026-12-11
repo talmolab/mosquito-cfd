@@ -84,7 +84,8 @@ choice:
 - **ℓ = 0.99309 mm**, which makes the two mean chords equal (the chord of Definition L). The block
   prints it beside the mosquito's maximum chord, 0.92969 mm: under this choice the simulated wing's
   maximum chord is longer than the mosquito's.
-- **ν = 1.5842 × 10⁻⁵ m²/s**, air at the arena's 28.5 °C (USSA 1976, as elsewhere on the page).
+- **ν = 1.5842e-05 m²/s**, air at the arena's 28.5 °C (USSA 1976, as elsewhere on the page,
+  and in the same e-notation, which the rendered-decimal test reads as one token).
 
 | row | frequency, ν\* | Hz |
 |---|---|---|
@@ -156,8 +157,8 @@ change with CFL (about 0.07, 0.14 and 0.27 across the triple for `val`), are not
 kinematics share dt and 4,000 steps per beat, so the comparison between them stays fair.
 
 **Probes** (PR 3, on the A40, before the full runs): one beat of `VAL_F` (the CFL worst case) and
-400 steps of `MREF_F` (the viscosity worst case: it has never run, and its ν\* is 4.15× lower than any
-deck run so far). Each probe deck is its run's deck with only `stop_time` and
+400 steps of `MREF_F` (the viscosity worst case: it has never run, its ν\* is 4.15× below the validated
+and corpus value, and its f\*/ν\* is 36 against 8.7). Each probe deck is its run's deck with only `stop_time` and
 `max_step` changed, and is in the manifest. The full runs start only if both are admissible. A
 400-step `VAL_C` probe on the A40 is the hardware check.
 
@@ -222,7 +223,7 @@ solver iterations, so the estimate should be conservative).
 | fine, t = 2.25 | A40 | 5.36–6.43 (`R3_val` 2.129e-7; fine-corpus median 2.556e-7 s per cell-step) | 9,000 / 9,900 | 13.4–16.1 / 14.7–17.7 |
 | `VAL_F` probe, 1 beat | A40 | as fine | 4,000 / 4,400 | 6.0–7.1 / 6.6–7.9 |
 | `MREF_F` probe, 400 steps | A40 | as fine | 400 / 440 | 0.6–0.7 / 0.7–0.8 |
-| `VAL_C` hardware probe, 400 steps | A40 | about 1–2 min (`c4_probe_CUR_WALL_s55`: 67.6 s at half the cells) | 400 / 440 | — |
+| `VAL_C` hardware probe, 400 steps | A40 | about 1–2 min (`c4_probe_CUR_WALL_s55`: 67.6 s at a third of the cells) | 400 / 440 | — |
 
 - **gh-04:** about 16–19 h for the four runs, one at a time.
 - **A40:** about 27–35 h for the two fine runs, which can run in parallel (wall time about 15–18 h),
@@ -283,12 +284,13 @@ record from another minor is refused, naming the field.
 **Protected files.** CI checks out at depth 1, so a test cannot diff against `origin/main`.
 `examples/mosquito_reference/protected.json` is written by hand in PR 2b (no generator) and holds
 the git blob hash (`git ls-files -s`, which works at depth 1 and is independent of `core.autocrlf`)
-of every tracked file under these globs: `examples/boundary_pilot/**`, `examples/prelim_sweep/**`,
-`examples/prelim_sweep_fine/**`, `examples/prelim_sweep_fine_pilot/**`, `examples/settling_check/**`,
-`examples/flapping_wing/inputs.3d.*`, `examples/flapping_wing/run_metadata*.json`, and the four
-modules `settling.py`, `boundary_pilot.py`, `boundary_pilot_report.py`, `wing_convergence.py`. A test
-requires the key set to equal `git ls-files` of those globs and each hash to match, with a positive
-control. Pinned definitions inside unprotected files (`constants.py`, `dataset.py`,
+of every file the pilot reads or reuses: the base deck, `wing.vertex`, the boundary pilot's
+records and decks the design cites, and the four modules `settling.py`, `boundary_pilot.py`,
+`boundary_pilot_report.py`, `wing_convergence.py` (the spec lists the globs). The globs live in the
+test, which requires the key set to equal `git ls-files` of them and each hash to match, with
+positive controls. The list is narrow on purpose, as #204's is: a whole-directory glob would fail
+any other PR that adds a file there. That no existing deck, corpus or record is edited is checked
+on the PR diff by /pre-merge-check. Pinned definitions inside unprotected files (`constants.py`, `dataset.py`,
 `flapping_wing.py`) are covered by the boundary pilot's committed-records test. The test runs while
 `openspec/changes/add-mosquito-reference-point/` exists, as #204's does; the archive PR removes
 `protected.json`. The diff check (`git diff --name-only origin/main...HEAD`) runs in
@@ -307,7 +309,8 @@ manifest from the same commit, and their records name it in `orchestration`.
 |---|---|---|
 | new code | `mosquito_reference*.py` | `production_settling*.py` |
 | specs | `force-surrogate`, `mosquito-flight-scale`, new `mosquito-reference-pilot` | new `production-box-settling`, `coordinate-convention` |
-| docs | flight-scale page, the force-surrogate roadmap, future-work §1, `openspec/project.md` tree, one row and five sentences in `coordinate-convention.md`, CHANGELOG | one row and one sentence in `coordinate-convention.md`, future-work, `openspec/project.md`, CHANGELOG |
+| docs | flight-scale page, the force-surrogate roadmap, future-work §1, `openspec/project.md` tree, one row and five sentences in `coordinate-convention.md`, CHANGELOG | one row, two sentences and one on its reference decks in `coordinate-convention.md`, future-work, `openspec/project.md`, CHANGELOG |
+| tests | `tests/test_boundary_docs.py` (the "(decided box)" test) | `tests/test_boundary_docs.py` (`STUDY_PATHS`) |
 | pinned by the other | nothing | `dataset.*`, `constants` CHORD/DT/RHO/R_GYRATION/SPAN, `settling.*`, `boundary_pilot.PINNED_*` |
 
 This change edits none of #204's pinned definitions and no file under `examples/boundary_pilot/`,
@@ -332,10 +335,13 @@ requires that of every row whose decks are not in the 72-deck predating list. Th
   own row in the table above, marked "decided box". The decks that predate the decision are
   unchanged and keep the boundaries described here."
 
-Whichever change merges first makes the five edits; the second adds only its row. Expected textual
+Whichever change merges first makes the five edits; the second adds only its row. If #204 merges
+first with its own wording, PR 2b replaces #204's sentences with these five and adds
+"(decided box)" to #204's row (the maintainer has sent #204's session this wording). The
+"(decided box)" test skips rows whose decks are in `STUDY_PATHS`. Expected textual
 conflicts on the second merge, all resolved by keeping both sides and re-running
-`tests/test_boundary_docs.py`: the table's last row, `docs/CHANGELOG.md`, `.gitattributes`, the
-examples tree in `openspec/project.md`, and adjacent rows of `docs/future-work.md` (#204's row
+`tests/test_boundary_docs.py`: the table's last row, `docs/CHANGELOG.md`, `.gitattributes`,
+`tests/test_boundary_docs.py`, the examples tree in `openspec/project.md`, and adjacent rows of `docs/future-work.md` (#204's row
 about L120, this change's "Low Re" row L121). gh-04 is the one shared resource: PR 3 waits for #204.
 
 ## D9. Delivery

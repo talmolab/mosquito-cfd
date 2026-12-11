@@ -191,7 +191,7 @@ The facts behind this requirement SHALL be stated once, in the "Sweep design" se
   *Anopheles coluzzii* stroke on `docs/mosquito-flight-scale.md`;
 - that the frequency levels are dimensionless and carry no value in hertz: the time unit is
   ℓ²ν\*/ν, with ℓ the physical length given to the deck's unit length (the simulated wing's
-  maximum chord) and ν the fluid's kinematic viscosity, so once ℓ and the fluid are chosen,
+  nominal maximum chord) and ν the fluid's kinematic viscosity, so once ℓ and the fluid are chosen,
   ν\* fixes the time unit. The section SHALL link to the equivalent-frequency table of
   `docs/mosquito-flight-scale.md` for values under one stated choice of ℓ and fluid, and SHALL NOT
   give a value in hertz itself;
