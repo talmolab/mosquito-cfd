@@ -21,6 +21,13 @@ dev = [
     "pytest-cov>=5.0.0",
     "ruff>=0.15.1",
 ]
+# Fruit fly data inventory (add-fly-data-inventory): h5py reads HDF5 and MATLAB v7.3 files,
+# scipy reads MATLAB v5 files. scipy is also in `viz`; keep the two floors equal. CI installs
+# this group.
+fly = [
+    "h5py>=3.16.0",
+    "scipy>=1.17.1",
+]
 # Force-surrogate training (PR5, Track B). Opt-in only: `uv sync --group train` on the
 # local RTX A5000 (Linux/WSL2). NOT installed by the default sync or in CI. The heavy GPU
 # wheels are marker-gated to Linux so the universal `uv.lock` still resolves on the Windows

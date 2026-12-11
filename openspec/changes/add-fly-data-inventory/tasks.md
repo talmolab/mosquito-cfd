@@ -77,21 +77,21 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
 
 ### 1. Dependencies, package and data root
 
-- [ ] 1.1 On the base commit, confirm `uv lock --check` passes. If it does not, leave out the CI
+- [x] 1.1 On the base commit, confirm `uv lock --check` passes. If it does not, leave out the CI
   step in 1.3 and report it.
-- [ ] 1.2 `uv add --group fly h5py scipy`. Put a comment directly above `fly = [`: h5py reads HDF5
+- [x] 1.2 `uv add --group fly h5py scipy`. Put a comment directly above `fly = [`: h5py reads HDF5
   and MATLAB v7.3 files, scipy reads MATLAB v5 files, scipy is also in `viz` and the two floors are
   kept equal, CI installs the group. Keep the `train` comment attached to `train`.
-- [ ] 1.3 In `.github/workflows/ci.yml`, add a step `uv lock --check` before the install step,
+- [x] 1.3 In `.github/workflows/ci.yml`, add a step `uv lock --check` before the install step,
   and change the install step to `uv sync --frozen --group viz --group fly`.
-- [ ] 1.4 Append to `.gitignore`: `.superpowers/`, and `pdf`, `mat`, `npy`, `npz`, `zip`, `pkl`,
+- [x] 1.4 Append to `.gitignore`: `.superpowers/`, and `pdf`, `mat`, `npy`, `npz`, `zip`, `pkl`,
   `h5` patterns under `examples/fly_data/`, as one hunk at the end.
-- [ ] 1.5 Gate: `uv lock --check`; `uv sync --frozen --group viz --group fly` in a fresh worktree
+- [x] 1.5 Gate: `uv lock --check`; `uv sync --frozen --group viz --group fly` in a fresh worktree
   venv; stage `pyproject.toml`, `uv.lock`, `.github/workflows/ci.yml`, `.gitignore`; check the
   staged list; full suite; lint. Commit
   `chore(deps): add fly dependency group (h5py, scipy) and sync it in CI`, with the locked h5py and
   scipy versions in the body.
-- [ ] 1.6 Write `tests/test_fly_paths.py` (spec: "Downloaded data lives outside the repository",
+- [x] 1.6 Write `tests/test_fly_paths.py` (spec: "Downloaded data lives outside the repository",
   "Committed fly records are read from the source checkout", and the import scenario of "Missing
   optional libraries fail loudly"): unset and empty variable; joined id under the `no_repo_above`
   fixture; `.git` directory and `.git` file planted in `tmp_path`; whitespace, relative and missing
@@ -102,38 +102,38 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   `REPO_DATA_DIR` equal to the repository's and existing; an absent data directory failing only on
   use; a subprocess that imports every `mosquito_cfd.fly` module and finds neither h5py nor scipy
   loaded. Run; expect failure (no module).
-- [ ] 1.7 Implement `src/mosquito_cfd/fly/__init__.py` and `fly/paths.py`: `DATA_ROOT_ENV`,
+- [x] 1.7 Implement `src/mosquito_cfd/fly/__init__.py` and `fly/paths.py`: `DATA_ROOT_ENV`,
   `data_root`, `source_dir`, `REPO_DATA_DIR` (the module is three levels below the repository
   root, so `parents[3]`), the `.git` walk as an `os.lstat` per ancestor (a file or a directory
   counts; no subprocess), `fullmatch`, the device-name list. Append to the end of
   `tests/conftest.py`, as one hunk, `fly_data_root_value()` and the `fly_data_root` fixture that
   returns it.
-- [ ] 1.8 Gate (stage the three files and the test). Commit
+- [x] 1.8 Gate (stage the three files and the test). Commit
   `feat(fly): resolve the data root outside any git work tree`.
 
 ### 2. Sources manifest
 
-- [ ] 2.1 Write `tests/test_fly_sources.py` (spec: "The sources manifest records identity, licence
+- [x] 2.1 Write `tests/test_fly_sources.py` (spec: "The sources manifest records identity, licence
   and checksums", "Downloaded files are verified before use"): one test per scenario. The three
   refusal scenarios (single field, fields together, document level) are parametrised, each case
   asserting the field or key named in the message. `verify_file` for a match, an unlisted name
   (`KeyError`), a missing file, size before hash, and hash; the data-gated publisher-checksum
   test. Run; expect failure.
-- [ ] 2.2 Implement `fly/sources.py` (`load_sources`, `verify_file(source, name, source_dir)`,
+- [x] 2.2 Implement `fly/sources.py` (`load_sources`, `verify_file(source, name, source_dir)`,
   `MANIFEST_PATH` under `REPO_DATA_DIR`, the `not_obtained` records). Parse with an
   `object_pairs_hook` that rejects duplicate keys and a `parse_constant` that rejects non-finite
   numbers: `mosquito_cfd._json_loader` does neither. Hash in 1 MiB chunks. Create
   `examples/fly_data/sources.json` as `{"schema": 1, "sources": [], "not_obtained": []}`.
-- [ ] 2.3 Run the module's tests; expect pass.
-- [ ] 2.4 Mutations, one at a time: the hash comparison made `True` (the hash test fails); the
+- [x] 2.3 Run the module's tests; expect pass.
+- [x] 2.4 Mutations, one at a time: the hash comparison made `True` (the hash test fails); the
   duplicate-key hook removed (its case fails); size and hash checks swapped (size-before-hash
   fails); unknown-key rejection removed (its case fails); the check that a `not_obtained` id is
   not also a source id removed (its case fails).
-- [ ] 2.5 Gate. Commit `feat(fly): add data sources manifest with checksum verification`.
+- [x] 2.5 Gate. Commit `feat(fly): add data sources manifest with checksum verification`.
 
 ### 3. File identification and safe extraction
 
-- [ ] 3.1 Write `tests/test_fly_identify.py` (spec: "Files are identified by their content",
+- [x] 3.1 Write `tests/test_fly_identify.py` (spec: "Files are identified by their content",
   "Archives are extracted only when every member is safe"): one test per scenario. Unsafe names
   are parametrised as `(name, reason)` pairs and each asserts the reason and that the parent
   directory lists the same entries before and after. Backslash names are written by assigning
@@ -141,19 +141,19 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   sets `create_system = 3` and `external_attr = (stat.S_IFLNK | 0o777) << 16`; the negative control
   uses `0o100644`. The size-lie archive is built by patching the declared size in the central
   directory. Run; expect failure.
-- [ ] 3.2 Implement `fly/identify.py`: `FILE_KINDS`, `identify`, `MAX_EXTRACT_BYTES = 20 * 1024**3`,
+- [x] 3.2 Implement `fly/identify.py`: `FILE_KINDS`, `identify`, `MAX_EXTRACT_BYTES = 20 * 1024**3`,
   `UnsafeArchive`, `safe_extract` (check every member first; extract into a temporary sibling
   directory, counting bytes as they are copied; rename to `dest` at the end; remove the sibling on
   any failure).
-- [ ] 3.3 Run; expect pass.
-- [ ] 3.4 Mutations, one at a time, each failing its own case: the `..` check removed; the colon
+- [x] 3.3 Run; expect pass.
+- [x] 3.4 Mutations, one at a time, each failing its own case: the `..` check removed; the colon
   check removed; case folding removed from the duplicate check; the temporary-directory cleanup
   removed.
-- [ ] 3.5 Gate. Commit `feat(fly): identify files by content and extract archives safely`.
+- [x] 3.5 Gate. Commit `feat(fly): identify files by content and extract archives safely`.
 
 ### 4. Describers
 
-- [ ] 4.1 Write `tests/test_fly_describe.py` (spec: "Untrusted content is never executed or
+- [x] 4.1 Write `tests/test_fly_describe.py` (spec: "Untrusted content is never executed or
   followed", "Files are described as node trees", and the `ImportError` scenario of "Missing
   optional libraries fail loudly"): one test per scenario, each building its file in `tmp_path`,
   including the MATLAB v7.3 empty, char and logical arrays written with h5py and the attributes
@@ -161,20 +161,20 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   size to a small value; a read-size spy wraps the dataset reads. The `ImportError` tests use
   `monkeypatch.setitem(sys.modules, "h5py", None)` (and the same for `scipy`, `scipy.io`). Run;
   expect failure.
-- [ ] 4.2 Implement `fly/describe.py` with `CHUNK_ELEMENTS = 2**22` and `MAX_REF_DEPTH = 8`.
+- [x] 4.2 Implement `fly/describe.py` with `CHUNK_ELEMENTS = 2**22` and `MAX_REF_DEPTH = 8`.
   Import h5py and scipy inside the functions that need them. Open HDF5 with
   `h5py.File(path, "r", locking=False)`. Read `.npy` headers with `numpy.lib.format`, never
   `np.load` on an object dtype. Integers format as exact decimals, floats with `.17g`.
-- [ ] 4.3 Run; expect pass.
-- [ ] 4.4 Mutations, one at a time: follow the external link (the existing-target test fails);
+- [x] 4.3 Run; expect pass.
+- [x] 4.4 Mutations, one at a time: follow the external link (the existing-target test fails);
   compute statistics for external storage (its test fails); `MAX_REF_DEPTH` changed (the depth test
   fails rather than hangs); open HDF5 with `"r+"` (the unchanged-file test fails); ignore
   `MATLAB_empty` (the empty-array test fails).
-- [ ] 4.5 Gate. Commit `feat(fly): describe HDF5, MATLAB, npy and text files as node trees`.
+- [x] 4.5 Gate. Commit `feat(fly): describe HDF5, MATLAB, npy and text files as node trees`.
 
 ### 5. Inventories, consistency checks and the tracked-files check
 
-- [ ] 5.1 Write `tests/test_fly_inventory.py` (spec: "Inventories are built only from verified
+- [x] 5.1 Write `tests/test_fly_inventory.py` (spec: "Inventories are built only from verified
   files", "Inventory text is canonical and deterministic", "Committed inventories are consistent
   with the manifest", "Inventories can be queried and regenerated") and
   `tests/test_fly_tracked.py` (spec: "Nothing downloaded is committed"): one test per scenario.
@@ -185,23 +185,23 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   `tests/fixtures/fly/`. The leak test checks each path as given, JSON-escaped and in POSIX form.
   CLI tests patch the manifest path and inventory directory to `tmp_path`. The data-gated rebuild
   test reports its count. Run; expect failure.
-- [ ] 5.2 Implement `fly/inventory.py`: `SCHEMA`, `TOOL`, `INVENTORY_DIR`, `structure_signature`,
+- [x] 5.2 Implement `fly/inventory.py`: `SCHEMA`, `TOOL`, `INVENTORY_DIR`, `structure_signature`,
   `build_inventory`, `check_git_head`, `dumps`, `write_inventory` (bytes), `load_inventory`,
   `has_field`, the consistency checks, the tracked-files check with `MAX_TRACKED_BYTES` set to
   2 MB, `main`. Write the golden inventory once from its fixed bytes and commit it.
-- [ ] 5.3 Run; expect pass, with the data-gated tests skipped and their reason shown by `-rs`.
-- [ ] 5.4 Mutations, one at a time: the `sorted` on members removed (the members test fails);
+- [x] 5.3 Run; expect pass, with the data-gated tests skipped and their reason shown by `-rs`.
+- [x] 5.4 Mutations, one at a time: the `sorted` on members removed (the members test fails);
   `sort_keys` removed (the explicit `dumps` test fails); `write_inventory` changed to
   `write_text` without `newline` (the bytes test fails on Windows); the signature recomputation in
   the consistency check skipped (its stale-signature test fails); the stray-entry refusal applied
   to git sources too (the git-clone test fails).
-- [ ] 5.5 Gate. Commit `feat(fly): build deterministic data inventories from verified files`.
+- [x] 5.5 Gate. Commit `feat(fly): build deterministic data inventories from verified files`.
 
 ### 6. Numbers, registry, statements and second reads
 
-- [ ] 6.1 Write `tests/test_fly_numbers.py` (spec: "Numbers are parsed from text as printed"): the
+- [x] 6.1 Write `tests/test_fly_numbers.py` (spec: "Numbers are parsed from text as printed"): the
   scenario's cases parametrised, and the agreement with `number_tokens` on plain decimals.
-- [ ] 6.2 Write `tests/test_fly_registry.py` (spec: "Fly sourced values carry a source, a locator
+- [x] 6.2 Write `tests/test_fly_registry.py` (spec: "Fly sourced values carry a source, a locator
   and their meaning", "Sourced values are second-read independently and the reads are
   committed", "Code-sourced values cite the line in effect", "Units documented outside a file are
   recorded separately", "Statements printed only in prose are recorded and second-read", and the
@@ -213,7 +213,7 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   inventory, since the committed manifest is empty in this PR. `REQUIRED_NAMES` is a constant in the test, empty in this PR. The code-quote check
   runs on a git repository built in `tmp_path`; `quote_at_line` on a synthetic README text. Run;
   expect failure.
-- [ ] 6.3 Implement `fly/numbers.py` (`numbers_in`) and `fly/registry.py`: `QUANTITIES` (each with
+- [x] 6.3 Implement `fly/numbers.py` (`numbers_in`) and `fly/registry.py`: `QUANTITIES` (each with
   its dimension and keywords), `UNIT_ALIASES` (each unit with its dimension; tests that use
   made-up units patch it), the allowlists, `FlyValue`, `FieldUnit`,
   `DocumentStatement`, `SOURCED = {}`, `FIELD_UNITS = {}`, `STATEMENTS = {}`, `TOTALS = {}`,
@@ -221,18 +221,18 @@ plan `docs/superpowers/plans/2026-12-08-fly-stage0a-data-inventory.md` points he
   `examples/fly_data/second_reads/` means no reads), `quote_at_line`, the code-quote check, the
   check functions, and the two review functions (entries that may disagree, prompts that may
   give the answer), which return items and raise nothing.
-- [ ] 6.4 Run; expect pass.
-- [ ] 6.5 Mutations, one at a time: unit comparison removed (the `ms`/`s` case fails); the element
+- [x] 6.4 Run; expect pass.
+- [x] 6.5 Mutations, one at a time: unit comparison removed (the `ms`/`s` case fails); the element
   position check replaced by "any number" (the list-element test fails); the `list_start` bound
   removed (its case fails); the `effective` check removed from `value()` (the `overridden` case
   fails); the thousands rule removed (its `numbers_in` cases fail); the hyphen-after-digit rule
-  removed (the `0 0 -12` case fails); the statement reading comparison removed (its case fails);
+  removed (the `2-3` case fails); the statement reading comparison removed (its case fails);
   the base-unit comparison of `#unit` reads removed (the `widget` only case fails); the read
   `position` comparison removed (the position case fails); the read `list_length` comparison
   removed (its case fails); the side rule for subjects other than `robot` removed (the animal
   entry with side `animal` is accepted and its case fails); the different-unit branch of the
   disagreement review removed (the `units differ` case fails).
-- [ ] 6.6 Gate. Commit `feat(fly): add registry of sourced fly values with second-read check`.
+- [x] 6.6 Gate. Commit `feat(fly): add registry of sourced fly values with second-read check`.
 
 ### 7. Pages, review block, restatement scan, project docs and PR 2 wrap-up
 
@@ -248,7 +248,7 @@ take a path or text from their callers, who name files).
 | `tests/test_benchmarks_metadata.py` (baked-commit string) | `src/mosquito_cfd/**/*.py` | `src/mosquito_cfd/fly/` |
 | `tests/test_new_convention_deck_and_docs.py` (legacy rotation) | `src/`, `tests/`, `examples/` `**/*.py` | the new modules and tests |
 
-- [ ] 7.1 Write `tests/test_fly_blocks.py` (spec: "Generated blocks equal their rendering",
+- [x] 7.1 Write `tests/test_fly_blocks.py` (spec: "Generated blocks equal their rendering",
   "Possible restatements of registry values are listed for review", and the rendering and
   "fail no check" scenarios of "Heuristic checks list items for review and fail nothing"): one
   test per scenario, including the temp-copy hand edit and double rewrite, each bad-marker form,
@@ -258,21 +258,21 @@ take a path or text from their callers, who name files).
   labels, masked backticked identifiers, implied units, the item's file line). No test asserts
   that the committed documents give no item. The page skeletons are inputs to these tests and
   are written with the implementation.
-- [ ] 7.2 Write both pages' fixed prose with the statements the spec requires, the links between
+- [x] 7.2 Write both pages' fixed prose with the statements the spec requires, the links between
   them, and empty blocks. Create `examples/fly_data/findings.json` as
   `{"schema": 1, "findings": []}` (its tests come in group 11). Implement `tests/_fly_blocks.py`
   with the surface of `tests/_flight_scale_blocks.py`, the restatement scan and the `review`
   block; run `uv run --frozen --group viz --group fly python tests/_fly_blocks.py`.
-- [ ] 7.3 Run; expect pass.
-- [ ] 7.4 Mutations, one at a time: no-break-space handling removed from the scan (its control
+- [x] 7.3 Run; expect pass.
+- [x] 7.4 Mutations, one at a time: no-break-space handling removed from the scan (its control
   fails); keyword matching made a substring match (the `reruns` control fails); list-item labels
   kept (the label control fails); identifier spans dropped from keyword matching too (the
   backticked `step_dt` control fails); the identifier masking moved into `numbers_in` (a
   `tests/test_fly_numbers.py` case on a backticked identifier fails); the escaping of `|`
   removed (the table test fails); the review block left out of `check` (the stale-page test
   fails).
-- [ ] 7.5 Gate. Commit `feat(fly): render fly data and value pages from committed inputs`.
-- [ ] 7.6 Project docs, each as a small hunk: `openspec/project.md` (the `fly` group beside `train`
+- [x] 7.5 Gate. Commit `feat(fly): render fly data and value pages from committed inputs`.
+- [x] 7.6 Project docs, each as a small hunk: `openspec/project.md` (the `fly` group beside `train`
   and `viz`, the local install line `uv sync --frozen --group viz --group fly`, the new
   directories in the tree, the CI sync line in "Visualization Tooling", and the share folder
   `fly-proving-ground` in "Cluster Path Mappings"); `docs/CHANGELOG.md` `[Unreleased]` entry; one
@@ -283,8 +283,8 @@ take a path or text from their callers, who name files).
   dependencies are synced" line (133) set to the CI install command; and in
   `.claude/commands/validate-env.md` the "Dependency Sync Check" sync line (135) set to the same.
   Gate. Commit `docs(fly): record the fly package in the project docs`.
-- [ ] 7.7 Run the fly tests once under Linux (WSL) as well as on Windows.
-- [ ] 7.8 `openspec validate add-fly-data-inventory --strict`; tick groups 1 to 7 here; gate.
+- [x] 7.7 Run the fly tests once under Linux (WSL) as well as on Windows.
+- [x] 7.8 `openspec validate add-fly-data-inventory --strict`; tick groups 1 to 7 here; gate.
   Commit `docs(openspec): tick add-fly-data-inventory tooling tasks`. Ask before pushing.
 
 ## PR 3: data (branch `add-fly-data-inventory-data`, from main after PR 2 merges)
