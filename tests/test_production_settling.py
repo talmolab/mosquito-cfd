@@ -475,7 +475,9 @@ def test_a_repeated_run_name_is_refused():
     _refused(_renamed("C3_s55", "P_s55"), "run name P_s55 appears 2 times")
 
 
-@pytest.mark.parametrize("name", ["../R_s45", "a/b", "", "R s45", "R_s45\\x"])
+@pytest.mark.parametrize(
+    "name", ["../R_s45", "a/b", "", "R s45", "R_s45\\x", "R-s45", "a.b"]
+)
 def test_a_run_name_that_is_not_a_plain_word_is_refused(name):
     _refused(_renamed("R_s45", name), f"run name {name!r}: not letters, digits and _")
 
@@ -703,3 +705,32 @@ def test_the_protected_files_test_skips_exactly_when_the_change_is_not_active():
     assert protected.SKIP is (not ps.change_active(REPO_ROOT))
     if (REPO_ROOT / f"openspec/changes/{CHANGE}").is_dir():
         assert protected.SKIP is False
+
+
+# --------------------------------------------------------------------------- fix re-review
+
+
+def test_run_names_equal_without_case_are_refused():
+    # On a case-insensitive file system inputs.3d.p_s55 and inputs.3d.P_s55 are one file.
+    _refused(
+        _renamed("C3_s55", "p_s55"), "run name P_s55 appears 2 times (ignoring case)"
+    )
+
+
+def test_a_run_name_that_is_not_a_string_is_refused_not_a_crash():
+    _refused(
+        _renamed("R_s45", ["R_s45"]), "run name ['R_s45']: not letters, digits and _"
+    )
+
+
+@pytest.mark.parametrize(
+    "separator",
+    ["| | | | | | | | |", "|---|---|", "|---|---|---|---|---|---|---|---|---|"],
+)
+def test_a_separator_row_with_empty_cells_or_another_column_count_is_refused(separator):
+    text = _prereg_text()
+    header = "| " + " | ".join(ps.RUN_TABLE_COLUMNS) + " |\n"
+    start = text.index(header) + len(header)
+    end = text.index("\n", start)
+    with pytest.raises(ValueError, match="separator"):
+        ps.parse_run_table(text[:start] + separator + text[end:])

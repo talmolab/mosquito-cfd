@@ -307,6 +307,8 @@ def test_text_that_is_not_json_is_refused():
         ("pr", 1.5),
         ("pr", []),
         ("old_sha256", "abc"),
+        ("old_sha256", "a" * 65),
+        ("new_sha256", int("1" * 64)),
         ("old_sha256", "A" * 64),
         ("new_sha256", "g" * 64),
         ("new_sha256", 7),
@@ -330,3 +332,22 @@ def test_an_extra_field_is_refused():
 def test_a_well_formed_entry_is_accepted():
     entry = _entry(REL, "a" * 64, "b" * 64, pr=270)
     assert ps.parse_deviations(ps.format_deviations([entry]), "x") == [entry]
+
+
+# --------------------------------------------------------------------------- fix re-review
+
+
+def test_a_null_field_is_malformed_not_missing():
+    entry = {**_entry(REL, "a" * 64, "b" * 64), "pr": None}
+    with pytest.raises(ps.ProtectedFilesError, match="entry 0: pr None is not"):
+        ps.parse_deviations(ps.format_deviations([entry]), "x")
+
+
+@pytest.mark.parametrize(
+    "recorded",
+    [[], "x", {"docker/build-args.env": 5}, {"docker/build-args.env": "abc"}],
+)
+def test_a_malformed_protected_files_section_is_named_not_a_crash(tmp_path, recorded):
+    manifest = {**_manifest(), "protected_files": recorded}
+    problems = ps.protected_problems(_tree(tmp_path), manifest, "[]\n", ps.RUN_TABLE)
+    assert problems and "protected_files" in problems[0] and "malformed" in problems[0]

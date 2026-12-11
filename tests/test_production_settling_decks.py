@@ -438,7 +438,9 @@ def test_decks_removes_a_stale_deck_and_names_it(tmp_path, capsys):
     assert _check(root) == 0
 
 
-@pytest.mark.parametrize("rel", ["decks/notes.txt", "reference/sub/README.md"])
+@pytest.mark.parametrize(
+    "rel", ["decks/notes.txt", "reference/sub/README.md", "decks/old.inputs.3d.notes"]
+)
 def test_decks_refuses_to_delete_a_file_that_is_not_a_deck(tmp_path, capsys, rel):
     root = _tree(tmp_path)
     study = root / ps.STUDY_DIR
@@ -482,3 +484,39 @@ def test_protected_init_refuses_a_missing_protected_file(tmp_path, capsys):
     (root / rel).unlink()
     assert _cli().main(["protected", "--init", "--repo-root", str(root)]) != 0
     assert f"{rel}: missing" in capsys.readouterr().err
+
+
+# --------------------------------------------------------------------------- fix re-review
+
+
+def test_the_noise_key_message_names_the_noise_run_only_for_that_key():
+    base = (REPO_ROOT / _row("P_s55").base_deck).read_text(encoding="utf-8")
+    with pytest.raises(ps.UndeclaredKeyError, match="only the noise run sets it"):
+        ps.render_study_deck(base, {"amr.max_grid_size": "16"}, header="h", noise=False)
+    with pytest.raises(ps.UndeclaredKeyError) as refused:
+        ps.render_study_deck(base, {"ns.cfl": "1"}, header="h", noise=False)
+    assert "noise" not in str(refused.value)
+
+
+@pytest.mark.parametrize("command", [["decks", "--check"], ["protected", "--init"]])
+def test_a_manifest_that_is_not_utf8_is_refused_by_name(tmp_path, capsys, command):
+    root = _tree(tmp_path)
+    (root / ps.STUDY_DIR / ps.MANIFEST_NAME).write_bytes(b"\xff{}\n")
+    assert _cli().main([*command, "--repo-root", str(root)]) != 0
+    err = capsys.readouterr().err
+    assert err.startswith("refused:") and f"{ps.MANIFEST_NAME}: not UTF-8" in err
+
+
+def test_an_os_error_in_protected_init_is_refused_not_a_traceback(
+    tmp_path, capsys, monkeypatch
+):
+    root = _tree(tmp_path)
+    _strip_protected(root)
+
+    def fail(self, data):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_bytes", fail)
+    assert _cli().main(["protected", "--init", "--repo-root", str(root)]) != 0
+    err = capsys.readouterr().err
+    assert err.startswith("refused:") and "disk full" in err

@@ -219,6 +219,8 @@ def test_the_container_runs_the_checked_parameters():
     assert _arg(args, "--input-file") == "{{workflow.parameters.input-file}}"
     assert _arg(args, "--max-step") == "{{workflow.parameters.max-step}}"
     assert _arg(args, "--docker-digest") == "{{workflow.parameters.docker-digest}}"
+    # Task 7.4 sets the timestamp at submit (-p timestamp=...).
+    assert _arg(args, "--timestamp") == "{{workflow.parameters.timestamp}}"
 
 
 def test_the_row_count_follows_the_deck_rule():
