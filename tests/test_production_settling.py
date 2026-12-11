@@ -550,3 +550,40 @@ def test_the_scan_finds_a_module_level_alias(alias):
 def test_the_scan_skips_the_run_table_and_docstrings():
     source = '"""Docstring naming s55."""\nRUN_TABLE = ("P_s55",)\n'
     assert configuration_literals(source, ps.RUN_TABLE) == []
+
+
+# --------------------------------------------------------------------------- 2.7 predicate
+
+
+def test_the_predicate_is_true_while_the_change_folder_exists(tmp_path):
+    (tmp_path / f"openspec/changes/{CHANGE}").mkdir(parents=True)
+    assert ps.change_active(tmp_path) is True
+
+
+def test_the_predicate_is_false_after_the_archive(tmp_path):
+    (tmp_path / f"openspec/changes/archive/2027-01-01-{CHANGE}").mkdir(parents=True)
+    assert ps.change_active(tmp_path) is False
+    assert ps.change_known(tmp_path) is True
+
+
+def test_the_predicate_is_false_with_neither(tmp_path):
+    (tmp_path / "openspec/changes/archive/2027-01-01-other-change").mkdir(parents=True)
+    (tmp_path / "openspec/changes/other-change").mkdir(parents=True)
+    assert ps.change_active(tmp_path) is False
+    assert ps.change_known(tmp_path) is False
+
+
+def test_this_repository_has_the_change_or_its_archive():
+    # A wrong root (or a renamed change) must not make the protected-files and pins tests skip
+    # silently.
+    assert ps.change_known(REPO_ROOT), (
+        f"neither openspec/changes/{CHANGE}/ nor its archive exists under {REPO_ROOT}"
+    )
+
+
+def test_the_protected_files_test_skips_exactly_when_the_change_is_not_active():
+    import test_production_settling_protected as protected
+
+    assert protected.SKIP is (not ps.change_active(REPO_ROOT))
+    if (REPO_ROOT / f"openspec/changes/{CHANGE}").is_dir():
+        assert protected.SKIP is False
