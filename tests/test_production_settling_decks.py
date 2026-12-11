@@ -370,3 +370,14 @@ def test_decks_match_the_pilot_runs_except_in_declared_output_keys():
         ("R2_s55", "R2_s55"),
         ("R3_s55", "R3_s55"),
     }
+
+
+def test_check_names_a_carriage_return_even_when_bytes_match(tmp_path):
+    # A regeneration that itself wrote CRLF would match CRLF files on disk; the check still
+    # names them.
+    study = tmp_path / "study"
+    (study / "decks").mkdir(parents=True)
+    files = {"study_manifest.json": b"{}\r\n"}
+    (study / "study_manifest.json").write_bytes(files["study_manifest.json"])
+    problems = ps.check_study_files(files, study, ps.RUN_TABLE)
+    assert "study_manifest.json: contains a carriage return" in problems
