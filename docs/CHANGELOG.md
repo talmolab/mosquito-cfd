@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- The mosquito reference point (`add-mosquito-reference-point`, PR 2a-ii, design D2–D4; advances #201, #237, #79):
+  - `constants.py` gains `MOSQUITO_REF_PHI_AMP_DEG = 21.33`, `MOSQUITO_REF_NU_STAR = 0.02774`, `MOSQUITO_REF_F_STAR = 1.0` and `MOSQUITO_REF_PITCH_AMP_DEG = 30.0`, literals with source comments; a test rounds the matched point to four significant figures and names any constant that no longer matches;
+  - change 1's rule against species words in constant names now exempts exactly these four names, which state a true source;
+  - `flight_scale.equivalent_frequency` and `deck_unit_length_m` convert a deck frequency to hertz under one stated choice of length and fluid;
+  - `docs/mosquito-flight-scale.md` gains the generated `frequency` block ("Equivalent frequencies"), and the `matched` block gives the reference deck values and the pilot's stage (`PILOT_STAGE`, checked against `examples/mosquito_reference/`);
+  - the grid-anchor guard's frequency rule has one exemption: the lines strictly between the `frequency` block's whole-line markers on that page. Every other rule still applies there, and any malformed marker layout fails the guard instead of widening the exemption;
+  - the roadmap's "Sweep design" section and `docs/future-work.md` §1 link to the table and the reference point.
 - Tooling for a fruit fly data inventory (`add-fly-data-inventory`, tooling pull request). The new package `mosquito_cfd.fly` and the optional `fly` dependency group (`h5py`, `scipy`) provide:
   - a data root outside every git work tree, named by `FLY_DATA_ROOT`;
   - a sources manifest (`examples/fly_data/sources.json`) with checksum verification;

@@ -105,12 +105,12 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
       (design D2). The stage check (`stage_problems`, `PILOT_DIR`, `_STAGE_FILES`) and its
       mispairing tests landed here rather than in 2.6; the `registered`/`decided` sentences
       stay in 2.6. Mutation: 26 mutants of commit B killed.
-- [ ] 2.5 **Tests first** for `flight_scale.equivalent_frequency`: the exact matched point gives
+- [x] 2.5 **Tests first** for `flight_scale.equivalent_frequency`: the exact matched point gives
       the registry frequency (rel 1e-12; an identity, kept as an algebra check); the known answers
       579.06, 139.68, 118.73, 160.63; ℓ = 0.99309 mm; the mosquito's maximum chord 0.92969 mm;
       factor 1.1411 (rel 1e-4); `ValueError` naming the argument for 0, −1, inf, nan. Red.
       Implement. Green.
-- [ ] 2.6 **Tests first** for the `frequency` block in `tests/test_flight_scale_blocks.py`:
+- [x] 2.6 **Tests first** for the `frequency` block in `tests/test_flight_scale_blocks.py`:
   - `frequency` in `BLOCKS` and in `ALL` (line 27); `check` names `frequency` after a digit edit;
   - the `DRIFTS` sets of the spec: `MOSQUITO_REF_F_STAR` and `MOSQUITO_REF_NU_STAR` widened to
     {`matched`, `frequency`}; `frequency` added to `_P` users the spec lists (the SOURCED entries
@@ -129,7 +129,7 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
 
   Red. Implement the rendering; add the pointer sentence; run `rewrite`. Green. Read the rendered
   page and confirm each stated assumption.
-- [ ] 2.7 Docs, in commit (C):
+- [x] 2.7 Docs, in commit (C):
   - **Tests first** for the roadmap scenario "The roadmap links to the table and converts no deck
     frequency": the "Sweep design" section links to the table; the frequency rule fires on no unit;
     the only hertz value is Bomphrey's measurement. Red (no link). Edit the roadmap (update any
@@ -138,10 +138,17 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
     table and the reference point, in prose with no derived decimal; the "Low Re" table row (L121)
     says the reference point lies above the sweep's Re and that its resolution is being checked.
   - CHANGELOG, naming the guard's new exemption.
-- [ ] 2.8 Mutation testing: the rounding helper (digits, which constant is named), the
+  Notes: ℓ comes from `flight_scale.deck_unit_length_m(match="mean"|"max")`; the block
+  generates which maximum chord is longer; the `frequency` renderer and `derived_values` read
+  constants as `fs.constants.X` (no local alias), so the AST input guard sees every read.
+- [x] 2.8 Mutation testing: the rounding helper (digits, which constant is named), the
       `equivalent_frequency` formula (ℓ squared, the viscosity call, each guard), the exemption
       (marker match, file match, whole-line rule, each malformed case, rule scope), the DRIFTS
       render path, the stage check. Each mutant killed or shown equivalent with a reason.
+      Result: commit A 23 mutants, commit B 26, commit C 33; every one killed (survivors of
+      the first runs were closed by new tests: a line next to a marker is scanned once,
+      `PILOT_DIR` pinned, row cells computed from their own values, the registry argument,
+      the mosquito's maximum chord with `CHORD` changed).
 - [ ] 2.9 `uv sync --frozen --group viz`, `uv run --frozen pytest -m "not gpu"` (Git Bash), ruff on
       CI's paths, `openspec validate --strict`; /review-pr, focused re-reviews, /pre-merge-check.
 

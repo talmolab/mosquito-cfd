@@ -811,6 +811,64 @@ def matched_point(registry: dict[str, SourcedValue] | None = None) -> dict[str, 
     }
 
 
+def deck_unit_length_m(
+    registry: dict[str, SourcedValue] | None = None, match: str = "mean"
+) -> float:
+    """The physical length given to the deck's unit length (the nominal maximum chord) [m].
+
+    One stated choice, not a fact about the simulation: ``match="mean"`` makes our mean chord
+    equal the mosquito's (the chord of Definition L); ``match="max"`` makes the maximum chords
+    equal.
+
+    Args:
+        registry: Sourced values; ``None`` means :data:`SOURCED`, resolved at call time.
+        match: ``"mean"`` or ``"max"``.
+
+    Raises:
+        ValueError: If ``match`` is neither.
+    """
+    mos, sim = mosquito_planform(registry), sim_planform()
+    if match == "mean":
+        return mos.mean_chord / sim.mean_chord
+    if match == "max":
+        return mos.max_chord / sim.max_chord
+    raise ValueError(f"match must be 'mean' or 'max' (got {match!r})")
+
+
+def equivalent_frequency(
+    f_star: float,
+    nu_star: float,
+    registry: dict[str, SourcedValue] | None = None,
+    match: str = "mean",
+) -> float:
+    """The frequency in hertz that a deck frequency corresponds to, under one stated choice.
+
+    The deck's time unit is ``l**2 * nu_star / nu``, so ``f = f_star * nu / (l**2 * nu_star)``,
+    with ``l`` from :func:`deck_unit_length_m` and ``nu`` the kinematic viscosity of air at
+    the arena temperature (USSA 1976). Conditional on that ``l`` and fluid, not a property of
+    the deck.
+
+    Args:
+        f_star: Deck frequency (wingbeats per time unit).
+        nu_star: Deck dimensionless viscosity (``ns.vel_visc_coef`` with ``ns.fluid_rho = 1``).
+        registry: Sourced values; ``None`` means :data:`SOURCED`, resolved at call time.
+        match: The choice of ``l``, as in :func:`deck_unit_length_m`.
+
+    Returns:
+        The equivalent frequency [Hz].
+
+    Raises:
+        ValueError: If ``f_star`` or ``nu_star`` is not finite and positive, or ``match`` is
+            unknown.
+    """
+    f_star = _positive("f_star", f_star)
+    nu_star = _positive("nu_star", nu_star)
+    reg = SOURCED if registry is None else registry
+    nu = air_kinematic_viscosity_ussa1976(_value(reg, "arena_temperature"))
+    length = deck_unit_length_m(reg, match)
+    return f_star * nu / (length**2 * nu_star)
+
+
 def _reversal_stats(
     tau: np.ndarray, stroke: np.ndarray, deviation: np.ndarray, rotation: np.ndarray
 ) -> dict[str, object]:

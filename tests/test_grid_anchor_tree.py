@@ -23,11 +23,13 @@ from test_grid_anchor_claims import (
     EXEMPTION_ANCHOR,
     EXEMPTION_SPECIES,
     GENUS,
+    frequency,
     in_scope,
     reynolds_values,
     scan,
     scan_specs,
     tracked_files,
+    units,
 )
 
 from mosquito_cfd import flight_scale as fs
@@ -428,6 +430,34 @@ def test_section_ends_at_the_next_heading_of_either_level():
 )
 def test_the_roadmap_home_states_the_facts(phrase):
     assert phrase in _section("docs/force_surrogate/roadmap.md", "## Sweep design")
+
+
+def _raw_section(path: str, heading: str) -> str:
+    text = (_REPO / path).read_text(encoding="utf-8").replace("\r\n", "\n")
+    start = text.index(f"\n{heading}\n")
+    ends = [
+        i for i in (text.find(m, start + 1) for m in ("\n## ", "\n### ")) if i != -1
+    ]
+    return text[start : min(ends) if ends else None]
+
+
+_HZ_VALUE = re.compile(r"\d+(?:\.\d+)?(?:\s*±\s*\d+(?:\.\d+)?)?\s*Hz\b")
+
+
+def test_the_roadmap_links_to_the_table_and_converts_no_deck_frequency():
+    """Spec "The roadmap links to the table and converts no deck frequency"."""
+    section = _raw_section("docs/force_surrogate/roadmap.md", "## Sweep design")
+    assert "](../mosquito-flight-scale.md#equivalent-frequencies)" in section
+    assert [u for u in units(section) if frequency(u)] == []
+    assert _HZ_VALUE.findall(section) == ["717 ± 59 Hz"]
+
+
+def test_the_hertz_scan_sees_a_converted_value():
+    """Positive control for the scan above (the sentence is defined in the claims file)."""
+    assert _HZ_VALUE.findall(f"{CONVERTED_FREQUENCY} Bomphrey: 717 ± 59 Hz") == [
+        "579.06 Hz",
+        "717 ± 59 Hz",
+    ]
 
 
 @pytest.mark.parametrize(

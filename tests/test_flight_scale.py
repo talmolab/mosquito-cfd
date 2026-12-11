@@ -578,6 +578,75 @@ def test_a_moved_sourced_value_is_caught(entry, named, nu_rounded, phi_rounded):
     assert float(f"{mp['phi0_deg']:.4g}") == phi_rounded
 
 
+# ---------------------------------------------------------------------------
+# Equivalent frequency (add-mosquito-reference-point, design D3)
+# ---------------------------------------------------------------------------
+
+
+def test_matched_point_reproduces_the_measured_frequency():
+    """Spec "The matched point reproduces the measured frequency" (an algebra check)."""
+    mp = fs.matched_point()
+    hz = fs.equivalent_frequency(c.VALIDATED_F_STAR, mp["nu_star"])
+    assert hz == pytest.approx(fs.SOURCED["frequency"].value, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("f_star", "nu_star", "hz"),
+    [
+        (1.0, 0.02774, 579.06),
+        (1.0, 0.115, 139.68),
+        (0.85, 0.115, 118.73),
+        (1.15, 0.115, 160.63),
+    ],
+)
+def test_equivalent_frequency_known_answers(f_star, nu_star, hz):
+    """Spec "Known answers" (design D3's table, recomputed independently)."""
+    assert fs.equivalent_frequency(f_star, nu_star) == pytest.approx(hz, rel=1e-4)
+
+
+def test_deck_unit_length_known_answers():
+    """ℓ under each choice, the mosquito's maximum chord and the factor (design D3)."""
+    mean = fs.deck_unit_length_m()
+    peak = fs.deck_unit_length_m(match="max")
+    assert mean == pytest.approx(0.99309e-3, rel=1e-4)
+    assert peak == pytest.approx(0.92969e-3, rel=1e-4)
+    assert fs.mosquito_planform().max_chord == pytest.approx(0.92969e-3, rel=1e-4)
+    assert (mean / peak) ** 2 == pytest.approx(1.1411, rel=1e-4)
+    assert fs.equivalent_frequency(1.0, 0.115, match="max") == pytest.approx(
+        1.1411 * 139.68, rel=2e-4
+    )
+
+
+def test_equivalent_frequency_scales_as_f_star_over_nu_star():
+    base = fs.equivalent_frequency(1.0, 0.1)
+    assert fs.equivalent_frequency(2.0, 0.1) == pytest.approx(2 * base, rel=1e-12)
+    assert fs.equivalent_frequency(1.0, 0.2) == pytest.approx(base / 2, rel=1e-12)
+
+
+def test_equivalent_frequency_follows_the_registry():
+    reg = dict(fs.SOURCED)
+    reg["arena_temperature"] = dataclasses.replace(
+        reg["arena_temperature"], value=reg["arena_temperature"].value + 10.0
+    )
+    assert fs.equivalent_frequency(1.0, 0.115, registry=reg) > fs.equivalent_frequency(
+        1.0, 0.115
+    )
+
+
+@pytest.mark.parametrize("bad", _BAD)
+@pytest.mark.parametrize("argument", ["f_star", "nu_star"])
+def test_equivalent_frequency_rejects_non_physical_inputs(argument, bad):
+    """Spec "Non-physical inputs": ValueError naming the argument."""
+    kwargs = {"f_star": 1.0, "nu_star": 0.115, argument: bad}
+    with pytest.raises(ValueError, match=argument):
+        fs.equivalent_frequency(**kwargs)
+
+
+def test_deck_unit_length_rejects_an_unknown_choice():
+    with pytest.raises(ValueError, match="match"):
+        fs.deck_unit_length_m(match="tip")
+
+
 def test_mosquito_re_is_higher_than_every_simulation_value():
     cmp_ = fs.comparison()
     m, cor, val = cmp_["mosquito"], cmp_["corpus"], cmp_["validation"]

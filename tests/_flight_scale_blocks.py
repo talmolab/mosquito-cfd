@@ -9,6 +9,7 @@ To rewrite the blocks after an input changes (from the repository root)::
     uv run python tests/_flight_scale_blocks.py
 """
 
+import json
 import math
 from collections.abc import Mapping
 from pathlib import Path
@@ -23,6 +24,7 @@ BLOCKS = {
     "inputs": "page",
     "comparison": "page",
     "matched": "page",
+    "frequency": "page",
     "reversal": "page",
     "notes": "page",
     "headline": "future-work",
@@ -342,14 +344,107 @@ def _matched(registry) -> str:
     return table + "\n\n" + caveat + "\n\n" + deck
 
 
+_PILOT_LINK = "../examples/mosquito_reference/"
+
+
+def _pilot_outcome() -> str:
+    """The ``outcome`` field of the pilot's committed report."""
+    path = PILOT_DIR / "mref_report.json"
+    try:
+        outcome = json.loads(path.read_text(encoding="utf-8")).get("outcome")
+    except (ValueError, AttributeError) as err:
+        raise ValueError(f"{path}: no outcome field ({err})") from None
+    if not isinstance(outcome, str) or not outcome:
+        raise ValueError(
+            f"{path}: outcome must be a non-empty string (got {outcome!r})"
+        )
+    return outcome
+
+
 def _stage_sentence() -> str:
-    """The grid-resolution sentence for :data:`PILOT_STAGE` (``proposed`` only, so far)."""
+    """The grid-resolution sentence for :data:`PILOT_STAGE`."""
     if PILOT_STAGE == "proposed":
         return (
             "Grid resolution there has not been checked; a pre-registered pilot is proposed "
             "in OpenSpec change `add-mosquito-reference-point` (#201)."
         )
-    raise ValueError(f"pilot stage {PILOT_STAGE!r} has no sentence yet")
+    if PILOT_STAGE == "registered":
+        return (
+            "Grid resolution there has not been checked; the pilot that checks it is "
+            f"pre-registered in [PREREGISTRATION.md]({_PILOT_LINK}PREREGISTRATION.md)."
+        )
+    if PILOT_STAGE == "decided":
+        return (
+            f"The pre-registered grid-resolution pilot's outcome is `{_pilot_outcome()}` "
+            f"([DECISION.md]({_PILOT_LINK}DECISION.md))."
+        )
+    raise ValueError(f"pilot stage {PILOT_STAGE!r} has no sentence")
+
+
+def _frequency(registry) -> str:
+    mp = fs.matched_point(registry)
+    rows = [
+        (
+            "Matched point (exact ν*)",
+            fs.constants.VALIDATED_F_STAR,
+            mp["nu_star"],
+            f"{mp['nu_star']:.5g}",
+        ),
+        (
+            "Reference point (deck values)",
+            fs.constants.MOSQUITO_REF_F_STAR,
+            fs.constants.MOSQUITO_REF_NU_STAR,
+            f"{fs.constants.MOSQUITO_REF_NU_STAR:g}",
+        ),
+        (
+            "Validated point",
+            fs.constants.VALIDATED_F_STAR,
+            fs.constants.VALIDATED_NU_STAR,
+            f"{fs.constants.VALIDATED_NU_STAR:g}",
+        ),
+    ] + [
+        (
+            "Corpus level",
+            f,
+            fs.constants.VALIDATED_NU_STAR,
+            f"{fs.constants.VALIDATED_NU_STAR:g}",
+        )
+        for f in fs.constants.PRELIM_GRID_FREQUENCY_FSTAR
+    ]
+    table = [
+        _row(["Configuration", "f*", "ν*", "Equivalent frequency (Hz)"]),
+        _row(["---"] * 4),
+    ]
+    for label, f_star, nu_star, nu_text in rows:
+        hz = fs.equivalent_frequency(f_star, nu_star, registry)
+        table.append(_row([label, _fstar(f_star), nu_text, f"{hz:.2f}"]))
+    ell = fs.deck_unit_length_m(registry)
+    ell_max = fs.deck_unit_length_m(registry, match="max")
+    temperature = fs._value(
+        fs.SOURCED if registry is None else registry, "arena_temperature"
+    )
+    nu = fs.air_kinematic_viscosity_ussa1976(temperature)
+    mos_max = fs.mosquito_planform(registry).max_chord
+    ours_max = ell * fs.sim_planform().max_chord
+    longer = "longer" if ours_max > mos_max else "shorter"
+    text = (
+        "A deck frequency f* has no value in hertz until a length and a fluid are chosen: the "
+        "deck's time unit is ℓ²ν*/ν, so f = f*·ν/(ℓ²ν*). This table states one choice. ℓ, "
+        "the physical length given to the deck's unit length (the simulated wing's nominal "
+        f"maximum chord), is ℓ = {1e3 * ell:.5f} mm, which makes our mean chord equal the "
+        "mosquito's (the chord of Definition L). The mosquito's maximum chord is "
+        f"{1e3 * mos_max:.5f} mm, so under this choice our maximum chord is the {longer}. "
+        "The fluid is air at "
+        f"{temperature:g} °C, ν = {nu:.4e} m²/s (USSA 1976). Choosing ℓ instead so that the "
+        f"maximum chords are equal multiplies every row by {(ell / ell_max) ** 2:.4f}. The "
+        "first row returns the measured frequency because the matched point and ℓ use the "
+        "same mean chords; it checks the algebra, not the physics.\n\n"
+        "Only the ratio of the deck frequency to ν*, together with φ₀, sets the Reynolds "
+        "number (Re_L ∝ Φ·f*/ν*), and k does not depend on frequency (Definition L), so the "
+        "corpus's frequency axis is a Reynolds-number axis. That is why the reference point "
+        "keeps f* = 1.0 and lowers ν* instead."
+    )
+    return "\n".join(table) + "\n\n" + text
 
 
 def _reversal() -> str:
@@ -466,6 +561,8 @@ def render(name: str, registry: Mapping | None = None) -> str:
         return _comparison(registry)
     if name == "matched":
         return _matched(registry)
+    if name == "frequency":
+        return _frequency(registry)
     if name == "reversal":
         return _reversal()
     if name == "notes":
@@ -517,6 +614,21 @@ def derived_values() -> list[float]:
     for ratio in fs.notes().values():
         out.extend([ratio, _percent_off(ratio)])
     out.append(fs.air_kinematic_viscosity_ussa1976(cmp_["mosquito"]["temperature"]))
+    # the frequency block: every row, ℓ for both choices (in mm) and the factor
+    rows = [
+        (fs.constants.VALIDATED_F_STAR, mp["nu_star"]),
+        (fs.constants.MOSQUITO_REF_F_STAR, fs.constants.MOSQUITO_REF_NU_STAR),
+    ]
+    rows += [
+        (f, fs.constants.VALIDATED_NU_STAR)
+        for f in (
+            fs.constants.VALIDATED_F_STAR,
+            *fs.constants.PRELIM_GRID_FREQUENCY_FSTAR,
+        )
+    ]
+    out.extend(fs.equivalent_frequency(f, nu) for f, nu in rows)
+    ell, ell_max = fs.deck_unit_length_m(), fs.deck_unit_length_m(match="max")
+    out.extend([1e3 * ell, 1e3 * ell_max, (ell / ell_max) ** 2])
     return [v for v in out if math.isfinite(v)]
 
 
