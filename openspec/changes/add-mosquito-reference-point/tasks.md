@@ -12,14 +12,14 @@ PR, in its feature commit. Stop for the maintainer's approval before every push.
 
 ## P. PR 1: proposal
 
-- [ ] P.1 `openspec validate add-mosquito-reference-point --strict` passes.
-- [ ] P.2 With the change committed (untracked deltas fail `test_boundary_docs`), these pass:
+- [x] P.1 `openspec validate add-mosquito-reference-point --strict` passes.
+- [x] P.2 With the change committed (untracked deltas fail `test_boundary_docs`), these pass:
       `tests/test_grid_anchor_claims.py`, `tests/test_grid_anchor_tree.py`,
       `tests/test_boundary_docs.py`, `tests/test_live_spec_claims.py`, `tests/test_flight_scale*.py`.
-- [ ] P.3 /review-openspec. The Math & Physics reviewer recomputes every number in proposal.md,
+- [x] P.3 /review-openspec. The Math & Physics reviewer recomputes every number in proposal.md,
       design.md and the deltas from the repo's functions and committed records. Reconcile in
       `review-reconciliation.md`.
-- [ ] P.4 Maintainer approval, then open PR 1.
+- [x] P.4 Maintainer approval, then open PR 1.
 
 ## 1. PR 2a-i: ν\* reaches the deck (design D1)
 

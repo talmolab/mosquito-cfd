@@ -358,3 +358,5 @@ Same abbreviations as round 2. Line references are to the files at the round-3 r
 
 Note: `settling.py` is under `src/mosquito_cfd/force_surrogate/`, not `benchmarks/`; the protected
 list says so (P:408).
+
+**Maintainer approval (2026-12-10):** the proposal is approved after round 3 (`dbd108a`).
