@@ -840,6 +840,7 @@ def test_study_decks_need_no_table_row():
         "examples/production_settling/reference/inputs.3d.R_s55": deck,
         "examples/production_settling/reference/r3/inputs.3d.R3_s55": deck,
         "examples/production_settling/reference_x/inputs.3d.R_s55": deck,
+        "examples/production_settling/reference.inputs.3d.a": deck,
         "examples/production_settling/decks/inputs.3d.P_s55": deck,
         "examples/boundary_pilot_2/inputs.3d.a": deck,
         "examples/production_settling/README.md": deck,
@@ -848,6 +849,7 @@ def test_study_decks_need_no_table_row():
     }
     assert flapping_wing_decks(list(texts), read=texts.__getitem__) == [
         "examples/production_settling/reference_x/inputs.3d.R_s55",
+        "examples/production_settling/reference.inputs.3d.a",
         "examples/production_settling/decks/inputs.3d.P_s55",
         "examples/boundary_pilot_2/inputs.3d.a",
     ]
@@ -1249,7 +1251,8 @@ PRE_DECISION: dict[str, int] = {
 PRE_DECISION_PATHS_SHA256 = (
     "f6e4ac22b5fda4567383a7b06ff5d35b45b9883ee7c9e2fdb00e1f94435ebccc"
 )
-#: Paths of boundary-study decks, which the rule for new decks does not check.
+#: Paths of boundary-study decks, which neither the rule for new decks nor the boundary-table
+#: test checks (``deck_rule_failures`` and ``flapping_wing_decks`` read it when called).
 STUDY_PATHS: tuple[str, ...] = (
     "examples/boundary_pilot/",
     "examples/production_settling/reference/",

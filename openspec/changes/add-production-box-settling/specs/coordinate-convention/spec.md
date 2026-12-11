@@ -45,7 +45,10 @@ keys another way (two on a line, or through an included file) is not recognised.
    | path | study |
    |---|---|
    | `examples/boundary_pilot/` | the pilot of `decide-boundary-model` |
-   | `examples/production_settling/reference/` | the far-field reference runs (`R`, `R2`, `R3`) of `add-production-box-settling` |
+   | `examples/production_settling/reference/` | the far-field reference runs (boxes `R`, `R2`, `R3`) of `add-production-box-settling` |
+
+   A deck under a study path needs no row of the `## Boundary model` table. Which decks go
+   under a study path is checked by that study's own tooling.
 
 3. **A new deck**, which SHALL:
    - set each of the eleven keys of the `boundary-decided` block to the block's value, as numbers;
@@ -94,6 +97,9 @@ adds its path to list 2 in its own delta to this requirement.
 - **And** a deck under `examples/production_settling/reference/` is not checked, while the same
   deck under `examples/production_settling/reference_x/` is checked, and a deck in another box
   under `examples/production_settling/decks/` is refused, naming the deck
+- **And** the table test skips every deck under a study path, and only those: a deck under
+  `examples/production_settling/reference/` needs no row of the section's table, while the
+  same deck under `examples/production_settling/reference_x/` or
+  `examples/production_settling/decks/` does
 - **And** a file named `inputs.3d.x` without `particle_inputs.geometry_type = 4` is not a
   flapping-wing deck, and one with the key commented out is not either
-

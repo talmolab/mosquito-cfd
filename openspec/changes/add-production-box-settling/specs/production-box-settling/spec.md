@@ -106,6 +106,11 @@ Where decks go:
 - the `reference*` decks go in `examples/production_settling/reference/`;
 - `study_manifest.json` goes in `examples/production_settling/`.
 
+The decks under `reference/` SHALL be exactly those of the run-table rows whose role starts
+with `reference`, and the decks under `decks/` exactly those of the `production` and `noise`
+rows. `reference/` is exempt from the decided-box deck rule (list 2 of
+`coordinate-convention`), so this check is what keeps a production deck out of it.
+
 Decks and manifest SHALL be LF and SHALL regenerate byte for byte. `decks --check` SHALL exit
 non-zero on a changed, missing or extra file. Every deck SHALL pass `boundary_pilot.gate`. The
 manifest SHALL record, for each deck: its sha256; its base deck's path and sha256; its gate
@@ -140,6 +145,14 @@ recompute any protected hash.
 - **WHEN** `decks --check` runs on the committed files, then on temporary copies with one byte
   changed, one deck removed, and one extra file added
 - **THEN** the first passes with no file containing `\r`, and each of the others exits non-zero
+
+#### Scenario: Decks are in their directory
+
+- **WHEN** `decks --check` runs on a temporary copy in which one `production` deck is placed
+  under `reference/` instead of `decks/`, and on one in which a `reference` deck is placed
+  under `decks/`
+- **THEN** each exits non-zero, naming the deck and its directory
+- **AND** an extra deck added under `reference/` is refused the same way
 
 #### Scenario: decks never recomputes protected hashes
 

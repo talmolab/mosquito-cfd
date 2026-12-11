@@ -29,13 +29,14 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
   folder holds no Python; say so in the PR body);
 - `openspec validate add-production-box-settling --strict`;
 - `git ls-files --eol examples/production_settling tests/fixtures/production_settling` shows
-  `i/lf` or `-text` only;
+  `i/lf` or `-text` only, and no committed file under either folder contains `\r` (`-text`
+  alone does not prove LF);
 - one local run of the new tests and of `tests/test_boundary_docs.py` on Windows.
 
 ## 0. Proposal (PR 0)
 
-- [ ] 0.1 Proposal, design, spec deltas, tasks, `review-reconciliation.md`; validate.
-- [ ] 0.2 `/review-openspec` until APPROVED or NEEDS REVISION; reconcile every BLOCKING and
+- [x] 0.1 Proposal, design, spec deltas, tasks, `review-reconciliation.md`; validate.
+- [x] 0.2 `/review-openspec` until APPROVED or NEEDS REVISION; reconcile every BLOCKING and
       IMPORTANT finding.
 - [x] 0.3 **Tests first** (`tests/test_boundary_docs.py`), for the delta's new scenario bullet
       ("Every deck is listed, a study deck, or uses the decided box": `reference/` not checked,
@@ -84,9 +85,10 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
       differ", "f\* comes from the base deck" and "An undeclared key is refused" (each of its three
       keys), plus: the gate passes every deck, and the manifest holds its margins and the deck and
       base sha256.
-- [ ] 2.2 **Tests first**, scenarios "Regeneration is byte-identical and LF" and "decks never
-      recomputes protected hashes", and the "Protected files" bullet on `protected --init` refusing
-      a CRLF file. Mutate: `decks` recomputing the hashes; the `\r` refusal removed.
+- [ ] 2.2 **Tests first**, scenarios "Regeneration is byte-identical and LF", "Decks are in their
+      directory" and "decks never recomputes protected hashes", and the "Protected files" bullet
+      on `protected --init` refusing a CRLF file. Mutate: `decks` recomputing the hashes; the
+      `\r` refusal removed; the renderer writing one `production` deck into `reference/`.
 - [ ] 2.3 **Tests first**, scenario "Decks match the pilot's runs except in declared output keys".
 - [ ] 2.4 Implement the renderer, the f\* reader, the manifest, `decks` and `protected --init`.
       Generate the 11 decks and `study_manifest.json`, then run `protected --init` once (after
@@ -237,6 +239,7 @@ PREREGISTRATION.md src/mosquito_cfd/benchmarks/production_settling.py` is empty.
         before the real submit;
       - re-check the GPU quota headroom for the class `high` uses (its preemptibility is not
         known; the pilot's 2026-12-07 check found about 8 GPUs of non-preemptible headroom);
+      - check free space on the cluster volume for R3's outputs (about 55 GB);
       - confirm the pod is Running, not Pending, since `activeDeadlineSeconds` counts Pending
         time;
       - at about hour 10, project the finish from the run log and report to the user.

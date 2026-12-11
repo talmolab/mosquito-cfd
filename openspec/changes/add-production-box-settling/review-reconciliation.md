@@ -68,7 +68,7 @@ change). User decisions on round 2 (2026-12-10): box verdict gated through N\*; 
 protected files narrowed to what the study reads, with a deviations file. Pilot CSVs located and
 hash-checked.
 
-Quotes are abridged to the reviewer's mechanism; the full reports are in the session transcript.
+Quotes are abridged to the reviewer's mechanism; the full reviewer reports are not committed.
 
 ## Blocking
 
@@ -135,7 +135,7 @@ and build skipped). Decisions on round 3 (2026-12-10): outcome row 5 compares th
 no R4, and say that `box_inconclusive` is expected if N\* ≥ 8.
 
 Findings are stated by the mechanism the reviewer named, from the round-3 fix list recorded on
-2026-12-10; the full reports are in that session's transcript. The IDs and the grouping by
+2026-12-10; the full reviewer reports are not committed. The IDs and the grouping by
 reviewer are assigned here from that list. Spec headings are those of
 `specs/production-box-settling/spec.md`.
 
@@ -299,3 +299,22 @@ shared `## Boundary model` section of `docs/coordinate-convention.md`: decided-b
 "(decided box)" in one table, and five sentences that become false once such a row exists are
 reworded; whichever change merges first makes the rewordings. Applied in task 2.4 (row and the
 five rewordings, verbatim), design D8 and proposal Impact. The reference decks get no row.
+
+## Approval
+
+The user approved the proposal on 2026-12-10, after round 5.
+
+## PR 0 review (2026-12-11)
+
+`/review-pr` on PR 0 (five reviewers): nothing blocking. Changes made:
+
+| # | finding | how addressed | where |
+|---|---|---|---|
+| P1 | Nothing checks which decks go under `reference/`, which is exempt from the deck rule and the table test; a production deck placed there passes silently. | The decks under `reference/` must be exactly the `reference*` rows, those under `decks/` exactly the `production` and `noise` rows; `decks --check` refuses otherwise. Mutant: one `production` deck rendered into `reference/`. | spec "Study decks differ from their base only in declared keys" and scenario "Decks are in their directory"; task 2.2 |
+| P2 | "Study decks need no row of the table" is tested but stated in no requirement. | One sentence after list 2, and a scenario bullet for the table test. | coordinate-convention delta, list 2 and scenario |
+| P3 | The approval is not in the committed record. | Tasks 0.1 and 0.2 ticked; the Approval section above. | `tasks.md`; this file |
+| P4 | `-text` in the per-PR line-ending check does not prove LF. | The check also requires no `\r` in those folders. | `tasks.md` verification list |
+| P5 | Nothing checks free space for R3's outputs on the cluster. | Added to task 7.4. | `tasks.md` 7.4 |
+
+A pre-existing difference (the table test finds decks by `particle_inputs.hinge_y`, the deck rule by
+`particle_inputs.geometry_type = 4`) is left to a follow-up issue.
