@@ -26,7 +26,7 @@ PREREGISTRATION = REPO_ROOT / "examples/production_settling/PREREGISTRATION.md"
 CHANGE = "add-production-box-settling"
 CAPABILITY = "production-box-settling"
 
-#: The ten pre-registered names and values, written out here (the spec's table).
+#: The eleven pre-registered names and values, written out here (the spec's table).
 EXPECTED_CONSTANTS: dict[str, tuple[float, ...]] = {
     "STUDY_BEATS": (16.0,),
     "PRODUCTION_FRAMES": (20.0,),
@@ -38,6 +38,7 @@ EXPECTED_CONSTANTS: dict[str, tuple[float, ...]] = {
     "SENSITIVITY_K": (1.6, 3.0, 6.0),
     "K_FLOOR_BORROWED": (3.0,),
     "R3_WINDOW_HOURS": (60.0,),
+    "R3_RETRY_HOURS": (18.0,),
 }
 
 #: Names the module imports and must not assign: source module -> names.
@@ -66,7 +67,7 @@ def _prereg_text() -> str:
 # --------------------------------------------------------------------------- 1.3 constants
 
 
-def test_the_module_holds_the_ten_constants():
+def test_the_module_holds_the_eleven_constants():
     assert ps.study_constants() == EXPECTED_CONSTANTS
     assert tuple(ps.study_constants()) == ps.STUDY_CONSTANT_NAMES
 
