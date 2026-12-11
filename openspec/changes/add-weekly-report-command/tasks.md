@@ -618,7 +618,7 @@ commits 8b1a, 8b1b, 8b2, the 8.4 helper gate, and 8c to 8f, so reviewers can fol
 
 Commit 8b1a: `refactor(weekly-report): drop the equation-and-panel budget rule (advances #257)`.
 
-- [ ] 8.3.0 Delete the "Panel budget with an equation" test and the rule in `weekly_report.py`
+- [x] 8.3.0 Delete the "Panel budget with an equation" test and the rule in `weekly_report.py`
   (the equation leaves the item slide in 8b2). The suite stays green; the mutation list is empty
   (a deletion), recorded as such.
 

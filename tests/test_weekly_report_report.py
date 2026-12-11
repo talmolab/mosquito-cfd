@@ -840,14 +840,6 @@ def test_seed_count_on_the_slide(key, scope, flagged):
     assert bool(seeds) is flagged, problems
 
 
-def test_panel_budget_with_an_equation():
-    """Scenario: Panel budget with an equation."""
-    two = _lint_item(panel="a; b", equation="$x$", symbols="x")
-    assert _has(two, "Item", "Equation", "Panel"), two
-    one = _lint_item(panel="a", equation="$x$", symbols="x")
-    assert not _has(one, "at most one Panel part"), one
-
-
 @pytest.mark.parametrize(
     "kwargs",
     [

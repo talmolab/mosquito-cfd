@@ -1622,11 +1622,6 @@ def _item_lengths(item: ReportItem, name: str, claim: str) -> list[str]:
                 count_words(part),
                 _MAX_PANEL_WORDS,
             )
-        if "Equation" in labels and len(parts) > 1:
-            problems.append(
-                f"length: {name} has an Equation and {len(parts)} Panel parts; with an "
-                "equation, at most one Panel part fits the panel"
-            )
     for label, cap in (("Symbols", _MAX_SYMBOLS_WORDS), ("Scope", _MAX_SCOPE_WORDS)):
         if label in labels:
             _cap(problems, f"{name} {label}", count_words(labels[label]), cap)
