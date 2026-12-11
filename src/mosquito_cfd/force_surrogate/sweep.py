@@ -16,9 +16,12 @@ GPU, or plotfiles (roadmap CC-2, CC-6).
 Design decisions are documented in the OpenSpec change ``add-force-surrogate-sweep-config``
 (``design.md`` D1-D9). Key points:
 
-- **CC-7 (D1):** viscosity ``nu_star`` is held FIXED at the validated 0.115; Reynolds number
-  therefore varies across the sweep as a deterministic function of stroke and frequency, and
-  is recorded per config.
+- **CC-7 (D1):** viscosity ``nu_star`` is held FIXED across one sweep, at the caller's value
+  (default: the validated 0.115); Reynolds number therefore varies across the sweep as a
+  deterministic function of stroke and frequency, and is recorded per config. Since
+  ``add-mosquito-reference-point``, ``generate_sweep`` writes that ``nu_star`` into every deck as
+  ``ns.vel_visc_coef``, so the manifest records the value the solver reads; at the default the
+  committed base decks render byte-unchanged (they hold ``0.115``).
 - **Reynolds arm (D2):** :func:`compute_reynolds` uses the midspan arm ``R_MID = 1.5``, NOT the
   force-normalization arm ``R_GYRATION`` (the van Veen radius of gyration) used by
   :func:`compute_force_reference`.
@@ -27,7 +30,9 @@ Design decisions are documented in the OpenSpec change ``add-force-surrogate-swe
   ``ns.init_iter`` defaults to pass-through, so every existing caller is byte-for-byte unaffected;
   both are overridable via explicit ``plot_int``/``init_iter`` parameters for corpora that
   intentionally enable field-capture plotfile output (``add-fine-corpus-field-capture``). Only the
-  swept/derived keys and these two optional overrides ever change.
+  swept/derived keys, these two optional overrides, the optional ``ns.cfl`` override and
+  ``ns.vel_visc_coef`` (always written by ``generate_sweep``, unchanged at the default ν*) ever
+  change.
 - **Reproducibility (D5-D7):** ``generate_sweep`` writes a deterministic ``sweep_manifest.json``
   (byte-reproducible), a ``sweep_manifest.units.json``, and a separate ``sweep_provenance.json``
   (git/timestamp/base-hash, kept out of the manifest so the git SHA cannot defeat byte-identity).
@@ -229,6 +234,7 @@ def render_inputs(
     plot_int: int = -1,
     init_iter: int | None = None,
     cfl: float | None = None,
+    nu_star: float | None = None,
 ) -> str:
     """Rewrite only the swept/derived keys of an IAMReX inputs deck, preserving the rest.
 
@@ -258,13 +264,18 @@ def render_inputs(
             at a finer grid resolution (issue #92): ``ns.fixed_dt`` is a ceiling, not an
             enforced value -- ``ns.cfl`` is an independent limiter that can reduce the realized
             timestep below it.
+        nu_star: Override for ``ns.vel_visc_coef``, the dimensionless viscosity. Defaults to
+            ``None``, meaning pass-through, with the same semantics as ``cfl``. Like the other
+            overrides it is not bounds-checked here; :func:`generate_sweep` validates it and
+            always supplies it, so a generated deck holds the ν* its manifest records.
 
     Returns:
         The rewritten deck text (LF-terminated).
 
     Raises:
-        ValueError: If any targeted key is absent from ``base_text`` (``ns.init_iter``/``ns.cfl``
-            are only required when their respective override is not ``None``).
+        ValueError: If any targeted key is absent from ``base_text`` (``ns.init_iter``,
+            ``ns.cfl`` and ``ns.vel_visc_coef`` are only required when their respective
+            override is not ``None``).
     """
     replacements = {
         "particle_inputs.kinematics_stroke_amp": str(float(stroke_amp_deg)),
@@ -278,6 +289,8 @@ def render_inputs(
         replacements["ns.init_iter"] = str(int(init_iter))
     if cfl is not None:
         replacements["ns.cfl"] = str(float(cfl))
+    if nu_star is not None:
+        replacements["ns.vel_visc_coef"] = str(float(nu_star))
     remaining = set(replacements)
     out_lines: list[str] = []
     for line in base_text.splitlines():
@@ -458,7 +471,11 @@ def generate_sweep(
             (so artifacts are not stamped with runtime wall-clock; reproducible).
         configs: Configs to generate. Defaults to :func:`build_kinematic_grid`.
         n_wingbeats: Whole wingbeats each config covers. Defaults to :data:`N_WINGBEATS`.
-        nu_star: Fixed dimensionless viscosity (CC-7). Defaults to :data:`VALIDATED_NU_STAR`.
+        nu_star: Fixed dimensionless viscosity (CC-7), written into every deck as
+            ``ns.vel_visc_coef`` and recorded in the manifest. Must be finite and positive; it
+            is validated before anything is pruned, created or written. Defaults to
+            :data:`VALIDATED_NU_STAR`, at which the committed base decks render byte-unchanged
+            (they hold ``0.115``).
         n_holdout: Number of held-out configs. Defaults to :data:`N_HOLDOUT`.
         seed: Holdout selection seed. Defaults to :data:`HOLDOUT_SEED`.
         dt: Fixed timestep. Defaults to :data:`DT`.
@@ -478,10 +495,16 @@ def generate_sweep(
         The manifest dict (also written to ``sweep_manifest.json``).
 
     Raises:
-        ValueError: If ``configs`` is empty/malformed, or if two configs map to the same
+        ValueError: If ``nu_star`` is not finite and positive, if ``configs`` is
+            empty/malformed, or if two configs map to the same
             file name (``_config_name`` is lossy — integer degrees, 0.01 frequency steps).
             All validation runs before any file is written.
     """
+    # Validate nu_star before anything touches the output directory, so a bad value leaves a
+    # stale corpus as it was and creates nothing (compute_reynolds alone checks only <= 0, and
+    # only after the prune below).
+    if not math.isfinite(nu_star) or nu_star <= 0:
+        raise ValueError(f"nu_star must be finite and positive (got {nu_star})")
     base_path = Path(base_inputs_path)
     base_text = base_path.read_text(encoding="utf-8")
     if configs is None:
@@ -528,6 +551,7 @@ def generate_sweep(
             plot_int=plot_int,
             init_iter=init_iter,
             cfl=cfl,
+            nu_star=nu_star,
         )
         _check_deck_safety(deck, max_step=max_step, name=name)
         with open(output_dir / rel_path, "w", encoding="utf-8", newline="") as handle:

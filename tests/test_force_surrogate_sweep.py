@@ -30,6 +30,7 @@ from mosquito_cfd.force_surrogate.constants import (
     PRELIM_GRID_FREQUENCY_FSTAR,
     PRELIM_GRID_PITCH_AMP_DEG,
     PRELIM_GRID_STROKE_AMP_DEG,
+    VALIDATED_NU_STAR,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -482,6 +483,188 @@ def test_render_inputs_cfl_override_independent_of_plot_int_and_init_iter():
     assert out_map["ns.cfl"] == "0.6"
     assert out_map["amr.plot_int"] == "-1"
     assert out_map["ns.init_iter"] == base_init_iter
+
+
+# --- add-mosquito-reference-point 1.1: nu_star reaches the deck (design D1) -------------
+#
+# ns.vel_visc_coef is an optional targeted key of render_inputs with ns.cfl's pass-through
+# semantics; generate_sweep always supplies it, so the manifest's nu_star is the value the solver
+# reads. Like ns.cfl it is NOT in TARGET_KEYS: a no-override render leaves it untouched.
+
+_NU_BASE = (
+    "max_step        = 2000\n"
+    "stop_time = 1.0\n"
+    "amr.plot_int = -1\n"
+    "ns.vel_visc_coef    = 0.115   # nu* = V_tip* / Re\n"
+    "particle_inputs.kinematics_stroke_amp = 70.0\n"
+    "particle_inputs.kinematics_frequency = 1.0\n"
+    "particle_inputs.kinematics_pitch_amp = 45.0\n"
+)
+
+# The three committed base decks the corpora are rendered from, named rather than globbed: other
+# decks under examples/ hold other nu* values (design D1).
+_NU_NEUTRAL_BASE_DECKS = (
+    "examples/flapping_wing/inputs.3d.validation",
+    "examples/prelim_sweep/base_inputs.3d.validation",
+    "examples/prelim_sweep_fine_pilot/base_inputs.3d.fine",
+)
+
+
+def test_render_inputs_nu_star_rewrites_only_the_value_token():
+    """nu_star rewrites just the token, keeping alignment and the inline comment."""
+    plain = _render_default(_NU_BASE)
+    out = _render_default(_NU_BASE, nu_star=0.02774)
+    assert "ns.vel_visc_coef    = 0.02774   # nu* = V_tip* / Re\n" in out
+    changed = [
+        (a, b)
+        for a, b in zip(plain.splitlines(), out.splitlines(), strict=True)
+        if a != b
+    ]
+    assert changed == [
+        (
+            "ns.vel_visc_coef    = 0.115   # nu* = V_tip* / Re",
+            "ns.vel_visc_coef    = 0.02774   # nu* = V_tip* / Re",
+        )
+    ]
+
+
+def test_render_inputs_nu_star_uses_the_deterministic_float_formatter():
+    """An int nu_star is written as str(float(...)), like every other float override."""
+    out = _render_default(_NU_BASE, nu_star=1)
+    assert _parse_inputs(out)["ns.vel_visc_coef"] == "1.0"
+
+
+def test_render_inputs_nu_star_on_the_real_base_changes_one_line():
+    """On the committed sweep base, nu_star changes exactly the ns.vel_visc_coef line."""
+    base = BASE_INPUTS.read_text(encoding="utf-8")
+    plain = _render_default(base)
+    out = _render_default(base, nu_star=0.02774)
+    changed = [
+        b for a, b in zip(plain.splitlines(), out.splitlines(), strict=True) if a != b
+    ]
+    assert changed == ["ns.vel_visc_coef    = 0.02774"]
+
+
+def test_render_inputs_nu_star_none_preserves_the_line():
+    """Regression guard (green before the change): no nu_star leaves the line byte-unchanged."""
+    out = _render_default(_NU_BASE)
+    assert "ns.vel_visc_coef    = 0.115   # nu* = V_tip* / Re\n" in out
+
+
+def test_render_inputs_missing_nu_star_key_raises_only_when_supplied():
+    """A base without ns.vel_visc_coef raises naming it, but only when nu_star is given."""
+    base = "".join(
+        line for line in _NU_BASE.splitlines(keepends=True) if "vel_visc" not in line
+    )
+    _render_default(base)  # no nu_star requested: no error
+    with pytest.raises(ValueError, match=r"ns\.vel_visc_coef"):
+        _render_default(base, nu_star=0.02774)
+
+
+@pytest.mark.parametrize("rel_path", _NU_NEUTRAL_BASE_DECKS)
+def test_default_nu_star_is_byte_neutral(rel_path):
+    """At VALIDATED_NU_STAR, writing nu_star changes no byte of a committed corpus base deck."""
+    base = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+    assert _render_default(base, nu_star=VALIDATED_NU_STAR) == _render_default(base)
+
+
+def _micro_configs() -> list[dict]:
+    return json.loads(MICRO_SWEEP.read_text(encoding="utf-8"))
+
+
+def test_generate_sweep_writes_a_non_default_nu_star_into_decks_and_manifest(tmp_path):
+    """nu_star=0.05 is in every deck and in the manifest, top level and per config."""
+    manifest = generate_sweep(
+        BASE_INPUTS,
+        tmp_path,
+        configs=_micro_configs(),
+        n_holdout=0,
+        nu_star=0.05,
+        timestamp=TS,
+    )
+    decks = sorted((tmp_path / "inputs").glob("inputs.3d.*"))
+    assert len(decks) == 2
+    for deck in decks:
+        assert (
+            _parse_inputs(deck.read_text(encoding="utf-8"))["ns.vel_visc_coef"]
+            == "0.05"
+        )
+    on_disk = json.loads((tmp_path / "sweep_manifest.json").read_text(encoding="utf-8"))
+    for record in (manifest, on_disk):
+        assert record["nu_star"] == 0.05
+        assert len(record["configs"]) == 2
+        for config in record["configs"]:
+            assert config["nu_star"] == 0.05
+            assert config["reynolds"] == compute_reynolds(
+                config["stroke_amp_deg"], config["frequency_fstar"], 0.05
+            )
+
+
+def _tree_bytes(root: Path) -> dict[str, bytes]:
+    return {
+        p.relative_to(root).as_posix(): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
+
+
+_BAD_NU_STAR = [0.0, -1.0, float("inf"), float("nan")]
+
+
+@pytest.mark.parametrize("bad", _BAD_NU_STAR, ids=["zero", "negative", "inf", "nan"])
+def test_generate_sweep_rejects_bad_nu_star_leaving_a_stale_dir_untouched(
+    tmp_path, bad
+):
+    """A bad nu_star raises before the prune: a stale deck and manifest survive byte for byte."""
+    generate_sweep(
+        BASE_INPUTS, tmp_path, configs=_micro_configs(), n_holdout=0, timestamp=TS
+    )
+    before = _tree_bytes(tmp_path)
+    assert "sweep_manifest.json" in before
+    assert sum(k.startswith("inputs/inputs.3d.") for k in before) == 2
+    with pytest.raises(ValueError, match="nu_star"):
+        generate_sweep(
+            BASE_INPUTS,
+            tmp_path,
+            configs=_micro_configs(),
+            n_holdout=0,
+            nu_star=bad,
+            timestamp=TS,
+        )
+    assert _tree_bytes(tmp_path) == before
+
+
+@pytest.mark.parametrize("bad", _BAD_NU_STAR, ids=["zero", "negative", "inf", "nan"])
+def test_generate_sweep_rejects_bad_nu_star_creating_nothing(tmp_path, bad):
+    """A bad nu_star raises before mkdir: an absent output directory is not created."""
+    out = tmp_path / "absent"
+    with pytest.raises(ValueError, match="nu_star"):
+        generate_sweep(
+            BASE_INPUTS,
+            out,
+            configs=_micro_configs(),
+            n_holdout=0,
+            nu_star=bad,
+            timestamp=TS,
+        )
+    assert not out.exists()
+
+
+def test_generate_sweep_requires_nu_star_key_in_the_base(tmp_path):
+    """generate_sweep always supplies nu_star, so a base without the key raises naming it."""
+    base = tmp_path / "base.3d"
+    base.write_text(
+        "".join(
+            line
+            for line in _NU_BASE.splitlines(keepends=True)
+            if "vel_visc" not in line
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"ns\.vel_visc_coef"):
+        generate_sweep(
+            base, tmp_path / "out", configs=_micro_configs(), n_holdout=0, timestamp=TS
+        )
 
 
 @pytest.mark.parametrize("key", sorted(TARGET_KEYS))
@@ -1239,6 +1422,9 @@ _LINT_BASE_DECK = (
     "amr.plot_int = -1\n"
     "ns.init_iter = 0\n"
     "ns.cfl = 0.3\n"
+    # generate_sweep always writes its nu_star (add-mosquito-reference-point D1), so every base
+    # it renders must hold the key.
+    "ns.vel_visc_coef = 0.115\n"
     "particle_inputs.kinematics_stroke_amp = 35.0\n"
     "particle_inputs.kinematics_frequency = 0.85\n"
     "particle_inputs.kinematics_pitch_amp = 30.0\n"
