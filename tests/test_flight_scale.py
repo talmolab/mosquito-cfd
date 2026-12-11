@@ -10,6 +10,7 @@ import dataclasses
 import json
 import math
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 import numpy as np
@@ -649,10 +650,32 @@ def test_deck_unit_length_rejects_an_unknown_choice():
         fs.equivalent_frequency(1.0, 0.115, match="tip")
 
 
+class _FloatOnly:
+    """Converts to a float but is not a real number."""
+
+    def __float__(self) -> float:
+        return 1.0
+
+
 @pytest.mark.parametrize("argument", ["f_star", "nu_star"])
 @pytest.mark.parametrize(
     "bad",
-    [True, False, np.True_, np.False_, 10**400, -(10**400), "1.0", b"1", None, 1j],
+    [
+        True,
+        False,
+        np.True_,
+        np.False_,
+        10**400,
+        -(10**400),
+        "1.0",
+        b"1",
+        None,
+        1j,
+        np.complex128(1),
+        Decimal("1"),
+        np.array(1.0),
+        _FloatOnly(),
+    ],
     ids=[
         "True",
         "False",
@@ -664,6 +687,10 @@ def test_deck_unit_length_rejects_an_unknown_choice():
         "bytes",
         "None",
         "complex",
+        "np.complex128",
+        "Decimal",
+        "0-d array",
+        "float-only object",
     ],
 )
 def test_equivalent_frequency_rejects_bools_huge_ints_and_non_numbers(argument, bad):

@@ -852,8 +852,8 @@ def _positive_real(name: str, value: float) -> float:
     """``value`` as a finite, positive float.
 
     A bool, anything that is not a real number (a string, bytes, None, a complex, a
-    Decimal, or a numpy bool, which numbers.Real does not include) and an int beyond the
-    float range are refused.
+    Decimal, a numpy bool or a numpy array, 0-d included, none of which numbers.Real
+    includes) and an int beyond the float range are refused.
     """
     if isinstance(value, bool) or not isinstance(value, numbers.Real):
         raise ValueError(f"{name} must be a finite positive number (got {value!r})")
@@ -888,9 +888,10 @@ def equivalent_frequency(
         The equivalent frequency [Hz].
 
     Raises:
-        ValueError: If ``f_star`` or ``nu_star`` is a bool, or not finite and positive; if the
-            result is not finite and positive (overflow or underflow); or if ``match`` is
-            unknown.
+        ValueError: If ``f_star`` or ``nu_star`` is a bool, not a real number (a string,
+            bytes, None, a complex, a Decimal, a numpy bool or array), an int beyond the float
+            range, or not finite and positive; if the result is not finite and positive
+            (overflow or underflow); or if ``match`` is unknown.
     """
     f_star = _positive_real("f_star", f_star)
     nu_star = _positive_real("nu_star", nu_star)

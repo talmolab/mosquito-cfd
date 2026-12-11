@@ -159,7 +159,9 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
       number (strings and bytes had become accepted; numpy bools were never refused), and an
       unhashable or deeply nested report outcome raises `ValueError`. 4 mutants: 3 killed, 1
       equivalent (a separate numpy-bool clause, since `numbers.Real` excludes numpy bools;
-      the clause was removed).
+      the clause was removed). Its re-review found Decimal untested, so a mutant that lists
+      the refused types survived; Decimal, a numpy complex, a 0-d array and a float-only
+      object were added, and that mutant is killed.
 - [ ] 2.9 `uv sync --frozen --group viz`, `uv run --frozen pytest -m "not gpu"` (Git Bash), ruff on
       CI's paths, `openspec validate --strict`; /review-pr, focused re-reviews, /pre-merge-check.
 
