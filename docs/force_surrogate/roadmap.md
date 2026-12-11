@@ -139,6 +139,8 @@ Record the choice in the dataset metadata either way.
 > Rationale: the (φ₀, f\*, α₀)→force map stays well-posed (Re is a function of the inputs, no hidden
 > confounder), and every deck differs from the
 > validated base in only the swept/derived keys. See the change `design.md` D1.
+> Since `add-mosquito-reference-point`, `generate_sweep` writes its ν\* into every deck as
+> `ns.vel_visc_coef`, so the value the manifest records is the value the solver reads.
 
 ---
 

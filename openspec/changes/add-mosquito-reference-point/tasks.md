@@ -23,7 +23,7 @@ PR, in its feature commit. Stop for the maintainer's approval before every push.
 
 ## 1. PR 2a-i: ν\* reaches the deck (design D1)
 
-- [ ] 1.1 **Tests first** in `tests/test_force_surrogate_sweep.py`:
+- [x] 1.1 **Tests first** in `tests/test_force_surrogate_sweep.py`:
   - `render_inputs(..., nu_star=0.02774)` rewrites only the value token, with the module's
     deterministic formatter, keeping alignment and an inline comment. Red: no such parameter
     (TypeError).
@@ -38,12 +38,19 @@ PR, in its feature commit. Stop for the maintainer's approval before every push.
     (i) and (ii): today they raise only after the prune and `mkdir`.
   - `test_default_nu_star_is_byte_neutral` over the three named base decks of the scenario. Red: no
     parameter.
-- [ ] 1.2 Implement in `sweep.py` (`render_inputs` does not bounds-check `nu_star`, like its other
+- [x] 1.2 Implement in `sweep.py` (`render_inputs` does not bounds-check `nu_star`, like its other
       overrides; `generate_sweep` validates it before any prune or `mkdir`). Green.
       `test_committed_sweep_matches_regeneration` and
       `test_committed_fine_corpus_matches_regeneration` pass **unmodified** (`git diff` shows no
       change to them).
-- [ ] 1.3 Docstrings: the `sweep.py` module docstring (the CC-7 bullet and the "Only the
+      Because `generate_sweep` now always writes ν\*, a base without `ns.vel_visc_coef` is
+      refused: the synthetic `_LINT_BASE_DECK` gains the key. After /review-pr, `generate_sweep`
+      renders and checks every deck and serialises and encodes the manifest and provenance before it
+      creates or prunes the output directory, coerces
+      ν\* to `float` once (rejecting `bool` and non-real values with `TypeError`) and refuses a
+      ν\* that makes Re infinite; each refusal that could touch the output directory is tested
+      on a stale directory (seeded with an orphan deck) and an absent one.
+- [x] 1.3 Docstrings: the `sweep.py` module docstring (the CC-7 bullet and the "Only the
       swept/derived keys..." sentence), `render_inputs` and `generate_sweep`. The CC-7 resolution
       note in `docs/force_surrogate/roadmap.md` (L130–143) gets one sentence: since this change,
       `generate_sweep` writes its ν\* into every deck.

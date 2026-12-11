@@ -16,9 +16,12 @@ GPU, or plotfiles (roadmap CC-2, CC-6).
 Design decisions are documented in the OpenSpec change ``add-force-surrogate-sweep-config``
 (``design.md`` D1-D9). Key points:
 
-- **CC-7 (D1):** viscosity ``nu_star`` is held FIXED at the validated 0.115; Reynolds number
-  therefore varies across the sweep as a deterministic function of stroke and frequency, and
-  is recorded per config.
+- **CC-7 (D1):** the dimensionless viscosity ``nu_star`` is held FIXED across one sweep, at the caller's value
+  (default: the validated 0.115); Reynolds number therefore varies across the sweep as a
+  deterministic function of stroke and frequency, and is recorded per config. Since
+  ``add-mosquito-reference-point``, ``generate_sweep`` writes that ``nu_star`` into every deck as
+  ``ns.vel_visc_coef``, so the manifest records the value the solver reads; at the default the
+  committed base decks render byte-unchanged (they hold ``0.115``).
 - **Reynolds arm (D2):** :func:`compute_reynolds` uses the midspan arm ``R_MID = 1.5``, NOT the
   force-normalization arm ``R_GYRATION`` (the van Veen radius of gyration) used by
   :func:`compute_force_reference`.
@@ -27,7 +30,9 @@ Design decisions are documented in the OpenSpec change ``add-force-surrogate-swe
   ``ns.init_iter`` defaults to pass-through, so every existing caller is byte-for-byte unaffected;
   both are overridable via explicit ``plot_int``/``init_iter`` parameters for corpora that
   intentionally enable field-capture plotfile output (``add-fine-corpus-field-capture``). Only the
-  swept/derived keys and these two optional overrides ever change.
+  swept/derived keys, these two optional overrides, the optional ``ns.cfl`` override and
+  ``ns.vel_visc_coef`` (always written by ``generate_sweep``, unchanged at the default ν*) ever
+  change.
 - **Reproducibility (D5-D7):** ``generate_sweep`` writes a deterministic ``sweep_manifest.json``
   (byte-reproducible), a ``sweep_manifest.units.json``, and a separate ``sweep_provenance.json``
   (git/timestamp/base-hash, kept out of the manifest so the git SHA cannot defeat byte-identity).
@@ -39,6 +44,7 @@ import argparse
 import itertools
 import json
 import math
+import numbers
 from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
@@ -229,8 +235,9 @@ def render_inputs(
     plot_int: int = -1,
     init_iter: int | None = None,
     cfl: float | None = None,
+    nu_star: float | None = None,
 ) -> str:
-    """Rewrite only the swept/derived keys of an IAMReX inputs deck, preserving the rest.
+    """Rewrite the swept/derived keys (and any supplied overrides) of a deck, keeping the rest.
 
     Each targeted key is matched on its **full name** (not a prefix), so the prefix-sibling
     ``particle_inputs.kinematics_deviation_amp`` is left untouched. Comments, blank lines,
@@ -258,13 +265,20 @@ def render_inputs(
             at a finer grid resolution (issue #92): ``ns.fixed_dt`` is a ceiling, not an
             enforced value -- ``ns.cfl`` is an independent limiter that can reduce the realized
             timestep below it.
+        nu_star: Override for ``ns.vel_visc_coef``, the dimensionless viscosity (the solver's
+            dynamic viscosity, equal to ν* because the decks set ``ns.fluid_rho = 1``).
+            Defaults to ``None``, meaning pass-through, with the same semantics as ``cfl``.
+            Like the other overrides it is coerced with ``float()`` and not bounds-checked
+            here; :func:`generate_sweep` validates it and always supplies it, so a generated
+            deck holds the ν* its manifest records.
 
     Returns:
         The rewritten deck text (LF-terminated).
 
     Raises:
-        ValueError: If any targeted key is absent from ``base_text`` (``ns.init_iter``/``ns.cfl``
-            are only required when their respective override is not ``None``).
+        ValueError: If any targeted key is absent from ``base_text`` (``ns.init_iter``,
+            ``ns.cfl`` and ``ns.vel_visc_coef`` are only required when their respective
+            override is not ``None``).
     """
     replacements = {
         "particle_inputs.kinematics_stroke_amp": str(float(stroke_amp_deg)),
@@ -278,6 +292,8 @@ def render_inputs(
         replacements["ns.init_iter"] = str(int(init_iter))
     if cfl is not None:
         replacements["ns.cfl"] = str(float(cfl))
+    if nu_star is not None:
+        replacements["ns.vel_visc_coef"] = str(float(nu_star))
     remaining = set(replacements)
     out_lines: list[str] = []
     for line in base_text.splitlines():
@@ -389,11 +405,19 @@ def _config_name(config: dict[str, float]) -> str:
     )
 
 
-def _write_json(path: Path, data: Any) -> None:
-    """Write JSON deterministically: sorted keys, indent=2, UTF-8, LF, trailing newline."""
-    with open(path, "w", encoding="utf-8", newline="") as handle:
-        json.dump(data, handle, sort_keys=True, indent=2, ensure_ascii=False)
-        handle.write("\n")
+def _json_text(data: Any) -> str:
+    """Serialise JSON deterministically: sorted keys, indent=2, trailing newline.
+
+    Kept separate from the write so a value json cannot serialise raises before any file is
+    touched, instead of leaving a file emptied mid-stream.
+    """
+    return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+
+
+def _write_bytes(path: Path, data: bytes) -> None:
+    """Write already-encoded bytes (UTF-8, LF), so nothing can fail mid-write but the disk."""
+    with open(path, "wb") as handle:
+        handle.write(data)
 
 
 def _git_commit() -> str | None:
@@ -458,7 +482,12 @@ def generate_sweep(
             (so artifacts are not stamped with runtime wall-clock; reproducible).
         configs: Configs to generate. Defaults to :func:`build_kinematic_grid`.
         n_wingbeats: Whole wingbeats each config covers. Defaults to :data:`N_WINGBEATS`.
-        nu_star: Fixed dimensionless viscosity (CC-7). Defaults to :data:`VALIDATED_NU_STAR`.
+        nu_star: Fixed dimensionless viscosity (CC-7), written into every deck as
+            ``ns.vel_visc_coef`` (with ``ns.fluid_rho = 1`` in the base) and recorded in the
+            manifest. Must be a real number (not ``bool``), finite and positive; it is coerced
+            to ``float`` once, so the manifest records exactly the deck's value. Defaults to
+            :data:`VALIDATED_NU_STAR`, at which the committed base decks render byte-unchanged
+            (they hold ``0.115``).
         n_holdout: Number of held-out configs. Defaults to :data:`N_HOLDOUT`.
         seed: Holdout selection seed. Defaults to :data:`HOLDOUT_SEED`.
         dt: Fixed timestep. Defaults to :data:`DT`.
@@ -478,10 +507,33 @@ def generate_sweep(
         The manifest dict (also written to ``sweep_manifest.json``).
 
     Raises:
-        ValueError: If ``configs`` is empty/malformed, or if two configs map to the same
-            file name (``_config_name`` is lossy — integer degrees, 0.01 frequency steps).
-            All validation runs before any file is written.
+        TypeError: If ``nu_star`` is a ``bool`` or not a real number, or if a manifest or
+            provenance value cannot be serialised as JSON.
+        ValueError: If ``nu_star`` is not finite and positive (including an int beyond the
+            float range), if ``nu_star`` or ``r_mid`` makes a Reynolds number non-finite, if
+            a deck, manifest or provenance text cannot be encoded as UTF-8
+            (``UnicodeEncodeError``), if ``configs`` is empty/malformed, if two configs map to the same
+            file name (``_config_name`` is lossy — integer degrees, 0.01 frequency steps), if
+            the base lacks a targeted key (``ns.vel_visc_coef`` always), or if a rendered deck
+            fails the safety lint.
+
+    All validation, including rendering every deck and serialising and encoding the manifest
+    and provenance, runs before the output directory is created or pruned.
     """
+    # Validate before touching output_dir: a bad value must leave a stale corpus intact and
+    # create nothing. Coerce once so the decks, Reynolds and the manifest share one float.
+    if isinstance(nu_star, bool) or not isinstance(nu_star, numbers.Real):
+        raise TypeError(f"nu_star must be a real number (got {type(nu_star).__name__})")
+    try:
+        nu_star = float(nu_star)
+    except OverflowError:
+        sign = "-" if nu_star < 0 else ""
+        raise ValueError(
+            f"nu_star must be finite and positive (got {sign}{type(nu_star).__name__} "
+            "beyond the float range)"
+        ) from None
+    if not math.isfinite(nu_star) or nu_star <= 0:
+        raise ValueError(f"nu_star must be finite and positive (got {nu_star})")
     base_path = Path(base_inputs_path)
     base_text = base_path.read_text(encoding="utf-8")
     if configs is None:
@@ -500,15 +552,10 @@ def generate_sweep(
             "or finer-than-0.01 frequency values can collide and silently overwrite decks"
         )
 
-    output_dir = Path(output_dir)
-    inputs_dir = output_dir / "inputs"
-    inputs_dir.mkdir(parents=True, exist_ok=True)
-    # Prune any decks from a previous (larger) run so a shrunk config set leaves no orphans
-    # that the manifest doesn't list (the manifest is rewritten fully below).
-    for stale_deck in inputs_dir.glob("inputs.3d.*"):
-        stale_deck.unlink()
-
-    config_records: list[dict[str, Any]] = []
+    # Render, lint and size every deck in memory first, so a base missing a targeted key, a
+    # deck-safety landmine or a non-finite Reynolds number raises before any prune or mkdir
+    # (the manifest and provenance are serialised before it too, below).
+    rendered: list[tuple[str, bytes, dict[str, Any]]] = []
     for index, config in enumerate(configs):
         max_step, stop_time = derive_run_duration(
             config["frequency_fstar"], n_wingbeats, dt
@@ -517,6 +564,11 @@ def generate_sweep(
             config["stroke_amp_deg"], config["frequency_fstar"], nu_star, r_mid
         )
         name = names[index]
+        if not math.isfinite(reynolds):
+            raise ValueError(
+                f"config {name!r}: reynolds is not finite ({reynolds}) at "
+                f"nu_star={nu_star}, r_mid={r_mid}"
+            )
         rel_path = f"inputs/inputs.3d.{name}"
         deck = render_inputs(
             base_text,
@@ -528,10 +580,9 @@ def generate_sweep(
             plot_int=plot_int,
             init_iter=init_iter,
             cfl=cfl,
+            nu_star=nu_star,
         )
         _check_deck_safety(deck, max_step=max_step, name=name)
-        with open(output_dir / rel_path, "w", encoding="utf-8", newline="") as handle:
-            handle.write(deck)
         record = {
             "index": index,
             "name": name,
@@ -550,8 +601,9 @@ def generate_sweep(
             record["init_iter"] = init_iter
         if cfl is not None:
             record["cfl"] = cfl
-        config_records.append(record)
+        rendered.append((rel_path, deck.encode("utf-8"), record))
 
+    config_records = [record for _, _, record in rendered]
     holdout_names = [r["name"] for r in config_records if r["split"] == "holdout"]
     manifest = {
         "schema_version": 1,
@@ -572,8 +624,7 @@ def generate_sweep(
         },
         "configs": config_records,
     }
-    _write_json(output_dir / "sweep_manifest.json", manifest)
-    write_units_sidecar(output_dir / "sweep_manifest.units.json", _MANIFEST_UNITS)
+    manifest_bytes = _json_text(manifest).encode("utf-8")
 
     # This dict is written verbatim below -- it has no knowledge of any hand-added top-level key
     # (e.g. a corpus's "supersession_history" list flagging stale prior cluster runs).
@@ -624,5 +675,19 @@ def generate_sweep(
                 "realized timestep below it (issue #92)."
             ),
         }
-    _write_json(output_dir / "sweep_provenance.json", provenance)
+    provenance_bytes = _json_text(provenance).encode("utf-8")
+
+    # Every check, serialisation and UTF-8 encoding above runs before the first side effect.
+    output_dir = Path(output_dir)
+    inputs_dir = output_dir / "inputs"
+    inputs_dir.mkdir(parents=True, exist_ok=True)
+    # Prune any decks from a previous (larger) run so a shrunk config set leaves no orphans
+    # that the manifest doesn't list (the manifest is rewritten fully below).
+    for stale_deck in inputs_dir.glob("inputs.3d.*"):
+        stale_deck.unlink()
+    for rel_path, deck_bytes, _ in rendered:
+        _write_bytes(output_dir / rel_path, deck_bytes)
+    _write_bytes(output_dir / "sweep_manifest.json", manifest_bytes)
+    write_units_sidecar(output_dir / "sweep_manifest.units.json", _MANIFEST_UNITS)
+    _write_bytes(output_dir / "sweep_provenance.json", provenance_bytes)
     return manifest
