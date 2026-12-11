@@ -149,6 +149,12 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
       the first runs were closed by new tests: a line next to a marker is scanned once,
       `PILOT_DIR` pinned, row cells computed from their own values, the registry argument,
       the mosquito's maximum chord with `CHORD` changed).
+      Review-fix commit: 23 mutants, every one killed. The fixes are text touching a marker
+      fails closed, the real block's lines need the exemption, the decided stage needs
+      `DECISION.md` and a known outcome, `equivalent_frequency` refuses bools, overflow and a
+      non-finite result, and each row names f* and Hz in its own cells. Two mutants survived
+      the first run, and new tests close them: a whitespace-only line next to a marker counts
+      as blank, and the prose's f* follows `MOSQUITO_REF_F_STAR`.
 - [ ] 2.9 `uv sync --frozen --group viz`, `uv run --frozen pytest -m "not gpu"` (Git Bash), ruff on
       CI's paths, `openspec validate --strict`; /review-pr, focused re-reviews, /pre-merge-check.
 

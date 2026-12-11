@@ -268,7 +268,11 @@ in that one file; a marker counts only as a whole line, and a scan unit that run
 line is split there, so text outside the block is scanned with every rule. The guard SHALL fail
 rather than widen the exemption when that file holds a second pair of the markers, when any other
 file holds a marker pair or either marker alone, when an end marker comes before its begin marker
-or has none, or when a begin marker has no end marker.
+or has none, when a begin marker has no end marker, when a marker is not a whole line, or when the
+line directly outside a marker (above the begin marker, below the end marker) is not blank, since
+rendered Markdown would join that line to the block. Each row of the block writes its deck
+frequency (`f* = …`) and its equivalent frequency in hertz in its own cells, so the frequency rule
+fires on every row, and a copy of the table in any other file fails the guard.
 
 For each rule the tests SHALL include a sentence that violates only that rule and makes exactly
 that rule fire, and the corrected text this change writes, which no rule may fire on.
@@ -324,8 +328,11 @@ that rule fire, and the corrected text this change writes, which no rule may fir
   an end marker and a later begin marker, (h) after an end marker with no begin marker, and (i) on
   the line directly above the begin marker with no blank line between them
 - **When** the guard runs on each
-- **Then** the page as generated passes; (a)–(c) and (i) fail on the frequency rule; (d)–(h) fail
-  as a malformed exemption
+- **Then** the page as generated passes; (a)–(c) and (i) fail on the frequency rule; (i) also fails
+  as a malformed exemption (a line touching a marker), as does the same sentence directly below the
+  end marker; (d)–(h) fail as a malformed exemption
+- **And** the page's block, scanned without the exemption, fails the frequency rule on each of its
+  six rows, and a copy of the block in another file fails it
 - **And** (d)–(h) each fail with the malformed-exemption message naming the file and the marker
   fault (second pair, missing end, marker outside the page, end before begin, end without begin)
   also when the converted-frequency sentence is removed, so the failure does not depend on that

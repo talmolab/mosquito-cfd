@@ -262,7 +262,7 @@ _EXEMPTION = "frequency exemption"
 
 
 def exemption_segments(
-    path: str, text: str
+    path: str | None, text: str
 ) -> tuple[list[str], list[tuple[str, frozenset[str]]]]:
     """Malformed-exemption faults, and ``(segment, rules skipped)`` pairs covering ``text``.
 
@@ -272,15 +272,20 @@ def exemption_segments(
     whole line, a second pair, a missing or misplaced marker) is reported and the whole file
     is scanned with every rule: the exemption fails closed.
     """
-    whole = [(text, frozenset[str]())]
+    whole: list[tuple[str, frozenset[str]]] = [(text, frozenset())]
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    events = []  # (line index, is_begin)
+    events: list[tuple[int, bool]] = []  # (line index, is_begin)
     faults: list[str] = []
     for i, line in enumerate(lines):
         for marker, is_begin in ((_EXEMPT_BEGIN, True), (_EXEMPT_END, False)):
             if marker in line:
                 if line != marker:
                     faults.append("a marker is not a whole line")
+                # Rendered Markdown drops the comment and joins touching lines into one
+                # paragraph, so the line outside each marker must be blank (or absent).
+                outside = i - 1 if is_begin else i + 1
+                if 0 <= outside < len(lines) and lines[outside].strip():
+                    faults.append("a line next to a marker is not blank")
                 events.append((i, is_begin))
     if not events:
         return [], whole
@@ -304,7 +309,7 @@ def exemption_segments(
         faults.append("a begin marker has no end marker")
     if len(pairs) > 1:
         faults.append("a second pair of markers")
-    if faults or not pairs:
+    if faults:
         return list(dict.fromkeys(faults)), whole
     start, stop = pairs[0]
     # The marker lines themselves are fixed text and belong to no segment.
@@ -316,7 +321,7 @@ def exemption_segments(
 
 
 def _file_violations(
-    label: str, path: str, text: str, excused: Iterable[str]
+    label: str, path: str | None, text: str, excused: Iterable[str]
 ) -> list[str]:
     """Every violation in one file's ``text``, with the frequency-table exemption applied."""
     faults, segments = exemption_segments(path, text)
@@ -392,11 +397,11 @@ def scan_specs(
         effective = _spec_claims.effective_text(
             capability, specs_dir=specs_dir, changes_dir=changes_dir
         )
-        # A specification is never the page, so a marker in one is a fault.
+        # A specification is never the page (path None), so a marker in one is a fault.
         found.extend(
             _file_violations(
                 f"spec {capability}",
-                f"spec {capability}",
+                None,
                 effective + "\n\n" + preamble,
                 (),
             )

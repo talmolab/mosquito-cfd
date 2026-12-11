@@ -645,6 +645,49 @@ def test_equivalent_frequency_rejects_non_physical_inputs(argument, bad):
 def test_deck_unit_length_rejects_an_unknown_choice():
     with pytest.raises(ValueError, match="match"):
         fs.deck_unit_length_m(match="tip")
+    with pytest.raises(ValueError, match="match"):
+        fs.equivalent_frequency(1.0, 0.115, match="tip")
+
+
+@pytest.mark.parametrize("argument", ["f_star", "nu_star"])
+@pytest.mark.parametrize(
+    "bad", [True, False, 10**400, -(10**400)], ids=["True", "False", "1e400", "-1e400"]
+)
+def test_equivalent_frequency_rejects_bools_and_huge_ints(argument, bad):
+    kwargs = {"f_star": 1.0, "nu_star": 0.115, argument: bad}
+    with pytest.raises(ValueError, match=argument):
+        fs.equivalent_frequency(**kwargs)
+
+
+@pytest.mark.parametrize(
+    ("f_star", "nu_star"), [(1e308, 0.115), (1.0, 1e-308), (1.0, 5e-324), (5e-324, 1.0)]
+)
+def test_equivalent_frequency_refuses_a_result_that_is_not_finite_and_positive(
+    f_star, nu_star
+):
+    with pytest.raises(ValueError, match="equivalent frequency"):
+        fs.equivalent_frequency(f_star, nu_star)
+
+
+def test_equivalent_frequency_accepts_ints_and_numpy_scalars():
+    ref = fs.equivalent_frequency(1.0, 0.115)
+    assert fs.equivalent_frequency(1, 0.115) == ref
+    assert fs.equivalent_frequency(np.float64(1.0), np.float32(0.115)) == pytest.approx(
+        ref, rel=1e-6
+    )
+
+
+def test_arena_air_viscosity_is_the_ussa_value_at_the_arena_temperature():
+    t = fs.SOURCED["arena_temperature"].value
+    assert fs.arena_kinematic_viscosity() == fs.air_kinematic_viscosity_ussa1976(t)
+    assert fs.arena_kinematic_viscosity() == pytest.approx(1.5842e-5, rel=1e-4)
+    reg = dict(fs.SOURCED)
+    reg["arena_temperature"] = dataclasses.replace(
+        reg["arena_temperature"], value=t + 10
+    )
+    assert fs.arena_kinematic_viscosity(reg) == fs.air_kinematic_viscosity_ussa1976(
+        t + 10
+    )
 
 
 def test_mosquito_re_is_higher_than_every_simulation_value():

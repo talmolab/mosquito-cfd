@@ -251,9 +251,6 @@ _OUTSIDE = {
         _PAGE: _doc(_block()),
         _OTHER: _doc(CONVERTED_FREQUENCY),
     },
-    "i, on the line directly above the begin marker": {
-        _PAGE: _doc(f"{CONVERTED_FREQUENCY}\n{_block()}"),
-    },
 }
 
 
@@ -265,17 +262,45 @@ def test_a_conversion_outside_the_block_fails_on_the_frequency_rule(tmp_path, ca
     assert repr(CONVERTED_FREQUENCY) in found[0]
 
 
-def test_the_exemption_ends_at_the_begin_marker_line(tmp_path):
-    """Case (i) with a conversion inside the block too: only the one above is reported."""
-    page = _doc(f"{CONVERTED_FREQUENCY}\n{_block(CONVERTED_FREQUENCY)}")
-    found = _scan(tmp_path, {_PAGE: page})
-    assert found == [f"{_PAGE}: [frequency] {CONVERTED_FREQUENCY!r}"]
+_ADJACENT = "a line next to a marker is not blank"
 
 
-def test_the_exemption_starts_after_the_end_marker_line(tmp_path):
-    page = _doc(f"{_block(CONVERTED_FREQUENCY)}\n{CONVERTED_FREQUENCY}")
+@pytest.mark.parametrize(
+    "page",
+    [
+        _doc(f"{CONVERTED_FREQUENCY}\n{_block()}"),
+        _doc(f"{_block()}\n{CONVERTED_FREQUENCY}"),
+        _doc(f"{CONVERTED_FREQUENCY}\n{_block(CONVERTED_FREQUENCY)}"),
+        _doc(f"{_block(CONVERTED_FREQUENCY)}\n{CONVERTED_FREQUENCY}"),
+    ],
+    ids=["i, directly above", "directly below", "above, block too", "below, block too"],
+)
+def test_text_touching_a_marker_fails_closed(tmp_path, page):
+    """Case (i) and its mirror: rendered Markdown would join the line to the block, so the
+    file is a malformed exemption, scanned whole, and the conversion fails the frequency rule.
+    """
     found = _scan(tmp_path, {_PAGE: page})
-    assert found == [f"{_PAGE}: [frequency] {CONVERTED_FREQUENCY!r}"]
+    assert f"{_PAGE}: {_EXEMPTION} {_ADJACENT}" in found, found
+    hits = [v for v in found if v.startswith(f"{_PAGE}: [frequency] ")]
+    assert len(hits) == page.count(CONVERTED_FREQUENCY)
+
+
+def test_a_marker_at_the_start_or_end_of_the_file_needs_no_blank_line(tmp_path):
+    page = f"{_BEGIN}\n\n{CONVERTED_FREQUENCY}\n\n{_END}"
+    assert _scan(tmp_path, {_PAGE: page}) == []
+    assert _scan(tmp_path, {_PAGE: page + "\n"}) == []
+
+
+def test_a_whitespace_only_line_next_to_a_marker_counts_as_blank(tmp_path):
+    page = _doc(f"Text.\n   \n{_BEGIN}\n\n{CONVERTED_FREQUENCY}\n\n{_END}\n\t\nMore.")
+    assert _scan(tmp_path, {_PAGE: page}) == []
+
+
+def test_a_valid_block_in_a_crlf_file_is_exempt(tmp_path):
+    page = _doc(_block(CONVERTED_FREQUENCY)).replace("\n", "\r\n")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / _PAGE).write_bytes(page.encode("utf-8"))
+    assert scan(tmp_path, [_PAGE]) == []
 
 
 def _malformed(sentence: str) -> dict[str, tuple[dict[str, str], str, str]]:
@@ -330,8 +355,8 @@ def test_a_malformed_exemption_fails(tmp_path, case, with_sentence):
 
 @pytest.mark.parametrize(
     "line",
-    [f"  {_BEGIN}", f"{_BEGIN} trailing", f"text {_BEGIN}"],
-    ids=["indented", "trailing", "leading"],
+    [f"  {_BEGIN}", f"{_BEGIN} trailing", f"text {_BEGIN}", f"{_BEGIN}  "],
+    ids=["indented", "trailing", "leading", "trailing-space"],
 )
 def test_a_marker_that_is_not_a_whole_line_is_malformed(tmp_path, line):
     page = _doc(f"{line}\n\n{CONVERTED_FREQUENCY}\n\n{_END}")
@@ -352,13 +377,30 @@ def test_every_other_rule_applies_inside_the_block(tmp_path, sentence, rule):
 
 
 def test_a_line_next_to_a_marker_is_scanned_once(tmp_path):
-    """The block's segment does not overlap the lines on either side of its markers."""
+    """Text touching a marker is reported once per rule, beside the adjacency fault."""
     page = _doc(f"{EXEMPTION_SPECIES}\n{_block()}\n{EXEMPTION_ANCHOR}")
     found = _scan(tmp_path, {_PAGE: page})
-    assert found == [
-        f"{_PAGE}: [species] {EXEMPTION_SPECIES!r}",
-        f"{_PAGE}: [anchor] {EXEMPTION_ANCHOR!r}",
-    ]
+    assert found[0] == f"{_PAGE}: {_EXEMPTION} {_ADJACENT}"
+    assert _rules(found[1:]) == {"species", "anchor"}
+    assert len(found) == 3
+
+
+def test_the_real_block_needs_the_exemption():
+    """Without the exemption the committed page fails the frequency rule, inside the block
+    only; with it the page passes. A copy of the block in any other file fails.
+    """
+    text = (_REPO / _PAGE).read_text(encoding="utf-8")
+    inside = blocks.extract(text, "frequency")
+    flagged = [u for u in units(inside) if frequency(u)]
+    assert len(flagged) == 6
+    assert [u for u in units(blocks.strip_blocks(text)) if frequency(u)] == []
+    assert scan(_REPO, [_PAGE]) == []
+
+
+def test_a_copy_of_the_block_elsewhere_fails(tmp_path):
+    found = _scan(tmp_path, {_OTHER: _doc(blocks.render("frequency"))})
+    assert len([v for v in found if "[frequency]" in v]) == 6
+    assert _rules(found) == {"frequency"}
 
 
 def test_a_marker_in_a_specification_is_malformed(tmp_path):
