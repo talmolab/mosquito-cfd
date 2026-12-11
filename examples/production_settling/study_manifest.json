@@ -1,0 +1,399 @@
+{
+  "schema_version": 1,
+  "generator": "scripts/production_settling.py decks",
+  "spec": "openspec capability production-box-settling (change add-production-box-settling)",
+  "image": "ghcr.io/talmolab/mosquito-cfd@sha256:bdfbc990f31b446b691126ca6453e816974d00ae5749f2f377d6d55a40f90271",
+  "grid_spacing": 0.125,
+  "hinge": [
+    4.0,
+    0.5,
+    4.0
+  ],
+  "gate_cells": 2,
+  "gate_phases_per_beat": 4000,
+  "wing_vertex": {
+    "path": "examples/flapping_wing/wing.vertex",
+    "sha256": "f56e0d6967cb798eb861f5cfbdb70be8acf41f8cffa48b13f39ce271d1cb21f6"
+  },
+  "kinematics": {
+    "s35_f085_p30": {
+      "base_deck": "examples/prelim_sweep/inputs/inputs.3d.s35_f085_p30",
+      "base_sha256": "2adcf16409b77142a46710da016333dcbc1a8b4045a06639f97768da50fff630",
+      "f_star": 0.85,
+      "stroke_deg": 35.0,
+      "pitch_deg": 30.0,
+      "posed_lo": [
+        2.208992,
+        0.485718,
+        3.763191
+      ],
+      "posed_hi": [
+        5.791008,
+        3.475463,
+        4.236809
+      ]
+    },
+    "s45_f100_p30": {
+      "base_deck": "examples/prelim_sweep/inputs/inputs.3d.s45_f100_p30",
+      "base_sha256": "1273980ad0d0f1d6d8076d26ab7c9e9c7df7dd50ef42657d3fb5a494d2773668",
+      "f_star": 1.0,
+      "stroke_deg": 45.0,
+      "pitch_deg": 30.0,
+      "posed_lo": [
+        1.839715,
+        0.461035,
+        3.763191
+      ],
+      "posed_hi": [
+        6.160285,
+        3.475463,
+        4.236809
+      ]
+    },
+    "s55_f115_p30": {
+      "base_deck": "examples/prelim_sweep/inputs/inputs.3d.s55_f115_p30",
+      "base_sha256": "fc6d150d232ee6482a2b8c22e505fd855f2b272fd0858af9a559cf18fbbaf2f0",
+      "f_star": 1.15,
+      "stroke_deg": 55.0,
+      "pitch_deg": 30.0,
+      "posed_lo": [
+        1.528262,
+        0.429721,
+        3.763191
+      ],
+      "posed_hi": [
+        6.471738,
+        3.475463,
+        4.236809
+      ]
+    }
+  },
+  "decks": [
+    {
+      "run": "P_s35",
+      "role": "production",
+      "box": "production",
+      "kinematics": "s35_f085_p30",
+      "host": "a5000",
+      "path": "decks/inputs.3d.P_s35",
+      "sha256": "860b57abed0d12e037744476a15066e0662a5e704379fe5cdc6ed6fca31bc716",
+      "base_deck": "examples/prelim_sweep/inputs/inputs.3d.s35_f085_p30",
+      "base_sha256": "2adcf16409b77142a46710da016333dcbc1a8b4045a06639f97768da50fff630",
+      "n_cell": [
+        64,
+        96,
+        64
+      ],
+      "cells": 393216,
+      "frames": 20,
+      "stop_time": 18.823529411764707,
+      "max_step": 41412,
+      "margins_cells": {
+        "x_lo": 17.671933,
+        "x_hi": 17.671933,
+        "y_lo": 35.885742,
+        "y_hi": 36.196297,
+        "z_lo": 30.105526,
+        "z_hi": 30.105526
+      }
+    },
+    {
+      "run": "P_s45",
+      "role": "production",
+      "box": "production",
+      "kinematics": "s45_f100_p30",
+      "host": "a5000",
+      "path": "decks/inputs.3d.P_s45",
+      "sha256": "bf7c19bd89311d0f0342bdb957cf03279fa7cefd4a25ea53162de13d3c1600b1",
+      "base_deck": "examples/prelim_sweep/inputs/inputs.3d.s45_f100_p30",
+      "base_sha256": "1273980ad0d0f1d6d8076d26ab7c9e9c7df7dd50ef42657d3fb5a494d2773668",
+      "n_cell": [
+        64,
+        96,
+        64
+      ],
+      "cells": 393216,
+      "frames": 20,
+      "stop_time": 16.0,
+      "max_step": 35200,
+      "margins_cells": {
+        "x_lo": 14.717721,
+        "x_hi": 14.717721,
+        "y_lo": 35.688284,
+        "y_hi": 36.196298,
+        "z_lo": 30.105526,
+        "z_hi": 30.105526
+      }
+    },
+    {
+      "run": "P_s55",
+      "role": "production",
+      "box": "production",
+      "kinematics": "s55_f115_p30",
+      "host": "a5000",
+      "path": "decks/inputs.3d.P_s55",
+      "sha256": "742429685c715fa6434d7c2fb52458f510a95e26b96febed31a538f8efb8468d",
+      "base_deck": "examples/prelim_sweep/inputs/inputs.3d.s55_f115_p30",
+      "base_sha256": "fc6d150d232ee6482a2b8c22e505fd855f2b272fd0858af9a559cf18fbbaf2f0",
+      "n_cell": [
+        64,
+        96,
+        64
+      ],
+      "cells": 393216,
+      "frames": 20,
+      "stop_time": 13.913043478260871,
+      "max_step": 30609,
+      "margins_cells": {
+        "x_lo": 12.226093,
+        "x_hi": 12.226093,
+        "y_lo": 35.437767,
+        "y_hi": 36.196299,
+        "z_lo": 30.105526,
+        "z_hi": 30.105526
+      }
+    },
+    {
+      "run": "R_s35",
+      "role": "reference",
+      "box": "R",
+      "kinematics": "s35_f085_p30",
+      "host": "a5000",
+      "path": "reference/inputs.3d.R_s35",
+      "sha256": "2ce739c5f9ee7698e0ea08ded4580f2809b9717f6db38fe8ab157896b196e170",
+      "base_deck": "examples/prelim_sweep/inputs/inputs.3d.s35_f085_p30",
+      "base_sha256": "2adcf16409b77142a46710da016333dcbc1a8b4045a06639f97768da50fff630",
+      "n_cell": [
+        128,
+        96,
+        128
+      ],
+      "cells": 1572864,
+      "frames": 2,
+      "stop_time": 18.823529411764707,
+      "max_step": 41412,
+      "margins_cells": {
+        "x_lo": 49.671933,
+        "x_hi": 49.671933,
+        "y_lo": 35.885742,
+        "y_hi": 36.196297,
+        "z_lo": 78.105526,
+        "z_hi": 46.105526
+      }
+    },
+    {
+      "run": "R_s45",
+      "role": "reference",
+      "box": "R",
+      "kinematics": "s45_f100_p30",
+      "host": "a5000",
+      "path": "reference/inputs.3d.R_s45",
+      "sha256": "3bb819fc053b7da291ca62e8f8940d33b362b7a98a67d0141cb2bccffe50d786",
+      "base_deck": "examples/prelim_sweep/inputs/inputs.3d.s45_f100_p30",
+      "base_sha256": "1273980ad0d0f1d6d8076d26ab7c9e9c7df7dd50ef42657d3fb5a494d2773668",
+      "n_cell": [
+        128,
+        96,
+        128
+      ],
+      "cells": 1572864,
+      "frames": 2,
+      "stop_time": 16.0,
+      "max_step": 35200,
+      "margins_cells": {
+        "x_lo": 46.717721,
+        "x_hi": 46.717721,
+        "y_lo": 35.688284,
+        "y_hi": 36.196298,
+        "z_lo": 78.105526,
+        "z_hi": 46.105526
+      }
+    },
+    {
+      "run": "R_s55",
+      "role": "reference",
+      "box": "R",
+      "kinematics": "s55_f115_p30",
+      "host": "a5000",
+      "path": "reference/inputs.3d.R_s55",
+      "sha256": "68be384dfa00ac3d558653242a70ce681126770f78aaaa76eb7191b30100984a",
+      "base_deck": "examples/prelim_sweep/inputs/inputs.3d.s55_f115_p30",
+      "base_sha256": "fc6d150d232ee6482a2b8c22e505fd855f2b272fd0858af9a559cf18fbbaf2f0",
+      "n_cell": [
+        128,
+        96,
+        128
+      ],
+      "cells": 1572864,
+      "frames": 2,
+      "stop_time": 13.913043478260871,
+      "max_step": 30609,
+      "margins_cells": {
+        "x_lo": 44.226093,
+        "x_hi": 44.226093,
+        "y_lo": 35.437767,
+        "y_hi": 36.196299,
+        "z_lo": 78.105526,
+        "z_hi": 46.105526
+      }
+    },
+    {
+      "run": "R2_s35",
+      "role": "reference_2",
+      "box": "R2",
+      "kinematics": "s35_f085_p30",
+      "host": "a5000",
+      "path": "reference/inputs.3d.R2_s35",
+      "sha256": "aa0229410e388d16bd6c87bde691b4bf00b98ef86874ec347f145317627cd769",
+      "base_deck": "examples/prelim_sweep/inputs/inputs.3d.s35_f085_p30",
+      "base_sha256": "2adcf16409b77142a46710da016333dcbc1a8b4045a06639f97768da50fff630",
+      "n_cell": [
+        192,
+        160,
+        192
+      ],
+      "cells": 5898240,
+      "frames": 2,
+      "stop_time": 18.823529411764707,
+      "max_step": 41412,
+      "margins_cells": {
+        "x_lo": 81.671933,
+        "x_hi": 81.671933,
+        "y_lo": 59.885742,
+        "y_hi": 76.196297,
+        "z_lo": 118.105526,
+        "z_hi": 70.105526
+      }
+    },
+    {
+      "run": "R2_s45",
+      "role": "reference_2",
+      "box": "R2",
+      "kinematics": "s45_f100_p30",
+      "host": "a5000",
+      "path": "reference/inputs.3d.R2_s45",
+      "sha256": "04f93c93c4aac65856fc91ba4fedb1dac32c524bfe1d29f7190a58eb2c16c48a",
+      "base_deck": "examples/prelim_sweep/inputs/inputs.3d.s45_f100_p30",
+      "base_sha256": "1273980ad0d0f1d6d8076d26ab7c9e9c7df7dd50ef42657d3fb5a494d2773668",
+      "n_cell": [
+        192,
+        160,
+        192
+      ],
+      "cells": 5898240,
+      "frames": 2,
+      "stop_time": 16.0,
+      "max_step": 35200,
+      "margins_cells": {
+        "x_lo": 78.717721,
+        "x_hi": 78.717721,
+        "y_lo": 59.688284,
+        "y_hi": 76.196298,
+        "z_lo": 118.105526,
+        "z_hi": 70.105526
+      }
+    },
+    {
+      "run": "R2_s55",
+      "role": "reference_2",
+      "box": "R2",
+      "kinematics": "s55_f115_p30",
+      "host": "a5000",
+      "path": "reference/inputs.3d.R2_s55",
+      "sha256": "fc3f04b1d85ab25ead38ba291178b55424b5861e8dc44319fc7eae4bcc7ed63e",
+      "base_deck": "examples/prelim_sweep/inputs/inputs.3d.s55_f115_p30",
+      "base_sha256": "fc6d150d232ee6482a2b8c22e505fd855f2b272fd0858af9a559cf18fbbaf2f0",
+      "n_cell": [
+        192,
+        160,
+        192
+      ],
+      "cells": 5898240,
+      "frames": 2,
+      "stop_time": 13.913043478260871,
+      "max_step": 30609,
+      "margins_cells": {
+        "x_lo": 76.226093,
+        "x_hi": 76.226093,
+        "y_lo": 59.437767,
+        "y_hi": 76.196299,
+        "z_lo": 118.105526,
+        "z_hi": 70.105526
+      }
+    },
+    {
+      "run": "R3_s55",
+      "role": "reference_3",
+      "box": "R3",
+      "kinematics": "s55_f115_p30",
+      "host": "a40",
+      "path": "reference/inputs.3d.R3_s55",
+      "sha256": "d2f2bddff145c65d2061bb95f933cfd267c2dec92cf9c123274c2daa63cb7ce0",
+      "base_deck": "examples/prelim_sweep/inputs/inputs.3d.s55_f115_p30",
+      "base_sha256": "fc6d150d232ee6482a2b8c22e505fd855f2b272fd0858af9a559cf18fbbaf2f0",
+      "n_cell": [
+        288,
+        256,
+        320
+      ],
+      "cells": 23592960,
+      "frames": 2,
+      "stop_time": 13.913043478260871,
+      "max_step": 30609,
+      "margins_cells": {
+        "x_lo": 124.226093,
+        "x_hi": 124.226093,
+        "y_lo": 99.437767,
+        "y_hi": 132.196299,
+        "z_lo": 190.105526,
+        "z_hi": 126.105526
+      }
+    },
+    {
+      "run": "C3_s55",
+      "role": "noise",
+      "box": "production",
+      "kinematics": "s55_f115_p30",
+      "host": "a5000",
+      "path": "decks/inputs.3d.C3_s55",
+      "sha256": "314e7c65cc1d7654d3c0bdc8d595300962c5b92adda6265401008f89e750c276",
+      "base_deck": "examples/prelim_sweep/inputs/inputs.3d.s55_f115_p30",
+      "base_sha256": "fc6d150d232ee6482a2b8c22e505fd855f2b272fd0858af9a559cf18fbbaf2f0",
+      "n_cell": [
+        64,
+        96,
+        64
+      ],
+      "cells": 393216,
+      "frames": 20,
+      "stop_time": 13.913043478260871,
+      "max_step": 30609,
+      "margins_cells": {
+        "x_lo": 12.226093,
+        "x_hi": 12.226093,
+        "y_lo": 35.437767,
+        "y_hi": 36.196299,
+        "z_lo": 30.105526,
+        "z_hi": 30.105526
+      }
+    }
+  ],
+  "protected_files": {
+    "docker/build-args.env": "a6edc38c5b0a91985ecfbbe24d50c65f61c1674dba98636f7f3c302c7370f475",
+    "examples/boundary_pilot/decks/inputs.3d.CONFIRM_s55": "9d2ed8a8d1a73df8ba93a132c2e3d2319022504694663026546f8a3798081141",
+    "examples/boundary_pilot/decks/inputs.3d.R2_s55": "6fc97f1d74ea948e6a2106427de00873101c0c5003b4ee41e5c3cf02da9428d8",
+    "examples/boundary_pilot/decks/inputs.3d.R3_s55": "74f355ca6f050c9f65c5c6300537eb8957e9a2d0b9476eb6babb5c14b4d184cc",
+    "examples/boundary_pilot/decks/inputs.3d.R_s55": "52ab43e57ff7fbb6c6cd9c7bfcf528ab955de0367a3b8161fac2dbd1c2855f7e",
+    "examples/boundary_pilot/records/CONFIRM_s55.json": "d8540fa6404e12088ae4aa2c5944c37d114233a7beac19074aff030ecd4f4008",
+    "examples/boundary_pilot/records/R2_s55.json": "6b714de9a48eab3c52ad95d5d4ee702fe8707451042f68b20f4f3d1c3ae8c5a1",
+    "examples/boundary_pilot/records/R3_s55.json": "44d42c0323ddc73e8bcbaaba942cedf861d39276ecb9e50e75e173282f9faec2",
+    "examples/boundary_pilot/records/R_s55.json": "3004ef6f6e41c375c1c9f19a60b9164d620ad0241248365ee0e0348bd664b856",
+    "examples/prelim_sweep/inputs/inputs.3d.s35_f085_p30": "2adcf16409b77142a46710da016333dcbc1a8b4045a06639f97768da50fff630",
+    "examples/prelim_sweep/inputs/inputs.3d.s45_f100_p30": "1273980ad0d0f1d6d8076d26ab7c9e9c7df7dd50ef42657d3fb5a494d2773668",
+    "examples/prelim_sweep/inputs/inputs.3d.s55_f115_p30": "fc6d150d232ee6482a2b8c22e505fd855f2b272fd0858af9a559cf18fbbaf2f0",
+    "examples/settling_check/settling_report.json": "ea2f7ce41fe1d72fe17e9f65439b4ce5d814cf3f9497758c1a19d4cae08850ba",
+    "src/mosquito_cfd/benchmarks/boundary_pilot.py": "faae6caab839915e140f1a2af5f265438821d55ffafd37e85b55ebf54dc26185",
+    "src/mosquito_cfd/benchmarks/boundary_pilot_report.py": "b1a82218468110be12f116b5f1b8e9193bc752ab2e76e31c52fdfa3da57036b6",
+    "src/mosquito_cfd/force_surrogate/settling.py": "1bcd0181547e3780be25ca1566173c217fe9a2c881152ac908d95fa2059ecf1c"
+  }
+}

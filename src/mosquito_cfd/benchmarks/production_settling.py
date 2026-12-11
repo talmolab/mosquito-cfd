@@ -16,11 +16,15 @@ argument and selects runs by role and kinematics, never by run name.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from mosquito_cfd.benchmarks import boundary_pilot as bp
 from mosquito_cfd.benchmarks.boundary_pilot import BOXES, Box
 from mosquito_cfd.benchmarks.boundary_pilot import K_MAX as K_MAX
 from mosquito_cfd.benchmarks.boundary_pilot import K_MIN as K_MIN
@@ -31,6 +35,8 @@ from mosquito_cfd.benchmarks.boundary_pilot import (
 from mosquito_cfd.benchmarks.boundary_pilot import STEP_HEADROOM as STEP_HEADROOM
 from mosquito_cfd.benchmarks.boundary_pilot import TAU_FORCE as TAU_FORCE
 from mosquito_cfd.benchmarks.boundary_pilot import TAU_MOMENT as TAU_MOMENT
+from mosquito_cfd.force_surrogate.constants import DT
+from mosquito_cfd.force_surrogate.geometry_guard import read_deck_value
 from mosquito_cfd.force_surrogate.settling import MIN_BEATS as MIN_BEATS
 
 # --------------------------------------------------------------------------- constants
@@ -479,3 +485,535 @@ def validate_run_table(table: Sequence[RunRow]) -> None:
     problems = run_table_problems(table)
     if problems:
         raise RunTableError("run table refused: " + "; ".join(problems))
+
+
+# --------------------------------------------------------------------------- decks
+# Spec requirement "Study decks differ from their base only in declared keys".
+
+STUDY_IMAGE = (
+    "ghcr.io/talmolab/mosquito-cfd@sha256:"
+    "bdfbc990f31b446b691126ca6453e816974d00ae5749f2f377d6d55a40f90271"
+)
+STUDY_DIR = "examples/production_settling"
+MANIFEST_NAME = "study_manifest.json"
+MANIFEST_SCHEMA_VERSION = 1
+PRODUCTION_DECK_DIR = "decks"
+REFERENCE_DECK_DIR = "reference"
+DECK_DIRS: tuple[str, ...] = (PRODUCTION_DECK_DIR, REFERENCE_DECK_DIR)
+DECK_PREFIX = "inputs.3d."
+DECLARED_DECK_KEYS = frozenset(
+    {
+        "geometry.prob_lo",
+        "geometry.prob_hi",
+        "geometry.is_periodic",
+        "amr.n_cell",
+        "ns.lo_bc",
+        "ns.hi_bc",
+        "max_step",
+        "stop_time",
+        "amr.plot_int",
+        "amr.plot_per",
+        "amr.derive_plot_vars",
+        "amr.check_int",
+        "amrex.the_arena_init_size",
+    }
+)
+NOISE_KEY = "amr.max_grid_size"
+DERIVE_PLOT_VARS = "avg_pressure"
+FREQUENCY_KEY = "particle_inputs.kinematics_frequency"
+# Keys a study deck adds after the base deck's own, in this order.
+_ADDED_ORDER = ("amr.plot_per", "amr.derive_plot_vars", "amrex.the_arena_init_size")
+
+
+class UndeclaredKeyError(bp.UndeclaredKeyError):
+    """A study deck would change a key outside the declared set."""
+
+
+def sha256_bytes(data: bytes) -> str:
+    """The hex SHA-256 of ``data``."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def read_f_star(base_text: str) -> float:
+    """f* of a base deck (``particle_inputs.kinematics_frequency``)."""
+    return read_deck_value(base_text, FREQUENCY_KEY)
+
+
+def max_step_for(f_star: float) -> int:
+    """``ceil(round(STEP_HEADROOM · stop_time / dt, 9))`` with ``stop_time = STUDY_BEATS / f*``.
+
+    The product is rounded first, as the pilot's ``max_step_for`` does.
+    """
+    return math.ceil(round(STEP_HEADROOM * (STUDY_BEATS / f_star) / DT, 9))
+
+
+def study_kinematics(row: RunRow, *, repo_root: Path | str) -> bp.Kinematics:
+    """The kinematics of ``row``, read from its base deck (amplitudes, f* and hinge).
+
+    Raises:
+        ValueError: If the base deck's hinge or wing centre is not the pilot's.
+    """
+    text = (Path(repo_root) / row.base_deck).read_text(encoding="utf-8")
+
+    def value(key: str) -> float:
+        return read_deck_value(text, f"particle_inputs.{key}")
+
+    hinge = tuple(value(f"hinge_{a}") for a in "xyz")
+    centre = tuple(value(a) for a in "xyz")
+    if hinge != bp.HINGE or centre != bp.CENTRE:
+        raise ValueError(
+            f"{row.base_deck}: hinge {hinge} / centre {centre} differ from the pilot's "
+            f"{bp.HINGE} / {bp.CENTRE}"
+        )
+    return bp.Kinematics(
+        name=row.kinematics,
+        base_deck=row.base_deck,
+        f_star=read_f_star(text),
+        stroke_deg=value("kinematics_stroke_amp"),
+        pitch_deg=value("kinematics_pitch_amp"),
+        deviation_deg=value("kinematics_deviation_amp"),
+        hinge=hinge,
+    )
+
+
+def render_study_deck(
+    base_text: str, overrides: Mapping[str, str], *, header: str, noise: bool = False
+) -> str:
+    """A study deck: the base deck's keys in order, with ``overrides`` applied.
+
+    The base deck's comments are not copied (they describe the base box); ``header`` is
+    written as a comment block at the top. Keys the base lacks are appended in a fixed order.
+
+    Raises:
+        UndeclaredKeyError: If an override is outside :data:`DECLARED_DECK_KEYS` (plus
+            ``amr.max_grid_size`` for the ``noise`` run), naming the key.
+    """
+    allowed = DECLARED_DECK_KEYS | ({NOISE_KEY} if noise else set())
+    for key in overrides:
+        if key not in allowed:
+            raise UndeclaredKeyError(
+                f"{key} is not a declared study-deck key"
+                + ("" if noise else " outside the noise run")
+            )
+    base = bp._deck_items(base_text)
+    base_keys = {k for k, _ in base}
+    lines = [f"# {line}".rstrip() for line in header.split("\n")]
+    lines.append("")
+    lines += [f"{k} = {overrides.get(k, v)}" for k, v in base]
+    added = [k for k in overrides if k not in base_keys]
+    order = {k: i for i, k in enumerate(_ADDED_ORDER)}
+    lines += [
+        f"{k} = {overrides[k]}"
+        for k in sorted(added, key=lambda k: (order.get(k, len(order)), k))
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def run_deck_overrides(row: RunRow, f_star: float) -> dict[str, str]:
+    """Every key the deck of ``row`` sets, for a base deck with frequency ``f_star``."""
+    out = {
+        **bp.box_deck_values(box_of(row)),
+        "max_step": str(max_step_for(f_star)),
+        "stop_time": repr(STUDY_BEATS / f_star),
+        "amr.plot_int": "-1",
+        "amr.plot_per": repr(1 / (row.frames * f_star)),
+        "amr.derive_plot_vars": DERIVE_PLOT_VARS,
+        "amr.check_int": "-1",
+        "amrex.the_arena_init_size": str(bp.ARENA_BYTES[row.host]),
+    }
+    if row.role == "noise":
+        out[NOISE_KEY] = str(C3_MAX_GRID_SIZE)
+    return out
+
+
+def _header(row: RunRow, base_sha256: str) -> str:
+    return (
+        f"Production settling study deck {row.run} (OpenSpec change {CHANGE_NAME}).\n"
+        "Generated by `scripts/production_settling.py decks`; do not edit.\n"
+        f"Base deck: {row.base_deck} (sha256 {base_sha256}).\n"
+        f"Role {row.role}, box {row.box}, {row.frames} plotfiles per beat, host {row.host}.\n"
+        "It differs from the base only in the keys the spec declares; the base deck's\n"
+        "comments describe the base box and are not copied."
+    )
+
+
+def render_run_deck(row: RunRow, base_text: str, *, base_sha256: str) -> str:
+    """The deck of ``row`` from its base deck's text (f* read from that text)."""
+    return render_study_deck(
+        base_text,
+        run_deck_overrides(row, read_f_star(base_text)),
+        header=_header(row, base_sha256),
+        noise=row.role == "noise",
+    )
+
+
+def _deck_row(row: RunRow, table: Sequence[RunRow]) -> RunRow:
+    if row.role != "probe":
+        return row
+    production = _rows(table, "production", row.kinematics)
+    if not production:
+        raise ValueError(
+            f"probe {row.run}: kinematics {row.kinematics} has no production row"
+        )
+    return production[0]
+
+
+def deck_path(row: RunRow, table: Sequence[RunRow]) -> str:
+    """The deck of ``row`` relative to :data:`STUDY_DIR`.
+
+    ``production`` and ``noise`` decks are in ``decks/``, ``reference*`` decks in
+    ``reference/``. The probe runs the ``production`` deck of its kinematics.
+    """
+    target = _deck_row(row, table)
+    directory = (
+        REFERENCE_DECK_DIR
+        if target.role.startswith("reference")
+        else PRODUCTION_DECK_DIR
+    )
+    return f"{directory}/{DECK_PREFIX}{target.run}"
+
+
+def _deck_rows(table: Sequence[RunRow]) -> list[RunRow]:
+    return [r for r in table if r.role != "probe"]
+
+
+def manifest_bytes(manifest: Mapping) -> bytes:
+    """``manifest`` as the committed JSON bytes (indent 2, LF, trailing newline)."""
+    return (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
+
+
+def load_study_manifest(repo_root: Path | str) -> dict:
+    """The committed ``study_manifest.json`` of ``repo_root``, or ``{}`` when there is none."""
+    path = Path(repo_root) / STUDY_DIR / MANIFEST_NAME
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def build_study_files(
+    repo_root: Path | str,
+    table: Sequence[RunRow] = RUN_TABLE,
+    *,
+    committed: Mapping | None = None,
+) -> dict[str, bytes]:
+    """Every generated study file, relative to :data:`STUDY_DIR`, as bytes.
+
+    The decks of every row but the probe, and ``study_manifest.json``. Each deck passes
+    ``boundary_pilot.gate`` before it is rendered. The manifest's ``protected_files`` section is
+    copied from ``committed`` (by default the committed manifest), never recomputed.
+
+    Raises:
+        RunTableError: If ``table`` is refused.
+        GateRefused: If a box fails the gate.
+    """
+    root = Path(repo_root)
+    validate_run_table(table)
+    committed = load_study_manifest(root) if committed is None else committed
+    markers = bp.rest_markers(repo_root=root)
+    files: dict[str, bytes] = {}
+    decks: list[dict] = []
+    kinematics: dict[str, dict] = {}
+    extents: dict[str, object] = {}
+    for row in _deck_rows(table):
+        base_bytes = (root / row.base_deck).read_bytes()
+        base_text, base_sha = base_bytes.decode("utf-8"), sha256_bytes(base_bytes)
+        kin = study_kinematics(row, repo_root=root)
+        if row.kinematics not in extents:
+            extent = bp.posed_extent(markers, kin)
+            extents[row.kinematics] = extent
+            kinematics[row.kinematics] = {
+                "base_deck": row.base_deck,
+                "base_sha256": base_sha,
+                "f_star": kin.f_star,
+                "stroke_deg": kin.stroke_deg,
+                "pitch_deg": kin.pitch_deg,
+                "posed_lo": [round(float(v), 6) for v in extent[0]],
+                "posed_hi": [round(float(v), 6) for v in extent[1]],
+            }
+        box = box_of(row)
+        margins = bp.gate(box, extents[row.kinematics])
+        text = render_run_deck(row, base_text, base_sha256=base_sha)
+        path = deck_path(row, table)
+        data = text.encode("utf-8")
+        files[path] = data
+        decks.append(
+            {
+                "run": row.run,
+                "role": row.role,
+                "box": row.box,
+                "kinematics": row.kinematics,
+                "host": row.host,
+                "path": path,
+                "sha256": sha256_bytes(data),
+                "base_deck": row.base_deck,
+                "base_sha256": base_sha,
+                "n_cell": list(box.n_cell),
+                "cells": box.cells,
+                "frames": row.frames,
+                "stop_time": STUDY_BEATS / kin.f_star,
+                "max_step": max_step_for(kin.f_star),
+                "margins_cells": margins,
+            }
+        )
+    manifest: dict = {
+        "schema_version": MANIFEST_SCHEMA_VERSION,
+        "generator": "scripts/production_settling.py decks",
+        "spec": f"openspec capability {CAPABILITY} (change {CHANGE_NAME})",
+        "image": STUDY_IMAGE,
+        "grid_spacing": bp.GRID_SPACING,
+        "hinge": list(bp.HINGE),
+        "gate_cells": bp.GATE_CELLS,
+        "gate_phases_per_beat": bp.GATE_PHASES_PER_BEAT,
+        "wing_vertex": {
+            "path": bp.WING_VERTEX,
+            "sha256": sha256_bytes((root / bp.WING_VERTEX).read_bytes()),
+        },
+        "kinematics": kinematics,
+        "decks": decks,
+    }
+    if "protected_files" in committed:
+        manifest["protected_files"] = committed["protected_files"]
+    files[MANIFEST_NAME] = manifest_bytes(manifest)
+    return dict(sorted(files.items()))
+
+
+def placement_problems(study_dir: Path | str, table: Sequence[RunRow]) -> list[str]:
+    """Every deck file out of place under ``decks/`` and ``reference/``, at any depth.
+
+    ``reference/`` must hold exactly the decks of the ``reference*`` rows, and ``decks/``
+    exactly those of the ``production`` and ``noise`` rows, each directly in its directory.
+    ``reference/`` is exempt from the decided-box deck rule, so this check is what keeps a
+    production deck out of it.
+    """
+    study_dir = Path(study_dir)
+    rows = _deck_rows(table)
+    expected = {deck_path(r, table): r for r in rows}
+    by_name = {f"{DECK_PREFIX}{r.run}": r for r in rows}
+    out: list[str] = []
+    for directory in DECK_DIRS:
+        folder = study_dir / directory
+        if not folder.is_dir():
+            continue
+        for path in sorted(p for p in folder.rglob("*") if p.is_file()):
+            rel = path.relative_to(study_dir).as_posix()
+            if rel in expected:
+                continue
+            parent = path.parent.relative_to(study_dir).as_posix()
+            row = by_name.get(path.name)
+            if row is not None:
+                out.append(
+                    f"{rel}: the deck of run {row.run} (role {row.role}) is in {parent}/; "
+                    f"it belongs at {deck_path(row, table)}"
+                )
+            else:
+                out.append(
+                    f"{rel}: not the deck of a run-table row; {parent}/ holds only those"
+                )
+    for rel in expected:
+        if not (study_dir / rel).is_file():
+            out.append(f"{rel}: missing")
+    return out
+
+
+def check_study_files(
+    files: Mapping[str, bytes],
+    study_dir: Path | str,
+    table: Sequence[RunRow] = RUN_TABLE,
+) -> list[str]:
+    """Differences between generated ``files`` and ``study_dir`` (empty when identical).
+
+    A missing or differing file, a file under ``decks/`` or ``reference/`` that is not a
+    generated deck in its directory, and a committed file containing a carriage return are each named.
+    """
+    study_dir = Path(study_dir)
+    out: list[str] = []
+    for rel, data in files.items():
+        path = study_dir / rel
+        if not path.is_file():
+            out.append(f"{rel}: missing")
+            continue
+        on_disk = path.read_bytes()
+        if on_disk != data:
+            out.append(f"{rel}: differs from the regenerated bytes")
+        if b"\r" in on_disk:
+            out.append(f"{rel}: contains \\r")
+    out += placement_problems(study_dir, table)
+    return list(dict.fromkeys(out))
+
+
+def write_study_files(files: Mapping[str, bytes], study_dir: Path | str) -> None:
+    """Write ``files`` (bytes, so LF stays LF) and remove deck files no longer generated."""
+    study_dir = Path(study_dir)
+    for directory in DECK_DIRS:
+        folder = study_dir / directory
+        if folder.is_dir():
+            for path in sorted(p for p in folder.rglob("*") if p.is_file()):
+                if path.relative_to(study_dir).as_posix() not in files:
+                    path.unlink()
+    for rel, data in files.items():
+        path = study_dir / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+
+# --------------------------------------------------------------------------- protected files
+# Spec requirement "Files the study reads are unchanged".
+
+SETTLING_REPORT = "examples/settling_check/settling_report.json"
+BUILD_ARGS = "docker/build-args.env"
+REUSED_MODULES: tuple[str, ...] = (
+    "src/mosquito_cfd/force_surrogate/settling.py",
+    "src/mosquito_cfd/benchmarks/boundary_pilot.py",
+    "src/mosquito_cfd/benchmarks/boundary_pilot_report.py",
+)
+PROTECTED_DEVIATIONS = "protected_deviations.json"
+DEVIATION_FIELDS: tuple[str, ...] = ("path", "old_sha256", "new_sha256", "reason", "pr")
+
+
+class ProtectedFilesError(ValueError):
+    """``protected --init`` refused, or a deviation file is malformed."""
+
+
+def protected_paths(table: Sequence[RunRow] = RUN_TABLE) -> tuple[str, ...]:
+    """Every file the study reads, sorted.
+
+    The base decks of the table's kinematics; the pilot deck and record of every C5 reference;
+    #192's settling report; ``docker/build-args.env``; and the reused modules.
+    """
+    paths = {r.base_deck for r in table}
+    for ref in {r.c5_reference for r in table if r.c5_reference}:
+        paths.add(f"{bp.PILOT_DIR}/decks/{DECK_PREFIX}{ref}")
+        paths.add(f"{bp.PILOT_DIR}/records/{ref}.json")
+    paths |= {SETTLING_REPORT, BUILD_ARGS, *REUSED_MODULES}
+    return tuple(sorted(paths))
+
+
+def init_protected(
+    repo_root: Path | str, manifest: Mapping, table: Sequence[RunRow] = RUN_TABLE
+) -> dict:
+    """``manifest`` with its ``protected_files`` section written from the working tree.
+
+    Raises:
+        ProtectedFilesError: If the manifest already holds the section, or a protected file is
+            missing or contains a carriage return (a CRLF checkout would record a hash that differs on
+            Linux), naming the file.
+    """
+    if "protected_files" in manifest:
+        raise ProtectedFilesError(
+            "the committed manifest already holds protected_files; it is written once"
+        )
+    root = Path(repo_root)
+    hashes: dict[str, str] = {}
+    for rel in protected_paths(table):
+        path = root / rel
+        if not path.is_file():
+            raise ProtectedFilesError(f"{rel}: missing")
+        data = path.read_bytes()
+        if b"\r" in data:
+            raise ProtectedFilesError(
+                f"{rel}: contains \\r; check it out again (delete it, then "
+                f"git checkout -- {rel}) before protected --init"
+            )
+        hashes[rel] = sha256_bytes(data)
+    return {**manifest, "protected_files": hashes}
+
+
+def format_deviations(entries: Sequence[Mapping]) -> str:
+    """The layout of a deviation file: a JSON array, one entry per line."""
+    if not entries:
+        return "[]\n"
+    return "[\n" + ",\n".join(json.dumps(dict(e)) for e in entries) + "\n]\n"
+
+
+def parse_deviations(text: str, name: str) -> list[dict]:
+    """The entries of a deviation file, checked for fields and layout.
+
+    Raises:
+        ProtectedFilesError: If ``text`` is not a JSON array of objects, an entry lacks a field
+            of :data:`DEVIATION_FIELDS` (or has an empty one), the file is not written one entry
+            per line, or the entries are not sorted by path.
+    """
+    try:
+        entries = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ProtectedFilesError(f"{name}: not JSON ({exc})") from exc
+    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+        raise ProtectedFilesError(f"{name}: not a JSON array of objects")
+    for i, entry in enumerate(entries):
+        for key in DEVIATION_FIELDS:
+            if entry.get(key) in (None, ""):
+                raise ProtectedFilesError(f"{name}: entry {i} has no {key}")
+    if text != format_deviations(entries):
+        raise ProtectedFilesError(f"{name}: not one entry per line in a JSON array")
+    paths = [e["path"] for e in entries]
+    if paths != sorted(paths):
+        raise ProtectedFilesError(f"{name}: entries are not sorted by path")
+    return entries
+
+
+def chain_accepts(
+    entries: Sequence[Mapping], path: str, anchor: str, current: str
+) -> bool:
+    """Whether ``entries`` for ``path`` lead from ``anchor`` to exactly ``current``.
+
+    With no entry for ``path``, only ``anchor == current`` is accepted. Otherwise the first
+    entry's old sha256 is the anchor, each later entry's old sha256 is the previous entry's new
+    one, and the last entry's new sha256 is ``current``.
+    """
+    chain = [e for e in entries if e["path"] == path]
+    if not chain:
+        return anchor == current
+    value = anchor
+    for entry in chain:
+        if entry["old_sha256"] != value:
+            return False
+        value = entry["new_sha256"]
+    return value == current
+
+
+def protected_problems(
+    repo_root: Path | str,
+    manifest: Mapping,
+    deviations_text: str,
+    table: Sequence[RunRow] = RUN_TABLE,
+) -> list[str]:
+    """Every protected file that changed without a deviation chain (empty when none).
+
+    Also names a recorded set that is not :func:`protected_paths`, a file containing a carriage return,
+    and a deviation entry for a path that is not protected.
+    """
+    recorded = manifest.get("protected_files")
+    if recorded is None:
+        return [f"{MANIFEST_NAME} has no protected_files; run protected --init once"]
+    try:
+        entries = parse_deviations(deviations_text, PROTECTED_DEVIATIONS)
+    except ProtectedFilesError as exc:
+        return [str(exc)]
+    root = Path(repo_root)
+    out: list[str] = []
+    expected = set(protected_paths(table))
+    for rel in sorted(expected - set(recorded)):
+        out.append(f"{rel}: protected but not recorded in {MANIFEST_NAME}")
+    for rel in sorted(set(recorded) - expected):
+        out.append(f"{rel}: recorded in {MANIFEST_NAME} but not a protected path")
+    for rel, sha in sorted(recorded.items()):
+        path = root / rel
+        if not path.is_file():
+            out.append(f"{rel}: missing")
+            continue
+        data = path.read_bytes()
+        if b"\r" in data:
+            out.append(
+                f"{rel}: contains \\r; check it out again (delete it, then "
+                f"git checkout -- {rel})"
+            )
+        current = sha256_bytes(data)
+        if not chain_accepts(entries, rel, sha, current):
+            out.append(
+                f"{rel}: sha256 {current} differs from the recorded {sha} and no "
+                f"{PROTECTED_DEVIATIONS} chain leads from one to the other"
+            )
+    for entry in entries:
+        if entry["path"] not in recorded:
+            out.append(
+                f"{PROTECTED_DEVIATIONS}: {entry['path']} is not a protected path"
+            )
+    return out
