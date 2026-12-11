@@ -130,7 +130,9 @@ def test_math_lines_get_an_image_path(tmp_path):
         "**Why:** w.\n\n**Result:** Re_P 118.6, 42.6–90.5, 27 configurations, 0.115.\n\n"
         "**Conclusion:** c.\n\n**In plain terms:** p.\n\n**Defined:** d.\n\n"
     )
-    _, plan = _plan(tmp_path, md=md.replace(old, item + old))
+    spec = _spec()
+    spec["no_figure"].append({"item_title": "Second item", "reason": "test item"})
+    _, plan = _plan(tmp_path, md=md.replace(old, item + old), spec=spec)
     second = plan["items"][1]
     assert second["key"]["image"] == "deck/2-key.png"
     assert second["key"]["runs"][0] == {"text": "A. coluzzii", "italic": True}

@@ -625,7 +625,7 @@ Commit 8b1a: `refactor(weekly-report): drop the equation-and-panel budget rule (
 Commit 8b1b: `feat(weekly-report): every item has a figure or a no_figure reason (advances
 #257)`.
 
-- [ ] 8.3.1 Figure rule. Write first, and watch fail: Every item has a figure (every case,
+- [x] 8.3.1 Figure rule. Write first, and watch fail: Every item has a figure (every case,
   including two `no_figure` entries for one item and the `figure:` prefix with no "math"); the
   metadata `no_figure` validation (not a list; an entry not an object; `item_title` or `reason`
   missing, not a string or blank; a duplicate `item_title`). Then implement the check in `lint_report` and the validation
@@ -809,7 +809,8 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     and its condition; `render_math_line`'s font refusal and role check; italic runs as
     `\mathit`; stale-image removal limited to `deck/*.png`; atomic plan and image writes.
   - **8b1b, figure rule.** Each `no_figure` lint check (missing entry, unknown title, entry on
-    an item with a figure, blank reason, duplicate); each metadata validation branch.
+    an item with a figure, blank reason, duplicate); each metadata validation branch. Done:
+    16 of 16 mutants killed, including the recorded `no_figure` and an absent `no_figure`.
   - **8b2, lint and plan.** Each `math_symbols` step against the known-answer table (tokens
     before atoms, each rewrite, the unknown-command problem, the unit rule's "after a number"
     condition, `\mu` prefix, `\Delta` joining, digit-superscript drop and the `R^2` exception,

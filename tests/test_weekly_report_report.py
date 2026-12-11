@@ -94,6 +94,24 @@ def _report(items, bullets=("Next step.",), also=None, title="## Weekly report")
 EMPTY_SPEC = {"references": [], "excluded_prs": [], "figures": []}
 
 
+def _spec_for(report_md, **overrides):
+    """``EMPTY_SPEC`` plus a ``no_figure`` entry for each item with no image line.
+
+    Most lint tests use figureless items; the entry keeps the figure rule out of their
+    problem lists. A test that passes ``no_figure`` itself gets exactly that.
+    """
+    no_figure = [
+        {"item_title": item.title, "reason": "test item without a figure"}
+        for item in wr.parse_report(report_md).items
+        if not item.images
+    ]
+    return {**EMPTY_SPEC, "no_figure": no_figure, **overrides}
+
+
+def _lint(report_md, **overrides):
+    return wr.lint_report(report_md, _spec_for(report_md, **overrides))
+
+
 def test_clean_report_passes():
     """Scenario: Clean report passes."""
     assert wr.lint_report(_good_md(), _good_spec()) == []
@@ -122,16 +140,16 @@ def test_similar_pr_number_is_not_a_leak():
 def test_item_limits():
     """Scenario: Item limits (6 items; 4 Next bullets)."""
     six = [_item(f"Item {i}") for i in range(6)]
-    assert _has(wr.lint_report(_report(six), EMPTY_SPEC), "items")
+    assert _has(_lint(_report(six)), "items")
     one = [_item("Item")]
     four = ("a.", "b.", "c.", "d.")
-    assert _has(wr.lint_report(_report(one, bullets=four), EMPTY_SPEC), "Next")
+    assert _has(_lint(_report(one, bullets=four)), "Next")
 
 
 def test_item_limits_at_the_boundary():
     """Scenario: Item limits at the boundary (exactly 5 items and 3 bullets)."""
     five = [_item(f"Item {i}") for i in range(5)]
-    assert wr.lint_report(_report(five, bullets=("a.", "b.", "c.")), EMPTY_SPEC) == []
+    assert _lint(_report(five, bullets=("a.", "b.", "c."))) == []
 
 
 def test_image_line_inside_an_item_accepted():
@@ -139,22 +157,19 @@ def test_image_line_inside_an_item_accepted():
     item = _item("Fig").replace(
         "**Conclusion:**", "![](figures/a.png)\n**Conclusion:**"
     )
-    spec = {**EMPTY_SPEC, "figures": [{"file": "figures/a.png"}]}
-    assert wr.lint_report(_report([item]), spec) == []
+    assert _lint(_report([item]), figures=[{"file": "figures/a.png"}]) == []
 
 
 def test_wrapped_label_line_rejected():
     """Scenario: Wrapped label line rejected."""
     item = _item("Wrapped", result="A result that\ncontinues here.")
-    assert _has(wr.lint_report(_report([item]), EMPTY_SPEC), "Wrapped")
+    assert _has(_lint(_report([item])), "Wrapped")
 
 
 def test_missing_label():
     """Scenario: Missing label."""
     item = "### No conclusion\n**Why:** x.\n**Result:** y."
-    assert _has(
-        wr.lint_report(_report([item]), EMPTY_SPEC), "No conclusion", "Conclusion"
-    )
+    assert _has(_lint(_report([item])), "No conclusion", "Conclusion")
 
 
 @pytest.mark.parametrize(
@@ -177,37 +192,37 @@ def test_missing_label():
 )
 def test_label_grammar(item, word):
     """Duplicate, out-of-order and unknown labels are grammar problems."""
-    assert _has(wr.lint_report(_report([item]), EMPTY_SPEC), word)
+    assert _has(_lint(_report([item])), word)
 
 
 def test_missing_next_section():
     """A report without ``## Next`` is a grammar problem."""
     md = "## Weekly report\n\n" + _item("Only") + "\n"
-    assert _has(wr.lint_report(md, EMPTY_SPEC), "## Next")
+    assert _has(_lint(md), "## Next")
 
 
 def test_title_must_come_first_and_once():
     """Exactly one ``## `` title line, first."""
     md = _report([_item("A")], title="Intro text\n\n## Weekly report")
-    assert _has(wr.lint_report(md, EMPTY_SPEC), "title")
+    assert _has(_lint(md), "title")
     md = _report([_item("A")], title="## Weekly report\n\n## Second title")
-    assert _has(wr.lint_report(md, EMPTY_SPEC), "title")
+    assert _has(_lint(md), "title")
 
 
 def test_no_items():
     """At least one item."""
-    assert _has(wr.lint_report(_report([]), EMPTY_SPEC), "item")
+    assert _has(_lint(_report([])), "item")
 
 
 def test_also_line_rules():
     """One optional ``**Also:**`` line after the last item; no item may follow it."""
     ok = _report([_item("A")], also="Something small.")
-    assert wr.lint_report(ok, EMPTY_SPEC) == []
+    assert _lint(ok) == []
     bad = ok.replace(
         "## Next",
         "### After also\n**Why:** a.\n**Result:** b.\n**Conclusion:** c.\n\n## Next",
     )
-    assert _has(wr.lint_report(bad, EMPTY_SPEC), "Also")
+    assert _has(_lint(bad), "Also")
 
 
 def test_bare_url_rejected():
@@ -215,7 +230,7 @@ def test_bare_url_rejected():
     item = _item(
         "Bare", why="See https://github.com/talmolab/mosquito-cfd/pull/7 for detail."
     )
-    assert _has(wr.lint_report(_report([item]), EMPTY_SPEC), "bare URL")
+    assert _has(_lint(_report([item])), "bare URL")
 
 
 def test_reference_url_must_be_linked_in_its_item():
@@ -223,18 +238,15 @@ def test_reference_url_must_be_linked_in_its_item():
     url = "https://github.com/talmolab/mosquito-cfd/pull/7"
     items = [_item("First", why=f"See [#7]({url})."), _item("Second")]
     ref = {"kind": "merged_pr", "item_title": "Second", "url": url}
-    spec = {**EMPTY_SPEC, "references": [ref]}
-    assert _has(wr.lint_report(_report(items), spec), "Second", url)
+    assert _has(_lint(_report(items), references=[ref]), "Second", url)
     ref_ok = {**ref, "item_title": "First"}
-    assert wr.lint_report(_report(items), {**EMPTY_SPEC, "references": [ref_ok]}) == []
+    assert _lint(_report(items), references=[ref_ok]) == []
 
 
 def test_reference_without_url_is_not_checked_for_a_link():
     """Vault commits and runs may have no URL."""
     ref = {"kind": "run", "item_title": "A", "ref": "run-1"}
-    assert (
-        wr.lint_report(_report([_item("A")]), {**EMPTY_SPEC, "references": [ref]}) == []
-    )
+    assert _lint(_report([_item("A")]), references=[ref]) == []
 
 
 def test_reference_to_unknown_item():
@@ -245,50 +257,50 @@ def test_reference_to_unknown_item():
         "url": "https://x.invalid/pull/1",
     }
     assert _has(
-        wr.lint_report(_report([_item("A")]), {**EMPTY_SPEC, "references": [ref]}),
+        _lint(_report([_item("A")]), references=[ref]),
         "Missing",
     )
 
 
 def test_unreferenced_figure_and_unknown_image():
     """Every image is a known figure, and every figure is shown."""
-    spec = {**EMPTY_SPEC, "figures": [{"file": "figures/a.png"}]}
-    assert _has(wr.lint_report(_report([_item("A")]), spec), "figures/a.png")
+    figures = [{"file": "figures/a.png"}]
+    assert _has(_lint(_report([_item("A")]), figures=figures), "figures/a.png")
     item = _item("A").replace("**Conclusion:**", "![](figures/b.png)\n**Conclusion:**")
-    assert _has(wr.lint_report(_report([item]), EMPTY_SPEC), "figures/b.png")
+    assert _has(_lint(_report([item])), "figures/b.png")
 
 
 def test_image_reference_forms_resolve_like_report_image_refs():
     """``<…>`` and ``%20`` image paths match the figure file."""
-    spec = {**EMPTY_SPEC, "figures": [{"file": "figures/a b.png"}]}
+    figures = [{"file": "figures/a b.png"}]
     for ref in ("<figures/a b.png>", "figures/a%20b.png"):
         item = _item("A").replace("**Conclusion:**", f"![]({ref})\n**Conclusion:**")
-        assert wr.lint_report(_report([item]), spec) == [], ref
+        assert _lint(_report([item]), figures=figures) == [], ref
 
 
 def test_jargon_without_explanation():
     """Scenario: Jargon without explanation."""
     item = _item("Grid", result="GCI is 3.7 % for CF_normal.")
-    assert _has(wr.lint_report(_report([item]), EMPTY_SPEC), "Grid", "plain")
+    assert _has(_lint(_report([item])), "Grid", "plain")
     explained = _item(
         "Grid",
         result="GCI is 3.7 %.",
         plain="That is the grid error bar.",
         defined="GCI compares the medium and fine grids, divided by the fine value.",
     )
-    assert wr.lint_report(_report([explained]), EMPTY_SPEC) == []
+    assert _lint(_report([explained])) == []
 
 
 def test_glossary_word_boundaries():
     """Scenario: Glossary word boundaries."""
     item = _item("Words", result="Retrained; Result unchanged.")
-    assert wr.lint_report(_report([item]), EMPTY_SPEC) == []
+    assert _lint(_report([item])) == []
 
 
 def test_reynolds_subscript_is_a_glossary_term():
     """Scenario: Reynolds subscript is a glossary term."""
     item = _item("Re", result="Re_P = 120.")
-    assert _has(wr.lint_report(_report([item]), EMPTY_SPEC), "plain")
+    assert _has(_lint(_report([item])), "plain")
 
 
 @pytest.mark.parametrize(
@@ -297,7 +309,7 @@ def test_reynolds_subscript_is_a_glossary_term():
 def test_seed_counts(result):
     """Scenario: Seed counts."""
     item = _item("Fit", result=result, plain="Explained.")
-    assert _has(wr.lint_report(_report([item]), EMPTY_SPEC), "seed")
+    assert _has(_lint(_report([item])), "seed")
 
 
 @pytest.mark.parametrize(
@@ -307,13 +319,13 @@ def test_seed_counts(result):
 def test_seed_counts_accepted(result):
     """Scenario: Seed counts accepted."""
     item = _item("Fit", result=result, plain="Explained.")
-    assert not _has(wr.lint_report(_report([item]), EMPTY_SPEC), "seed")
+    assert not _has(_lint(_report([item])), "seed")
 
 
 def test_seed_rule_applies_to_conclusion_and_plain_terms():
     """The seeds rule covers the Conclusion and In plain terms lines too."""
     item = _item("Fit", conclusion="Skill holds at R2 0.9.", plain="Fine.")
-    assert _has(wr.lint_report(_report([item]), EMPTY_SPEC), "seed")
+    assert _has(_lint(_report([item])), "seed")
 
 
 # ---------------------------------------------------------------------------
@@ -328,17 +340,17 @@ def _length(problems):
 def test_word_caps():
     """Scenario: Word caps (31-word Result, 71 in total, 13-word title, 16-word bullet)."""
     long_result = _item("Caps", result=_words(31))
-    problems = wr.lint_report(_report([long_result]), EMPTY_SPEC)
+    problems = _lint(_report([long_result]))
     assert _has(problems, "length", "Caps", "Result", "31")
 
     total = _item("Total", why=_words(20), result=_words(26), conclusion=_words(25))
-    assert _has(wr.lint_report(_report([total]), EMPTY_SPEC), "length", "Total", "71")
+    assert _has(_lint(_report([total])), "length", "Total", "71")
 
     title = " ".join(f"t{i}" for i in range(13))
-    assert _has(wr.lint_report(_report([_item(title)]), EMPTY_SPEC), "length", "13")
+    assert _has(_lint(_report([_item(title)])), "length", "13")
 
     bullet = _words(16)
-    problems = wr.lint_report(_report([_item("A")], bullets=(bullet,)), EMPTY_SPEC)
+    problems = _lint(_report([_item("A")], bullets=(bullet,)))
     assert _has(problems, "length", "Next", "16")
 
 
@@ -347,44 +359,35 @@ def test_word_caps_at_the_boundary():
     title = " ".join(f"t{i}" for i in range(12))
     item = _item(title, why=_words(10), result=_words(30), conclusion=_words(30))
     md = _report([item], bullets=(_words(15),))
-    assert _length(wr.lint_report(md, EMPTY_SPEC)) == []
+    assert _length(_lint(md)) == []
 
 
 def test_link_urls_are_not_words():
     """Scenario: Link URLs are not words (a link counts as its text)."""
     result = _words(29) + " [#231](https://github.com/x/y/pull/231)"
     item = _item("Link", result=result)
-    assert _length(wr.lint_report(_report([item]), EMPTY_SPEC)) == []
+    assert _length(_lint(_report([item]))) == []
 
 
 def test_also_parts():
     """Scenario: Also parts (5 parts, a 21-word part, an empty line; 4 x 20 words pass)."""
     five = "; ".join(f"part {i}" for i in range(5))
-    assert _has(wr.lint_report(_report([_item("A")], also=five), EMPTY_SPEC), "Also")
+    assert _has(_lint(_report([_item("A")], also=five)), "Also")
     long_part = _words(21) + "; short"
-    assert _has(wr.lint_report(_report([_item("A")], also=long_part), EMPTY_SPEC), "21")
+    assert _has(_lint(_report([_item("A")], also=long_part)), "21")
     empty = _report([_item("A")], also="")
-    assert _has(wr.lint_report(empty, EMPTY_SPEC), "Also")
+    assert _has(_lint(empty), "Also")
     four = "; ".join([_words(20)] * 4)
-    assert _length(wr.lint_report(_report([_item("A")], also=four), EMPTY_SPEC)) == []
+    assert _length(_lint(_report([_item("A")], also=four))) == []
     in_link = "[a; b; c; d; e](https://x.org/1); two"
-    assert (
-        _length(wr.lint_report(_report([_item("A")], also=in_link), EMPTY_SPEC)) == []
-    )
+    assert _length(_lint(_report([_item("A")], also=in_link))) == []
     in_autolink = "see <https://x.org/a;%20b>; two; three; four"
-    assert (
-        _length(wr.lint_report(_report([_item("A")], also=in_autolink), EMPTY_SPEC))
-        == []
-    )
+    assert _length(_lint(_report([_item("A")], also=in_autolink))) == []
 
 
 def _defined_problems(**kwargs):
     item = _item("Metric", plain="Plain.", **kwargs)
-    return [
-        p
-        for p in wr.lint_report(_report([item]), EMPTY_SPEC)
-        if "Defined" in p and "Metric" in p
-    ]
+    return [p for p in _lint(_report([item])) if "Defined" in p and "Metric" in p]
 
 
 @pytest.mark.parametrize(
@@ -416,7 +419,7 @@ def test_metric_needs_a_definition_in_conclusion_and_plain_terms():
     """Scenario: Metric needs a definition (Conclusion; In plain terms; Why is not scanned)."""
     assert _defined_problems(conclusion="The error stays below 5 %.")
     item = _item("Metric", plain="RMSE is the typical gap.")
-    assert _has(wr.lint_report(_report([item]), EMPTY_SPEC), "Defined", "Metric")
+    assert _has(_lint(_report([item])), "Defined", "Metric")
     assert not _defined_problems(why="RMSE and 12% and error.")
 
 
@@ -449,14 +452,14 @@ def test_url_removal_matters_for_autolinks():
 def test_definition_present():
     """Scenario: Definition present (with or without In plain terms; order enforced)."""
     with_plain = _item("D", result="RMSE 0.1 over 5 seeds.", plain="P.", defined="D.")
-    assert wr.lint_report(_report([with_plain]), EMPTY_SPEC) == []
+    assert _lint(_report([with_plain])) == []
     no_plain = _item("D", result="12% lower.", defined="D.")
-    assert wr.lint_report(_report([no_plain]), EMPTY_SPEC) == []
+    assert _lint(_report([no_plain])) == []
     swapped = (
         "### D\n**Why:** a.\n**Result:** 12% lower.\n**Conclusion:** c.\n"
         "**Defined:** d.\n**In plain terms:** p."
     )
-    assert _has(wr.lint_report(_report([swapped]), EMPTY_SPEC), "order")
+    assert _has(_lint(_report([swapped])), "order")
 
 
 @pytest.mark.parametrize(
@@ -473,7 +476,7 @@ def test_definition_present():
 def test_stray_image_syntax_and_raw_html(line):
     """Scenario: Stray image syntax and raw HTML."""
     item = _item("Raw").replace("**Result:** A result.", line)
-    problems = wr.lint_report(_report([item]), EMPTY_SPEC)
+    problems = _lint(_report([item]))
     assert _has(problems, "Raw") or _has(problems, "image") or _has(problems, "HTML")
     assert any(("HTML" in p) or ("![" in p) for p in problems), problems
 
@@ -490,7 +493,7 @@ def test_stray_image_syntax_and_raw_html(line):
 def test_not_raw_html(line):
     """Scenario: Stray image syntax and raw HTML (the exemptions)."""
     item = _item("Ok").replace("**Result:** A result.", line)
-    assert wr.lint_report(_report([item]), EMPTY_SPEC) == []
+    assert _lint(_report([item])) == []
 
 
 def test_image_path_in_angle_brackets_is_not_raw_html():
@@ -498,8 +501,8 @@ def test_image_path_in_angle_brackets_is_not_raw_html():
     item = _item("A").replace(
         "**Conclusion:**", "![](<figures/a b.png>)\n**Conclusion:**"
     )
-    spec = {**EMPTY_SPEC, "figures": [{"file": "figures/a b.png"}]}
-    assert wr.lint_report(_report([item]), spec) == []
+    figures = [{"file": "figures/a b.png"}]
+    assert _lint(_report([item]), figures=figures) == []
 
 
 def test_image_line_inside_a_fence():
@@ -509,7 +512,7 @@ def test_image_line_inside_a_fence():
     )
     md = _report([fenced])
     assert "figures/a.png" not in wr.report_image_refs(md)
-    assert _has(wr.lint_report(md, EMPTY_SPEC), "grammar", "Fenced")
+    assert _has(_lint(md), "grammar", "Fenced")
 
 
 def test_figure_referenced_twice():
@@ -518,15 +521,15 @@ def test_figure_referenced_twice():
         "**Conclusion:**",
         "![](figures/a%20b.png)\n![](<figures/a b.png>)\n**Conclusion:**",
     )
-    spec = {**EMPTY_SPEC, "figures": [{"file": "figures/a b.png"}]}
+    figures = [{"file": "figures/a b.png"}]
     assert _has(
-        wr.lint_report(_report([item]), spec), "figures/a b.png", "more than once"
+        _lint(_report([item]), figures=figures), "figures/a b.png", "more than once"
     )
     dotted = _item("Dot").replace(
         "**Conclusion:**", "![](figures/a.png)\n![](./figures/a.png)\n**Conclusion:**"
     )
-    spec = {**EMPTY_SPEC, "figures": [{"file": "figures/a.png"}]}
-    assert _has(wr.lint_report(_report([dotted]), spec), "more than once")
+    figures = [{"file": "figures/a.png"}]
+    assert _has(_lint(_report([dotted]), figures=figures), "more than once")
 
 
 def test_image_references():
@@ -560,28 +563,28 @@ def test_word_counting():
 def test_image_line_in_next_or_after_also_is_a_grammar_problem():
     """Images belong inside items."""
     md = _report([_item("A")], bullets=("x",)).replace("- x", "![](figures/a.png)")
-    assert _has(wr.lint_report(md, EMPTY_SPEC), "grammar")
+    assert _has(_lint(md), "grammar")
     md = _report([_item("A")], also="y").replace(
         "## Next", "![](figures/a.png)\n\n## Next"
     )
-    assert _has(wr.lint_report(md, EMPTY_SPEC), "grammar")
+    assert _has(_lint(md), "grammar")
 
 
 def test_glossary_runs_on_trigger_text():
     """The glossary rule reads the rendered Result with URLs removed, and sees hyphenated terms."""
     url_only = _item("Url", result="See [the PR](https://x.org/RMSE/Re/1).")
-    assert not _has(wr.lint_report(_report([url_only]), EMPTY_SPEC), "plain")
+    assert not _has(_lint(_report([url_only])), "plain")
     hyphen = _item("Hyphen", result="An RMSE-based gap.", defined="D.")
-    assert _has(wr.lint_report(_report([hyphen]), EMPTY_SPEC), "Hyphen", "plain")
+    assert _has(_lint(_report([hyphen])), "Hyphen", "plain")
 
 
 def test_title_link_group_is_not_counted():
     """A title's trailing link group is not part of the claim's 12-word cap."""
     link = "([#242](https://github.com/x/y/pull/242))"
     twelve = " ".join(f"t{i}" for i in range(12)) + " " + link
-    assert _length(wr.lint_report(_report([_item(twelve)]), EMPTY_SPEC)) == []
+    assert _length(_lint(_report([_item(twelve)]))) == []
     thirteen = " ".join(f"t{i}" for i in range(13)) + " " + link
-    problems = wr.lint_report(_report([_item(thirteen)]), EMPTY_SPEC)
+    problems = _lint(_report([_item(thirteen)]))
     assert _has(problems, "length", "title", "13")
 
 
@@ -594,7 +597,7 @@ URL_242 = "https://github.com/x/y/pull/242"
 
 
 def _lint_item(**kwargs):
-    return wr.lint_report(_report([_item("Item", **kwargs)]), EMPTY_SPEC)
+    return _lint(_report([_item("Item", **kwargs)]))
 
 
 def test_word_caps_for_slide_labels():
@@ -618,9 +621,9 @@ def test_word_caps_for_slide_labels_at_the_boundary():
         panel=_words(12) + "; " + _words(12),
         scope=_words(15),
     )
-    assert _length(wr.lint_report(_report([item]), EMPTY_SPEC)) == []
+    assert _length(_lint(_report([item]))) == []
     item = _item("Eq", equation="$x$", symbols=_words(15))
-    assert _length(wr.lint_report(_report([item]), EMPTY_SPEC)) == []
+    assert _length(_lint(_report([item]))) == []
 
 
 def test_title_link_group():
@@ -631,9 +634,8 @@ def test_title_link_group():
     claim, links = wr.split_title(f"Claim words [#231]({URL_231})")
     assert claim == f"Claim words [#231]({URL_231})" and links == []
     ref = {"kind": "merged_pr", "item_title": f"Claim words [#231]({URL_231})"}
-    spec = {**EMPTY_SPEC, "references": [{**ref, "url": URL_231}]}
     md = _report([_item(f"Claim words [#231]({URL_231})")])
-    assert wr.lint_report(md, spec) == []
+    assert _lint(md, references=[{**ref, "url": URL_231}]) == []
 
 
 @pytest.mark.parametrize(
@@ -661,7 +663,7 @@ def test_slide_labels_order_and_one_image():
     item = "### Order\n**Key:** k.\n**Scope:** s.\n**Panel:** p.\n" + (
         "**Why:** a.\n**Result:** b.\n**Conclusion:** c."
     )
-    assert _has(wr.lint_report(_report([item]), EMPTY_SPEC), "Order", "order")
+    assert _has(_lint(_report([item])), "Order", "order")
     two = _item("Two").replace(
         "**Why:**", "![](figures/a.png)\n![](figures/b.png)\n**Why:**"
     )
@@ -700,7 +702,7 @@ def test_panel_split_outside_math_and_links():
 def test_math_placement(kwargs, title):
     """Scenario: Math placement (every location it names)."""
     item = _item(title, **kwargs)
-    problems = wr.lint_report(_report([item]), EMPTY_SPEC)
+    problems = _lint(_report([item]))
     assert _has(problems, "math", title), problems
 
 
@@ -719,7 +721,7 @@ def test_math_placement_in_also_and_next(where, text):
         md = _report([_item("Item")], also=text)
     else:
         md = _report([_item("Item")], bullets=(text,))
-    assert _has(wr.lint_report(md, EMPTY_SPEC), "math"), text
+    assert _has(_lint(md), "math"), text
 
 
 @pytest.mark.parametrize(
@@ -838,6 +840,46 @@ def test_seed_count_on_the_slide(key, scope, flagged):
     )
     seeds = [p for p in problems if "seed count on the" in p]
     assert bool(seeds) is flagged, problems
+
+
+def _figure_problems(md, no_figure=None, figures=()):
+    spec = {**EMPTY_SPEC, "figures": [{"file": f} for f in figures]}
+    if no_figure is not None:
+        spec["no_figure"] = no_figure
+    problems = [p for p in wr.lint_report(md, spec) if p.startswith("figure:")]
+    for problem in problems:
+        assert "math" not in problem, problem
+    return problems
+
+
+_NOTHING_TO_PLOT = "literature correction, nothing to plot"
+_WITH_IMAGE = _item("Shown") + "\n![Lift.](figures/a.png)"
+
+
+def test_every_item_has_a_figure():
+    """Scenario: Every item has a figure."""
+    md = _report([_item("A")])
+    missing = _figure_problems(md)
+    assert len(missing) == 1 and "'A'" in missing[0], missing
+    entry = {"item_title": "A", "reason": _NOTHING_TO_PLOT}
+    assert _figure_problems(md, [entry]) == []
+    blank = _figure_problems(md, [{"item_title": "A", "reason": "  "}])
+    assert len(blank) == 1 and "'A'" in blank[0] and "reason" in blank[0], blank
+    both = _report([_item("A"), _WITH_IMAGE])
+    shown = _figure_problems(
+        both, [entry, {"item_title": "Shown", "reason": "x"}], ["figures/a.png"]
+    )
+    assert len(shown) == 1 and "'Shown'" in shown[0], shown
+    unknown = _figure_problems(md, [entry, {"item_title": "B", "reason": "x"}])
+    assert len(unknown) == 1 and "'B'" in unknown[0], unknown
+    twice = _figure_problems(md, [entry, {"item_title": "A", "reason": "again"}])
+    assert len(twice) == 1 and "'A'" in twice[0], twice
+
+
+def test_an_item_with_an_image_needs_no_entry():
+    """An item with an image line passes without a ``no_figure`` entry."""
+    md = _report([_WITH_IMAGE])
+    assert _figure_problems(md, figures=["figures/a.png"]) == []
 
 
 @pytest.mark.parametrize(
@@ -1187,6 +1229,55 @@ def test_malformed_fields_rejected(folder, path, value, named):
     """Each malformed or missing field raises a ValueError naming it."""
     with pytest.raises(ValueError, match=re.escape(named)):
         _build(folder, _mutate(folder, path, value))
+
+
+_NO_FIGURE_ENTRY = {"item_title": "Lift", "reason": "literature correction"}
+
+
+@pytest.mark.parametrize(
+    ("no_figure", "named"),
+    [
+        ({"item_title": "Lift", "reason": "x"}, "no_figure: must be a list"),
+        (["Lift"], "no_figure[0]: must be an object"),
+        ([{"reason": "x"}], "no_figure[0].item_title"),
+        ([{"item_title": 3, "reason": "x"}], "no_figure[0].item_title"),
+        ([{"item_title": " ", "reason": "x"}], "no_figure[0].item_title"),
+        ([{"item_title": "Lift"}], "no_figure[0]"),
+        ([{"item_title": "Lift", "reason": None}], "no_figure[0]"),
+        ([{"item_title": "Lift", "reason": ""}], "no_figure[0]"),
+        ([_NO_FIGURE_ENTRY, _NO_FIGURE_ENTRY], "no_figure[1]"),
+    ],
+)
+def test_malformed_no_figure_rejected(folder, no_figure, named):
+    """A malformed ``no_figure`` raises a ValueError naming the entry."""
+    spec = {**_spec(folder), "no_figure": no_figure}
+    with pytest.raises(ValueError, match=re.escape(named)):
+        _build(folder, spec)
+
+
+@pytest.mark.parametrize(
+    ("reason_key", "named"), [("reason", "reason"), ("item_title", "item_title")]
+)
+def test_malformed_no_figure_names_the_field(folder, reason_key, named):
+    """A missing field is named in the message."""
+    entry = dict(_NO_FIGURE_ENTRY)
+    del entry[reason_key]
+    with pytest.raises(ValueError, match=re.escape(f".{named}")):
+        _build(folder, {**_spec(folder), "no_figure": [entry]})
+
+
+def test_duplicate_no_figure_names_the_title(folder):
+    """Two entries for one item name the item."""
+    spec = {**_spec(folder), "no_figure": [_NO_FIGURE_ENTRY, _NO_FIGURE_ENTRY]}
+    with pytest.raises(ValueError, match="'Lift'"):
+        _build(folder, spec)
+
+
+def test_no_figure_recorded(folder):
+    """``no_figure`` is recorded as given, and as an empty list when SPEC omits it."""
+    assert _build(folder)["no_figure"] == []
+    meta = _build(folder, {**_spec(folder), "no_figure": [_NO_FIGURE_ENTRY]})
+    assert meta["no_figure"] == [_NO_FIGURE_ENTRY]
 
 
 def test_run_reference_may_omit_url(folder):

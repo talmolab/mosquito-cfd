@@ -54,5 +54,11 @@
       "script_sha256": "d4ed4ba4eafcade7ff0f7f901b35b8978b12ffff1fb4754bf0c6ca1aa92fc7d0",
       "inputs": []
     }
+  ],
+  "no_figure": [
+    {
+      "item_title": "The grid is a synthetic sweep, not real flight ([#242](https://github.com/talmolab/mosquito-cfd/pull/242))",
+      "reason": "a decision about framing; nothing to plot"
+    }
   ]
 }

@@ -1773,7 +1773,8 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
 
     Args:
         report_md: The report Markdown text.
-        spec: The SPEC dict (``references``, ``excluded_prs``, ``figures``).
+        spec: The SPEC dict (``references``, ``excluded_prs``, ``figures`` and the optional
+            ``no_figure``).
 
     Returns:
         One message per problem; empty when the report passes. Items are named by their
@@ -1862,6 +1863,41 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
         problems.append(f"figure: image {src} is not in the SPEC figures")
     for file in sorted(known_files - referenced):
         problems.append(f"figure: {file} is never shown in the report")
+    problems += _no_figure_problems(report.items, spec.get("no_figure"))
+    return problems
+
+
+def _no_figure_problems(items: Sequence[ReportItem], no_figure: Any) -> list[str]:
+    """The figure rule: every item has an image line or exactly one ``no_figure`` entry."""
+    entries = no_figure if isinstance(no_figure, list) else []
+    with_image = {item.title for item in items if item.images}
+    titles = {item.title for item in items}
+    problems: list[str] = []
+    seen: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            problems.append(f"figure: no_figure entry {entry!r} is not an object")
+            continue
+        title = entry.get("item_title")
+        reason = entry.get("reason")
+        if title in seen:
+            problems.append(f"figure: item {title!r} has two no_figure entries")
+            continue
+        seen.add(title)
+        if title not in titles:
+            problems.append(f"figure: no_figure entry {title!r} matches no item")
+        elif title in with_image:
+            problems.append(
+                f"figure: no_figure entry {title!r} names an item that has an image line"
+            )
+        if not isinstance(reason, str) or not reason.strip():
+            problems.append(f"figure: no_figure entry {title!r} has a blank reason")
+    for item in items:
+        if not item.images and item.title not in seen:
+            problems.append(
+                f"figure: item {item.title!r} has no image line and no no_figure entry; "
+                "add a figure, or a SPEC no_figure entry giving the reason"
+            )
     return problems
 
 
@@ -2000,6 +2036,24 @@ def _check_excluded(pr: Any, index: int) -> dict[str, Any]:
     return dict(pr)
 
 
+def _check_no_figure(no_figure: Any) -> list[dict[str, Any]]:
+    if not isinstance(no_figure, list):
+        raise ValueError(f"spec.no_figure: must be a list, got {no_figure!r}")
+    seen: set[str] = set()
+    checked = []
+    for index, entry in enumerate(no_figure):
+        where = f"no_figure[{index}]"
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"{where}: must be an object, got {entry!r}")
+        title = _need_text(entry, "item_title", where)
+        _need_text(entry, "reason", f"{where} ({title!r})")
+        if title in seen:
+            raise ValueError(f"{where}: a second entry for item {title!r}")
+        seen.add(title)
+        checked.append(dict(entry))
+    return checked
+
+
 def _check_figure(
     fig: Any, index: int, folder: Path, repos: dict[str, Any], main_commit: str
 ) -> dict[str, Any]:
@@ -2098,7 +2152,8 @@ def build_metadata(
 
     Args:
         folder: The report folder, named for the meeting day.
-        spec: The SPEC dict (``report_date``, ``references``, ``excluded_prs``, ``figures``).
+        spec: The SPEC dict (``report_date``, ``references``, ``excluded_prs``, ``figures``
+            and the optional ``no_figure``).
         now: The aware generation time.
         repos: ``{"mosquito_cfd": {...}, "vault": {...}}`` with ``commit`` and ``dirty``.
         main_commit: The full commit of mosquito-cfd ``origin/main``.
@@ -2137,6 +2192,7 @@ def build_metadata(
         _check_figure(f, i, root, checked_repos, main_commit)
         for i, f in enumerate(_need(spec, "figures", "spec"))
     ]
+    no_figure = _check_no_figure(spec.get("no_figure", []))
     meta = {
         "schema_version": 1,
         "report_date": report_date,
@@ -2152,6 +2208,7 @@ def build_metadata(
         "references": references,
         "excluded_prs": excluded,
         "figures": figures,
+        "no_figure": no_figure,
     }
     text = json.dumps(meta, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
     _write_atomic(root / "metadata.json", text)

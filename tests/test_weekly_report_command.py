@@ -268,7 +268,13 @@ def _example_spec(block: str) -> dict:
     refs = [
         {"kind": "merged_pr", "item_title": title, "ref": u, "url": u} for u in urls
     ]
-    return {"references": refs, "figures": [], "excluded_prs": []}
+    no_figure = [{"item_title": title, "reason": "the example has no image file"}]
+    return {
+        "references": refs,
+        "figures": [],
+        "excluded_prs": [],
+        "no_figure": no_figure,
+    }
 
 
 def _wrap(block: str) -> str:
