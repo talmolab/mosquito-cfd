@@ -220,7 +220,7 @@ def test_decks_check_passes_on_the_committed_files_and_nothing_has_cr(capsys):
 
 
 def test_regeneration_is_byte_identical():
-    files = ps.build_study_files(REPO_ROOT)
+    files = ps.build_study_files(REPO_ROOT, ps.RUN_TABLE)
     for rel, data in files.items():
         assert (STUDY / rel).read_bytes() == data, rel
         assert b"\r" not in data
@@ -304,7 +304,7 @@ def test_decks_never_recomputes_protected_hashes(tmp_path):
     assert _cli().main(["decks", "--repo-root", str(root)]) == 0
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["protected_files"][rel] == old
-    problems = ps.protected_problems(root, manifest, "[]\n")
+    problems = ps.protected_problems(root, manifest, "[]\n", ps.RUN_TABLE)
     assert any(rel in p for p in problems), problems
 
 
@@ -313,7 +313,7 @@ def test_protected_init_refuses_a_manifest_that_holds_the_section(tmp_path, caps
     assert _cli().main(["protected", "--init", "--repo-root", str(root)]) != 0
     assert "protected_files" in capsys.readouterr().err
     with pytest.raises(ps.ProtectedFilesError, match="protected_files"):
-        ps.init_protected(root, _manifest())
+        ps.init_protected(root, _manifest(), ps.RUN_TABLE)
 
 
 def _strip_protected(root: Path) -> Path:
@@ -342,7 +342,7 @@ def test_protected_init_refuses_a_crlf_file(tmp_path, capsys):
         (root / ps.STUDY_DIR / ps.MANIFEST_NAME).read_text(encoding="utf-8")
     )
     with pytest.raises(ps.ProtectedFilesError, match=rel):
-        ps.init_protected(root, manifest)
+        ps.init_protected(root, manifest, ps.RUN_TABLE)
 
 
 # --------------------------------------------------------------------------- 2.3
@@ -381,3 +381,104 @@ def test_check_names_a_carriage_return_even_when_bytes_match(tmp_path):
     (study / "study_manifest.json").write_bytes(files["study_manifest.json"])
     problems = ps.check_study_files(files, study, ps.RUN_TABLE)
     assert "study_manifest.json: contains a carriage return" in problems
+
+
+# --------------------------------------------------------------------------- PR 1a review
+
+
+def test_f_star_0_9_sets_plot_per_and_max_step_too():
+    row = _row("P_s55")
+    base = (REPO_ROOT / row.base_deck).read_text(encoding="utf-8")
+    base = base.replace(
+        "particle_inputs.kinematics_frequency = 1.15",
+        "particle_inputs.kinematics_frequency = 0.9",
+    )
+    keys = _keys(ps.render_run_deck(row, base, base_sha256="0" * 64))
+    assert keys["amr.plot_per"] == repr(1 / (20 * 0.9))
+    assert keys["max_step"] == "39112"  # ceil(1.1 * 16 / 0.9 / 5e-4)
+
+
+def test_decks_reads_f_star_from_the_base_deck_for_deck_and_manifest(tmp_path):
+    root = _tree(tmp_path)
+    base = root / _row("P_s55").base_deck
+    base.write_bytes(
+        base.read_bytes().replace(
+            b"particle_inputs.kinematics_frequency = 1.15",
+            b"particle_inputs.kinematics_frequency = 0.9",
+        )
+    )
+    assert _cli().main(["decks", "--repo-root", str(root)]) == 0
+    study = root / ps.STUDY_DIR
+    manifest = json.loads((study / ps.MANIFEST_NAME).read_text(encoding="utf-8"))
+    entry = next(d for d in manifest["decks"] if d["run"] == "P_s55")
+    keys = _keys((study / "decks/inputs.3d.P_s55").read_text(encoding="utf-8"))
+    assert entry["stop_time"] == 16 / 0.9
+    assert keys["stop_time"] == repr(16 / 0.9)
+    assert entry["max_step"] == 39112
+    assert keys["max_step"] == "39112"
+
+
+def test_an_extra_deck_under_reference_fails_decks_check(tmp_path, capsys):
+    root = _tree(tmp_path)
+    shutil.copyfile(
+        root / ps.STUDY_DIR / "decks/inputs.3d.P_s35",
+        root / ps.STUDY_DIR / "reference/inputs.3d.P_s35",
+    )
+    assert _check(root) != 0
+    assert "reference/inputs.3d.P_s35" in capsys.readouterr().err
+
+
+def test_decks_removes_a_stale_deck_and_names_it(tmp_path, capsys):
+    root = _tree(tmp_path)
+    stale = root / ps.STUDY_DIR / "reference/inputs.3d.R4_s55"
+    stale.write_bytes(b"x\n")
+    assert _cli().main(["decks", "--repo-root", str(root)]) == 0
+    assert not stale.exists()
+    assert "removed reference/inputs.3d.R4_s55" in capsys.readouterr().out
+    assert _check(root) == 0
+
+
+@pytest.mark.parametrize("rel", ["decks/notes.txt", "reference/sub/README.md"])
+def test_decks_refuses_to_delete_a_file_that_is_not_a_deck(tmp_path, capsys, rel):
+    root = _tree(tmp_path)
+    study = root / ps.STUDY_DIR
+    (study / rel).parent.mkdir(parents=True, exist_ok=True)
+    (study / rel).write_bytes(b"notes\n")
+    before = {p: p.read_bytes() for p in study.rglob("*") if p.is_file()}
+    assert _cli().main(["decks", "--repo-root", str(root)]) != 0
+    err = capsys.readouterr().err
+    assert err.startswith("refused:") and rel in err
+    assert {p: p.read_bytes() for p in study.rglob("*") if p.is_file()} == before
+
+
+@pytest.mark.parametrize("command", [["decks"], ["decks", "--check"]])
+@pytest.mark.parametrize(
+    ("text", "match"),
+    [(b"[]\n", "not a JSON object"), (b"{\n", "not JSON")],
+)
+def test_a_manifest_that_is_not_a_json_object_is_refused(
+    tmp_path, capsys, command, text, match
+):
+    root = _tree(tmp_path)
+    (root / ps.STUDY_DIR / ps.MANIFEST_NAME).write_bytes(text)
+    assert _cli().main([*command, "--repo-root", str(root)]) != 0
+    err = capsys.readouterr().err
+    assert err.startswith("refused:") and match in err
+
+
+def test_an_os_error_while_writing_is_refused_not_a_traceback(tmp_path, capsys):
+    root = _tree(tmp_path)
+    deck = root / ps.STUDY_DIR / "decks/inputs.3d.P_s35"
+    deck.unlink()
+    deck.mkdir()
+    assert _cli().main(["decks", "--repo-root", str(root)]) != 0
+    assert capsys.readouterr().err.startswith("refused:")
+
+
+def test_protected_init_refuses_a_missing_protected_file(tmp_path, capsys):
+    root = _tree(tmp_path)
+    _strip_protected(root)
+    rel = "examples/settling_check/settling_report.json"
+    (root / rel).unlink()
+    assert _cli().main(["protected", "--init", "--repo-root", str(root)]) != 0
+    assert f"{rel}: missing" in capsys.readouterr().err

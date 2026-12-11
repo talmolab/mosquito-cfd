@@ -463,6 +463,118 @@ def test_unknown_role_host_or_box_is_refused():
     )
 
 
+# --------------------------------------------------------------------------- PR 1a review
+
+
+def _renamed(run: str, new: str) -> list[ps.RunRow]:
+    return [replace(r, run=new) if r.run == run else r for r in ps.RUN_TABLE]
+
+
+def test_a_repeated_run_name_is_refused():
+    # The noise run renamed P_s55 would overwrite P_s55's deck.
+    _refused(_renamed("C3_s55", "P_s55"), "run name P_s55 appears 2 times")
+
+
+@pytest.mark.parametrize("name", ["../R_s45", "a/b", "", "R s45", "R_s45\\x"])
+def test_a_run_name_that_is_not_a_plain_word_is_refused(name):
+    _refused(_renamed("R_s45", name), f"run name {name!r}: not letters, digits and _")
+
+
+def test_a_probe_without_a_production_row_is_refused():
+    table = [
+        replace(r, kinematics="s65_f130_p30") if r.role == "probe" else r
+        for r in ps.RUN_TABLE
+    ]
+    _refused(table, "probe kinematics s65_f130_p30 has no production row")
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [(), (("max_step", "500"),), (("max_step", "400"), ("stop_time", "1"))],
+)
+def test_probe_overrides_other_than_its_steps_are_refused(overrides):
+    table = [
+        replace(r, overrides=overrides) if r.role == "probe" else r
+        for r in ps.RUN_TABLE
+    ]
+    _refused(table, "run probe_P_s55: overrides")
+
+
+def test_overrides_off_the_probe_are_refused():
+    table = [
+        replace(r, overrides=(("max_step", "400"),)) if r.run == "R_s45" else r
+        for r in ps.RUN_TABLE
+    ]
+    _refused(table, "run R_s45: overrides on a row that is not the probe")
+
+
+@pytest.mark.parametrize(
+    ("run", "box"),
+    [("R_s45", "R2"), ("R2_s45", "production"), ("P_s35", "R"), ("C3_s55", "R3")],
+)
+def test_a_box_that_does_not_match_the_role_is_refused(run, box):
+    role = _row(run).role
+    _refused(
+        [replace(r, box=box) if r.run == run else r for r in ps.RUN_TABLE],
+        f"run {run}: role {role} runs in box {ps.ROLE_BOXES[role]}, not {box}",
+    )
+
+
+@pytest.mark.parametrize("frames", [0, -1, 2.5, True, "20"])
+def test_frames_that_are_not_a_positive_whole_number_are_refused(frames):
+    table = [replace(r, frames=frames) if r.run == "P_s35" else r for r in ps.RUN_TABLE]
+    _refused(table, f"frames {frames!r} of run P_s35: not a whole number of at least 1")
+
+
+def test_the_role_selector_refuses_an_unknown_role():
+    assert [r.run for r in ps.rows_of(ps.RUN_TABLE, "noise")] == ["C3_s55"]
+    with pytest.raises(ValueError, match="unknown role refrence"):
+        ps.rows_of(ps.RUN_TABLE, "refrence")
+
+
+def test_the_role_names_are_named_constants():
+    assert ps.ROLES == (
+        ps.ROLE_PRODUCTION,
+        ps.ROLE_REFERENCE,
+        ps.ROLE_REFERENCE_2,
+        ps.ROLE_REFERENCE_3,
+        ps.ROLE_NOISE,
+        ps.ROLE_PROBE,
+    )
+    assert set(ps.ROLE_BOXES) == set(ps.ROLES)
+
+
+def test_hosts_are_the_pilot_arena_hosts():
+    assert set(ps.HOSTS) == set(bp.ARENA_BYTES)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "build_study_files",
+        "check_study_files",
+        "protected_paths",
+        "init_protected",
+        "protected_problems",
+    ],
+)
+def test_the_run_table_is_a_required_argument(name):
+    import inspect
+
+    parameter = inspect.signature(getattr(ps, name)).parameters["table"]
+    assert parameter.default is inspect.Parameter.empty
+
+
+def test_a_run_table_without_its_separator_row_is_refused():
+    text = _prereg_text()
+    header = "| " + " | ".join(ps.RUN_TABLE_COLUMNS) + " |\n"
+    assert header in text
+    start = text.index(header) + len(header)
+    end = text.index("\n", start) + 1
+    with pytest.raises(ValueError, match="separator"):
+        ps.parse_run_table(text[:start] + text[end:])
+
+
 # --------------------------------------------------------------------------- 1.5 literal scan
 
 #: Files the scan covers (task 6.1 adds ``production_settling_report.py``).
@@ -516,6 +628,8 @@ def configuration_literals(source: str, table) -> list[str]:
         if id(node) in skip or not isinstance(node, ast.Constant):
             continue
         value = node.value
+        if isinstance(value, bytes):
+            value = value.decode("latin-1")
         if isinstance(value, str):
             hits += [
                 f"line {node.lineno}: {value!r} names {n}" for n in names if n in value
@@ -540,6 +654,7 @@ def test_no_configuration_literals(path):
         "_F = 0.85\n",
         'def f(x):\n    return f"inputs.3d.{x}_s35"\n',
         '_REF = "CONFIRM_s55"\n',
+        '_B = b"s55"\n',
     ],
 )
 def test_the_scan_finds_a_module_level_alias(alias):
