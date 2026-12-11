@@ -414,10 +414,10 @@ def _json_text(data: Any) -> str:
     return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
 
-def _write_text(path: Path, text: str) -> None:
-    """Write ``text`` as UTF-8 with LF newlines regardless of platform."""
-    with open(path, "w", encoding="utf-8", newline="") as handle:
-        handle.write(text)
+def _write_bytes(path: Path, data: bytes) -> None:
+    """Write already-encoded bytes (UTF-8, LF), so nothing can fail mid-write but the disk."""
+    with open(path, "wb") as handle:
+        handle.write(data)
 
 
 def _git_commit() -> str | None:
@@ -507,16 +507,18 @@ def generate_sweep(
         The manifest dict (also written to ``sweep_manifest.json``).
 
     Raises:
-        TypeError: If ``nu_star`` is a ``bool`` or not a real number.
-        ValueError: If ``nu_star`` is not finite and positive or makes a Reynolds number
-            non-finite, if ``configs`` is empty/malformed, if two configs map to the same
+        TypeError: If ``nu_star`` is a ``bool`` or not a real number, or if a manifest or
+            provenance value cannot be serialised as JSON.
+        ValueError: If ``nu_star`` is not finite and positive (including an int beyond the
+            float range), if ``nu_star`` or ``r_mid`` makes a Reynolds number non-finite, if
+            a deck, manifest or provenance text cannot be encoded as UTF-8
+            (``UnicodeEncodeError``), if ``configs`` is empty/malformed, if two configs map to the same
             file name (``_config_name`` is lossy — integer degrees, 0.01 frequency steps), if
             the base lacks a targeted key (``ns.vel_visc_coef`` always), or if a rendered deck
             fails the safety lint.
 
-    All validation, including rendering every deck and serialising the manifest and
-    provenance (a value json cannot write raises ``TypeError``), runs before the output
-    directory is created or pruned.
+    All validation, including rendering every deck and serialising and encoding the manifest
+    and provenance, runs before the output directory is created or pruned.
     """
     # Validate before touching output_dir: a bad value must leave a stale corpus intact and
     # create nothing. Coerce once so the decks, Reynolds and the manifest share one float.
@@ -525,7 +527,11 @@ def generate_sweep(
     try:
         nu_star = float(nu_star)
     except OverflowError:
-        nu_star = math.inf  # a huge int: refused below as not finite
+        sign = "-" if nu_star < 0 else ""
+        raise ValueError(
+            f"nu_star must be finite and positive (got {sign}{type(nu_star).__name__} "
+            "beyond the float range)"
+        ) from None
     if not math.isfinite(nu_star) or nu_star <= 0:
         raise ValueError(f"nu_star must be finite and positive (got {nu_star})")
     base_path = Path(base_inputs_path)
@@ -549,7 +555,7 @@ def generate_sweep(
     # Render, lint and size every deck in memory first, so a base missing a targeted key, a
     # deck-safety landmine or a non-finite Reynolds number raises before any prune or mkdir
     # (the manifest and provenance are serialised before it too, below).
-    rendered: list[tuple[str, str, dict[str, Any]]] = []
+    rendered: list[tuple[str, bytes, dict[str, Any]]] = []
     for index, config in enumerate(configs):
         max_step, stop_time = derive_run_duration(
             config["frequency_fstar"], n_wingbeats, dt
@@ -595,7 +601,7 @@ def generate_sweep(
             record["init_iter"] = init_iter
         if cfl is not None:
             record["cfl"] = cfl
-        rendered.append((rel_path, deck, record))
+        rendered.append((rel_path, deck.encode("utf-8"), record))
 
     config_records = [record for _, _, record in rendered]
     holdout_names = [r["name"] for r in config_records if r["split"] == "holdout"]
@@ -618,7 +624,7 @@ def generate_sweep(
         },
         "configs": config_records,
     }
-    manifest_text = _json_text(manifest)
+    manifest_bytes = _json_text(manifest).encode("utf-8")
 
     # This dict is written verbatim below -- it has no knowledge of any hand-added top-level key
     # (e.g. a corpus's "supersession_history" list flagging stale prior cluster runs).
@@ -669,9 +675,9 @@ def generate_sweep(
                 "realized timestep below it (issue #92)."
             ),
         }
-    provenance_text = _json_text(provenance)
+    provenance_bytes = _json_text(provenance).encode("utf-8")
 
-    # Every check and every serialisation above runs before the first side effect below.
+    # Every check, serialisation and UTF-8 encoding above runs before the first side effect.
     output_dir = Path(output_dir)
     inputs_dir = output_dir / "inputs"
     inputs_dir.mkdir(parents=True, exist_ok=True)
@@ -679,9 +685,9 @@ def generate_sweep(
     # that the manifest doesn't list (the manifest is rewritten fully below).
     for stale_deck in inputs_dir.glob("inputs.3d.*"):
         stale_deck.unlink()
-    for rel_path, deck, _ in rendered:
-        _write_text(output_dir / rel_path, deck)
-    _write_text(output_dir / "sweep_manifest.json", manifest_text)
+    for rel_path, deck_bytes, _ in rendered:
+        _write_bytes(output_dir / rel_path, deck_bytes)
+    _write_bytes(output_dir / "sweep_manifest.json", manifest_bytes)
     write_units_sidecar(output_dir / "sweep_manifest.units.json", _MANIFEST_UNITS)
-    _write_text(output_dir / "sweep_provenance.json", provenance_text)
+    _write_bytes(output_dir / "sweep_provenance.json", provenance_bytes)
     return manifest

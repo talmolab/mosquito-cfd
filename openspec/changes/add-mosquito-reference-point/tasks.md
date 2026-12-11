@@ -45,10 +45,11 @@ PR, in its feature commit. Stop for the maintainer's approval before every push.
       change to them).
       Because `generate_sweep` now always writes ν\*, a base without `ns.vel_visc_coef` is
       refused: the synthetic `_LINT_BASE_DECK` gains the key. After /review-pr, `generate_sweep`
-      renders and checks every deck and serialises the manifest and provenance before it
+      renders and checks every deck and serialises and encodes the manifest and provenance before it
       creates or prunes the output directory, coerces
       ν\* to `float` once (rejecting `bool` and non-real values with `TypeError`) and refuses a
-      ν\* that makes Re infinite; each refusal is tested on a stale and an absent directory.
+      ν\* that makes Re infinite; each refusal that could touch the output directory is tested
+      on a stale directory (seeded with an orphan deck) and an absent one.
 - [x] 1.3 Docstrings: the `sweep.py` module docstring (the CC-7 bullet and the "Only the
       swept/derived keys..." sentence), `render_inputs` and `generate_sweep`. The CC-7 resolution
       note in `docs/force_surrogate/roadmap.md` (L130–143) gets one sentence: since this change,

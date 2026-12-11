@@ -680,12 +680,18 @@ def test_generate_sweep_rejects_bad_nu_star_creating_nothing(tmp_path, bad):
 
 
 def _seed_stale_corpus(out: Path) -> dict[str, bytes]:
-    """Generate the micro corpus into ``out`` and return its tree snapshot."""
+    """Generate the micro corpus into ``out``, add an orphan deck, and return the snapshot.
+
+    The orphan makes the snapshot differ from what a successful regeneration would leave (the
+    prune removes it), so a refusal that came after the prune or the writes is detected even
+    when the rewritten files would be byte-identical.
+    """
     generate_sweep(
         BASE_INPUTS, out, configs=_micro_configs(), n_holdout=0, timestamp=TS
     )
+    (out / "inputs" / "inputs.3d.orphan").write_bytes(b"orphan deck\n")
     before = _tree_bytes(out)
-    assert sum(k.startswith("inputs/inputs.3d.") for k in before) == 2
+    assert sum(k.startswith("inputs/inputs.3d.") for k in before) == 3
     return before
 
 
@@ -738,6 +744,27 @@ _UNSERIALISABLE = {
     "seed_int64": {"seed": np.int64(7)},
 }
 
+# Text json.dumps accepts (ensure_ascii=False keeps the lone surrogate) but UTF-8 cannot encode.
+_UNENCODABLE = {
+    "timestamp_lone_surrogate": {"timestamp": "2026-01-01\ud800"},
+}
+
+
+@pytest.mark.parametrize("kwargs", _UNENCODABLE.values(), ids=_UNENCODABLE)
+@pytest.mark.parametrize("stale", [True, False], ids=["stale_dir", "absent_dir"])
+def test_generate_sweep_unencodable_sidecar_touches_nothing(tmp_path, kwargs, stale):
+    """Text UTF-8 cannot encode raises before mkdir and the prune, not as an empty file."""
+    out = tmp_path / "out"
+    before = _seed_stale_corpus(out) if stale else None
+    with pytest.raises(UnicodeEncodeError):
+        generate_sweep(
+            BASE_INPUTS, out, configs=_micro_configs(), n_holdout=0, **kwargs
+        )
+    if stale:
+        assert _tree_bytes(out) == before
+    else:
+        assert not out.exists()
+
 
 @pytest.mark.parametrize("kwargs", _UNSERIALISABLE.values(), ids=_UNSERIALISABLE)
 @pytest.mark.parametrize("stale", [True, False], ids=["stale_dir", "absent_dir"])
@@ -754,19 +781,29 @@ def test_generate_sweep_unserialisable_sidecar_touches_nothing(tmp_path, kwargs,
         assert not out.exists()
 
 
-def test_generate_sweep_rejects_an_int_nu_star_too_large_for_float(tmp_path):
-    """A huge int is numbers.Real but overflows float(): a ValueError naming nu_star."""
+@pytest.mark.parametrize("sign", [1, -1], ids=["positive", "negative"])
+@pytest.mark.parametrize("stale", [True, False], ids=["stale_dir", "absent_dir"])
+def test_generate_sweep_rejects_an_int_nu_star_too_large_for_float(
+    tmp_path, sign, stale
+):
+    """A huge int overflows float(): a ValueError naming nu_star and its sign, touching nothing."""
     out = tmp_path / "out"
-    with pytest.raises(ValueError, match=_BAD_NU_STAR_MESSAGE):
+    before = _seed_stale_corpus(out) if stale else None
+    with pytest.raises(ValueError, match=_BAD_NU_STAR_MESSAGE) as exc:
         generate_sweep(
             BASE_INPUTS,
             out,
             configs=_micro_configs(),
             n_holdout=0,
-            nu_star=10**400,
+            nu_star=sign * 10**400,
             timestamp=TS,
         )
-    assert not out.exists()
+    assert ("got -" in str(exc.value)) == (sign < 0)
+    assert "got inf" not in str(exc.value)
+    if stale:
+        assert _tree_bytes(out) == before
+    else:
+        assert not out.exists()
 
 
 def test_non_finite_reynolds_message_names_r_mid(tmp_path):
