@@ -369,7 +369,9 @@ def parse_run_table(text: str) -> list[RunTuple]:
     if len(headers) > 1:
         raise ValueError(f"{len(headers)} run tables found, expected one")
     separator = lines[headers[0] + 1] if headers[0] + 1 < len(lines) else ""
-    if not _SEPARATOR.match(separator.strip()):
+    if not _SEPARATOR.match(separator.strip()) or len(_cells(separator)) != len(
+        RUN_TABLE_COLUMNS
+    ):
         raise ValueError(
             f"run table: no separator row after the header, found {separator!r}"
         )
@@ -470,11 +472,13 @@ def _whole(value: object) -> bool:
 def run_table_problems(table: Sequence[RunRow]) -> list[str]:
     """Every way ``table`` breaks the requirement "Study run set" (empty when it is valid)."""
     out: list[str] = []
-    names: dict[str, int] = {}
+    # Each run name becomes a file name, and a Windows checkout ignores case.
+    names: dict[str, list[str]] = {}
     for r in table:
-        names[r.run] = names.get(r.run, 0) + 1
         if not isinstance(r.run, str) or not RUN_NAME.fullmatch(r.run):
             out.append(f"run name {r.run!r}: not letters, digits and _")
+        if isinstance(r.run, str):
+            names.setdefault(r.run.casefold(), []).append(r.run)
         if r.role not in ROLES:
             out.append(f"run {r.run}: unknown role {r.role}")
         elif r.box != ROLE_BOXES[r.role]:
@@ -491,9 +495,12 @@ def run_table_problems(table: Sequence[RunRow]) -> list[str]:
             )
         if r.role != ROLE_PROBE and r.overrides:
             out.append(f"run {r.run}: overrides on a row that is not the probe")
-    for name, n in names.items():
-        if n > 1:
-            out.append(f"run name {name} appears {n} times")
+    for spellings in names.values():
+        if len(spellings) > 1:
+            out.append(
+                f"run name {spellings[0]} appears {len(spellings)} times"
+                + (" (ignoring case)" if len(set(spellings)) > 1 else "")
+            )
     noise = rows_of(table, ROLE_NOISE)
     if len(noise) != 1:
         out.append(f"{len(noise)} noise rows, expected exactly one")
@@ -758,6 +765,8 @@ def load_study_manifest(repo_root: Path | str) -> dict:
         return {}
     try:
         manifest = json.loads(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{MANIFEST_NAME}: not UTF-8 ({exc})") from exc
     except json.JSONDecodeError as exc:
         raise ValueError(f"{MANIFEST_NAME}: not JSON ({exc})") from exc
     if not isinstance(manifest, dict):
@@ -1029,9 +1038,9 @@ def _deviation_problem(entry: Mapping) -> str | None:
         if key not in DEVIATION_FIELDS:
             return f"unexpected field {key}"
     for key in DEVIATION_FIELDS:
-        value = entry.get(key)
-        if value is None:
+        if key not in entry:
             return f"{key} missing"
+        value = entry[key]
         if key in ("path", "reason"):
             if not isinstance(value, str) or not value.strip():
                 return f"{key} {value!r} is not a non-blank string"
@@ -1107,6 +1116,14 @@ def protected_problems(
     recorded = manifest.get("protected_files")
     if recorded is None:
         return [f"{MANIFEST_NAME} has no protected_files; run protected --init once"]
+    if not isinstance(recorded, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) and _SHA256.fullmatch(v)
+        for k, v in recorded.items()
+    ):
+        return [
+            f"{MANIFEST_NAME}: protected_files is malformed; it must map each path to "
+            "a sha256 of 64 lowercase hex digits"
+        ]
     try:
         entries = parse_deviations(deviations_text, PROTECTED_DEVIATIONS)
     except ProtectedFilesError as exc:
