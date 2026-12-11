@@ -156,6 +156,14 @@ run"), with the template's run step inlined. Its windows are 60 h:
 - The pilot's 2026-12-07 quota check found about 8 GPUs of non-preemptible headroom. It is
   re-checked at launch.
 
+**Why no node selector.** Task 2.5 first called for an A40 selector key. The node labels
+cannot be read from here (the `argo-user` service account may not list nodes), and no pod
+in the namespace selects a GPU model. Every GPU of the lab's Run:ai cluster is an A40 (the
+user, 2026-12-11), and the pilot's R3 requested one GPU with no selector and ran on an A40.
+A selector on an unverified label could leave the pod Pending until the deadline, which a
+server dry run does not catch. So the workflow requests one GPU and sets no selector; the
+record's GPU refusal ("Study records and pins") rejects a run on any other model.
+
 **Disk** (estimate). #192's fine plotfile gives about 61 B/cell (513 MB for 8.39M cells, without
 `avg_pressure`, which adds an estimated 10–13%). That gives 24, 96, 360 and 1,440 MB per plotfile
 for the production box, R, R2 and R3; the pilot's R3 plotfile measures 1.5 GB. Each run also

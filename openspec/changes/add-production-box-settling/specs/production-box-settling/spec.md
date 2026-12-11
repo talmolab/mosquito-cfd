@@ -175,7 +175,8 @@ recompute any protected hash.
 `R3_s55` deck in the study image. It SHALL set:
 - the image by digest;
 - `priorityClassName: high`;
-- an A40 GPU;
+- one GPU and no node selector: every GPU of the lab's Run:ai cluster is an A40, and
+  the pilot's R3 ran this way;
 - `activeDeadlineSeconds` and the retry `maxDuration` both equal to `R3_WINDOW_HOURS`.
 
 `cluster/argo/README.md` SHALL point to it.
@@ -184,7 +185,8 @@ recompute any protected hash.
 
 - **WHEN** the workflow file is parsed
 - **THEN** its image is the study image's digest, its deck path is the `R3_s55` deck, its
-  `priorityClassName` is `high`, it requests an A40, and both windows equal 60 h
+  `priorityClassName` is `high`, it requests one GPU and sets no node selector, and
+  both windows equal 60 h
 - **AND** the deck it names carries the 32 GiB arena
 
 ### Requirement: Pre-registered study constants

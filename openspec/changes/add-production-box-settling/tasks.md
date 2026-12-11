@@ -132,8 +132,8 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
       `openspec/project.md`'s examples tree and adjacent rows of `docs/future-work.md` (~line
       120); keep both sides and re-run the test file.
 - [ ] 2.5 **Tests first**, scenario "The workflow's values", with the literal expected values
-      written in the test (`activeDeadlineSeconds: 216000`, the `maxDuration` string, the A40
-      selector key). The test reads the YAML with a small line parser of its own (PyYAML is not a
+      written in the test (`activeDeadlineSeconds: 216000`, the `maxDuration` string, one GPU and no node
+      selector: design D2, "Why no node selector"). The test reads the YAML with a small line parser of its own (PyYAML is not a
       dependency), and checks that `cluster/argo/README.md` names the file. Then
       `examples/production_settling/cluster/R3_s55.yaml`, in its own commit.
 - [ ] 2.6 In a separate `docs:` commit:

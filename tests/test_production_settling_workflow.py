@@ -98,7 +98,7 @@ def test_the_image_is_the_study_image_by_digest():
     assert ps.STUDY_IMAGE == STUDY_IMAGE
     images = [v for k, v in scalars(_text()) if k == "image"]
     assert images and all(
-        v in (STUDY_IMAGE, "{{inputs.parameters.image}}") for v in images
+        v in (STUDY_IMAGE, "{{workflow.parameters.image}}") for v in images
     )
 
 
