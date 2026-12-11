@@ -21,6 +21,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from mosquito_cfd.benchmarks.boundary_pilot import BOXES, Box
 from mosquito_cfd.benchmarks.boundary_pilot import K_MAX as K_MAX
 from mosquito_cfd.benchmarks.boundary_pilot import K_MIN as K_MIN
 from mosquito_cfd.benchmarks.boundary_pilot import PHASE_START as PHASE_START
@@ -366,3 +367,115 @@ def parse_run_table(text: str) -> list[RunTuple]:
     if not rows:
         raise ValueError("run table: no run row found")
     return rows
+
+
+# --------------------------------------------------------------------------- boxes
+# The production box is the coordinate-convention requirement "Decided boundary model" (its
+# boundary-decided block) with amr.n_cell 64 96 64; R, R2 and R3 are the pilot's objects.
+
+PRODUCTION_BOX = Box(
+    "production", (0, -4, 0), (8, 8, 8), (0, 0, 0), (2, 2, 2), (2, 2, 2), (64, 96, 64)
+)
+STUDY_BOXES: dict[str, Box] = {
+    "production": PRODUCTION_BOX,
+    "R": BOXES["R"],
+    "R2": BOXES["R2"],
+    "R3": BOXES["R3"],
+}
+
+
+def box_of(row: RunRow) -> Box:
+    """The :class:`Box` of ``row``."""
+    return STUDY_BOXES[row.box]
+
+
+# --------------------------------------------------------------------------- run-table checks
+
+FAR_FIELD_ORDER: tuple[str, ...] = ("reference_3", "reference_2", "reference")
+
+
+class RunTableError(ValueError):
+    """A run table breaks the requirement "Study run set"."""
+
+
+def _rows(
+    table: Sequence[RunRow], role: str, kinematics: str | None = None
+) -> list[RunRow]:
+    return [
+        r
+        for r in table
+        if r.role == role and (kinematics is None or r.kinematics == kinematics)
+    ]
+
+
+def far_field_row(table: Sequence[RunRow], kinematics: str) -> RunRow | None:
+    """The far-field run of ``kinematics``.
+
+    Its ``reference_3`` run, else its ``reference_2`` run, else its ``reference`` run; ``None``
+    when it has none of them. The first row of the role is taken.
+    """
+    for role in FAR_FIELD_ORDER:
+        rows = _rows(table, role, kinematics)
+        if rows:
+            return rows[0]
+    return None
+
+
+def _whole(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def run_table_problems(table: Sequence[RunRow]) -> list[str]:
+    """Every way ``table`` breaks the requirement "Study run set" (empty when it is valid)."""
+    out: list[str] = []
+    for r in table:
+        if r.role not in ROLES:
+            out.append(f"run {r.run}: unknown role {r.role}")
+        if r.host not in HOSTS:
+            out.append(f"run {r.run}: unknown host {r.host}")
+        if r.box not in STUDY_BOXES:
+            out.append(f"run {r.run}: unknown box {r.box}")
+    noise = _rows(table, "noise")
+    if len(noise) != 1:
+        out.append(f"{len(noise)} noise rows, expected exactly one")
+    for r in noise:
+        if not _rows(table, "production", r.kinematics):
+            out.append(f"noise kinematics {r.kinematics} has no production row")
+    if len(_rows(table, "reference_3")) > 1:
+        out.append("more than one reference_3 row")
+    for r in _rows(table, "production"):
+        if not _rows(table, "reference", r.kinematics):
+            out.append(f"production kinematics {r.kinematics} has no reference row")
+    for r in _rows(table, "reference_3"):
+        if not _rows(table, "reference_2", r.kinematics):
+            out.append(f"reference_3 kinematics {r.kinematics} has no reference_2 row")
+    seen: dict[tuple[str, str], int] = {}
+    for r in table:
+        seen[(r.role, r.kinematics)] = seen.get((r.role, r.kinematics), 0) + 1
+    for (role, kinematics), n in seen.items():
+        if n > 1:
+            out.append(f"{n} rows with role {role} and kinematics {kinematics}")
+    for r in table:
+        beats = r.settle_beats
+        if not _whole(beats) or not MIN_BEATS <= beats <= STUDY_BEATS:
+            out.append(
+                f"settle beats {beats!r} of run {r.run}: not a whole number from "
+                f"{MIN_BEATS} to {STUDY_BEATS}"
+            )
+        elif beats < STUDY_BEATS and far_field_row(table, r.kinematics) is not r:
+            out.append(
+                f"settle beats {beats} of run {r.run}: below {STUDY_BEATS} on a row that "
+                "is not its kinematics' far-field run"
+            )
+    return out
+
+
+def validate_run_table(table: Sequence[RunRow]) -> None:
+    """Refuse ``table`` when it breaks the requirement "Study run set".
+
+    Raises:
+        RunTableError: Naming every problem (:func:`run_table_problems`).
+    """
+    problems = run_table_problems(table)
+    if problems:
+        raise RunTableError("run table refused: " + "; ".join(problems))
