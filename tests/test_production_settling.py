@@ -460,3 +460,93 @@ def test_unknown_role_host_or_box_is_refused():
         [replace(r, box="R4") if r.run == "R_s45" else r for r in ps.RUN_TABLE],
         "unknown box R4",
     )
+
+
+# --------------------------------------------------------------------------- 1.5 literal scan
+
+#: Files the scan covers (task 6.1 adds ``production_settling_report.py``).
+SCANNED = (MODULE_PATH,)
+BANNED_FLOATS = (0.85, 1.15)
+
+
+def _docstring_nodes(tree: ast.AST) -> set[int]:
+    ids: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(
+            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        ):
+            body = node.body
+            if (
+                body
+                and isinstance(body[0], ast.Expr)
+                and isinstance(body[0].value, ast.Constant)
+                and isinstance(body[0].value.value, str)
+            ):
+                ids.add(id(body[0].value))
+    return ids
+
+
+def _run_table_nodes(tree: ast.Module) -> set[int]:
+    ids: set[int] = set()
+    for stmt in tree.body:
+        targets = (
+            stmt.targets
+            if isinstance(stmt, ast.Assign)
+            else [stmt.target]
+            if isinstance(stmt, ast.AnnAssign)
+            else []
+        )
+        if any(isinstance(t, ast.Name) and t.id == "RUN_TABLE" for t in targets):
+            ids.update(id(n) for n in ast.walk(stmt))
+    return ids
+
+
+def configuration_literals(source: str, table) -> list[str]:
+    """Every string literal naming a run or a corpus kinematics, and every banned float.
+
+    Outside the ``RUN_TABLE`` assignment and docstrings; f-string parts are included.
+    """
+    tree = ast.parse(source)
+    skip = _docstring_nodes(tree) | _run_table_nodes(tree)
+    names = {r.run for r in table} | {r.c5_reference for r in table if r.c5_reference}
+    names |= {"s35", "s45", "s55"}
+    hits: list[str] = []
+    for node in ast.walk(tree):
+        if id(node) in skip or not isinstance(node, ast.Constant):
+            continue
+        value = node.value
+        if isinstance(value, str):
+            hits += [
+                f"line {node.lineno}: {value!r} names {n}" for n in names if n in value
+            ]
+        elif isinstance(value, float) and value in BANNED_FLOATS:
+            hits.append(f"line {node.lineno}: float {value}")
+    return hits
+
+
+@pytest.mark.parametrize("path", SCANNED, ids=lambda p: p.name)
+def test_no_configuration_literals(path):
+    hits = configuration_literals(path.read_text(encoding="utf-8"), ps.RUN_TABLE)
+    assert hits == [], "\n".join(hits)
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        '_K = "s55_f115_p30"\n',
+        '_RUN = "R2_s45"\n',
+        "_F = 1.15\n",
+        "_F = 0.85\n",
+        'def f(x):\n    return f"inputs.3d.{x}_s35"\n',
+        '_REF = "CONFIRM_s55"\n',
+    ],
+)
+def test_the_scan_finds_a_module_level_alias(alias):
+    # Positive control: a copy of the module with one alias added fails the scan.
+    source = MODULE_PATH.read_text(encoding="utf-8") + "\n" + alias
+    assert configuration_literals(source, ps.RUN_TABLE) != []
+
+
+def test_the_scan_skips_the_run_table_and_docstrings():
+    source = '"""Docstring naming s55."""\nRUN_TABLE = ("P_s55",)\n'
+    assert configuration_literals(source, ps.RUN_TABLE) == []
