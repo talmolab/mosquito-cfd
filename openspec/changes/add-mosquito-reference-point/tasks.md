@@ -44,8 +44,10 @@ PR, in its feature commit. Stop for the maintainer's approval before every push.
       `test_committed_fine_corpus_matches_regeneration` pass **unmodified** (`git diff` shows no
       change to them).
       Because `generate_sweep` now always writes ν\*, a base without `ns.vel_visc_coef` is
-      refused: the synthetic `_LINT_BASE_DECK` gains the key, and
-      `test_generate_sweep_requires_nu_star_key_in_the_base` checks the refusal.
+      refused: the synthetic `_LINT_BASE_DECK` gains the key. After /review-pr, `generate_sweep`
+      renders and checks every deck before it creates or prunes the output directory, coerces
+      ν\* to `float` once (rejecting `bool` and non-real values with `TypeError`) and refuses a
+      ν\* that makes Re infinite; each refusal is tested on a stale and an absent directory.
 - [x] 1.3 Docstrings: the `sweep.py` module docstring (the CC-7 bullet and the "Only the
       swept/derived keys..." sentence), `render_inputs` and `generate_sweep`. The CC-7 resolution
       note in `docs/force_surrogate/roadmap.md` (L130–143) gets one sentence: since this change,

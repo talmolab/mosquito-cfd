@@ -11,8 +11,11 @@ corpus.
 
 import itertools
 import json
+from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from mosquito_cfd.benchmarks.metadata import hash_file
@@ -546,9 +549,32 @@ def test_render_inputs_nu_star_on_the_real_base_changes_one_line():
 
 
 def test_render_inputs_nu_star_none_preserves_the_line():
-    """Regression guard (green before the change): no nu_star leaves the line byte-unchanged."""
-    out = _render_default(_NU_BASE)
-    assert "ns.vel_visc_coef    = 0.115   # nu* = V_tip* / Re\n" in out
+    """Regression guard (green before the change): no nu_star leaves the line byte-unchanged.
+
+    The base token is not the default, so a mutant that writes VALIDATED_NU_STAR when nu_star is
+    None fails here.
+    """
+    base = _NU_BASE.replace("= 0.115 ", "= 0.0277 ")
+    assert "ns.vel_visc_coef    = 0.0277   # nu* = V_tip* / Re\n" in base
+    out = _render_default(base)
+    assert "ns.vel_visc_coef    = 0.0277   # nu* = V_tip* / Re\n" in out
+
+
+def test_render_inputs_writes_a_zero_nu_star_verbatim():
+    """render_inputs does not bounds-check: nu_star=0.0 is written, not treated as absent."""
+    out = _render_default(_NU_BASE, nu_star=0.0)
+    assert _parse_inputs(out)["ns.vel_visc_coef"] == "0.0"
+
+
+def test_render_inputs_minimal_diff_with_default_nu_star_supplied():
+    """generate_sweep's path (nu_star always supplied) still changes only the swept keys."""
+    base = BASE_INPUTS.read_text(encoding="utf-8")
+    out = _render_default(base, nu_star=VALIDATED_NU_STAR)
+    base_map, out_map = _parse_inputs(base), _parse_inputs(out)
+    differing = {
+        k for k in set(base_map) | set(out_map) if base_map.get(k) != out_map.get(k)
+    }
+    assert differing == TARGET_KEYS
 
 
 def test_render_inputs_missing_nu_star_key_raises_only_when_supplied():
@@ -650,21 +676,119 @@ def test_generate_sweep_rejects_bad_nu_star_creating_nothing(tmp_path, bad):
     assert not out.exists()
 
 
-def test_generate_sweep_requires_nu_star_key_in_the_base(tmp_path):
-    """generate_sweep always supplies nu_star, so a base without the key raises naming it."""
-    base = tmp_path / "base.3d"
-    base.write_text(
-        "".join(
-            line
-            for line in _NU_BASE.splitlines(keepends=True)
-            if "vel_visc" not in line
-        ),
-        encoding="utf-8",
+def _seed_stale_corpus(out: Path) -> dict[str, bytes]:
+    """Generate the micro corpus into ``out`` and return its tree snapshot."""
+    generate_sweep(
+        BASE_INPUTS, out, configs=_micro_configs(), n_holdout=0, timestamp=TS
     )
+    before = _tree_bytes(out)
+    assert sum(k.startswith("inputs/inputs.3d.") for k in before) == 2
+    return before
+
+
+def _write_base(tmp_path: Path, text: str) -> Path:
+    base = tmp_path / "base.3d"
+    base.write_bytes(text.encode("utf-8"))
+    return base
+
+
+_KEYLESS_BASE = "".join(
+    line for line in _NU_BASE.splitlines(keepends=True) if "vel_visc" not in line
+)
+
+
+@pytest.mark.parametrize("stale", [True, False], ids=["stale_dir", "absent_dir"])
+def test_generate_sweep_requires_nu_star_key_before_touching_disk(tmp_path, stale):
+    """A base without ns.vel_visc_coef is refused before the prune and before mkdir."""
+    out = tmp_path / "out"
+    before = _seed_stale_corpus(out) if stale else None
+    base = _write_base(tmp_path, _KEYLESS_BASE)
     with pytest.raises(ValueError, match=r"ns\.vel_visc_coef"):
+        generate_sweep(base, out, configs=_micro_configs(), n_holdout=0, timestamp=TS)
+    if stale:
+        assert _tree_bytes(out) == before
+    else:
+        assert not out.exists()
+
+
+def test_generate_sweep_deck_safety_failure_leaves_a_stale_dir_untouched(tmp_path):
+    """Every deck is rendered and linted before the prune, so a landmine deletes nothing."""
+    out = tmp_path / "out"
+    before = _seed_stale_corpus(out)
+    base = _write_base(tmp_path, _NU_BASE + "ns.prescribed_vel = 1\n")
+    with pytest.raises(ValueError, match=r"ns\.prescribed_vel"):
+        generate_sweep(base, out, configs=_micro_configs(), n_holdout=0, timestamp=TS)
+    assert _tree_bytes(out) == before
+
+
+_BAD_NU_STAR_TYPES = [True, "0.05", Decimal("0.05"), None]
+
+
+@pytest.mark.parametrize(
+    "bad", _BAD_NU_STAR_TYPES, ids=["bool", "str", "decimal", "none"]
+)
+@pytest.mark.parametrize("stale", [True, False], ids=["stale_dir", "absent_dir"])
+def test_generate_sweep_rejects_non_real_nu_star_before_touching_disk(
+    tmp_path, bad, stale
+):
+    """bool and non-numbers.Real values raise TypeError naming nu_star, touching nothing."""
+    out = tmp_path / "out"
+    before = _seed_stale_corpus(out) if stale else None
+    with pytest.raises(TypeError, match="nu_star"):
         generate_sweep(
-            base, tmp_path / "out", configs=_micro_configs(), n_holdout=0, timestamp=TS
+            BASE_INPUTS,
+            out,
+            configs=_micro_configs(),
+            n_holdout=0,
+            nu_star=bad,
+            timestamp=TS,
         )
+    if stale:
+        assert _tree_bytes(out) == before
+    else:
+        assert not out.exists()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [1, np.float32(0.02774), np.float64(0.02774), Fraction(1, 20)],
+    ids=["int", "float32", "float64", "fraction"],
+)
+def test_generate_sweep_records_the_deck_value_as_a_float(tmp_path, value):
+    """Any real nu_star is coerced once: manifest text and type equal the deck token."""
+    manifest = generate_sweep(
+        BASE_INPUTS,
+        tmp_path,
+        configs=_micro_configs(),
+        n_holdout=0,
+        nu_star=value,
+        timestamp=TS,
+    )
+    expected = float(value)
+    on_disk = json.loads((tmp_path / "sweep_manifest.json").read_text(encoding="utf-8"))
+    for deck in sorted((tmp_path / "inputs").glob("inputs.3d.*")):
+        token = _parse_inputs(deck.read_text(encoding="utf-8"))["ns.vel_visc_coef"]
+        assert token == repr(expected)
+    for record in (manifest, on_disk):
+        for nu in [record["nu_star"], *(c["nu_star"] for c in record["configs"])]:
+            assert type(nu) is float
+            assert repr(nu) == repr(expected)
+
+
+def test_generate_sweep_rejects_a_nu_star_that_makes_reynolds_infinite(tmp_path):
+    """A subnormal nu_star is finite and positive but overflows Re: refused before the prune."""
+    out = tmp_path / "out"
+    before = _seed_stale_corpus(out)
+    with pytest.raises(ValueError, match="reynolds"):
+        generate_sweep(
+            BASE_INPUTS,
+            out,
+            configs=_micro_configs(),
+            n_holdout=0,
+            nu_star=5e-324,
+            timestamp=TS,
+        )
+    assert _tree_bytes(out) == before
 
 
 @pytest.mark.parametrize("key", sorted(TARGET_KEYS))
