@@ -635,6 +635,9 @@ def _tree_bytes(root: Path) -> dict[str, bytes]:
 
 
 _BAD_NU_STAR = [0.0, -1.0, float("inf"), float("nan")]
+# generate_sweep's own guard, not compute_reynolds' later "must be positive" check: the
+# up-front validation must not depend on where compute_reynolds happens to be called.
+_BAD_NU_STAR_MESSAGE = "nu_star must be finite and positive"
 
 
 @pytest.mark.parametrize("bad", _BAD_NU_STAR, ids=["zero", "negative", "inf", "nan"])
@@ -648,7 +651,7 @@ def test_generate_sweep_rejects_bad_nu_star_leaving_a_stale_dir_untouched(
     before = _tree_bytes(tmp_path)
     assert "sweep_manifest.json" in before
     assert sum(k.startswith("inputs/inputs.3d.") for k in before) == 2
-    with pytest.raises(ValueError, match="nu_star"):
+    with pytest.raises(ValueError, match=_BAD_NU_STAR_MESSAGE):
         generate_sweep(
             BASE_INPUTS,
             tmp_path,
@@ -664,7 +667,7 @@ def test_generate_sweep_rejects_bad_nu_star_leaving_a_stale_dir_untouched(
 def test_generate_sweep_rejects_bad_nu_star_creating_nothing(tmp_path, bad):
     """A bad nu_star raises before mkdir: an absent output directory is not created."""
     out = tmp_path / "absent"
-    with pytest.raises(ValueError, match="nu_star"):
+    with pytest.raises(ValueError, match=_BAD_NU_STAR_MESSAGE):
         generate_sweep(
             BASE_INPUTS,
             out,
