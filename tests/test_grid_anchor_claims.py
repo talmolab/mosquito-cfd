@@ -19,6 +19,7 @@ import unicodedata
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
+import _flight_scale_blocks
 import _spec_claims
 import pytest
 
@@ -236,8 +237,93 @@ def fired(text: str) -> set[str]:
     return {name for name, _ in _hits(text)}
 
 
-def _violations(label: str, text: str, excused: Iterable[str] = ()) -> list[str]:
-    return [f"{label}: [{name}] {unit[:200]!r}" for name, unit in _hits(text, excused)]
+def _violations(
+    label: str,
+    text: str,
+    excused: Iterable[str] = (),
+    skipped: frozenset[str] = frozenset(),
+) -> list[str]:
+    return [
+        f"{label}: [{name}] {unit[:200]!r}"
+        for name, unit in _hits(text, excused)
+        if name not in skipped
+    ]
+
+
+# --------------------------------------------------------------------------------------------
+# The frequency-table exemption (add-mosquito-reference-point, design D4)
+# --------------------------------------------------------------------------------------------
+
+EXEMPT_PATH = "docs/mosquito-flight-scale.md"
+EXEMPT_RULE = "frequency"
+_EXEMPT_BEGIN = _flight_scale_blocks.begin("frequency")
+_EXEMPT_END = _flight_scale_blocks.end("frequency")
+_EXEMPTION = "frequency exemption"
+
+
+def exemption_segments(
+    path: str, text: str
+) -> tuple[list[str], list[tuple[str, frozenset[str]]]]:
+    """Malformed-exemption faults, and ``(segment, rules skipped)`` pairs covering ``text``.
+
+    Only the lines strictly between the one pair of whole-line ``frequency`` markers of
+    :data:`EXEMPT_PATH` skip :data:`EXEMPT_RULE`. The text is split at both marker lines, so
+    no scan unit runs across one. Any fault (a marker in another file, a marker that is not a
+    whole line, a second pair, a missing or misplaced marker) is reported and the whole file
+    is scanned with every rule: the exemption fails closed.
+    """
+    whole = [(text, frozenset[str]())]
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    events = []  # (line index, is_begin)
+    faults: list[str] = []
+    for i, line in enumerate(lines):
+        for marker, is_begin in ((_EXEMPT_BEGIN, True), (_EXEMPT_END, False)):
+            if marker in line:
+                if line != marker:
+                    faults.append("a marker is not a whole line")
+                events.append((i, is_begin))
+    if not events:
+        return [], whole
+    if path != EXEMPT_PATH:
+        return [f"a marker outside {EXEMPT_PATH}"], whole
+    pairs = []
+    open_at = None
+    for n, (i, is_begin) in enumerate(events):
+        if is_begin:
+            if open_at is not None:
+                faults.append("a begin marker has no end marker")
+            open_at = i
+        elif open_at is not None:
+            pairs.append((open_at, i))
+            open_at = None
+        elif any(b for _, b in events[n + 1 :]):
+            faults.append("an end marker comes before its begin marker")
+        else:
+            faults.append("an end marker has no begin marker")
+    if open_at is not None:
+        faults.append("a begin marker has no end marker")
+    if len(pairs) > 1:
+        faults.append("a second pair of markers")
+    if faults or not pairs:
+        return list(dict.fromkeys(faults)), whole
+    start, stop = pairs[0]
+    # The marker lines themselves are fixed text and belong to no segment.
+    return [], [
+        ("\n".join(lines[:start]), frozenset()),
+        ("\n".join(lines[start + 1 : stop]), frozenset({EXEMPT_RULE})),
+        ("\n".join(lines[stop + 1 :]), frozenset()),
+    ]
+
+
+def _file_violations(
+    label: str, path: str, text: str, excused: Iterable[str]
+) -> list[str]:
+    """Every violation in one file's ``text``, with the frequency-table exemption applied."""
+    faults, segments = exemption_segments(path, text)
+    found = [f"{label}: [{_EXEMPTION}] {fault}" for fault in faults]
+    for segment, skipped in segments:
+        found.extend(_violations(label, segment, excused, skipped))
+    return found
 
 
 def scan(
@@ -269,7 +355,7 @@ def scan(
             found.append(f"{path}: cannot be read ({type(err).__name__})")
             continue
         excused = [phrase for file, phrase in allowlist if file == path]
-        found.extend(_violations(path, text, excused))
+        found.extend(_file_violations(path, path, text, excused))
         if scanned is not None:
             scanned.append(path)
     return found
@@ -306,7 +392,15 @@ def scan_specs(
         effective = _spec_claims.effective_text(
             capability, specs_dir=specs_dir, changes_dir=changes_dir
         )
-        found.extend(_violations(f"spec {capability}", effective + "\n\n" + preamble))
+        # A specification is never the page, so a marker in one is a fault.
+        found.extend(
+            _file_violations(
+                f"spec {capability}",
+                f"spec {capability}",
+                effective + "\n\n" + preamble,
+                (),
+            )
+        )
         if scanned is not None:
             scanned.append(capability)
     return found
@@ -469,6 +563,25 @@ def test_each_sentence_fires_only_its_rule(rule, text):
 
 def test_every_rule_has_a_sentence():
     assert set(_MUST_FIRE) == set(RULES)
+
+
+# Sentences for the frequency-table exemption (add-mosquito-reference-point, design D4). They
+# are defined here, the one file the scan excludes, and imported by test_grid_anchor_tree.py.
+CONVERTED_FREQUENCY = "At this length and fluid, f* = 1.0 is 579.06 Hz."
+EXEMPTION_SPECIES = "the aedes grid"
+EXEMPTION_ANCHOR = "a Biologically-Anchored grid"
+
+
+@pytest.mark.parametrize(
+    ("text", "rule"),
+    [
+        (CONVERTED_FREQUENCY, "frequency"),
+        (EXEMPTION_SPECIES, "species"),
+        (EXEMPTION_ANCHOR, "anchor"),
+    ],
+)
+def test_the_exemption_sentences_fire_only_their_rule(text, rule):
+    assert fired(text) == {rule}
 
 
 # The coarse corpus README's earlier note on the kinematics, as it stood.

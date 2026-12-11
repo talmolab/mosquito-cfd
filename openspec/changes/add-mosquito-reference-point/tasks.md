@@ -62,7 +62,7 @@ PR, in its feature commit. Stop for the maintainer's approval before every push.
 
 Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
 
-- [ ] 2.1 **Tests first** for the guard exemption in `tests/test_grid_anchor_claims.py` and
+- [x] 2.1 **Tests first** for the guard exemption in `tests/test_grid_anchor_claims.py` and
       `tests/test_grid_anchor_tree.py`: cases (a)–(i) of the scenario "Only the generated frequency
       table may convert a deck frequency to hertz", plus the species and anchor cases, on temporary
       copies, with markers built by `_flight_scale_blocks.begin`/`end`. The violating sentences
@@ -71,7 +71,11 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
       with and without the converted-frequency sentence, and assert the specific malformed-exemption
       message. State which are red: (d)–(h) (no malformed-exemption check exists) and a page holding
       the block (no exemption exists); (a)–(c) and (i) are regression guards, green today.
-- [ ] 2.2 Implement the exemption. Green. Commit (A) before any page holds the block.
+- [x] 2.2 Implement the exemption. Green. Commit (A) before any page holds the block.
+      Notes: (i) was red, not green: without the split at the marker line the sentence and the
+      marker form one unit, so the reported unit was not the sentence alone. Added beyond the
+      list: two begin markers before one end; a marker that is not a whole line (malformed); a
+      marker in a specification (malformed); a line next to a marker is scanned once.
 - [ ] 2.3 **Tests first** in `tests/test_flight_scale.py`:
   - the constants block has exactly the four names, each defined once, with the literal values
     21.33, 0.02774, 1.0 and 30.0 (an AST check);
