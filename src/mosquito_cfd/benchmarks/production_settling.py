@@ -1474,14 +1474,11 @@ def study_distances(table: Sequence[RunRow], runs: Mapping[str, StudyRun]) -> Di
     if k3 is None:
         d2 = _infinite()
     else:
+        # All three looked up first, so each unusable one is listed.
+        run_3 = beats(ROLE_REFERENCE_3, k3)
+        run_2 = beats(ROLE_REFERENCE_2, k3)
         peak = beats(ROLE_REFERENCE, k3)
-        d2 = (
-            _infinite()
-            if peak is None
-            else _distance_cells(
-                beats(ROLE_REFERENCE_3, k3), beats(ROLE_REFERENCE_2, k3), peak=peak
-            )
-        )
+        d2 = _infinite() if peak is None else _distance_cells(run_3, run_2, peak=peak)
     (noise,) = rows_of(table, ROLE_NOISE)
     d_noise = _distance_cells(
         beats(ROLE_NOISE, noise.kinematics), beats(ROLE_PRODUCTION, noise.kinematics)
@@ -1514,8 +1511,8 @@ class Cell:
         reason: The reason K was chosen (the reference_3 kinematics' reason for a borrowed K).
         epsilon: ε*, possibly ``+inf``.
         fallback: ``None``, or the fallback kind (``not_monotone`` or ``unmeasurable``).
-        borrowed: Whether K was borrowed from the reference_3 kinematics (and raised to at least
-            ``K_FLOOR_BORROWED``).
+        borrowed: Whether a K was borrowed from the reference_3 kinematics (and raised to at
+            least ``K_FLOOR_BORROWED``); ``False`` when there was no K to borrow.
     """
 
     k: float | None
@@ -1573,7 +1570,7 @@ def borrowed_cell(d1: float, d2: float, noise: float, source: Cell) -> Cell:
     """
     k = None if source.k is None else float(max(source.k, K_FLOOR_BORROWED))
     epsilon = _epsilon(k, d1, d2, noise)
-    return Cell(k, source.reason, epsilon, source.fallback, borrowed=True)
+    return Cell(k, source.reason, epsilon, source.fallback, borrowed=k is not None)
 
 
 def combined_cell(sources: Sequence[Cell]) -> Cell:
@@ -1642,7 +1639,9 @@ def error_cells(
         if k in with_reference_2:
             continue
         out[k] = {
-            key: combined_cell([out[o][key] for o in with_reference_2])
+            key: NO_REFERENCE_3_CELL
+            if k3 is None
+            else combined_cell([out[o][key] for o in with_reference_2])
             for key in STUDY_KEYS
         }
     return out
