@@ -399,3 +399,156 @@ def test_distances_refuse_an_inadmissible_run_and_a_bad_table():
         ps.study_distances(_ladder_table(), runs)
     with pytest.raises(ps.RunTableError):
         ps.study_distances(_ladder_table()[:-1], _runs(A_P=_sin()))
+
+
+# --------------------------------------------------------------------------- 3.3 K and eps*
+
+NAN, INF = math.nan, math.inf
+
+
+@pytest.mark.parametrize(
+    ("d1", "d2", "noise", "reason", "k", "eps"),
+    [
+        (0.003, 0.001, 0.0, "measured", 1.5, 0.0045),
+        (0.006, 0.002, 0.0005, "measured", 1.5, 0.0095),
+        (0.0011, 0.001, 0.0, "measured", 11.0, 0.0121),
+        (0.01, 0.001, 0.0, "floored", 1.42, 0.0142),
+        (0.001, 0.001, 0.0, "not_monotone", None, 0.006),
+        (0.003, 0.001, 0.0005, "unmeasurable", None, 0.0185),
+        (0.0005, 0.001, 0.0005, "unmeasurable", None, 0.0035),
+        (0.003, NAN, 0.0, "unmeasurable", None, INF),
+    ],
+)
+def test_k_and_eps_known_answers(d1, d2, noise, reason, k, eps):
+    """Scenario: K and ε* known answers (the reference_3 kinematics)."""
+    cell = ps.reference_3_cell(d1, d2, noise)
+    assert cell.reason == reason
+    if k is None:
+        assert cell.k is None
+        assert cell.fallback == reason
+    else:
+        assert cell.k == pytest.approx(k, abs=1e-12)
+        assert cell.fallback is None
+    if eps == INF:
+        assert cell.epsilon == INF
+    else:
+        assert cell.epsilon == pytest.approx(eps, abs=1e-12)
+
+
+@pytest.mark.parametrize("bad", [NAN, INF])
+@pytest.mark.parametrize("where", ["d1", "d2", "noise"])
+def test_a_non_finite_input_is_unmeasurable_with_infinite_eps(where, bad):
+    values = {"d1": 0.003, "d2": 0.001, "noise": 0.0}
+    values[where] = bad
+    cell = ps.reference_3_cell(values["d1"], values["d2"], values["noise"])
+    assert cell.reason == "unmeasurable" and cell.k is None
+    assert cell.epsilon == INF
+
+
+def test_the_reason_names_are_constants():
+    assert (
+        ps.REASON_MEASURED,
+        ps.REASON_FLOORED,
+        ps.REASON_NOT_MONOTONE,
+        ps.REASON_UNMEASURABLE,
+    ) == ("measured", "floored", "not_monotone", "unmeasurable")
+    assert ps.reference_3_cell(0.0, 0.001, 0.0).reason == "not_monotone"
+
+
+@pytest.mark.parametrize(
+    ("source", "own_d1", "k", "eps"),
+    [
+        ((0.003, 0.001), 0.003, 3.0, 0.009),
+        ((0.0011, 0.001), 0.003, 11.0, 0.033),
+        ((0.003, 0.001), NAN, 3.0, INF),
+        ((0.001, 0.001), 0.003, None, 0.018),
+    ],
+)
+def test_a_borrowed_k(source, own_d1, k, eps):
+    """A kinematics without a reference_3 run: K raised to 3, a null K stays null."""
+    ref3 = ps.reference_3_cell(*source, 0.0)
+    cell = ps.borrowed_cell(own_d1, source[1], 0.0, ref3)
+    if k is None:
+        assert cell.k is None and cell.fallback == "not_monotone"
+    else:
+        assert cell.k == pytest.approx(k, abs=1e-12) and cell.fallback is None
+    assert cell.reason == ref3.reason
+    if eps == INF:
+        assert cell.epsilon == INF
+    else:
+        assert cell.epsilon == pytest.approx(eps, abs=1e-12)
+
+
+def test_a_borrowed_k_with_non_finite_own_d1_or_noise_is_infinite():
+    ref3 = ps.reference_3_cell(0.003, 0.001, 0.0)
+    assert ps.borrowed_cell(INF, 0.001, 0.0, ref3).epsilon == INF
+    assert ps.borrowed_cell(0.003, 0.001, NAN, ref3).epsilon == INF
+    null = ps.reference_3_cell(0.001, 0.001, 0.0)
+    assert ps.borrowed_cell(NAN, 0.001, 0.0, null).epsilon == INF
+    assert ps.borrowed_cell(0.003, 0.001, INF, null).epsilon == INF
+
+
+def _cell(eps, fallback=None):
+    reason = fallback or "measured"
+    return ps.Cell(None if fallback else 1.5, reason, eps, fallback)
+
+
+def test_the_largest_of_the_others():
+    a, b = _cell(0.004), _cell(0.006)
+    assert ps.combined_cell([a, b]).epsilon == 0.006
+    assert ps.combined_cell([b, a]).epsilon == 0.006
+    assert ps.combined_cell([a, b]).fallback is None
+
+
+@pytest.mark.parametrize("bad", [NAN, INF])
+def test_a_non_finite_source_gives_infinity_in_either_order(bad):
+    a, b = _cell(0.004), _cell(bad)
+    assert ps.combined_cell([a, b]).epsilon == INF
+    assert ps.combined_cell([b, a]).epsilon == INF
+
+
+def test_mixed_fallback_kinds_give_not_monotone_in_either_order():
+    u = _cell(0.0185, "unmeasurable")
+    n = _cell(0.006, "not_monotone")
+    assert ps.combined_cell([u, n]).fallback == "not_monotone"
+    assert ps.combined_cell([n, u]).fallback == "not_monotone"
+    assert ps.combined_cell([u, _cell(0.004)]).fallback == "unmeasurable"
+    assert ps.combined_cell([_cell(0.004), u]).fallback == "unmeasurable"
+    assert ps.combined_cell([u, n]).k is None
+
+
+def _flat(value):
+    return {key: value for key in ps.STUDY_KEYS}
+
+
+def test_error_cells_wire_each_kinematics_to_its_rule():
+    """K from the reference_3 kinematics' d1; borrowed for the other reference_2 kinematics;
+    the largest of the others for a kinematics with no reference_2 run."""
+    d = ps.Distances(
+        d_p={"ka": _flat(0.0), "kb": _flat(0.0), "kc": _flat(0.0)},
+        d1={"ka": _flat(0.0011), "kb": _flat(0.003)},
+        d2=_flat(0.001),
+        d_noise=_flat(0.0),
+        reference_3_kinematics="ka",
+    )
+    table = (
+        _row("A_P", ps.ROLE_PRODUCTION, "ka"),
+        _row("A_R", ps.ROLE_REFERENCE, "ka"),
+        _row("A_R2", ps.ROLE_REFERENCE_2, "ka"),
+        _row("A_R3", ps.ROLE_REFERENCE_3, "ka"),
+        _row("A_N", ps.ROLE_NOISE, "ka"),
+        _row("B_P", ps.ROLE_PRODUCTION, "kb"),
+        _row("B_R", ps.ROLE_REFERENCE, "kb"),
+        _row("B_R2", ps.ROLE_REFERENCE_2, "kb"),
+        _row("C_P", ps.ROLE_PRODUCTION, "kc"),
+        _row("C_R", ps.ROLE_REFERENCE, "kc"),
+    )
+    cells = ps.error_cells(table, d)
+    assert set(cells) == {"ka", "kb", "kc"}
+    key = (7, "CF_my")
+    assert cells["ka"][key].k == pytest.approx(11, abs=1e-12)
+    assert cells["ka"][key].epsilon == pytest.approx(0.0121, abs=1e-12)
+    assert cells["kb"][key].k == pytest.approx(11, abs=1e-12)
+    assert cells["kb"][key].epsilon == pytest.approx(0.033, abs=1e-12)
+    assert cells["kc"][key].epsilon == pytest.approx(0.033, abs=1e-12)
+    assert set(cells["kc"]) == set(ps.STUDY_KEYS)
