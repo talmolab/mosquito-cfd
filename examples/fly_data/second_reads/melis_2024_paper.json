@@ -1,0 +1,349 @@
+{
+ "reads": {
+  "melis_2024_caltechdata_species": {
+   "answer": {
+    "quote": "Genetically modified strains of 2-day-old female fruit flies, Drosophila melanogaster.",
+    "reading": "D. melanogaster"
+   },
+   "prompt": {
+    "file": "41586_2024_7293_MOESM2_ESM.pdf",
+    "locator": "page 4, section Animals and other research organisms, row Laboratory animals",
+    "member": "",
+    "name": "melis_2024_caltechdata_species",
+    "options": [
+     "D. melanogaster",
+     "D. hydei",
+     "Drosophila, species not named",
+     "fruit fly, genus not named",
+     "another species",
+     "not stated"
+    ],
+    "question": "Which species does the data of this deposit come from?"
+   }
+  },
+  "melis_2024_supplement_robot_scaling": {
+   "answer": {
+    "quote": "By entering the values for a typical fly (Rfly = 2.7mm, νair = 15.7 · 10⁻⁶m²s⁻¹ at 25°C, nfly = 200Hz) and the RoboFly parameters (Rrobo = 310mm, νrobo = 115 · 10⁻⁶m²s⁻¹ at 22°C), the required flapping frequency for the robot is 0.11Hz.",
+    "reading": "Reynolds matching from the fly's wing length, wingbeat frequency and air viscosity and the robot's wing length and oil viscosity"
+   },
+   "prompt": {
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 10, paragraph after eq. (11), sentence beginning 'By entering the values for a typical fly'",
+    "member": "",
+    "name": "melis_2024_supplement_robot_scaling",
+    "options": [
+     "Reynolds matching from the fly's wing length, wingbeat frequency and air viscosity and the robot's wing length and oil viscosity",
+     "Reynolds matching from each recorded fly's own wing length and frequency",
+     "a robot frequency chosen without reference to fly values",
+     "not stated"
+    ],
+    "question": "What sets the robot's flapping frequency, and from which values?"
+   }
+  },
+  "melis_animal_air_density": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "with relevant density values of ρair = 1.18kgm⁻³ and ρrobo = 880kgm⁻³.",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "kgm⁻³",
+    "value_text": "1.18"
+   },
+   "prompt": {
+    "description": "the density of air in the force scaling",
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 10, sentence after eq. (12) beginning 'with relevant density values of'",
+    "name": "melis_animal_air_density"
+   }
+  },
+  "melis_animal_air_kinematic_viscosity": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "By entering the values for a typical fly (Rfly = 2.7mm, νair = 15.7 · 10⁻⁶m²s⁻¹ at 25°C, nfly = 200Hz)",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "m²s⁻¹",
+    "value_text": "15.7 · 10⁻⁶"
+   },
+   "prompt": {
+    "description": "the kinematic viscosity of air in the dynamic-scaling sentence",
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 10, paragraph after eq. (11), sentence beginning 'By entering the values for a typical fly', the typical fly values in parentheses",
+    "name": "melis_animal_air_kinematic_viscosity"
+   }
+  },
+  "melis_animal_air_kinematic_viscosity_code#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "νair = 15.7 · 10⁻⁶m²s⁻¹ at 25°C",
+    "units_stated": [
+     "10⁻⁶m²s⁻¹"
+    ]
+   },
+   "prompt": {
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 10, paragraph after eq. (11), sentence beginning 'By entering the values for a typical fly', the unit of the air viscosity νair after its mantissa",
+    "name": "melis_animal_air_kinematic_viscosity_code"
+   }
+  },
+  "melis_animal_wing_length": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "By entering the values for a typical fly (Rfly = 2.7mm, νair = 15.7 · 10⁻⁶m²s⁻¹ at 25°C, nfly = 200Hz)",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "mm",
+    "value_text": "2.7"
+   },
+   "prompt": {
+    "description": "the fly's wing length in the dynamic-scaling sentence",
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 10, paragraph after eq. (11), sentence beginning 'By entering the values for a typical fly', the typical fly values in parentheses",
+    "name": "melis_animal_wing_length"
+   }
+  },
+  "melis_legendre_coefficients_per_wingbeat": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "Thus, a we used a total of 80 Legendre coefficients to accurately describes the motion of a single wing during each wingbeat.",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "80"
+   },
+   "prompt": {
+    "description": "how many Legendre coefficients describe the motion of one wing in one wingbeat",
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 6, section Encoding wing motion with Legendre polynomials, last paragraph, last sentence",
+    "name": "melis_legendre_coefficients_per_wingbeat"
+   }
+  },
+  "melis_reference_frequency_code#unit": {
+   "answer": {
+    "convention": "cycles per second",
+    "quote": "nfly = 200Hz",
+    "units_stated": [
+     "Hz"
+    ]
+   },
+   "prompt": {
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 10, paragraph after eq. (11), sentence beginning 'By entering the values for a typical fly', the fly wingbeat frequency nfly in the typical fly values",
+    "name": "melis_reference_frequency_code"
+   }
+  },
+  "melis_reference_frequency_supplement": {
+   "answer": {
+    "convention": "cycles per second",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "By entering the values for a typical fly (Rfly = 2.7mm, νair = 15.7 · 10⁻⁶m²s⁻¹ at 25°C, nfly = 200Hz)",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "Hz",
+    "value_text": "200"
+   },
+   "prompt": {
+    "description": "the fly's wingbeat frequency used in the dynamic-scaling sentence",
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 10, paragraph after eq. (11), sentence beginning 'By entering the values for a typical fly', the typical fly values in parentheses",
+    "name": "melis_reference_frequency_supplement"
+   }
+  },
+  "melis_reynolds_number": {
+   "answer": "no number printed there",
+   "prompt": {
+    "description": "a Reynolds number printed for the fly or the robot",
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 9, last paragraph, sentence beginning 'Dynamic scaling was ensured', and eq. (10)",
+    "name": "melis_reynolds_number"
+   }
+  },
+  "melis_robot_flapping_frequency_supplement": {
+   "answer": {
+    "convention": "cycles per second",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "the required flapping frequency for the robot is 0.11Hz.",
+    "side": "robot",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "Hz",
+    "value_text": "0.11"
+   },
+   "prompt": {
+    "description": "the flapping frequency the dynamic-scaling sentence requires of the robot",
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 10, paragraph after eq. (11), sentence beginning 'By entering the values for a typical fly', end of the sentence",
+    "name": "melis_robot_flapping_frequency_supplement"
+   }
+  },
+  "melis_robot_oil_density": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "with relevant density values of ρair = 1.18kgm⁻³ and ρrobo = 880kgm⁻³.",
+    "side": "robot",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "kgm⁻³",
+    "value_text": "880"
+   },
+   "prompt": {
+    "description": "the density of the robot's oil",
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 10, sentence after eq. (12) beginning 'with relevant density values of'",
+    "name": "melis_robot_oil_density"
+   }
+  },
+  "melis_robot_oil_viscosity_code#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "νrobo = 115 · 10⁻⁶m²s⁻¹ at 22°C",
+    "units_stated": [
+     "10⁻⁶m²s⁻¹"
+    ]
+   },
+   "prompt": {
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 10, paragraph after eq. (11), sentence beginning 'By entering the values for a typical fly', the unit of the oil viscosity νrobo after its mantissa",
+    "name": "melis_robot_oil_viscosity_code"
+   }
+  },
+  "melis_robot_oil_viscosity_supplement": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "the RoboFly parameters (Rrobo = 310mm, νrobo = 115 · 10⁻⁶m²s⁻¹ at 22°C)",
+    "side": "robot",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "m²s⁻¹",
+    "value_text": "115 · 10⁻⁶"
+   },
+   "prompt": {
+    "description": "the kinematic viscosity of the robot's oil in the dynamic-scaling sentence",
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 10, paragraph after eq. (11), sentence beginning 'By entering the values for a typical fly', the RoboFly parameters in parentheses",
+    "name": "melis_robot_oil_viscosity_supplement"
+   }
+  },
+  "melis_robot_planform_definition": {
+   "answer": {
+    "quote": "",
+    "reading": "not stated"
+   },
+   "prompt": {
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 9, section Dynamically-scaled flapping wing experiments, searched for the wing outline",
+    "member": "",
+    "name": "melis_robot_planform_definition",
+    "options": [
+     "a fly wing outline scaled up to the robot's size",
+     "a generic geometric shape not taken from a fly wing",
+     "not stated"
+    ],
+    "question": "How does the source define the outline (planform) of the robot wing?"
+   }
+  },
+  "melis_robot_run_count": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "The workflow to obtain the control forces and torques of muscle activity consisted of measuring the force and torque traces of 84 wing kinematic patterns on the robot",
+    "side": "robot",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "84"
+   },
+   "prompt": {
+    "description": "how many wing kinematic patterns were measured on the robot",
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 12, section Dynamically-scaled flapping wing experiments, sentence beginning 'The workflow to obtain the control forces'",
+    "name": "melis_robot_run_count"
+   }
+  },
+  "melis_robot_wing_length_code#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "Rrobo = 310mm",
+    "units_stated": [
+     "mm"
+    ]
+   },
+   "prompt": {
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 10, paragraph after eq. (11), sentence beginning 'By entering the values for a typical fly', the robot wing length Rrobo in the RoboFly parameters",
+    "name": "melis_robot_wing_length_code"
+   }
+  },
+  "melis_robot_wing_length_supplement": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "the RoboFly parameters (Rrobo = 310mm, νrobo = 115 · 10⁻⁶m²s⁻¹ at 22°C)",
+    "side": "robot",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "mm",
+    "value_text": "310"
+   },
+   "prompt": {
+    "description": "the wing length of the robot in the dynamic-scaling sentence",
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 10, paragraph after eq. (11), sentence beginning 'By entering the values for a typical fly', the RoboFly parameters in parentheses",
+    "name": "melis_robot_wing_length_supplement"
+   }
+  },
+  "melis_wingbeat_count": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "After removing all outliers, the final dataset consisted of 72,219 wingbeats.",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "72,219"
+   },
+   "prompt": {
+    "description": "how many wingbeats the final dataset held after outlier removal",
+    "file": "41586_2024_7293_MOESM1_ESM.pdf",
+    "locator": "page 7, section Convolutional neural network predicting wing motion from muscle activity, sentence beginning 'After removing all outliers'",
+    "name": "melis_wingbeat_count"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "melis_2024_paper"
+}

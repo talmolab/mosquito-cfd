@@ -38,10 +38,18 @@
           "publisher_checksum": "md5:95f2a4d6fb335c7f66fd1b27aec7fea6",
           "checksum_note": "",
           "url": "https://authors.library.caltech.edu/api/records/fgsdt-n4t54/files/Muijres_SM.pdf/content"
+        },
+        {
+          "name": "science.1248955.pdf",
+          "bytes": 1695004,
+          "sha256": "872ed9535e6dcb03d4bb2a65368352527b5ebd296dd1bc4fcd4d82c2d9233321",
+          "publisher_checksum": "",
+          "checksum_note": "the publisher prints no checksum for this file",
+          "url": "https://www.science.org/doi/pdf/10.1126/science.1248955"
         }
       ],
       "commit": "",
-      "note": "CaltechAUTHORS states the rights as 'Other': 'No commercial reproduction, distribution, display or performance rights in this work are provided.' Supplementary materials only: the main text is behind the journal's paywall and is in neither CaltechAUTHORS nor Europe PMC, so it was not obtained."
+      "note": "CaltechAUTHORS states the rights as 'Other': 'No commercial reproduction, distribution, display or performance rights in this work are provided.' The main text is behind the journal's paywall and is in neither CaltechAUTHORS nor Europe PMC; science.1248955.pdf is the journal's article PDF, obtained by the user through their own access on 2026-12-11 (each page carries a 'Downloaded from' line with that date). Its first page begins with the end of the preceding article in the issue."
     },
     {
       "id": "melis_2024_caltechdata",
@@ -238,7 +246,19 @@
       "retrieved": "2026-12-10",
       "files": [],
       "commit": "4dbfb3236fd8507b551cc7df178410c43c02731f",
-      "note": "Head of the default branch on the retrieval date. The repository declares git submodules (.gitmodules); they were not fetched."
+      "note": "Head of the default branch on the retrieval date. The repository declares git submodules (.gitmodules); they were not fetched. Its robofly submodule is recorded separately as melis_2024_robofly_code."
+    },
+    {
+      "id": "melis_2024_robofly_code",
+      "kind": "git",
+      "citation": "FlyRanch/melis-etal-robofly (GitHub repository), the robofly submodule of FlyRanch/mscode-melis-siwanowicz-dickinson",
+      "doi": "",
+      "licence": "MIT",
+      "landing_url": "https://github.com/FlyRanch/melis-etal-robofly",
+      "retrieved": "2026-12-11",
+      "files": [],
+      "commit": "69ecc0c3ef1a048daa4173fb1b865071caaeaef3",
+      "note": "The commit melis_2024_code pins for its robofly submodule (its tree entry for robofly at 4dbfb3236fd8507b551cc7df178410c43c02731f), fetched shallowly over HTTPS. The robot analysis code; nothing in it is run."
     },
     {
       "id": "mujoco_code",

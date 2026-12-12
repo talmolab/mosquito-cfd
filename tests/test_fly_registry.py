@@ -32,11 +32,88 @@ from mosquito_cfd.fly.registry import DocumentStatement, FieldUnit, FlyValue
 # first, with the inventories; the other entries of group 10 are added before they are entered.
 REQUIRED_NAMES: frozenset[str] = frozenset(
     {
+        "drosophila_body_inertia_xx",
+        "drosophila_body_inertia_yy",
+        "drosophila_body_inertia_zz",
         "flybody_2025_figshare_species",
+        "flybody_body_mass_paper",
+        "flybody_clip_contents",
+        "flybody_clips_muijres_mapping",
+        "flybody_control_timestep_code",
+        "flybody_control_timestep_paper",
+        "flybody_flight_clips_test",
+        "flybody_flight_clips_total",
+        "flybody_flight_clips_train",
+        "flybody_flight_median_orientation_error",
+        "flybody_flight_median_position_error",
+        "flybody_fluidcoef_angular_drag_code",
+        "flybody_fluidcoef_blunt_drag_code",
+        "flybody_fluidcoef_kutta_lift_code",
+        "flybody_fluidcoef_magnus_lift_code",
+        "flybody_fluidcoef_slender_drag_code",
+        "flybody_fluidshape_code",
+        "flybody_physics_timestep_code",
+        "flybody_physics_timestep_paper",
+        "flybody_wing_fluid_size_x_code",
+        "flybody_wing_fluid_size_y_code",
+        "flybody_wing_fluid_size_z_code",
+        "flybody_wingbeat_frequency_code",
+        "flybody_wingbeat_frequency_paper",
+        "flybody_wpg_pattern_source",
         "maya_2023_species",
         "melis_2024_caltechdata_species",
+        "melis_2024_code_robot_scaling",
+        "melis_2024_supplement_robot_scaling",
+        "melis_animal_air_density",
+        "melis_animal_air_kinematic_viscosity",
+        "melis_animal_air_kinematic_viscosity_code",
+        "melis_animal_wing_length",
+        "melis_legendre_coefficients_per_wingbeat",
+        "melis_reference_frequency_code",
+        "melis_reference_frequency_supplement",
+        "melis_reynolds_number",
+        "melis_robot_flapping_frequency_supplement",
+        "melis_robot_oil_density",
+        "melis_robot_oil_viscosity_code",
+        "melis_robot_oil_viscosity_supplement",
+        "melis_robot_planform_definition",
+        "melis_robot_run_count",
+        "melis_robot_wing_length_code",
+        "melis_robot_wing_length_supplement",
+        "melis_wingbeat_count",
+        "muijres_2014_animal_air_density",
+        "muijres_2014_animal_air_kinematic_viscosity",
+        "muijres_2014_animal_wing_length",
+        "muijres_2014_animal_wingbeat_frequency",
+        "muijres_2014_frame_rate",
+        "muijres_2014_reynolds_number",
+        "muijres_2014_robot_flapping_frequency",
+        "muijres_2014_robot_oil_density",
+        "muijres_2014_robot_oil_kinematic_viscosity",
+        "muijres_2014_robot_planform_definition",
+        "muijres_2014_robot_wing_length",
+        "muijres_2014_s1_angle_definitions",
+        "muijres_2014_s1_filtering_and_averaging",
+        "muijres_2014_s1_force_reference_point",
+        "muijres_2014_s1_force_scaling",
+        "muijres_2014_s1_inertial_and_gravity_subtraction",
         "muijres_2014_s1_species",
+        "mujoco_fluidcoef_default_angular_drag_code",
+        "mujoco_fluidcoef_default_blunt_drag_code",
+        "mujoco_fluidcoef_default_kutta_lift_code",
+        "mujoco_fluidcoef_default_magnus_lift_code",
+        "mujoco_fluidcoef_default_slender_drag_code",
         "van_veen_2019_species",
+        "vnl_air_density_code",
+        "vnl_air_viscosity_code",
+        "vnl_fly_imitation_sim_dt_code",
+        "vnl_fly_model_timestep_code",
+        "vnl_gravity_code",
+        "vnl_wing_fluid_size_x_code",
+        "vnl_wing_fluid_size_y_code",
+        "vnl_wing_fluid_size_z_code",
+        "vnl_wing_fluidshape_code",
+        "vnl_wing_inertial_mass_code",
         "whitehead_2022_species",
     }
 )
@@ -497,6 +574,8 @@ def test_a_list_after_other_numbers_on_its_line():
         "length -0.7525 furlong",
         "-0.7525furlong",
         f"-0.7525{NBSP}furlong",
+        # A unit joined to its number by a hyphen, as in "0.05-ms time steps".
+        "at -0.7525-furlong steps",
         "-0.7525 furlong",
     ],
 )
@@ -513,6 +592,8 @@ def test_the_quote_holds_the_value_with_its_unit(quote):
         "-0.7525  furlong",
         "-0.7525 of a furlong",
         "furlong -0.7525",
+        "-0.7525 -furlong",
+        "-0.7525--furlong",
     ],
 )
 def test_a_quote_without_the_unit_directly_after_the_value_is_refused(quote):
@@ -877,7 +958,8 @@ def _value_answer(entry: FlyValue, **changes) -> dict:
         "value_text": value_text,
         "unit": entry.unit if entry.unit_basis == "printed" else "",
         "qualifier": entry.qualifier,
-        "convention": entry.convention,
+        # A convention is read where the unit is printed: with the value, or in the unit read.
+        "convention": entry.convention if entry.unit_basis == "printed" else "",
         "side": entry.side,
         "spread": entry.spread,
         "spread_kind": entry.spread_kind,
@@ -1043,7 +1125,12 @@ def test_a_list_element_is_read_by_its_list_and_position():
     assert len(_read_problems(entry, _reads_for(entry, answer=answer))) == 1
 
 
-def _unit_read(entry: FlyValue, stated: list[str], quote: str | None = None) -> dict:
+def _unit_read(
+    entry: FlyValue,
+    stated: list[str],
+    quote: str | None = None,
+    convention: str | None = None,
+) -> dict:
     return {
         "prompt": {
             "name": entry.name,
@@ -1052,6 +1139,7 @@ def _unit_read(entry: FlyValue, stated: list[str], quote: str | None = None) -> 
         },
         "answer": {
             "units_stated": stated,
+            "convention": entry.convention if convention is None else convention,
             "quote": entry.unit_quote if quote is None else quote,
         },
     }
@@ -1078,6 +1166,43 @@ def test_an_implied_unit_is_read_at_its_own_locator(unit):
     assert (
         _read_problems(entry, _implied_reads(entry, ["furlong", "widget", "s"])) == []
     )
+
+
+def test_a_named_unit_system_states_its_base_units(monkeypatch):
+    monkeypatch.setitem(reg.UNIT_SYSTEMS, "WF", ("widget", "furlong"))
+    entry = _implied()
+    assert _read_problems(entry, _implied_reads(entry, ["WF"])) == []
+    assert _read_problems(entry, _implied_reads(entry, ["wf"])) == []
+    assert _read_problems(entry, _implied_reads(entry, ["XY"])) != []
+    # Only an implied unit may be read from a system's name.
+    documented = _implied(unit_basis="documented elsewhere")
+    assert _read_problems(documented, _implied_reads(documented, ["WF"])) != []
+
+
+def test_the_real_unit_systems():
+    assert reg.UNIT_SYSTEMS["CGS"] == ("cm", "g", "s")
+    assert reg.UNIT_SYSTEMS["SI"] == reg.UNIT_SYSTEMS["MKS"] == ("m", "kg", "s")
+
+
+@pytest.mark.parametrize(
+    ("spelling", "canonical"),
+    [
+        ("m²s⁻¹", "m^2/s"),
+        ("kgm⁻³", "kg/m^3"),
+        ("frames-per-second", "fps"),
+        ("centimeter", "cm"),
+        ("centimetres", "cm"),
+        ("cm/s²", "cm/s^2"),
+        ("cm s^-2", "cm/s^2"),
+        ("poise", "g/(cm s)"),
+        ("g cm^-1 s^-1", "g/(cm s)"),
+        ("10⁻⁶m²s⁻¹", "cSt"),
+        ("10^-6 m^2/s", "cSt"),
+    ],
+)
+def test_printed_spellings_of_real_units(spelling, canonical):
+    assert reg.normalise_unit(spelling) == canonical
+    assert reg.UNIT_ALIASES[spelling].dimension == reg.UNIT_ALIASES[canonical].dimension
 
 
 def test_an_implied_unit_with_a_digit_in_it():
@@ -1127,6 +1252,43 @@ def test_a_unit_documented_elsewhere_is_read_as_exactly_that_unit():
         entry, _implied_reads(entry, ["furlong"], "lengths are in widget")
     )
     assert len(problems) == 1 and "quote" in problems[0]
+
+
+def _rate_documented_elsewhere() -> FlyValue:
+    return _rate(
+        unit_basis="documented elsewhere",
+        unit_source_id="demo_data",
+        unit_locator="line 3",
+        unit_quote="rates are in Hz",
+        quote="rate = -317.25",
+    )
+
+
+def test_a_convention_away_from_its_value_is_read_with_its_unit():
+    entry = _rate_documented_elsewhere()
+    reads = _implied_reads(entry, ["Hz"])
+    assert reads["demo_paper"]["demo_rate"]["answer"]["convention"] == ""
+    assert _read_problems(entry, reads) == []
+    # The value's own spot prints no unit, so its read gives no convention.
+    problems = _read_problems(
+        entry, _implied_reads(entry, ["Hz"], convention="cycles per second")
+    )
+    assert len(problems) == 1 and "demo_rate:" in problems[0]
+    assert "convention" in problems[0]
+    # The unit read gives the entry's convention.
+    for wrong in ("angular", ""):
+        reads = _implied_reads(entry, ["Hz"])
+        reads["demo_data"]["demo_rate#unit"] = _unit_read(
+            entry, ["Hz"], convention=wrong
+        )
+        problems = _read_problems(entry, reads)
+        assert len(problems) == 1 and "demo_rate#unit" in problems[0], wrong
+        assert "convention" in problems[0]
+    # A unit read answers with exactly units_stated, convention and quote.
+    reads = _implied_reads(entry, ["Hz"])
+    del reads["demo_data"]["demo_rate#unit"]["answer"]["convention"]
+    problems = _read_problems(entry, reads)
+    assert len(problems) == 1 and "convention" in problems[0]
 
 
 def test_quotes_are_compared_after_whitespace_and_hyphenation():
@@ -1190,6 +1352,15 @@ def test_the_prompt_texts_give_only_the_prompt_fields():
         {"name": "a", "file": "main.pdf", "locator": "line 3"}
     )
     assert "units_stated" in unit_text and "line 3" in unit_text
+    # The unit read carries the convention; the value read only where the unit is printed.
+    assert "convention" in unit_text and "cycles per second" in unit_text
+    for wording in (
+        "printed directly after the number",
+        "empty when no unit is printed directly after the number",
+        "several numbers of one attribute printed together",
+        "is not a list",
+    ):
+        assert wording in text, wording
     field_text = reg.render_field_unit_prompt(
         {
             "name": "a",
@@ -1324,6 +1495,19 @@ def test_a_code_quote_that_is_not_its_line_fails(clone):
         + ["empty long part"]
     )
     assert len(LONG_LINE[20:260]) == 240
+
+
+def test_a_clone_owned_by_another_account_is_still_read(clone, monkeypatch):
+    # Clones on a lab share belong to another account, and git refuses them as of
+    # "dubious ownership" unless the read names the clone as a safe directory.
+    repo, commit = clone
+    monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+    with pytest.raises(subprocess.CalledProcessError):
+        _git(repo, "show", f"{commit}:a/model.xml")
+    # A relative path must be resolved before git compares it with the clone.
+    monkeypatch.chdir(repo.parent)
+    quotes = [("short exact", "a/model.xml:2", SHORT_LINE)]
+    assert reg.code_quote_problems(Path(repo.name), commit, quotes) == []
 
 
 def _git_manifest(commit: str) -> sources.Manifest:
@@ -1776,6 +1960,17 @@ STATEMENT_CASES = [
     (
         "a number in an option",
         {"options": ("D. hydei", "strain 7", "not stated")},
+        "options",
+    ),
+    # The prompt joins the options with "; ", so an option holding ";" reads as two.
+    (
+        "a semicolon in an option",
+        {"options": ("D. hydei; a lab stock", "D. melanogaster", "not stated")},
+        "options",
+    ),
+    (
+        "a semicolon in a later option",
+        {"options": ("D. hydei", "D. melanogaster; a lab stock", "not stated")},
         "options",
     ),
     ("empty quote", {"quote": ""}, "quote"),

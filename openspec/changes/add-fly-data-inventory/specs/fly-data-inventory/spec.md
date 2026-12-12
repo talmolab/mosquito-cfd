@@ -1298,7 +1298,8 @@ its own fields only and SHALL raise `ValueError` for any breach of:
   unit directly after the value, or directly after the entry's spread or upper bound in one
   of two forms only: the value, `±`, the spread, the unit; or the value, the upper bound, the
   unit; in both with no other number between the value and the unit. Directly after means with nothing between
-  or with one space, no-break space or thin space between. A unit is whole where it is not
+  or with one space, no-break space, thin space or hyphen between (the hyphen of a compound such as
+  `0.05-ms time steps`). A unit is whole where it is not
   directly preceded by a letter and not directly followed by a letter or a digit; this is the
   meaning of "whole" for a unit everywhere in this capability. A range's quote SHALL contain
   both bounds;
@@ -1392,12 +1393,13 @@ resolution chose another member.
 #### Scenario: The quote holds the value with its unit
 
 - **GIVEN** a printed unit `furlong`, a value `-0.7525`, and quotes `length -0.7525 furlong`,
-  `-0.7525furlong`, `-0.7525 furlong` with a no-break space, `-0.7525 widgets, 3 furlong`,
+  `-0.7525furlong`, `-0.7525 furlong` with a no-break space, `at -0.7525-furlong steps`,
+  `-0.7525 widgets, 3 furlong`,
   `-0.7525 furlongs` and `-0.7525 furlong2`; the same entry with spread `0.125` and the quote
   `-0.7525 ± 0.125 furlong`; and a range from `-3.5` to `-2.5` with the quote
   `from -3.5 to -2.5 furlong`
 - **WHEN** each entry is constructed
-- **THEN** the first three are accepted, the next three refused, and the spread and range
+- **THEN** the first four are accepted, the next three refused, and the spread and range
   entries accepted
 
 #### Scenario: An unknown value with a note is allowed
@@ -1467,25 +1469,34 @@ SHALL be either `no number printed there` or a record with `value_text`, `unit`,
 `convention`, `side`, `spread`, `spread_kind`, `n`, `n_of`, `quote` and, for a list element,
 `position`, the 0-based position of the value within the printed list, and `list_length`, the
 number of members the printed list has. `n`, `position` and `list_length` SHALL be integers: a
-float or a bool that equals the entry's count is reported as differing. A `#unit` read is given the entry name, the unit's
-source file and the unit locator, and answers with `units_stated` (a list of strings, the units
-printed at the locator) and `quote`.
+float or a bool that equals the entry's count is reported as differing. The rendered prompt SHALL
+say that the unit is the one printed directly after the number (empty otherwise, even when a column
+header, a comment or another page gives one), that the convention is given only for a unit printed
+there, and that a printed list is several numbers of one attribute printed together, not a
+sentence or parenthesis naming several different quantities. A `#unit` read is given the entry
+name, the unit's source file and the unit locator, and answers with `units_stated` (a list of
+strings, the units printed at the locator, a power-of-ten factor printed with a unit included),
+`convention` and `quote`: the convention of a value whose unit is not printed beside it is read
+where the unit is printed.
 
 The checks SHALL be functions over an explicit registry and explicit reads, and SHALL report:
 - an entry with no recorded read, a missing `#unit` read, or a read for no entry;
 - for an entry with a value: a `value_text` that does not hold exactly one number (two for a
   range) equal to the value (and upper bound); for basis `printed`, a unit that differs after
   normalisation by an explicit alias table in which angular and cyclic units never alias; for
-  another basis, a read unit that is not empty; a qualifier, convention, spread, spread kind, `n`
-  or `n_of` that differs, or, for an entry whose subject is `robot`, a side that differs; for a
+  another basis, a read unit that is not empty; for basis `printed`, a convention that differs,
+  and for another basis, a read convention that is not empty; a qualifier, spread, spread kind,
+  `n` or `n_of` that differs, or, for an entry whose subject is `robot`, a side that differs; for a
   list element, a read quote whose numbers do not contain the entry's printed list
   (`numbers_in(quote)[list_start:list_start + of_length]`) as a contiguous run, a `position`
   other than `element - list_start`, or a `list_length` other than `of_length`; otherwise a read
   quote that does not contain the value;
-- for a `#unit` read: a quote that shares no run of eight words with `unit_quote` (or, for a
+- for a `#unit` read: an answer that does not hold exactly `units_stated`, `convention` and
+  `quote`; a convention other than the entry's; a quote that shares no run of eight words with `unit_quote` (or, for a
   `unit_quote` under eight words, is not equal to it) after whitespace and hyphenation are
   normalised; for basis `implied by unit system`, a base unit of the entry's unit missing from
-  `units_stated`, where the base units are the parts left when the unit is split on `/`, `*`,
+  `units_stated` (a string of `units_stated` that, in capitals, names a unit system of the table
+  `UNIT_SYSTEMS`, `CGS` for cm, g and s, `SI` or `MKS` for m, kg and s, states that system's base units), where the base units are the parts left when the unit is split on `/`, `*`,
   `·`, spaces, `^`, signs and digits and the empty parts are dropped, and both those parts and
   each string of `units_stated` are normalised by the alias table before they are compared; for
   basis `documented elsewhere`, `units_stated` that is not one string equal to the unit after
@@ -1507,6 +1518,15 @@ review (see "Heuristic checks list items for review and fail nothing").
 - **GIVEN** an entry in `ms` and a read in `s`, and an entry in `Hz` and a read in `rad/s`
 - **WHEN** the check runs
 - **THEN** it reports both, while `°` against `deg` is not reported
+
+#### Scenario: A convention away from its value is read with its unit
+
+- **GIVEN** an entry of `-317.25` `Hz`, convention `cycles per second`, whose unit is documented
+  elsewhere
+- **WHEN** the check runs on a value read with an empty convention and a unit read with
+  `cycles per second`, then on a value read giving `cycles per second`, a unit read giving
+  `angular` or an empty convention, and a unit read with no `convention` field
+- **THEN** the first pair reports nothing, and each of the others is reported
 
 #### Scenario: Other fields read differently are reported
 
@@ -1541,6 +1561,15 @@ review (see "Heuristic checks list items for review and fail nothing").
 - **THEN** it reports nothing for the first, for each spelling variant, for the `1/furlong`
   entry and for the `widgets` read, and the entry for each of the others
 
+#### Scenario: A named unit system states its base units
+
+- **GIVEN** the entry with basis `implied by unit system` and unit `widget/furlong^3`, a table
+  `UNIT_SYSTEMS` patched to hold `WF` for `widget` and `furlong`, and `#unit` reads stating
+  `WF`, `wf` and `XY`; then the entry with basis `documented elsewhere` and a read stating `WF`
+- **WHEN** the reads are compared
+- **THEN** it reports nothing for `WF` and `wf`, and reports the `XY` read and the documented
+  entry's read
+
 #### Scenario: An unknown value must be read as unknown
 
 - **GIVEN** an entry with `value=None` whose read reports a number
@@ -1571,8 +1600,8 @@ of any script, one of the unit marks `°`, `%`, `‰`, `′`, `″`, or a closin
 `}` (`5°–10°` is 5 and 10, `(2)–(3)` is 2 and 3). After anything else, such as white space,
 an opening bracket, a comparison sign, a quotation mark, Markdown emphasis or code marks, a
 table bar or another dash, it is a minus (`**–3**` is −3); decimals with or without a leading or trailing digit; exponent forms
-`e`, `× 10^n`, `x 10^n` and `× 10` followed by superscript digits and sign, each parsed as the
-equivalent `e` literal, with an en dash accepted as the exponent's minus; a comma followed by exactly three digits, or a thin or narrow no-break
+`e`, `× 10^n`, `x 10^n` and `× 10` followed by superscript digits and sign, with a middle dot
+(`·` or `⋅`) accepted in place of `×` (`115 · 10⁻⁶` is 1.15e-4), each parsed as the equivalent `e` literal, with an en dash accepted as the exponent's minus; a comma followed by exactly three digits, or a thin or narrow no-break
 space followed by exactly three digits, as a thousands separator; any other comma or space as a
 separator. On text holding only unsigned plain decimals it SHALL agree with
 `tests/_spec_claims.number_tokens`, which is sign-blind and does not read exponents, so that
@@ -1608,7 +1637,9 @@ parser is not reused.
 ### Requirement: Code-sourced values cite the line in effect
 
 A git source SHALL be cloned to its directory under `FLY_DATA_ROOT` at the manifest's commit, and
-read with `git show <commit>:<path>`; no code from it is run. A `FlyValue`, `FieldUnit` or
+read with `git show <commit>:<path>`; no code from it is run. The read names the clone's resolved
+path, and only that path, as a `safe.directory`, so a clone on a share owned by another account is
+read rather than refused for "dubious ownership". A `FlyValue`, `FieldUnit` or
 statement whose source (for a `FlyValue`'s unit, its `unit_source_id`; for a `FieldUnit`, its
 `doc_source_id`) is a git source SHALL have a `path:line` locator and a quote that is that line
 stripped of surrounding whitespace or, when the stripped line is longer than the 240-character
@@ -1740,7 +1771,8 @@ for any breach of:
 - `question`, one line saying what the statement answers;
 - `options`, a tuple of at least two short answers that includes `not stated`, and `reading`, one
   of `options`; `numbers_in` of `reading` and of each option SHALL be empty, since a number a
-  finding needs is a `FlyValue`;
+  finding needs is a `FlyValue`; and no option SHALL hold `;`, which separates the options in the
+  rendered prompt;
 - when `reading` is not `not stated`: `locator` under the `FlyValue` locator rule (one sentence,
   table cell, line or equation, a page alone refused) and `quote` verbatim, non-empty, at most
   240 characters;
@@ -1774,7 +1806,7 @@ second read is the only control, and the inventory page says so.
 - **GIVEN** a valid statement changed in one field, each case parametrised: a name `Bad-Name`; a
   source id `Bad-Id`; a locator `p. 12` with a reading other than `not stated`; a `reading` not
   in `options`; `options` without `not stated`, or with one option; a number in `reading` or in an
-  option; an empty or 241-character quote with a reading other than `not stated`; a non-empty
+  option; an option holding `;`; an empty or 241-character quote with a reading other than `not stated`; a non-empty
   quote with reading `not stated`; kind `secondary` with an empty note
 - **WHEN** it is constructed
 - **THEN** each case raises `ValueError` naming its field
@@ -2084,7 +2116,8 @@ inside such spans.
 A scan line SHALL be a hit for a registry entry when `numbers_in` finds a number in it equal to
 the entry's value or upper bound and, in the same scan line:
 - for an entry with basis `printed` and a unit, the unit appears directly after that number,
-  normalised through the alias table, with or without a space, a no-break or thin space between;
+  normalised through the alias table, with nothing, a space, a no-break or thin space, or a hyphen
+  between;
 - for an entry with an empty unit, one of its quantity's keywords appears;
 - for an entry whose basis is not `printed`, its unit appears directly after that number as in
   the first bullet, or one of its quantity's keywords appears.
@@ -2104,7 +2137,7 @@ Until then the design's own values appear as items in the `review` block.
 - **GIVEN** entries of `-317.25` `Hz`, `-1234.5` `fps`, `-12.125` `mm` and `4.25e-17` `kg`, and
   fly documents holding `-317.25Hz`, `-317.25 Hz` with a no-break space, `-317.250 Hz`,
   `-317.25` and `Hz` split across a wrapped line, `-317.25 hertz`, `-1,234.5 fps`, `−12.125 mm`
-  with a Unicode minus, `4.25E-17 kg` and `4.25 × 10⁻¹⁷ kg`
+  with a Unicode minus, `-12.125-mm`, `4.25E-17 kg` and `4.25 × 10⁻¹⁷ kg`
 - **WHEN** the scan runs
 - **THEN** each line is a hit
 

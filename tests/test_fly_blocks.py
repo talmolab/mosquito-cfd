@@ -802,6 +802,7 @@ PRINTED_FORMS = [
     ("no space", "The rate was -317.25Hz there.", "rate"),
     ("no-break space", f"The rate was -317.25{NBSP}Hz there.", "rate"),
     ("thin space", f"The rate was -317.25{THIN}Hz there.", "rate"),
+    ("hyphen", "A -12.125-mm length there.", "length"),
     ("trailing zero", "The rate was -317.250 Hz there.", "rate"),
     ("wrapped line", "The rate was -317.25\nHz there.", "rate"),
     ("alias", "The rate was -317.25 hertz there.", "rate"),

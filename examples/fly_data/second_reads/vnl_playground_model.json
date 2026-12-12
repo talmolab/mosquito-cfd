@@ -1,0 +1,248 @@
+{
+ "reads": {
+  "vnl_air_density_code": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "density=\"0.00128\"",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.00128"
+   },
+   "prompt": {
+    "description": "the medium density of the fly model file's option",
+    "file": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
+    "locator": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:4",
+    "name": "vnl_air_density_code"
+   }
+  },
+  "vnl_air_viscosity_code": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "viscosity=\"0.000185\"",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.000185"
+   },
+   "prompt": {
+    "description": "the medium viscosity of the fly model file's option",
+    "file": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
+    "locator": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:4",
+    "name": "vnl_air_viscosity_code"
+   }
+  },
+  "vnl_fly_imitation_sim_dt_code": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "sim_dt=0.0002,  # 5000 Hz physics",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.0002"
+   },
+   "prompt": {
+    "description": "the simulation time step in the default configuration of the imitation task",
+    "file": "vnl_playground/tasks/fruitfly/imitation.py",
+    "locator": "vnl_playground/tasks/fruitfly/imitation.py:39",
+    "name": "vnl_fly_imitation_sim_dt_code"
+   }
+  },
+  "vnl_fly_model_timestep_code": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "<option timestep=\"0.0001\" gravity=\"0 0 -981\" density=\"0.00128\" viscosity=\"0.000185\" cone=\"elliptic\" noslip_iterations=\"3\"/>",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.0001"
+   },
+   "prompt": {
+    "description": "the time step in the option element of the fly model file",
+    "file": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
+    "locator": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:4",
+    "name": "vnl_fly_model_timestep_code"
+   }
+  },
+  "vnl_gravity_code": {
+   "answer": {
+    "convention": "",
+    "list_length": 3,
+    "n": null,
+    "n_of": "",
+    "position": 2,
+    "qualifier": "=",
+    "quote": "gravity=\"0 0 -981\"",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "-981"
+   },
+   "prompt": {
+    "description": "the vertical member of the gravity list of the fly model file's option",
+    "file": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
+    "locator": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:4",
+    "name": "vnl_gravity_code"
+   }
+  },
+  "vnl_wing_fluid_size_x_code": {
+   "answer": {
+    "convention": "",
+    "list_length": 3,
+    "n": null,
+    "n_of": "",
+    "position": 0,
+    "qualifier": "=",
+    "quote": "size=\"0.0005 0.0551 0.114\"",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.0005"
+   },
+   "prompt": {
+    "description": "the x member of the size list of the left wing's fluid geom",
+    "file": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
+    "locator": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:394",
+    "name": "vnl_wing_fluid_size_x_code"
+   }
+  },
+  "vnl_wing_fluid_size_x_code#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "forward velocity. The fruitfly model is in centimeter scale (gravity=981 cm/s²),",
+    "units_stated": [
+     "centimeter",
+     "cm/s²"
+    ]
+   },
+   "prompt": {
+    "file": "vnl_playground/tasks/fruitfly/maintain_velocity.py",
+    "locator": "vnl_playground/tasks/fruitfly/maintain_velocity.py:4",
+    "name": "vnl_wing_fluid_size_x_code"
+   }
+  },
+  "vnl_wing_fluid_size_y_code": {
+   "answer": {
+    "convention": "",
+    "list_length": 3,
+    "n": null,
+    "n_of": "",
+    "position": 1,
+    "qualifier": "=",
+    "quote": "size=\"0.0005 0.0551 0.114\"",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.0551"
+   },
+   "prompt": {
+    "description": "the y member of the size list of the left wing's fluid geom",
+    "file": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
+    "locator": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:394",
+    "name": "vnl_wing_fluid_size_y_code"
+   }
+  },
+  "vnl_wing_fluid_size_y_code#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "forward velocity. The fruitfly model is in centimeter scale (gravity=981 cm/s²),",
+    "units_stated": [
+     "centimeter",
+     "cm/s²"
+    ]
+   },
+   "prompt": {
+    "file": "vnl_playground/tasks/fruitfly/maintain_velocity.py",
+    "locator": "vnl_playground/tasks/fruitfly/maintain_velocity.py:4",
+    "name": "vnl_wing_fluid_size_y_code"
+   }
+  },
+  "vnl_wing_fluid_size_z_code": {
+   "answer": {
+    "convention": "",
+    "list_length": 3,
+    "n": null,
+    "n_of": "",
+    "position": 2,
+    "qualifier": "=",
+    "quote": "size=\"0.0005 0.0551 0.114\"",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.114"
+   },
+   "prompt": {
+    "description": "the z member of the size list of the left wing's fluid geom",
+    "file": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
+    "locator": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:394",
+    "name": "vnl_wing_fluid_size_z_code"
+   }
+  },
+  "vnl_wing_fluid_size_z_code#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "forward velocity. The fruitfly model is in centimeter scale (gravity=981 cm/s²),",
+    "units_stated": [
+     "centimeter",
+     "cm/s²"
+    ]
+   },
+   "prompt": {
+    "file": "vnl_playground/tasks/fruitfly/maintain_velocity.py",
+    "locator": "vnl_playground/tasks/fruitfly/maintain_velocity.py:4",
+    "name": "vnl_wing_fluid_size_z_code"
+   }
+  },
+  "vnl_wing_fluidshape_code": {
+   "answer": "no number printed there",
+   "prompt": {
+    "description": "a number on the wing-fluid default geom line that sets the fluid shape",
+    "file": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
+    "locator": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:76",
+    "name": "vnl_wing_fluidshape_code"
+   }
+  },
+  "vnl_wing_inertial_mass_code": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "<geom type=\"box\" rgba=\"0 0 0 0\" mass=\"8e-06\"/>",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "8e-06"
+   },
+   "prompt": {
+    "description": "the mass of the wing-inertial default geom class",
+    "file": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
+    "locator": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:73",
+    "name": "vnl_wing_inertial_mass_code"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "vnl_playground_model"
+}

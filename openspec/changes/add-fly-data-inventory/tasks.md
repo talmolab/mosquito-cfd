@@ -438,23 +438,23 @@ Statements to make (`DocumentStatement`, no numbers):
 
 Units the files do not state but their documentation does go in `FIELD_UNITS`.
 
-- [ ] 10.0 Tests first: set `REQUIRED_NAMES` to the entry and statement names above (the names
+- [x] 10.0 Tests first: set `REQUIRED_NAMES` to the entry and statement names above (the names
   in `SOURCED`, `FIELD_UNITS` and `STATEMENTS` together must equal it) and fill `TOTALS` for each
   printed total with its printed parts; run the registry tests and see the required-names and
   species-statement tests fail (entries missing). Field-unit names are added to `REQUIRED_NAMES`
   as each is found in 10.1, before its entry.
-- [ ] 10.1 First read: for each entry and statement, open the source, find it, and draft it with
+- [x] 10.1 First read: for each entry and statement, open the source, find it, and draft it with
   every field and a verbatim quote, in a scratch file outside the repository.
-- [ ] 10.2 Write each entry's second-read prompt (name, one-line description or question and
+- [x] 10.2 Write each entry's second-read prompt (name, one-line description or question and
   options, source file, locator; a `#unit` prompt for each entry whose unit is not printed) into
   `examples/fly_data/second_reads/<source_id>.json`. One fresh reader per source is dispatched
   with only those prompts; record each raw answer beside its prompt.
-- [ ] 10.3 Where a read disagrees, reopen the source at the locator. Do not pick one: fix the
+- [x] 10.3 Where a read disagrees, reopen the source at the locator. Do not pick one: fix the
   locator, or the value, and repeat the second read for that entry. A read that `numbers_in`
   misparses becomes a `tests/test_fly_numbers.py` case first.
-- [ ] 10.4 Add the entries to `SOURCED`, the documented units to `FIELD_UNITS` and the statements
+- [x] 10.4 Add the entries to `SOURCED`, the documented units to `FIELD_UNITS` and the statements
   to `STATEMENTS`, and any `CONFLICT_RESOLUTIONS` with the finding or entry that justifies each.
-- [ ] 10.5 Run the registry tests with `FLY_DATA_ROOT` set; the code-quote and text-line tests run
+- [x] 10.5 Run the registry tests with `FLY_DATA_ROOT` set; the code-quote and text-line tests run
   and pass. Mutation: change one committed statement read's `reading` to another option; the
   statement-read test fails; restore. Run `tests/_fly_blocks.py` and read the `review` block.
   A pair listed there that does disagree gets a conflict group. A prompt listed there is
@@ -462,7 +462,7 @@ Units the files do not state but their documentation does go in `FIELD_UNITS`.
   the word, such as a column header), it stays listed. The design's values stay listed until
   group 11. Copy the remaining items into the PR description, each with one line saying what it
   is.
-- [ ] 10.6 Gate. Commit `chore(fly): enter sourced fly values with locators and second reads`.
+- [x] 10.6 Gate. Commit `chore(fly): enter sourced fly values with locators and second reads`.
 
 ### 11. Findings, design corrections and handover
 

@@ -47,6 +47,7 @@ EXPECTED_SOURCE_IDS: tuple[str, ...] = (
     "maya_2023",
     "melis_2024_preprint",
     "van_veen_2019_paper",
+    "melis_2024_robofly_code",
 )
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"

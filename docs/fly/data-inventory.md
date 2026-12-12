@@ -35,7 +35,7 @@ uv run --frozen --group viz --group fly python tests/_fly_blocks.py
 | Id | Citation | DOI | Licence | Files | Total bytes | Retrieved |
 | --- | --- | --- | --- | --- | --- | --- |
 | `muijres_2014_s1` | Muijres, F. T., Elzinga, M. J., Melis, J. M., & Dickinson, M. H. (2014). Flies Evade Looming Targets by Executing Rapid Visually Directed Banked Turns. Science, 344(6180), 172–177. https://doi.org/10.1126/science.1248955 | 10.1126/science.1248955 | none stated | `1248955s1.zip` | 48261891 | 2026-12-10 |
-| `muijres_2014_paper` | Muijres, F. T., Elzinga, M. J., Melis, J. M., & Dickinson, M. H. (2014). Flies Evade Looming Targets by Executing Rapid Visually Directed Banked Turns. Science, 344(6180), 172–177. https://doi.org/10.1126/science.1248955 | 10.1126/science.1248955 | none stated | `Muijres_SM.pdf` | 12664895 | 2026-12-10 |
+| `muijres_2014_paper` | Muijres, F. T., Elzinga, M. J., Melis, J. M., & Dickinson, M. H. (2014). Flies Evade Looming Targets by Executing Rapid Visually Directed Banked Turns. Science, 344(6180), 172–177. https://doi.org/10.1126/science.1248955 | 10.1126/science.1248955 | none stated | `Muijres_SM.pdf`, `science.1248955.pdf` | 14359899 | 2026-12-10 |
 | `melis_2024_caltechdata` | Dickinson, M., Melis, J., & Siwanowicz, I. (2023). Data for: Machine learning reveals the control mechanics of the insect wing hinge. (Version 1.0) [Dataset]. CaltechDATA. https://doi.org/10.22002/AYPCY-CK464 | 10.22002/aypcy-ck464 | CC0-1.0 | `README.txt`, `flynet_data.zip`, `main_muscle_and_wing_data.h5`, `robofly_data.zip` | 5596051884 | 2026-12-10 |
 | `melis_2024_paper` | Melis, J. M., Siwanowicz, I., & Dickinson, M. H. (2024). Machine learning reveals the control mechanics of an insect wing hinge. Nature, 628(8009), 795–803. https://doi.org/10.1038/s41586-024-07293-4 | 10.1038/s41586-024-07293-4 | none stated | `41586_2024_7293_MOESM1_ESM.pdf`, `41586_2024_7293_MOESM2_ESM.pdf` | 4120407 | 2026-12-10 |
 | `melis_2024_preprint` | Melis, J. M., Siwanowicz, I., & Dickinson, M. H. (2024). Machine learning reveals the control mechanics of an insect wing hinge. bioRxiv, version 3, posted 2 February 2024. https://doi.org/10.1101/2023.06.29.547116 | 10.1101/2023.06.29.547116 | none stated | `2023.06.29.547116v3.full.pdf` | 6519427 | 2026-12-08 |
@@ -44,6 +44,7 @@ uv run --frozen --group viz --group fly python tests/_fly_blocks.py
 | `flybody_code` | TuragaLab/flybody (GitHub repository) |  | Apache-2.0 |  | 0 | 2026-12-10 |
 | `vnl_playground_model` | talmolab/vnl-playground (GitHub repository) |  | BSD-3-Clause |  | 0 | 2026-12-10 |
 | `melis_2024_code` | FlyRanch/mscode-melis-siwanowicz-dickinson (GitHub repository) |  | MIT |  | 0 | 2026-12-10 |
+| `melis_2024_robofly_code` | FlyRanch/melis-etal-robofly (GitHub repository), the robofly submodule of FlyRanch/mscode-melis-siwanowicz-dickinson |  | MIT |  | 0 | 2026-12-11 |
 | `mujoco_code` | google-deepmind/mujoco (GitHub repository) |  | Apache-2.0 |  | 0 | 2026-12-10 |
 | `van_veen_2019` | Veen, W. G. V., Leeuwen, J. L. V., & Muijres, F. T. (2019). Supplementary material from "A chordwise offset of the wing-pitch axis enhances rotational aerodynamic forces on insect wings: a numerical study". Figshare. https://doi.org/10.6084/M9.FIGSHARE.C.4526372 | 10.6084/m9.figshare.c.4526372 | CC-BY-4.0 | `rsif20190118_si_001.pdf`, `rsif20190118_si_002.mp4`, `rsif20190118_si_003.mat` | 36963999 | 2026-12-10 |
 | `van_veen_2019_paper` | van Veen, W. G., van Leeuwen, J. L., & Muijres, F. T. (2019). A chordwise offset of the wing-pitch axis enhances rotational aerodynamic forces on insect wings: a numerical study. Journal of the Royal Society Interface, 16, 20190118. https://doi.org/10.1098/rsif.2019.0118 | 10.1098/rsif.2019.0118 | none stated | `rsif.2019.0118.pdf` | 2298618 | 2026-12-11 |
@@ -1254,9 +1255,15 @@ _No files._
 
 **`2023.06.29.547116v3.full.pdf`** (pdf)
 
+#### `melis_2024_robofly_code`
+
+_No files._
+
 #### `muijres_2014_paper`
 
 **`Muijres_SM.pdf`** (pdf)
+
+**`science.1248955.pdf`** (pdf)
 
 #### `muijres_2014_s1`
 
