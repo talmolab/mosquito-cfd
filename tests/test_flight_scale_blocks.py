@@ -155,7 +155,7 @@ def test_matched_block_carries_its_caveat():
     assert f"{mp['nu_factor']:.2f}× lower than the validated" in block
     assert "matches the mosquito's k and Re_L only" in block
     assert "outside the corpus range" in block
-    assert _PROPOSED in block
+    assert _REGISTERED in block
     assert "#204" not in block
     assert "not a recommendation for a corpus" in block
 
@@ -164,6 +164,11 @@ _DECK_VALUES = "φ₀ = 21.33°, α₀ = 30°, f* = 1.0 and ν* = 0.02774"
 _PROPOSED = (
     "Grid resolution there has not been checked; a pre-registered pilot is proposed in "
     "OpenSpec change `add-mosquito-reference-point` (#201)."
+)
+_REGISTERED = (
+    "Grid resolution there has not been checked; the pilot that checks it is "
+    "pre-registered in "
+    "[PREREGISTRATION.md](../examples/mosquito_reference/PREREGISTRATION.md)."
 )
 
 
@@ -174,9 +179,13 @@ def test_matched_block_gives_the_reference_deck_values():
     assert "`MOSQUITO_REF_*`" in block
 
 
-def test_matched_block_names_the_proposal_without_a_link():
-    """At ``proposed`` the sentence names the change and links nothing."""
-    assert fb.PILOT_STAGE == "proposed"
+def test_matched_block_names_the_proposal_without_a_link(monkeypatch):
+    """At ``proposed`` the sentence names the change and links nothing.
+
+    The committed stage is ``registered`` since PR 2b (``PREREGISTRATION.md`` committed), so the
+    ``proposed`` rendering is checked with the stage set here.
+    """
+    monkeypatch.setattr(fb, "PILOT_STAGE", "proposed")
     block = fb.render("matched")
     assert _PROPOSED in block
     assert "](" not in block

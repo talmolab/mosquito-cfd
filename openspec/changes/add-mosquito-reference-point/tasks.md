@@ -171,12 +171,18 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
 
 Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
 
-- [ ] 3.1 Commit (A). **Tests first**: the `PREREGISTRATION.md` constants block and the module agree
+- [x] 3.1 Commit (A). **Tests first**: the `PREREGISTRATION.md` constants block and the module agree
       both ways (add, remove, change on either side fail, naming the constant); the run and probe
       tables between the `mref-runs` markers equal the module's rendering (a one-digit edit fails);
       the stage check at `registered`. Red. Write the pre-registration (runs, probes, rule, constants, assumptions of
       D5; no deck frequency converted to hertz), the module's constants, and set
       `PILOT_STAGE = "registered"` with `rewrite`, in the same commit. Green.
+      Notes: the run, probe and kinematics tables and `max_step_for` land here, because the
+      pre-registration renders them; 3.2's committed `max_step` test lands with them, and its
+      synthetic-table test in commit (B). A test also requires every rendered table row to be a
+      row of the spec's "Pilot run matrix" tables. Red: `mosquito_reference` did not exist.
+      `test_matched_block_names_the_proposal_without_a_link` now sets `proposed` itself, and
+      `test_matched_block_carries_its_caveat` asserts the `registered` sentence.
 - [ ] 3.2 **Tests first**: the synthetic run table of the scenario "The run table is data"
       (f\* ≠ 1, a fourth grid, `max_step` 30800 and 11000, which three grids form the triple); the
       committed `max_step` values 35200, 9900, 4400, 440. Red. Implement the run and probe tables as
