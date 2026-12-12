@@ -1,0 +1,193 @@
+{
+  "schema_version": 1,
+  "generator": "scripts/mosquito_reference.py decks",
+  "spec": "openspec capability mosquito-reference-pilot (change add-mosquito-reference-point)",
+  "image": "ghcr.io/talmolab/mosquito-cfd@sha256:bdfbc990f31b446b691126ca6453e816974d00ae5749f2f377d6d55a40f90271",
+  "fixed_dt": 0.00025,
+  "base_deck": {
+    "path": "examples/flapping_wing/inputs.3d.validation",
+    "sha256": "f9b69d98b5f37f3fbe9766640d37eae75fdf3413ce18105ce8fdfaf3aeec28e3"
+  },
+  "wing_vertex": {
+    "path": "examples/flapping_wing/wing.vertex",
+    "sha256": "f56e0d6967cb798eb861f5cfbdb70be8acf41f8cffa48b13f39ce271d1cb21f6"
+  },
+  "kinematics": {
+    "mref": {
+      "phi_amp_deg": 21.33,
+      "f_star": 1.0,
+      "pitch_amp_deg": 30.0,
+      "nu_star": 0.02774
+    },
+    "val": {
+      "phi_amp_deg": 70.0,
+      "f_star": 1.0,
+      "pitch_amp_deg": 45.0,
+      "nu_star": 0.115
+    }
+  },
+  "decks": [
+    {
+      "name": "MREF_C",
+      "kind": "run",
+      "run": "MREF_C",
+      "path": "decks/inputs.3d.MREF_C",
+      "sha256": "6a421d973c25bd892cc7ea98392fbf5ffe651d3257ec16581b360b7af27c7415",
+      "kinematics": "mref",
+      "dx": 0.125,
+      "n_cell": [
+        64,
+        96,
+        64
+      ],
+      "nu_star": 0.02774,
+      "host_class": "a5000",
+      "stop_time": 8.0,
+      "max_step": 35200
+    },
+    {
+      "name": "MREF_M",
+      "kind": "run",
+      "run": "MREF_M",
+      "path": "decks/inputs.3d.MREF_M",
+      "sha256": "14d348c3a8f3be83713534948e5ac65faa545778ec28189f1e40c12238823570",
+      "kinematics": "mref",
+      "dx": 0.0625,
+      "n_cell": [
+        128,
+        192,
+        128
+      ],
+      "nu_star": 0.02774,
+      "host_class": "a5000",
+      "stop_time": 8.0,
+      "max_step": 35200
+    },
+    {
+      "name": "MREF_F",
+      "kind": "run",
+      "run": "MREF_F",
+      "path": "decks/inputs.3d.MREF_F",
+      "sha256": "a851c1c67f83e438b42569d2213cf81feb57672cd9ec0b5227a9f8bc2137e3ec",
+      "kinematics": "mref",
+      "dx": 0.03125,
+      "n_cell": [
+        256,
+        384,
+        256
+      ],
+      "nu_star": 0.02774,
+      "host_class": "a40",
+      "stop_time": 2.25,
+      "max_step": 9900
+    },
+    {
+      "name": "VAL_C",
+      "kind": "run",
+      "run": "VAL_C",
+      "path": "decks/inputs.3d.VAL_C",
+      "sha256": "7ada9bcb02134945164837cacc5730e7dc2968a61f1331d26ebc26da0ae080a2",
+      "kinematics": "val",
+      "dx": 0.125,
+      "n_cell": [
+        64,
+        96,
+        64
+      ],
+      "nu_star": 0.115,
+      "host_class": "a5000",
+      "stop_time": 8.0,
+      "max_step": 35200
+    },
+    {
+      "name": "VAL_M",
+      "kind": "run",
+      "run": "VAL_M",
+      "path": "decks/inputs.3d.VAL_M",
+      "sha256": "b5365d8c015c57d16552f1aa51275ed89a372c9425a7f5cf2730d2af2173d5cb",
+      "kinematics": "val",
+      "dx": 0.0625,
+      "n_cell": [
+        128,
+        192,
+        128
+      ],
+      "nu_star": 0.115,
+      "host_class": "a5000",
+      "stop_time": 8.0,
+      "max_step": 35200
+    },
+    {
+      "name": "VAL_F",
+      "kind": "run",
+      "run": "VAL_F",
+      "path": "decks/inputs.3d.VAL_F",
+      "sha256": "3b60639225d0b50e6f49e0e2ccd71b50cd485837575fe41d20470bbc86a94904",
+      "kinematics": "val",
+      "dx": 0.03125,
+      "n_cell": [
+        256,
+        384,
+        256
+      ],
+      "nu_star": 0.115,
+      "host_class": "a40",
+      "stop_time": 2.25,
+      "max_step": 9900
+    },
+    {
+      "name": "VAL_F_PROBE",
+      "kind": "probe",
+      "run": "VAL_F",
+      "path": "decks/inputs.3d.VAL_F_PROBE",
+      "sha256": "641c5a51ea3c7df017613f1b78a3806f8b3ab2b45ce3a8614f2a67430d2b82dc",
+      "kinematics": "val",
+      "dx": 0.03125,
+      "n_cell": [
+        256,
+        384,
+        256
+      ],
+      "nu_star": 0.115,
+      "host_class": "a40",
+      "stop_time": 1.0,
+      "max_step": 4400
+    },
+    {
+      "name": "MREF_F_PROBE",
+      "kind": "probe",
+      "run": "MREF_F",
+      "path": "decks/inputs.3d.MREF_F_PROBE",
+      "sha256": "e192568239493e334c9925fc7fdc8c226837e50b04e983b17d0403591697a8af",
+      "kinematics": "mref",
+      "dx": 0.03125,
+      "n_cell": [
+        256,
+        384,
+        256
+      ],
+      "nu_star": 0.02774,
+      "host_class": "a40",
+      "stop_time": 0.1,
+      "max_step": 440
+    },
+    {
+      "name": "VAL_C_PROBE",
+      "kind": "probe",
+      "run": "VAL_C",
+      "path": "decks/inputs.3d.VAL_C_PROBE",
+      "sha256": "75bd6a35220f257633708e68bdf61fc97dff749c36ce220784958aaaf4cd1504",
+      "kinematics": "val",
+      "dx": 0.125,
+      "n_cell": [
+        64,
+        96,
+        64
+      ],
+      "nu_star": 0.115,
+      "host_class": "a40",
+      "stop_time": 0.1,
+      "max_step": 440
+    }
+  ]
+}

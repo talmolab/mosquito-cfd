@@ -344,3 +344,14 @@ def test_decks_on_a_temporary_directory_changes_no_tracked_file(tmp_path):
         _git("diff", "HEAD"),
     )
     assert after == before
+
+
+def test_the_committed_decks_match_the_generator(capsys):
+    """Scenario: The committed decks match the generator (decks --check on the committed copy)."""
+    committed = REPO_ROOT / "examples" / "mosquito_reference"
+    before = _snapshot(committed)
+    assert _cli().main(["decks", "--check"]) == 0
+    assert _snapshot(committed) == before
+    assert sorted(p for p in before if p.startswith("decks/")) == sorted(
+        f"decks/inputs.3d.{n}" for n in DECKS
+    )

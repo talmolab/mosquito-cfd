@@ -275,7 +275,7 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       (user, 2026-12-11). `cluster/argo/README.md` names it beside #204's R3 workflow;
       `deviations.json` is `[]`. Red: no `.gitattributes` rule (`unspecified`), no
       `deviations.json`, the README did not name the file.
-- [ ] 3.8 Commit (C), `git add`-ed before running `test_boundary_table_matches_every_flapping_wing_deck`:
+- [x] 3.8 Commit (C), `git add`-ed before running `test_boundary_table_matches_every_flapping_wing_deck`:
       the nine decks and the manifest; the `docs/coordinate-convention.md` row (family "Mosquito
       reference pilot (decided box)") and the five sentences of design D8 (unless #204 has made
       them; if #204 merged first with its own wording, replace its sentences with the five and add
@@ -287,6 +287,15 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       (mirrors `examples/boundary_pilot/README.md`: Files table, freeze, a `deviations.json`
       example, the launch rule, the reused code, hosts and the cost of design D6, raw data on `Z:`;
       links to the flight-scale page and converts no deck frequency to hertz); CHANGELOG.
+      Notes: #204 merged first (PR 1a #271) and wrote the five D8 sentences and its row
+      "Production settling study (decided box)"; checked against origin/main, its wording is kept
+      unchanged and only this change's row is added. The "(decided box)" test is not a
+      duplicate: #204's `test_every_deck_is_listed_a_study_deck_or_uses_the_decided_box` checks
+      the decks' values, and no test checked the family cell, so the test is kept whole
+      (`decided_family_failures`, with a negative control and the converse). The pilot is not in
+      `STUDY_PATHS`; its nine decks pass #204's rule as decided-box decks. Red: the table test
+      failed once the decks were staged (no row named them), and the family test failed until
+      the row was added. A test runs `decks --check` on the committed directory.
 - [ ] 3.9 Mutation testing on `mosquito_reference.py` and `mosquito_reference_report.py`: the
       floor; `≤` versus `<`; the monotone (strict), p_obs-band (inclusive) and phase-shift
       conditions; the interior-peak margin; the outcome precedence; `abs` in the peak; the window
