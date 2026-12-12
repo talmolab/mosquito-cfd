@@ -17,8 +17,11 @@ checks each committed deck against it, so a deck edited after its run fails the 
 from __future__ import annotations
 
 import json
+import os
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
+from uuid import uuid4
 
 from mosquito_cfd._manifest import load_manifest_configs
 from mosquito_cfd.force_surrogate.corpus_guards import (
@@ -197,7 +200,18 @@ def record_check_result(
     )
     cluster_run = provenance.setdefault("cluster_run", {})
     cluster_run[check_name] = fields
+    payload = (
+        json.dumps(provenance, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+    ).encode("utf-8")
     provenance_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(provenance_path, "w", encoding="utf-8", newline="") as handle:
-        json.dump(provenance, handle, sort_keys=True, indent=2, ensure_ascii=False)
-        handle.write("\n")
+    # Stage beside the destination so replacement stays on the same filesystem.
+    staged = provenance_path.with_name(f".{uuid4().hex}.tmp")
+    handle = staged.open("xb")
+    try:
+        with handle:
+            if provenance_path.exists():
+                staged.chmod(stat.S_IMODE(provenance_path.stat().st_mode))
+            handle.write(payload)
+        os.replace(staged, provenance_path)
+    finally:
+        staged.unlink(missing_ok=True)

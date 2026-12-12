@@ -700,3 +700,53 @@ def test_gate_reconciles_decks_against_its_own_run_metadata_paths(tmp_path):
     )
     assert not result.passed
     assert any("deck_sha256" in f and c["config_name"] in f for f in result.failures)
+
+
+@pytest.mark.parametrize(
+    ("original", "verdict", "error"),
+    [
+        (b'{"a": "\\ud800"}', "pass", UnicodeEncodeError),
+        (b'{"x": 1}', object(), TypeError),
+    ],
+)
+def test_record_check_result_preserves_bytes_on_serialization_error(
+    tmp_path, original, verdict, error
+):
+    path = tmp_path / "sweep_provenance.json"
+    path.write_bytes(original)
+    with pytest.raises(error):
+        record_check_result(path, "cc_f1", verdict=verdict)
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_record_check_result_preserves_format(tmp_path):
+    path = tmp_path / "sweep_provenance.json"
+    path.write_bytes(b'{"z": 1}')
+    path.chmod(0o640)
+    record_check_result(path, "cc_f1", verdict="réussi")
+    assert path.stat().st_mode & 0o777 == 0o640
+    assert (
+        path.read_bytes()
+        == (
+            '{\n  "cluster_run": {\n    "cc_f1": {\n      "verdict": "réussi"\n    }\n  },\n'
+            '  "z": 1\n}\n'
+        ).encode()
+    )
+
+
+def test_record_check_result_cleans_up_on_replace_failure(tmp_path, monkeypatch):
+    path = tmp_path / "sweep_provenance.json"
+    original = b'{"cluster_run": {"earlier": {}}}'
+    path.write_bytes(original)
+
+    def fail_replace(src, dst):
+        assert Path(src).parent == path.parent
+        assert Path(dst) == path
+        raise OSError("replace failed")
+
+    monkeypatch.setattr("os.replace", fail_replace)
+    with pytest.raises(OSError, match="replace failed"):
+        record_check_result(path, "cc_f1", verdict="pass")
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]
