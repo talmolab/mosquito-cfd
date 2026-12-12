@@ -386,6 +386,17 @@ def test_the_hardware_check_uses_the_first_tenth_of_a_beat(table):
         f.loc[f["n"] == step, "normal"] += 5.0
         d = rep.hardware_distance(changed)["normal"]
         assert (d > 0) is counted, (step, run)
+    # With a probe as long as VAL_C, a change at t = 0.125 in both frames' overlap is still
+    # outside the check (t < HARDWARE_WINDOW_END = 0.1), and one at t = 0.07 is inside.
+    assert mr.HARDWARE_WINDOW_END == 0.1
+    for step, counted in ((500, False), (280, True)):
+        changed = {k: v.copy() for k, v in frames.items()}
+        changed["VAL_C_PROBE"] = changed["VAL_C"].copy()
+        f = changed["VAL_C_PROBE"]
+        assert (f["n"] == step).any()
+        f.loc[f["n"] == step, "normal"] += 5.0
+        d = rep.hardware_distance(changed)["normal"]
+        assert (d > 0) is counted, (step, "long probe")
 
 
 # --------------------------------------------------------------------------- JSON and block

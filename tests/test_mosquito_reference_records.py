@@ -8,8 +8,10 @@ injected, and the pilot directory is generated into a temporary folder.
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import _mref_fixtures as fx
@@ -109,6 +111,53 @@ def test_removing_the_grader_from_this_modules_pins_names_it():
     assert problems == [
         f"function {GRADER} is used by {rep.GATED_MODULE} but not pinned"
     ]
+
+
+def test_the_closure_rejects_a_function_pinned_as_a_constant():
+    """A function key listed with the constants does not cover the function."""
+    functions = [f for f in mr.PINNED_FUNCTIONS if f != GRADER]
+    problems = rep.closure_problems_for(
+        rep.GATED_MODULE,
+        functions,
+        mr.PINNED_CLASSES,
+        [*mr.PINNED_CONSTANTS, GRADER],
+    )
+    assert problems == [
+        f"function {GRADER} is used by {rep.GATED_MODULE} but not pinned"
+    ]
+
+
+FAKE_GATED = "mosquito_cfd._mref_closure_fake_gated"
+FAKE_DEP = "mosquito_cfd._mref_closure_fake_dep"
+FAKE_SOURCES = {
+    FAKE_DEP: "LIMIT = 3\n\n\nclass Box:\n    def size(self):\n        return LIMIT\n",
+    FAKE_GATED: f"from {FAKE_DEP} import Box\n\n\ndef f():\n    return Box()\n",
+}
+
+
+def test_the_closure_follows_the_body_of_a_pinned_class(monkeypatch):
+    """A constant used only inside a pinned class is still part of the closure.
+
+    No committed pin is reachable only through a class, so two throwaway modules stand in.
+    """
+    for name in (FAKE_DEP, FAKE_GATED):
+        module = types.ModuleType(name)
+        exec(compile(FAKE_SOURCES[name], name, "exec"), module.__dict__)
+        monkeypatch.setitem(sys.modules, name, module)
+    real = bpr.module_source
+    monkeypatch.setattr(
+        bpr,
+        "module_source",
+        lambda m: FAKE_SOURCES[m] if m in FAKE_SOURCES else real(m),
+    )
+    box, limit = f"{FAKE_DEP}:Box", f"{FAKE_DEP}:LIMIT"
+    assert rep.closure_problems_for(FAKE_GATED, [], [], []) == [
+        f"class {box} is used by {FAKE_GATED} but not pinned"
+    ]
+    assert rep.closure_problems_for(FAKE_GATED, [], [box], []) == [
+        f"constant {limit} is used by {FAKE_DEP} but not pinned"
+    ]
+    assert rep.closure_problems_for(FAKE_GATED, [], [box], [limit]) == []
 
 
 def test_the_gated_files_are_the_preregistration_and_the_module():
@@ -262,10 +311,16 @@ def test_launch_refuses_an_unsafe_start(pilot, tmp_path, kwargs, where, reason):
         if where == "out"
         else REPO_ROOT / ".mref_launch_test" / "MREF_F"
     )
-    with pytest.raises(rep.LaunchRefused, match=reason):
-        _launch(pilot, run_dir, "MREF_F", **kwargs)
-    assert not run_dir.exists()
-    assert not (REPO_ROOT / ".mref_launch_test").exists()
+    stray = REPO_ROOT / ".mref_launch_test"
+    assert not stray.exists()
+    try:
+        with pytest.raises(rep.LaunchRefused, match=reason):
+            _launch(pilot, run_dir, "MREF_F", **kwargs)
+        assert not run_dir.exists()
+        assert not stray.exists()
+    finally:
+        # A broken refusal must not leave a run directory in the checkout.
+        shutil.rmtree(stray, ignore_errors=True)
 
 
 def test_launch_refuses_an_unknown_name_and_a_second_launch(pilot, tmp_path):

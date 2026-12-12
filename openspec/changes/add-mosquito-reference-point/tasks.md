@@ -296,12 +296,21 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       `STUDY_PATHS`; its nine decks pass #204's rule as decided-box decks. Red: the table test
       failed once the decks were staged (no row named them), and the family test failed until
       the row was added. A test runs `decks --check` on the committed directory.
-- [ ] 3.9 Mutation testing on `mosquito_reference.py` and `mosquito_reference_report.py`: the
+- [x] 3.9 Mutation testing on `mosquito_reference.py` and `mosquito_reference_report.py`: the
       floor; `≤` versus `<`; the monotone (strict), p_obs-band (inclusive) and phase-shift
       conditions; the interior-peak margin; the outcome precedence; `abs` in the peak; the window
       bounds; `round` in N; `max_step` rounding; the admissibility checks (`dt_min_interior`, stop
       time, finite CSV) and probe admissibility; the declared-key set; ν\* per kinematics; the
       manifest sha256; each refusal; the closure walk.
+      Notes: 50 mutants over the two modules (all the items above, plus the CSV round-trip, the
+      window-diagnostic beat, the T3c cut and the hardware window). The first run killed 46. Four
+      survived and each got a test: `round` → `int` in N (a test with f* = 1.3, where
+      1/(f*·dt) = 3076.92 gives N = 3077); the closure walk skipping pinned classes (no committed
+      pin is reachable only through a class, so two throwaway modules stand in); a key pinned
+      under the wrong kind (a function listed with the constants does not cover it); and the
+      hardware window at t < 1 instead of t < 0.1 (a probe as long as VAL_C, changed at
+      t = 0.125). The rerun killed all 50. The inside-checkout launch test now removes any run
+      directory a broken refusal leaves behind.
 - [ ] 3.10 Full suite, ruff, `openspec validate --strict`; /review-pr, focused re-reviews,
       /pre-merge-check (which also runs `git diff --name-only origin/main...HEAD` against the
       protected paths and checks the freeze). The PR description states the freeze that starts at

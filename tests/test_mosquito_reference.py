@@ -190,6 +190,8 @@ def test_n_cell_refuses_a_spacing_that_does_not_divide_the_box(dx):
 def test_the_graded_windows_hold_the_registered_steps():
     """Scenario: Half-stroke windows and peaks (the window bounds)."""
     assert mr.steps_per_beat(1.0) == 4000
+    # N rounds to the nearest step: 1 / (1.3 * 0.00025) = 3076.92..., so N = 3077, not 3076.
+    assert mr.steps_per_beat(1.3) == 3077
     assert mr.half_stroke_window(1.5, 1.0) == (5000, 7000)
     assert mr.half_stroke_window(2.0, 1.0) == (7000, 9000)
     assert mr.half_stroke_window(0.5, 1.0) == (1000, 3000)
