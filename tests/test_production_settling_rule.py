@@ -459,7 +459,62 @@ def test_a_table_without_a_reference_2_row_is_only_ever_inconclusive():
     cells = ps.error_cells(table, d)
     for cell in cells["ka"].values():
         assert cell.fallback == "unmeasurable" and cell.epsilon == INF
+        assert cell.reason == ps.REASON_NO_REFERENCE_3 and cell.k is None
     assert ps.box_verdicts(table, d, cells, through=16) == {"ka": "inconclusive"}
+
+
+def test_every_unusable_run_is_listed_even_when_a_distance_is_already_infinite():
+    """R and R3 of the reference_3 kinematics both unusable: both listed (re-review of 1b-i)."""
+    runs = _runs(A_P=_sin(), A_R2=_sin(), A_N=_sin())
+    runs["A_R"] = ps.StudyRun("A_R", False, "record: OSError: r")
+    runs["A_R3"] = ps.StudyRun("A_R3", False, "beats: ValueError: r3")
+    d = ps.study_distances(_ladder_table(), runs)
+    assert d.unusable == {
+        "A_R": "record: OSError: r",
+        "A_R3": "beats: ValueError: r3",
+    }
+    del runs["A_R2"]
+    d = ps.study_distances(_ladder_table(), runs)
+    assert set(d.unusable) == {"A_R", "A_R2", "A_R3"}
+    assert d.unusable["A_R2"] == "missing"
+    assert _all_inf(d.d2) and _all_inf(d.d1["ka"])
+
+
+def test_without_a_reference_3_row_every_kinematics_has_reason_no_reference_3():
+    """Also a production kinematics without a reference_2 row (re-review of 1b-i)."""
+    table = (
+        *_ladder_table(with_r3=False)[:-1],
+        _row("B_P", ps.ROLE_PRODUCTION, "kb"),
+        _row("B_R", ps.ROLE_REFERENCE, "kb"),
+        _row("A_N", ps.ROLE_NOISE, "ka"),
+    )
+    runs = _runs(
+        A_P=_sin(), A_R=_sin(), A_R2=_sin(), A_N=_sin(), B_P=_sin(), B_R=_sin()
+    )
+    d = ps.study_distances(table, runs)
+    cells = ps.error_cells(table, d)
+    assert set(cells) == {"ka", "kb"}
+    for k in ("ka", "kb"):
+        for cell in cells[k].values():
+            assert cell.reason == ps.REASON_NO_REFERENCE_3
+            assert cell.k is None and cell.epsilon == INF
+            assert cell.fallback == "unmeasurable" and cell.borrowed is False
+    verdicts = ps.box_verdicts(table, d, cells, through=16)
+    assert verdicts == {"ka": "inconclusive", "kb": "inconclusive"}
+
+
+def test_a_null_k_is_not_flagged_as_borrowed():
+    """``borrowed`` only when a K was taken from the reference_3 kinematics."""
+    not_monotone = ps.reference_3_cell(0.001, 0.002, 0.0)
+    assert not_monotone.k is None and not_monotone.fallback == "not_monotone"
+    cell = ps.borrowed_cell(0.003, 0.002, 0.0, not_monotone)
+    assert cell.k is None and cell.borrowed is False
+    assert cell.reason == "not_monotone" and cell.fallback == "not_monotone"
+    unmeasurable = ps.reference_3_cell(0.003, 0.001, 0.001)
+    assert unmeasurable.k is None
+    assert ps.borrowed_cell(0.003, 0.001, 0.001, unmeasurable).borrowed is False
+    none = ps.borrowed_cell(0.003, INF, 0.0, ps.NO_REFERENCE_3_CELL)
+    assert none.borrowed is False and none.reason == ps.REASON_NO_REFERENCE_3
 
 
 # --------------------------------------------------------------------------- 3.3 K and eps*
