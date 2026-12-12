@@ -328,3 +328,10 @@ A pre-existing difference (the table test finds decks by `particle_inputs.hinge_
 | S1 | "an A40 GPU" became "one GPU and no node selector". | The node labels cannot be read with the `argo-user` service account; every GPU of the lab's Run:ai cluster is an A40 (user, 2026-12-11); the pilot's R3 ran this way. Made in its own commit before the workflow file. | spec "Cluster workflow for the R3 run"; design D2 "Why no node selector"; task 2.5 |
 | S2 | The retry `maxDuration` is `R3_RETRY_HOURS` = 18 h, no longer equal to the 60 h deadline (PR 1a `/review-pr`, option (a), user decision 2026-12-11). | Argo checks `maxDuration` only before a retry; with no checkpoints a retry started after about hour 19 cannot finish and would hold a non-preemptible A40 to hour 60. | spec "Cluster workflow for the R3 run" and constants table; design D2 "Why an 18 h retry window"; tasks 1.3, 2.5 |
 | S3 | The run-table refusal list names the refusals added after the PR 1a review (run names, case-insensitive duplicates, role boxes, frames, probe rows and overrides) and the one role selector. | The code refused them; the spec, which is the authority, did not say so. | spec "Study run set" |
+
+## PR 1b split (2026-12-11)
+
+| # | change | why | where |
+|---|---|---|---|
+| S4 | PR 1b became PR 1b-i (section 3) and PR 1b-ii (section 4). | Review size: together about 2,400 lines of rule and outcome code and tests (user decision, 2026-12-11). | `proposal.md` PR list; `tasks.md` section headings |
+| S5 | The parts of sections 3–4 that need later PRs are tested on functions: the record loader and timing check are arguments of the run builder (3.1); C5 returns its status for `record` to store in PR 1c (4.2, 5.2); the flag functions are tested in 4.3 and the built report's flags in 6.1. | Records come in PR 1c and the report in PR 1d; no scenario bullet goes untested (user decision, 2026-12-11). | `tasks.md` 3.1, 4.2, 4.3, 6.1 |

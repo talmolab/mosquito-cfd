@@ -156,11 +156,13 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
       records' `force_csv_sha256`, and write the result in the PR body. The PR body also says that
       other Windows worktrees must check `docker/build-args.env` out again.
 
-## 3. Beats, distances, K, ε\*, verdict (PR 1b)
+## 3. Beats, distances, K, ε\*, verdict (PR 1b-i)
 
 - [ ] 3.1 **Tests first** (`tests/test_production_settling_rule.py`), scenarios "Inadmissible runs",
       "The clamped final row" and "Settle beats below the study length", plus a spy on
-      `evaluate_run`'s arguments. Then the functions.
+      `evaluate_run`'s arguments. The record loader and the timing check (built in PR 1c and
+      PR 1b-ii) are arguments of the run builder; the tests pass stand-ins that raise. Then the
+      functions.
 - [ ] 3.2 **Tests first**, scenario "Distances over sixteen beats and their arguments". Mutate:
       each argument swap, and d2's peak taken from R2.
 - [ ] 3.3 **Tests first**, scenario "K and ε\* known answers", asserting each reason. Mutate:
@@ -171,7 +173,7 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
       to hold; `unmeasurable` cells barred from departing; K capped at `K_MAX`. Then the verdict.
 - [ ] 3.5 **Tests first**, scenario "A synthetic run table". Mutate: a run-name lookup.
 
-## 4. Outcome and controls (PR 1b)
+## 4. Outcome and controls (PR 1b-ii)
 
 - [ ] 4.1 **Tests first**, scenario "Every outcome and the precedence", with the per-run state of
       the requirement defined here as a typed structure and the evaluator injected; one case runs
@@ -179,9 +181,14 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
       `N*_run`; take `reference` as the far-field run; `>=` for `>` in row 5; swap rows 4 and 5,
       and rows 2 and 3. Then `outcome`.
 - [ ] 4.2 **Tests first**, scenario "C5 passes and fails". Mutate: skip the reference's
-      de-duplication; swap the two stop times; set exact equality from the pass status. Then C5.
-- [ ] 4.3 **Tests first**, scenario "Flags and failed runs". Mutate: drop the last step before the
-      finiteness check. Then the whole-series dt check and the flags.
+      de-duplication; swap the two stop times; set exact equality from the pass status. Then C5,
+      as a function that returns the status, `n_compared`, the largest difference in print units
+      and (probe) exact equality; `record` calls it and stores the result in PR 1c (task 5.2).
+- [ ] 4.3 **Tests first**, scenario "Flags and failed runs", on the dt check and the flag
+      functions directly, with the scenario's inputs; "without changing the outcome" through
+      `outcome`. That the built report shows the flags is tested in PR 1d (task 6.1). Mutate:
+      drop the last step before the finiteness check. Then the whole-series dt check and the
+      flags.
 
 ## 5. Launch, records, pins (PR 1c)
 
@@ -192,7 +199,7 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
       check injected by a stub that is not symmetric (so swapped arguments fail). Field
       completeness, including the C5 status, the orchestration block of the `a40` record and
       `field_change` for a `production` record (built with `field_change_for_run`'s injected
-      reader). A record fixture fed through the record loader into 1b's `outcome`, so the two
+      reader). A record fixture fed through the record loader into 1b-ii's `outcome`, so the two
       schemas cannot drift. Then `record` and the loader.
 - [ ] 5.3 **Tests first**, scenario "Pin closure and frozen files" (closure part). Then the pin
       tuples and the check.
@@ -213,7 +220,9 @@ PREREGISTRATION.md src/mosquito_cfd/benchmarks/production_settling.py` is empty.
       with a committed fixture generator (LF text; parquet compared as parsed data). Also:
       - figure sidecars;
       - the literal scan (1.5) over `production_settling_report.py`;
-      - known answers for `D(R, R3)` and `D(P, R3)` (R3's peak) and for mean CF_z.
+      - known answers for `D(R, R3)` and `D(P, R3)` (R3's peak) and for mean CF_z;
+      - from "Flags and failed runs", that the built report shows the flags (the functions
+        are tested in task 4.3).
 
       Mutate: the correlation including beat 2; no per-beat normalisation; no
       `PHASE_START` filter.

@@ -66,7 +66,9 @@ Each PR is pushed with the user's OK when its task sections are done; the next i
   `protected --init`, the R3 workflow file, the `## Boundary model` table row and docs wording,
   the `.gitattributes` pins, the active-change predicate, the protected-files test, and the
   `cluster/argo/README.md` and `openspec/runai-dev-workflow.md` notes.
-- **PR 1b** (sections 3–4): beats, distances, K, ε\*, verdict, outcome and controls.
+- **PR 1b-i** (section 3): beats, distances, K, ε\*, verdict.
+- **PR 1b-ii** (section 4): outcome and controls. Split from PR 1b-i for review size; it is
+  rebased with `git rebase --onto main <PR 1b-i head>` after PR 1b-i merges.
 - **PR 1c** (section 5): launch, records, the pin closure, `pins.json` and `deviations.json`. The
   freeze starts when it merges.
 - **PR 1d** (section 6): report, figures, decision tooling, `openspec/project.md`,
