@@ -183,11 +183,14 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       row of the spec's "Pilot run matrix" tables. Red: `mosquito_reference` did not exist.
       `test_matched_block_names_the_proposal_without_a_link` now sets `proposed` itself, and
       `test_matched_block_carries_its_caveat` asserts the `registered` sentence.
-- [ ] 3.2 **Tests first**: the synthetic run table of the scenario "The run table is data"
+- [x] 3.2 **Tests first**: the synthetic run table of the scenario "The run table is data"
       (f\* ≠ 1, a fourth grid, `max_step` 30800 and 11000, which three grids form the triple); the
       committed `max_step` values 35200, 9900, 4400, 440. Red. Implement the run and probe tables as
       data. Green.
-- [ ] 3.3 **Tests first** for decks, generated into temporary directories: declared keys (subset
+      Notes: in `tests/test_mosquito_reference.py`. Red: commit (A)'s module had no deck,
+      peak or outcome code (collection stopped at the first missing name). The bad-table cases
+      found `n_cell(0.0)` raising `ZeroDivisionError` instead of naming the spacing; fixed.
+- [x] 3.3 **Tests first** for decks, generated into temporary directories: declared keys (subset
       and presence); every value of the run and probe tables and each kinematics key (known answers,
       not recomputed by the module); probe decks differ from their run's deck only in `stop_time`
       and `max_step`; `UndeclaredKeyError`; `is_flapping_wing_deck` is True for all nine; the
@@ -197,7 +200,13 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       `decks --check --pilot-dir` on the six stale copies of the spec, writing nothing. Red.
       Implement rendering, the manifest and `decks`. Green. (The boundary-table assertion on the
       committed decks is in 3.8.)
-- [ ] 3.4 **Tests first** for grading:
+      Notes: in `tests/test_mosquito_reference_decks.py`, with `deck_rule_failures` and
+      `is_flapping_wing_deck` imported from #204's `test_boundary_docs.py` (not copied) and a
+      negative control (one box key moved is named). Red: no `decks` and no
+      `scripts/mosquito_reference.py`. The manifest test found a probe's `host_class` written as
+      its run's (`VAL_C_PROBE` as `a5000`); it is now the host the probe runs on, and the deck
+      keeps its run's arena, as the spec says.
+- [x] 3.4 **Tests first** for grading:
   - half-stroke windows and peaks: every case of "Half-stroke windows and peaks" (steps 5000–6999
     and 7000–8999; sign removed; near-equal peaks in each window; 79 versus 80 steps from each edge;
     the dedup spy; a repeated step 5500 and a missing step 6000 each inadmissible);
@@ -213,7 +222,12 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
     holding AMReX's out-of-memory abort text.
 
   Red. Implement. Green.
-- [ ] 3.5 **Tests first**: the diagnostics list is written in the test from the spec requirement;
+  Notes: the outcome-only spy counts 8 calls (4 pairs × 2 kinematics); the 16 calls of the
+  scenario (graded plus beat-1 pairs) are counted on the report, in
+  `tests/test_mosquito_reference_report.py`. A window missing a step is named once per window,
+  not once per component. The decks, peaks and outcome code was drafted before these tests;
+  they were then run red against commit (A)'s module before going green.
+- [x] 3.5 **Tests first**: the diagnostics list is written in the test from the spec requirement;
       each diagnostic field of the outcome mapping replaced by NaN, 0, 1e9 and −1 leaves the
       outcome unchanged; the layer known answers (Stokes 0.75/1.50/3.01 and 1.53/3.06/6.12;
       convective 0.75/1.49/2.99 and 0.84/1.68/3.36); the T3c-window diagnostic truncates at
@@ -223,7 +237,15 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       the synthetic table); the hardware D uses the gh-04 rows with t < 0.1 and drops
       phase < `PHASE_START`; a NaN report writes `null` and renders "n/a". Red. Implement the
       report. Green.
-- [ ] 3.6 **Tests first** for records and pins: `closure_problems_for` parity with
+      Notes: `boundary_pilot.distance` indexes `beats[beat - 1]`, so "the window's rows as the
+      single frame of each list and `beat` = 2" is passed as `[rows, rows]` (beat 2's slot; no
+      start-up rows dropped); the coarser grid is the box and the finer the reference. The
+      run log's peak GPU memory is not parsed (no log line for it is established), so it is
+      `null` ("n/a"). A NaN force makes every coefficient NaN without calling
+      `reconstruct_wing_body_forces` (which refuses it), so the run is inadmissible as "a force
+      value is not finite"; a frame error (a repeated step) is the run's reason. The table is
+      read back with `float_precision="round_trip"` so the report regenerates byte for byte.
+- [x] 3.6 **Tests first** for records and pins: `closure_problems_for` parity with
       `closure_problems()` on the boundary pilot, for the committed pins and each single pin
       removed in turn; the positive control (removing `wing_convergence:wing_grid_convergence_3grid`
       from this module's pins names it); empty on this module; fixture records accepted; a changed
@@ -231,7 +253,13 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       refusal names its cause", including `python_minor`; `launch` refusals and the accepted safe
       start, with injected `runner`/`is_ancestor`; a `probe` record kind. Red. Implement
       `mosquito_reference_report.py` and `launch`/`record`. Green.
-- [ ] 3.7 **Tests first**: `protected.json` against an injected `git ls-files -s` listing (match;
+      Notes: `record_refusals` returns the reasons per record (each naming the field or pinned
+      definition); a refused record's run is inadmissible with "record refused: ...". A probe
+      record keeps the log's out-of-memory lines (`arena_failures`), which probe admissibility
+      reads. The pins are the closure's fixed point (14 functions, 2 classes, 19 constants).
+      Red: the report module did not exist (import error). Its pin section was drafted first;
+      the rest after its tests.
+- [x] 3.7 **Tests first**: `protected.json` against an injected `git ls-files -s` listing (match;
       a changed blob named; an added file under a protected glob named), and against the real tree
       while the change directory exists; `decision --check` on a fixture report passes, then fails
       after a one-character edit; `git check-attr eol` gives `lf` for
@@ -241,6 +269,12 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       hand from `git ls-files -s` of the globs the test holds (spec; design D7); add the `.gitattributes` line and the
       cluster workflow manifest `examples/mosquito_reference/cluster/fine_runs.yaml`
       (non-preemptible, 36 h window). Green. Commit (B).
+      Notes: the globs are matched with `:(glob)` pathspecs, so `*` does not cross `/` (79
+      files). `fine_runs.yaml` holds both fine runs as parallel tasks, `high`, 36 h, retry limit
+      5 with `maxDuration` 8 h; the probes go through the standard single-config template
+      (user, 2026-12-11). `cluster/argo/README.md` names it beside #204's R3 workflow;
+      `deviations.json` is `[]`. Red: no `.gitattributes` rule (`unspecified`), no
+      `deviations.json`, the README did not name the file.
 - [ ] 3.8 Commit (C), `git add`-ed before running `test_boundary_table_matches_every_flapping_wing_deck`:
       the nine decks and the manifest; the `docs/coordinate-convention.md` row (family "Mosquito
       reference pilot (decided box)") and the five sentences of design D8 (unless #204 has made

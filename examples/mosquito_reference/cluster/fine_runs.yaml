@@ -1,0 +1,171 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: mosquito-reference-fine-
+  namespace: runai-talmo-lab
+  labels:
+    pipeline: force-surrogate
+    stage: mosquito-reference
+spec:
+  # ===========================================================================
+  # Mosquito reference pilot (OpenSpec change add-mosquito-reference-point; advances #201, #237,
+  # #79): the two fine runs, MREF_F and VAL_F, at 256 x 384 x 256 on the decided box, as two
+  # parallel tasks. Both are too large for gh-04's A5000 arena. The three probes are not here:
+  # they are submitted through the standard single-config template first, and these runs start
+  # only once VAL_F_PROBE and MREF_F_PROBE are admissible. Submit only through
+  # /submit-cluster-sweep's checks and gates, with the user's go-ahead: `argo lint`, then
+  # `argo submit --dry-run --server-dry-run`, then the real submit. The run step of
+  # cluster/argo/workflow-templates/force-surrogate-single-config.yaml is inlined, so the
+  # template's preemptible class and 20h retry window do not apply.
+  #
+  # Before submitting, from the launch checkout: run
+  #   scripts/mosquito_reference.py launch --run MREF_F --run-dir <workspace>/runs/MREF_F
+  # and the same for VAL_F (each writes launch.json with the start commit), and copy
+  # decks/inputs.3d.MREF_F and decks/inputs.3d.VAL_F to the NFS directory below (their sha256
+  # are in mref_manifest.json). wing.vertex is staged from the image; outputs go to
+  # runs/<run>/ there.
+  # ===========================================================================
+  entrypoint: fine
+  serviceAccountName: default  # mandatory for workflowtaskresults permission
+  # 36 h. The fine runs are estimated at 13.4-17.7 h each on an A40, and 27.2 h on the slowest
+  # fine-corpus node (design D6, "Time limit"). This deadline
+  # counts time spent Pending, so confirm both pods are Running soon after the submit. With no
+  # checkpoints a retry restarts from step 0.
+  activeDeadlineSeconds: 129600
+
+  arguments:
+    parameters:
+    - name: image
+      value: "ghcr.io/talmolab/mosquito-cfd@sha256:bdfbc990f31b446b691126ca6453e816974d00ae5749f2f377d6d55a40f90271"
+    - name: docker-digest
+      value: "ghcr.io/talmolab/mosquito-cfd@sha256:bdfbc990f31b446b691126ca6453e816974d00ae5749f2f377d6d55a40f90271"
+    - name: timestamp       # set at submit: argo submit -p timestamp=<ISO-8601>
+      value: "unset"
+    - name: max-step        # the rows a complete run to t = 2.25 writes (not the deck's max_step)
+      value: "9000"
+    - name: csv-name
+      value: "IB_Particle_1.csv"
+    - name: pod-memory-limit
+      value: "64Gi"
+    - name: pod-memory-request
+      value: "32Gi"
+
+  volumes:
+  - name: nfs-workspace
+    hostPath:
+      path: "/hpi/hpi_dev/users/eberrigan/mosquito-cfd/examples/mosquito_reference"
+      type: Directory
+
+  templates:
+  - name: fine
+    dag:
+      tasks:
+      - name: run-mref-f
+        template: run-config
+        arguments:
+          parameters:
+          - name: config-name
+            value: "MREF_F"
+          - name: input-file      # relative to /workspace
+            value: "decks/inputs.3d.MREF_F"
+      - name: run-val-f
+        template: run-config
+        arguments:
+          parameters:
+          - name: config-name
+            value: "VAL_F"
+          - name: input-file      # relative to /workspace
+            value: "decks/inputs.3d.VAL_F"
+
+  - name: run-config
+    inputs:
+      parameters:
+      - name: config-name
+      - name: input-file
+    # Non-preemptible: `high` is the class of the boundary pilot's R3 and of #204's R3 workflow.
+    priorityClassName: high
+    podSpecPatch: |
+      containers:
+        - name: main
+          resources:
+            limits:
+              memory: "{{workflow.parameters.pod-memory-limit}}"
+            requests:
+              memory: "{{workflow.parameters.pod-memory-request}}"
+    metadata:
+      labels:
+        app: force-surrogate
+        component: single-config
+        config-name: "{{inputs.parameters.config-name}}"
+      annotations:
+        preemptible: "false"
+    container:
+      image: "{{workflow.parameters.image}}"
+      imagePullPolicy: Always
+      workingDir: /opt/cfd/mosquito-cfd
+      command: ["/opt/cfd/mosquito-cfd/.venv/bin/python", "-m", "mosquito_cfd.force_surrogate.run_one_config"]
+      args:
+        - "--config-name"
+        - "{{inputs.parameters.config-name}}"
+        - "--input-file"
+        - "{{inputs.parameters.input-file}}"
+        - "--max-step"
+        - "{{workflow.parameters.max-step}}"
+        - "--output-root"
+        - "/workspace/runs"
+        - "--docker-digest"
+        - "{{workflow.parameters.docker-digest}}"
+        - "--timestamp"
+        - "{{workflow.parameters.timestamp}}"
+        - "--threshold"
+        - "0.99"
+        - "--csv-name"
+        - "{{workflow.parameters.csv-name}}"
+        - "--container-workspace"
+        - "/workspace"
+        - "--workflow-uid"
+        - "{{workflow.uid}}"
+        - "--pod"
+        - "{{pod.name}}"
+        - "--node"
+        - "$(NODE_NAME)"
+        - "--retry"
+        - "{{retries}}"
+      volumeMounts:
+      - name: nfs-workspace
+        mountPath: /workspace
+      env:
+      - name: MOSQUITO_CFD_SOLVER_ARGS
+        value: ""
+      - name: POD_NAME
+        valueFrom:
+          fieldRef:
+            fieldPath: metadata.name
+      - name: NODE_NAME
+        valueFrom:
+          fieldRef:
+            fieldPath: spec.nodeName
+      # One full GPU each. Every Run:ai GPU of the lab is an A40, so no node selector is needed;
+      # the run record's GPU check refuses any other model. The decks' 32 GiB arena needs it.
+      resources:
+        limits:
+          nvidia.com/gpu: "1"
+          cpu: "8"
+          memory: "32Gi"
+        requests:
+          cpu: "4"
+          memory: "16Gi"
+      securityContext:
+        runAsUser: 0
+    retryStrategy:
+      limit: 5
+      retryPolicy: "Always"
+      backoff:
+        duration: "2m"
+        factor: 2
+        # 8 h, measured from the first attempt's start. Argo checks it only before starting a
+        # retry; a retry started by hour 8 still finishes inside the 36 h deadline at design D6's
+        # estimate (17.7 h at the step cap) and on its slowest fine-corpus node (27.2 h at the
+        # cap). A retry restarts from step 0: clear the earlier attempt's plotfiles before the
+        # record.
+        maxDuration: "8h"
