@@ -158,7 +158,7 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
 
 ## 3. Beats, distances, K, ε\*, verdict (PR 1b-i)
 
-- [ ] 3.1 **Tests first** (`tests/test_production_settling_rule.py`), scenarios "Inadmissible runs",
+- [x] 3.1 **Tests first** (`tests/test_production_settling_rule.py`), scenarios "Inadmissible runs",
       "The clamped final row" and "Settle beats below the study length", plus a spy on
       `evaluate_run`'s arguments. The record loader and the timing check (built in PR 1c and
       PR 1b-ii) are arguments of the run builder; the tests pass stand-ins that raise. Then the

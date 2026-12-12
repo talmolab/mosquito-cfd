@@ -260,3 +260,19 @@ def test_settled_means_decide_beat_count_does_not_stop():
         "x", _late_drift(1.0), frequency_fstar=1.0, dt=DT, stop_time=16.0
     )
     assert ps.is_settled(drifting) is False
+
+
+@pytest.mark.parametrize(
+    ("contracting", "noise"),
+    [(False, 0.0), (True, 2 * settling.MAX_NOISE), (True, math.nan)],
+)
+def test_a_run_with_an_n_star_can_still_stop(contracting, noise):
+    """Settled is ``decide_beat_count``'s verdict, not ``n_star is not None``."""
+    verdict = settling.RunVerdict(
+        run="x", n_star=6, contracting=contracting, max_noise=noise, noise_target="CF_x"
+    )
+    assert ps.is_settled(verdict) is False
+    ok = settling.RunVerdict(
+        run="x", n_star=6, contracting=True, max_noise=0.0, noise_target="CF_x"
+    )
+    assert ps.is_settled(ok) is True

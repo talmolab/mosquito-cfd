@@ -20,9 +20,12 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+import numpy as np
+import pandas as pd
 
 from mosquito_cfd.benchmarks import boundary_pilot as bp
 from mosquito_cfd.benchmarks.boundary_pilot import BOXES, Box
@@ -38,6 +41,13 @@ from mosquito_cfd.benchmarks.boundary_pilot import TAU_MOMENT as TAU_MOMENT
 from mosquito_cfd.force_surrogate.constants import DT
 from mosquito_cfd.force_surrogate.geometry_guard import read_deck_value
 from mosquito_cfd.force_surrogate.settling import MIN_BEATS as MIN_BEATS
+from mosquito_cfd.force_surrogate.settling import (
+    RunVerdict,
+    _split_beats,
+    decide_beat_count,
+    drop_clamped_rows,
+    evaluate_run,
+)
 
 # --------------------------------------------------------------------------- constants
 # Spec requirement "Pre-registered study constants"; pinned to the spec's table and to
@@ -1178,3 +1188,113 @@ def change_known(repo_root: Path | str) -> bool:
     root = Path(repo_root)
     archived = any(p.is_dir() for p in (root / ARCHIVE_DIR).glob(f"*-{CHANGE_NAME}"))
     return change_active(root) or archived
+
+
+# --------------------------------------------------------------------------- beats and admissibility
+# Spec requirement "Study beats and admissibility".
+
+#: ``decide_beat_count``'s action for a run that has not settled (the others are ``regenerate``
+#: and ``regenerate_needs_cost_approval``).
+STOP = "stop"
+
+
+@dataclass(frozen=True)
+class StudyRun:
+    """One run's first ``STUDY_BEATS`` complete beats and its settle-beats verdict.
+
+    Attributes:
+        run: The run's name (a label for messages only).
+        admissible: Whether every step below succeeded and the run has ``STUDY_BEATS`` beats.
+        reason: Why it is inadmissible (the step and its error), else ``None``.
+        beats: The first ``STUDY_BEATS`` complete beats, empty when inadmissible.
+        verdict: ``settling.evaluate_run`` over the run's settle beats, else ``None``.
+        f_star: f* read from the run's base deck, when it was read.
+    """
+
+    run: str
+    admissible: bool
+    reason: str | None
+    beats: tuple[pd.DataFrame, ...] = ()
+    verdict: RunVerdict | None = None
+    f_star: float | None = None
+
+
+def study_beats(frame: pd.DataFrame, *, f_star: float, name: str) -> list[pd.DataFrame]:
+    """The first ``STUDY_BEATS`` complete beats of a coefficient frame.
+
+    ``drop_clamped_rows`` with ``stop_time = STUDY_BEATS / f*``, then ``_split_beats`` (no beat
+    cap), then the first ``STUDY_BEATS`` beats.
+
+    Raises:
+        ValueError: If a coefficient is not finite, ``_split_beats`` refuses the frame, or it
+            has fewer than ``STUDY_BEATS`` complete beats.
+    """
+    if not np.all(np.isfinite(frame[list(bp.COEFFICIENTS)].to_numpy(dtype=float))):
+        raise ValueError("a force value is not finite")
+    kept = drop_clamped_rows(frame, stop_time=STUDY_BEATS / f_star, dt=DT)
+    beats, _ = _split_beats(kept, name, f_star, DT)
+    if len(beats) < STUDY_BEATS:
+        raise ValueError(f"{len(beats)} complete beats; the study needs {STUDY_BEATS}")
+    return list(beats[:STUDY_BEATS])
+
+
+Evaluator = Callable[..., RunVerdict]
+
+
+def settle_verdict(
+    run: str,
+    frame: pd.DataFrame,
+    *,
+    f_star: float,
+    beats: int,
+    evaluate: Evaluator = evaluate_run,
+) -> RunVerdict:
+    """``evaluate_run`` on the rows with ``wingbeat < beats`` and ``stop_time = beats / f*``.
+
+    The whole frame when ``beats`` is ``STUDY_BEATS``. Used with a run's settle beats, and with
+    ``SETTLING_CUT_BEATS`` for the report's 8-beat cut.
+    """
+    rows = frame if beats == STUDY_BEATS else frame[frame["wingbeat"] < beats]
+    return evaluate(run, rows, frequency_fstar=f_star, dt=DT, stop_time=beats / f_star)
+
+
+def is_settled(verdict: RunVerdict) -> bool:
+    """Whether ``decide_beat_count([verdict])`` does not return ``stop``."""
+    return decide_beat_count([verdict]).action != STOP
+
+
+def build_run(
+    row: RunRow,
+    *,
+    load_record: Callable[[RunRow], object],
+    check_timing: Callable[[RunRow, object], object],
+    f_star: Callable[[RunRow], float],
+    coefficients: Callable[[RunRow, object], pd.DataFrame],
+    evaluate: Evaluator = evaluate_run,
+) -> StudyRun:
+    """A run's beats and verdict, or why it is inadmissible. Never raises on a bad run.
+
+    Steps, in order: load the record, check its timing, read f*, build the coefficients, keep
+    the study beats (:func:`study_beats`), and evaluate its settle beats
+    (:func:`settle_verdict`). The first step that raises makes the run inadmissible, with the
+    step and the error as its reason.
+    """
+    step = "record"
+    fs: float | None = None
+    try:
+        record = load_record(row)
+        step = "timing"
+        check_timing(row, record)
+        step = "f*"
+        fs = f_star(row)
+        step = "coefficients"
+        frame = coefficients(row, record)
+        step = "beats"
+        beats = study_beats(frame, f_star=fs, name=row.run)
+        step = "evaluate_run"
+        verdict = settle_verdict(
+            row.run, frame, f_star=fs, beats=row.settle_beats, evaluate=evaluate
+        )
+    except Exception as exc:  # noqa: BLE001 - a bad run is a result, not a crash
+        return StudyRun(row.run, False, f"{step}: {exc}", f_star=fs)
+    return StudyRun(row.run, True, None, tuple(beats), verdict, fs)
