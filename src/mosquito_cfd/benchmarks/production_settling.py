@@ -532,6 +532,9 @@ def run_table_problems(table: Sequence[RunRow]) -> list[str]:
     for r in rows_of(table, ROLE_REFERENCE_3):
         if not rows_of(table, ROLE_REFERENCE_2, r.kinematics):
             out.append(f"reference_3 kinematics {r.kinematics} has no reference_2 row")
+    for r in rows_of(table, ROLE_REFERENCE_2):
+        if not rows_of(table, ROLE_REFERENCE, r.kinematics):
+            out.append(f"reference_2 kinematics {r.kinematics} has no reference row")
     seen: dict[tuple[str, str], int] = {}
     for r in table:
         seen[(r.role, r.kinematics)] = seen.get((r.role, r.kinematics), 0) + 1

@@ -335,3 +335,11 @@ A pre-existing difference (the table test finds decks by `particle_inputs.hinge_
 |---|---|---|---|
 | S4 | PR 1b became PR 1b-i (section 3) and PR 1b-ii (section 4). | Review size: together about 2,400 lines of rule and outcome code and tests (user decision, 2026-12-11). | `proposal.md` PR list; `tasks.md` section headings |
 | S5 | The parts of sections 3–4 that need later PRs are tested on functions: the record loader and timing check are arguments of the run builder (3.1); C5 returns its status for `record` to store in PR 1c (4.2, 5.2); the flag functions are tested in 4.3 and the built report's flags in 6.1. | Records come in PR 1c and the report in PR 1d; no scenario bullet goes untested (user decision, 2026-12-11). | `tasks.md` 3.1, 4.2, 4.3, 6.1 |
+
+## PR 1b-i `/review-pr` (2026-12-11)
+
+Five reviewers, verdict COMMENT, no blocking finding. The user decided items 1–4 below (2026-12-11).
+
+| # | finding | resolution | where |
+|---|---|---|---|
+| S6 | A table with a `reference_2` kinematics but no `reference` row passed the table checks, then crashed the distances (d1 needs R). | Refused: a new entry in the refusal list and in the malformed-table scenario. | spec "Study run set"; `run_table_problems` |

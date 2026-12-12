@@ -44,6 +44,7 @@ kinematics, never by run name. A run table SHALL be refused, naming the problem,
 - more than one `reference_3` row;
 - a `production` kinematics without a `reference` row;
 - a `reference_3` kinematics without a `reference_2` row;
+- a `reference_2` kinematics without a `reference` row (d1 needs it);
 - two rows with the same role and kinematics;
 - a run name that is not letters, digits and `_`, or two run names equal when case is ignored
   (each name becomes a file name, and a Windows checkout ignores case);
@@ -87,7 +88,8 @@ Roles are selected through one function that refuses an unknown role.
 
 - **WHEN** a table has two `reference_3` rows, zero `noise` rows, two `noise` rows, a `noise`
   kinematics without a `production` row, a `production` kinematics without a `reference`, a
-  `reference_3` kinematics without a `reference_2`, two rows of the same role and kinematics,
+  `reference_3` kinematics without a `reference_2`, a `reference_2` kinematics without a
+  `reference`, two rows of the same role and kinematics,
   settle beats of 4 or 17, or settle beats of 13 on a `production` row or on `R2_s55` (not a
   far-field run, since its kinematics has a `reference_3` row)
 - **THEN** each is refused, naming the problem
