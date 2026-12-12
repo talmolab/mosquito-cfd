@@ -276,3 +276,126 @@ def test_a_run_with_an_n_star_can_still_stop(contracting, noise):
         run="x", n_star=6, contracting=True, max_noise=0.0, noise_target="CF_x"
     )
     assert ps.is_settled(ok) is True
+
+
+# --------------------------------------------------------------------------- 3.2 distances
+
+N_PHASE = 200
+ALL_KEYS = {(b, c) for b in range(1, ps.STUDY_BEATS + 1) for c in COEFFICIENTS}
+
+
+def _beats(fn, *, n=N_PHASE, beats=16):
+    """Synthetic beats on phase k / n; ``fn(b, c, phase)`` gives each coefficient."""
+    phase = np.arange(n) / n
+    out = []
+    for b in range(1, beats + 1):
+        frame = pd.DataFrame({"phase": phase, "wingbeat": b - 1})
+        for c in COEFFICIENTS:
+            frame[c] = fn(b, c, phase)
+        out.append(frame)
+    return tuple(out)
+
+
+def _sin(scale=1.0):
+    return lambda b, c, p: scale * np.sin(2 * np.pi * p)
+
+
+def _admissible(run, fn):
+    return ps.StudyRun(run, True, None, _beats(fn))
+
+
+def _ladder_table(kinematics="ka", *, with_r3=True, noise_on=None):
+    """One kinematics with every role (R3 optional); the noise run on ``noise_on``."""
+    rows = [
+        _row("A_P", ps.ROLE_PRODUCTION, kinematics),
+        _row("A_R", ps.ROLE_REFERENCE, kinematics),
+        _row("A_R2", ps.ROLE_REFERENCE_2, kinematics),
+    ]
+    if with_r3:
+        rows.append(_row("A_R3", ps.ROLE_REFERENCE_3, kinematics))
+    rows.append(_row("A_N", ps.ROLE_NOISE, noise_on or kinematics))
+    return tuple(rows)
+
+
+def _runs(**fns):
+    return {name: _admissible(name, fn) for name, fn in fns.items()}
+
+
+def test_a_beat_13_offset_in_one_coefficient():
+    """Scenario: Distances over sixteen beats (P = R + 0.01 in CF_z, beat 13 only)."""
+
+    def p(b, c, phase):
+        return np.sin(2 * np.pi * phase) + (0.01 if (b, c) == (13, "CF_z") else 0.0)
+
+    runs = _runs(A_P=p, A_R=_sin(), A_R2=_sin(), A_R3=_sin(), A_N=p)
+    d = ps.study_distances(_ladder_table(), runs)
+    assert set(d.d_p["ka"]) == ALL_KEYS
+    assert d.d_p["ka"][(13, "CF_z")] == pytest.approx(0.01, abs=1e-9)
+    assert all(v == 0.0 for key, v in d.d_p["ka"].items() if key != (13, "CF_z"))
+    assert set(d.d1["ka"]) == set(d.d2) == set(d.d_noise) == ALL_KEYS
+
+
+def test_beat_1_drops_start_up_rows_and_beat_13_does_not():
+    def p(b, c, phase):
+        return np.sin(2 * np.pi * phase) + np.where(phase < ps.PHASE_START, 0.3, 0.0)
+
+    runs = _runs(A_P=p, A_R=_sin(), A_R2=_sin(), A_R3=_sin(), A_N=p)
+    d = ps.study_distances(_ladder_table(), runs)
+    assert d.d_p["ka"][(1, "CF_z")] == 0.0
+    assert d.d_p["ka"][(13, "CF_z")] > 0.0
+
+
+def test_each_distance_has_its_arguments_and_peak():
+    """Peaks R 2, R2 1, R3 1, P 1, noise 3: a swap or R2's peak for d2 changes the value.
+
+    With s = sin(2 pi phase) on a whole period, RMS(a s - b s) = |a - b| / sqrt(2).
+    """
+    runs = _runs(A_P=_sin(1), A_R=_sin(2), A_R2=_sin(1), A_R3=_sin(-1), A_N=_sin(3))
+    d = ps.study_distances(_ladder_table(), runs)
+    root2 = math.sqrt(2)
+    for b in range(2, ps.STUDY_BEATS + 1):
+        for c in COEFFICIENTS:
+            assert d.d_p["ka"][(b, c)] == pytest.approx(1 / root2 / 2, abs=1e-12)
+            assert d.d1["ka"][(b, c)] == pytest.approx(1 / root2 / 2, abs=1e-12)
+            assert d.d2[(b, c)] == pytest.approx(2 / root2 / 2, abs=1e-12)
+            assert d.d_noise[(b, c)] == pytest.approx(2 / root2 / 1, abs=1e-12)
+    assert d.reference_3_kinematics == "ka"
+
+
+def test_d_noise_is_against_the_noise_kinematics_production_run():
+    table = (
+        *_ladder_table("ka", noise_on="kb")[:-1],
+        _row("B_P", ps.ROLE_PRODUCTION, "kb"),
+        _row("B_R", ps.ROLE_REFERENCE, "kb"),
+        _row("B_N", ps.ROLE_NOISE, "kb"),
+    )
+    runs = _runs(
+        A_P=_sin(1),
+        A_R=_sin(1),
+        A_R2=_sin(1),
+        A_R3=_sin(1),
+        B_P=_sin(2),
+        B_R=_sin(2),
+        B_N=_sin(3),
+    )
+    d = ps.study_distances(table, runs)
+    # (3 - 2) / sqrt(2) over B_P's peak 2; against A_P it would be 2 / sqrt(2).
+    assert d.d_noise[(5, "CF_x")] == pytest.approx(1 / math.sqrt(2) / 2, abs=1e-12)
+    assert set(d.d_p) == {"ka", "kb"}
+    assert set(d.d1) == {"ka"}
+
+
+def test_without_a_reference_3_row_d2_is_infinite():
+    runs = _runs(A_P=_sin(), A_R=_sin(), A_R2=_sin(), A_N=_sin())
+    d = ps.study_distances(_ladder_table(with_r3=False), runs)
+    assert d.reference_3_kinematics is None
+    assert set(d.d2) == ALL_KEYS and all(v == math.inf for v in d.d2.values())
+
+
+def test_distances_refuse_an_inadmissible_run_and_a_bad_table():
+    runs = _runs(A_P=_sin(), A_R=_sin(), A_R2=_sin(), A_R3=_sin(), A_N=_sin())
+    runs["A_R"] = ps.StudyRun("A_R", False, "record: missing")
+    with pytest.raises(ValueError, match="A_R"):
+        ps.study_distances(_ladder_table(), runs)
+    with pytest.raises(ps.RunTableError):
+        ps.study_distances(_ladder_table()[:-1], _runs(A_P=_sin()))
