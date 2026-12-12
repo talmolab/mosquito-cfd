@@ -1520,3 +1520,69 @@ def error_cells(
             for key in STUDY_KEYS
         }
     return out
+
+
+# --------------------------------------------------------------------------- box verdict
+# Spec requirement "Study box verdict".
+
+HOLDS = "holds"
+DEPARTS = "departs"
+INCONCLUSIVE = "inconclusive"
+#: The pilot's verdict labels and the study's.
+PILOT_LABELS: dict[str, str] = {
+    bp.DOESNT_MATTER: HOLDS,
+    bp.MATTERS: DEPARTS,
+    bp.INCONCLUSIVE: INCONCLUSIVE,
+}
+
+
+def box_verdict(
+    d_p: Mapping[Key, float],
+    cells: Mapping[Key, Cell],
+    *,
+    through: int,
+    thresholds: bp.Thresholds = bp.DEFAULT_THRESHOLDS,
+) -> str:
+    """One kinematics' box verdict over every (b, c) with b from 1 to ``through``.
+
+    ``departs`` when ``D_P - ε* > τ_c`` at a cell that is not a ``not_monotone`` fallback cell;
+    else ``holds`` when no cell is a fallback cell and ``D_P + ε* <= τ_c`` everywhere; else
+    ``inconclusive``. Only finite values can give ``holds`` or ``departs``.
+
+    Raises:
+        ValueError: If ``through`` is not a whole number from 1 to ``STUDY_BEATS``.
+    """
+    if not _whole(through) or not 1 <= through <= STUDY_BEATS:
+        raise ValueError(
+            f"through {through!r}: not a whole number from 1 to {STUDY_BEATS}"
+        )
+    keys = [(b, c) for b, c in STUDY_KEYS if b <= through]
+    departs, holds = False, True
+    for key in keys:
+        d, cell = d_p[key], cells[key]
+        tau = thresholds.tau(key[1])
+        finite = _finite(d, cell.epsilon)
+        if finite and cell.fallback != REASON_NOT_MONOTONE and d - cell.epsilon > tau:
+            departs = True
+        if not (finite and cell.fallback is None and d + cell.epsilon <= tau):
+            holds = False
+    if departs:
+        return DEPARTS
+    return HOLDS if holds else INCONCLUSIVE
+
+
+def box_verdicts(
+    table: Sequence[RunRow],
+    distances: Distances,
+    cells: Mapping[str, Mapping[Key, Cell]],
+    *,
+    through: int | None,
+) -> dict[str, str | None]:
+    """The box verdict of every kinematics with a production row; ``None`` when N* is null."""
+    validate_run_table(table)
+    return {
+        k: None
+        if through is None
+        else box_verdict(distances.d_p[k], cells[k], through=through)
+        for k in kinematics_of(table, ROLE_PRODUCTION)
+    }

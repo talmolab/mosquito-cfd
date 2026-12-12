@@ -668,3 +668,9 @@ def test_box_verdicts_per_kinematics_and_none_without_n_star():
     assert ps.box_verdicts(table, d, cells, through=11) == {"ka": "inconclusive"}
     assert ps.box_verdicts(table, d, cells, through=12) == {"ka": "departs"}
     assert ps.box_verdicts(table, d, cells, through=None) == {"ka": None}
+
+
+def test_the_threshold_itself_holds_and_does_not_depart():
+    """``D_P - ε* > τ`` and ``D_P + ε* <= τ`` are strict and non-strict: D_P = τ, ε* = 0."""
+    assert _one(KEY, ps.TAU_MOMENT, _measured(0.0)) == "holds"
+    assert _one((6, "CF_z"), ps.TAU_FORCE, _measured(0.0)) == "holds"
