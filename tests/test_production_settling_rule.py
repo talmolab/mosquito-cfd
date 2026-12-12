@@ -812,6 +812,8 @@ def test_a_synthetic_run_table(monkeypatch):
 
     assert d.reference_3_kinematics == "zz"
     assert set(cells) == set(verdicts) == {"xa", "yb", "zz"}
+    # D_P is 0 everywhere; xa's ε* (11 * 0.006 / sqrt 2) exceeds τ, zz's does not.
+    assert verdicts == {"xa": "inconclusive", "yb": "inconclusive", "zz": "holds"}
     root2 = math.sqrt(2)
     for b in range(2, ps.STUDY_BEATS + 1):
         for c in COEFFICIENTS:
@@ -934,3 +936,83 @@ def test_settle_decision_is_decide_beat_count():
 def test_settle_verdict_refuses_a_beat_count_outside_the_study(beats):
     with pytest.raises(ValueError, match="beats"):
         ps.settle_verdict("x", _frame(1.0), f_star=1.0, beats=beats)
+
+
+# --------------------------------------------------------------------------- review of 1b-i: cells
+
+
+def test_a_borrowed_k_is_a_float_and_flagged():
+    source = ps.reference_3_cell(0.003, 0.001, 0.0)
+    cell = ps.borrowed_cell(0.003, 0.001, 0.0, source)
+    assert cell.k == 3.0 and type(cell.k) is float
+    assert cell.borrowed is True
+    assert source.borrowed is False
+    assert ps.combined_cell([cell, source]).borrowed is False
+    raised = ps.borrowed_cell(
+        0.003, 0.001, 0.0, ps.reference_3_cell(0.0011, 0.001, 0.0)
+    )
+    assert raised.borrowed is True and raised.k == pytest.approx(11, abs=1e-12)
+
+
+def test_a_cell_without_k_is_not_necessarily_a_fallback():
+    """``fallback``, not ``k is None``, marks a fallback cell (a combined cell has no K)."""
+    cell = ps.combined_cell([_measured(0.004), _measured(0.006)])
+    assert cell.k is None and cell.fallback is None
+    assert _one(KEY, 0.001, cell) == "holds"
+
+
+def test_box_verdicts_pass_the_thresholds_through():
+    table = _ladder_table()
+    flat = {key: 0.03 for key in ps.STUDY_KEYS}
+    d = ps.Distances(
+        d_p={"ka": flat},
+        d1={"ka": {key: 0.003 for key in ps.STUDY_KEYS}},
+        d2={key: 0.001 for key in ps.STUDY_KEYS},
+        d_noise={key: 0.0 for key in ps.STUDY_KEYS},
+        reference_3_kinematics="ka",
+    )
+    cells = ps.error_cells(table, d)
+    assert ps.box_verdicts(table, d, cells, through=16) == {"ka": "departs"}
+    loose = bp.Thresholds(force=0.05, moment=0.05)
+    got = ps.box_verdicts(table, d, cells, through=16, thresholds=loose)
+    assert got == {"ka": "holds"}
+
+
+def _distances_for(kinematics, *, k3="ka"):
+    flat = {key: 0.0 for key in ps.STUDY_KEYS}
+    return ps.Distances(
+        d_p={k: dict(flat) for k in kinematics},
+        d1={"ka": dict(flat)},
+        d2=dict(flat),
+        d_noise=dict(flat),
+        reference_3_kinematics=k3,
+    )
+
+
+def test_error_cells_refuse_distances_from_another_table():
+    table = _ladder_table()
+    with pytest.raises(ValueError, match="distances"):
+        ps.error_cells(table, _distances_for(["ka", "kb"]))
+    with pytest.raises(ValueError, match="distances"):
+        ps.error_cells(table, _distances_for(["ka"], k3=None))
+    with pytest.raises(ValueError, match="distances"):
+        ps.error_cells(_ladder_table(with_r3=False), _distances_for(["ka"]))
+    extra_d1 = _distances_for(["ka"])
+    extra_d1.d1["kb"] = dict(extra_d1.d1["ka"])
+    with pytest.raises(ValueError, match="distances"):
+        ps.error_cells(table, extra_d1)
+
+
+def test_box_verdicts_refuse_cells_or_distances_from_another_table():
+    table = _ladder_table()
+    d = _distances_for(["ka"])
+    cells = ps.error_cells(table, d)
+    with pytest.raises(ValueError, match="cells"):
+        ps.box_verdicts(table, d, {}, through=16)
+    with pytest.raises(ValueError, match="distances"):
+        ps.box_verdicts(table, _distances_for(["ka", "kb"]), cells, through=16)
+
+
+def test_the_verdict_through_beat_1():
+    assert _verdict({(1, "CF_x"): 0.0241}, through=1) == "departs"
+    assert _verdict({(2, "CF_x"): 0.0241}, through=1) == "holds"

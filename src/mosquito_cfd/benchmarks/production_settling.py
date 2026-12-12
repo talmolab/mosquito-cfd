@@ -1506,17 +1506,23 @@ REASON_NO_REFERENCE_3 = "no_reference_3"
 class Cell:
     """K and ε* at one (beat, coefficient) of one kinematics.
 
+    ``fallback``, not ``k is None``, marks a fallback cell: a kinematics without a reference_2
+    run has no K of its own, and its cell is a fallback cell only when a source cell is one.
+
     Attributes:
-        k: K, or ``None`` (a fallback cell).
+        k: K (a float), or ``None`` when no K applies.
         reason: The reason K was chosen (the reference_3 kinematics' reason for a borrowed K).
         epsilon: ε*, possibly ``+inf``.
         fallback: ``None``, or the fallback kind (``not_monotone`` or ``unmeasurable``).
+        borrowed: Whether K was borrowed from the reference_3 kinematics (and raised to at least
+            ``K_FLOOR_BORROWED``).
     """
 
     k: float | None
     reason: str
     epsilon: float
     fallback: str | None
+    borrowed: bool = False
 
 
 #: The source cell of every (b, c) when the table has no reference_3 row.
@@ -1565,8 +1571,9 @@ def borrowed_cell(d1: float, d2: float, noise: float, source: Cell) -> Cell:
     K comes from ``source`` (the reference_3 kinematics' cell), raised to at least
     ``K_FLOOR_BORROWED``; a null K stays null. ``d1`` is this kinematics' own.
     """
-    k = None if source.k is None else max(source.k, K_FLOOR_BORROWED)
-    return Cell(k, source.reason, _epsilon(k, d1, d2, noise), source.fallback)
+    k = None if source.k is None else float(max(source.k, K_FLOOR_BORROWED))
+    epsilon = _epsilon(k, d1, d2, noise)
+    return Cell(k, source.reason, epsilon, source.fallback, borrowed=True)
 
 
 def combined_cell(sources: Sequence[Cell]) -> Cell:
@@ -1589,6 +1596,22 @@ def combined_cell(sources: Sequence[Cell]) -> Cell:
     return Cell(None, REASON_LARGEST_OF_OTHERS, epsilon, fallback)
 
 
+def _check_distances(table: Sequence[RunRow], distances: Distances) -> None:
+    """Refuse distances computed for another table (a bare ``KeyError`` otherwise)."""
+    (k3,) = kinematics_of(table, ROLE_REFERENCE_3) or (None,)
+    expected = (
+        set(kinematics_of(table, ROLE_PRODUCTION)),
+        set(kinematics_of(table, ROLE_REFERENCE_2)),
+        k3,
+    )
+    got = (set(distances.d_p), set(distances.d1), distances.reference_3_kinematics)
+    if got != expected:
+        raise ValueError(
+            f"distances do not match the table: d_p, d1 and reference_3 kinematics are "
+            f"{got}, the table's are {expected}"
+        )
+
+
 def error_cells(
     table: Sequence[RunRow], distances: Distances
 ) -> dict[str, dict[Key, Cell]]:
@@ -1601,6 +1624,7 @@ def error_cells(
         RunTableError: If the table is refused.
     """
     validate_run_table(table)
+    _check_distances(table, distances)
     k3 = distances.reference_3_kinematics
     with_reference_2 = kinematics_of(table, ROLE_REFERENCE_2)
     out: dict[str, dict[Key, Cell]] = {}
@@ -1679,12 +1703,26 @@ def box_verdicts(
     cells: Mapping[str, Mapping[Key, Cell]],
     *,
     through: int | None,
+    thresholds: bp.Thresholds = bp.DEFAULT_THRESHOLDS,
 ) -> dict[str, str | None]:
-    """The box verdict of every kinematics with a production row; ``None`` when N* is null."""
+    """The box verdict of every kinematics with a production row; ``None`` when N* is null.
+
+    Raises:
+        RunTableError: If the table is refused.
+        ValueError: If ``distances`` or ``cells`` were computed for another table.
+    """
     validate_run_table(table)
+    _check_distances(table, distances)
+    production = kinematics_of(table, ROLE_PRODUCTION)
+    if not set(production) <= set(cells):
+        raise ValueError(
+            f"cells do not match the table: {sorted(cells)} lacks some of {production}"
+        )
     return {
         k: None
         if through is None
-        else box_verdict(distances.d_p[k], cells[k], through=through)
-        for k in kinematics_of(table, ROLE_PRODUCTION)
+        else box_verdict(
+            distances.d_p[k], cells[k], through=through, thresholds=thresholds
+        )
+        for k in production
     }
