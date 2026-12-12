@@ -21,7 +21,7 @@ import json
 import math
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -1317,6 +1317,9 @@ STUDY_KEYS: tuple[Key, ...] = tuple(
 class Distances:
     """The study's distances, each ``boundary_pilot.distance(run, reference, b, c)``.
 
+    A distance whose run (or reference, or peak run) is missing or inadmissible is ``+inf`` in
+    every cell, so its cells can only be ``inconclusive``.
+
     Attributes:
         d_p: Per kinematics with a ``production`` row: its ``production`` run against its
             ``reference`` run.
@@ -1327,6 +1330,7 @@ class Distances:
         d_noise: The ``noise`` run against the ``production`` run of its kinematics (applied to
             every kinematics).
         reference_3_kinematics: The kinematics of the ``reference_3`` row, or ``None``.
+        unusable: Each run a distance needed that was missing or inadmissible, with its reason.
     """
 
     d_p: dict[str, dict[Key, float]]
@@ -1334,6 +1338,7 @@ class Distances:
     d2: dict[Key, float]
     d_noise: dict[Key, float]
     reference_3_kinematics: str | None
+    unusable: dict[str, str] = field(default_factory=dict)
 
 
 def kinematics_of(table: Sequence[RunRow], role: str) -> list[str]:
@@ -1341,24 +1346,28 @@ def kinematics_of(table: Sequence[RunRow], role: str) -> list[str]:
     return list(dict.fromkeys(r.kinematics for r in rows_of(table, role)))
 
 
-def _role_beats(
-    table: Sequence[RunRow],
-    runs: Mapping[str, StudyRun],
-    role: str,
-    kinematics: str,
-) -> list[pd.DataFrame]:
-    (row,) = rows_of(table, role, kinematics)
-    run = runs.get(row.run)
-    if run is None or not run.admissible:
-        reason = "missing" if run is None else run.reason
-        raise ValueError(
-            f"run {row.run} ({role}, {kinematics}) is not usable: {reason}"
-        )
-    return list(run.beats)
+#: A run's beats, or ``None`` when the run is missing or inadmissible.
+Beats = Sequence[pd.DataFrame] | None
+#: The reason recorded for a run that is not in the ``runs`` mapping.
+MISSING = "missing"
 
 
-def _distance_cells(box, ref, *, peak=None) -> dict[Key, float]:
-    return {(b, c): bp.distance(box, ref, b, c, peak_beats=peak) for b, c in STUDY_KEYS}
+def _infinite() -> dict[Key, float]:
+    return {key: math.inf for key in STUDY_KEYS}
+
+
+def _distance_cells(
+    run: Beats, reference: Beats, *, peak: Beats = None
+) -> dict[Key, float]:
+    """``bp.distance`` in every cell; ``+inf`` everywhere when a needed run is unusable."""
+    if run is None or reference is None:
+        return _infinite()
+    run_beats, reference_beats = list(run), list(reference)
+    peak_beats = None if peak is None else list(peak)
+    return {
+        (b, c): bp.distance(run_beats, reference_beats, b, c, peak_beats=peak_beats)
+        for b, c in STUDY_KEYS
+    }
 
 
 def study_distances(table: Sequence[RunRow], runs: Mapping[str, StudyRun]) -> Distances:
@@ -1366,16 +1375,23 @@ def study_distances(table: Sequence[RunRow], runs: Mapping[str, StudyRun]) -> Di
 
     Args:
         table: The run table (validated here).
-        runs: Each run's :class:`StudyRun`, keyed by the table's run names.
+        runs: Each run's :class:`StudyRun`, keyed by the table's run names. A run that is
+            absent or inadmissible makes each distance that needs it ``+inf`` in every cell, and
+            is listed in :attr:`Distances.unusable`.
 
     Raises:
         RunTableError: If the table is refused.
-        ValueError: If a run the distances need is missing or inadmissible.
     """
     validate_run_table(table)
+    unusable: dict[str, str] = {}
 
-    def beats(role: str, kinematics: str) -> list[pd.DataFrame]:
-        return _role_beats(table, runs, role, kinematics)
+    def beats(role: str, kinematics: str) -> Beats:
+        (row,) = rows_of(table, role, kinematics)
+        run = runs.get(row.run)
+        if run is None or not run.admissible:
+            unusable[row.run] = MISSING if run is None else str(run.reason)
+            return None
+        return run.beats
 
     d_p = {
         k: _distance_cells(beats(ROLE_PRODUCTION, k), beats(ROLE_REFERENCE, k))
@@ -1387,18 +1403,21 @@ def study_distances(table: Sequence[RunRow], runs: Mapping[str, StudyRun]) -> Di
     }
     (k3,) = kinematics_of(table, ROLE_REFERENCE_3) or (None,)
     if k3 is None:
-        d2 = {key: math.inf for key in STUDY_KEYS}
+        d2 = _infinite()
     else:
-        d2 = _distance_cells(
-            beats(ROLE_REFERENCE_3, k3),
-            beats(ROLE_REFERENCE_2, k3),
-            peak=beats(ROLE_REFERENCE, k3),
+        peak = beats(ROLE_REFERENCE, k3)
+        d2 = (
+            _infinite()
+            if peak is None
+            else _distance_cells(
+                beats(ROLE_REFERENCE_3, k3), beats(ROLE_REFERENCE_2, k3), peak=peak
+            )
         )
     (noise,) = rows_of(table, ROLE_NOISE)
     d_noise = _distance_cells(
         beats(ROLE_NOISE, noise.kinematics), beats(ROLE_PRODUCTION, noise.kinematics)
     )
-    return Distances(d_p, d1, d2, d_noise, k3)
+    return Distances(d_p, d1, d2, d_noise, k3, unusable)
 
 
 # --------------------------------------------------------------------------- K and eps*
@@ -1410,6 +1429,8 @@ REASON_FLOORED = "floored"
 REASON_MEASURED = "measured"
 #: The reason of a kinematics without a reference_2 run: the largest of the others' ε*.
 REASON_LARGEST_OF_OTHERS = "largest_of_others"
+#: The reason of every cell of a table without a reference_3 row (nothing measures K).
+REASON_NO_REFERENCE_3 = "no_reference_3"
 
 
 @dataclass(frozen=True)
@@ -1427,6 +1448,10 @@ class Cell:
     reason: str
     epsilon: float
     fallback: str | None
+
+
+#: The source cell of every (b, c) when the table has no reference_3 row.
+NO_REFERENCE_3_CELL = Cell(None, REASON_NO_REFERENCE_3, math.inf, REASON_UNMEASURABLE)
 
 
 def _finite(*values: float) -> bool:
@@ -1500,21 +1525,26 @@ def error_cells(
 ) -> dict[str, dict[Key, Cell]]:
     """K and ε* per kinematics (with a production or reference_2 row) and cell.
 
+    Without a ``reference_3`` row nothing bounds the reference's error: every source cell has
+    reason ``no_reference_3``, no K, an ``unmeasurable``-kind fallback and ε* ``+inf``.
+
     Raises:
         RunTableError: If the table is refused.
     """
     validate_run_table(table)
     k3 = distances.reference_3_kinematics
+    with_reference_2 = kinematics_of(table, ROLE_REFERENCE_2)
     out: dict[str, dict[Key, Cell]] = {}
     for key in STUDY_KEYS:
         d2, noise = distances.d2[key], distances.d_noise[key]
-        d1_k3 = math.nan if k3 is None else distances.d1[k3][key]
-        source = reference_3_cell(d1_k3, d2, noise)
-        for k in kinematics_of(table, ROLE_REFERENCE_2):
+        if k3 is None:
+            source = NO_REFERENCE_3_CELL
+        else:
+            source = reference_3_cell(distances.d1[k3][key], d2, noise)
+        for k in with_reference_2:
             d1 = distances.d1[k][key]
             cell = source if k == k3 else borrowed_cell(d1, d2, noise, source)
             out.setdefault(k, {})[key] = cell
-    with_reference_2 = kinematics_of(table, ROLE_REFERENCE_2)
     for k in kinematics_of(table, ROLE_PRODUCTION):
         if k in with_reference_2:
             continue

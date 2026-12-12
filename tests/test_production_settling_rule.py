@@ -392,13 +392,74 @@ def test_without_a_reference_3_row_d2_is_infinite():
     assert set(d.d2) == ALL_KEYS and all(v == math.inf for v in d.d2.values())
 
 
-def test_distances_refuse_an_inadmissible_run_and_a_bad_table():
-    runs = _runs(A_P=_sin(), A_R=_sin(), A_R2=_sin(), A_R3=_sin(), A_N=_sin())
-    runs["A_R"] = ps.StudyRun("A_R", False, "record: missing")
-    with pytest.raises(ValueError, match="A_R"):
-        ps.study_distances(_ladder_table(), runs)
+def _all_inf(cells):
+    return set(cells) == ALL_KEYS and all(v == INF for v in cells.values())
+
+
+def test_an_unusable_run_gives_infinite_distances():
+    """A missing or inadmissible run's distances are +inf in every cell (review of 1b-i)."""
+    runs = _runs(A_P=_sin(), A_R2=_sin(), A_R3=_sin(), A_N=_sin())
+    runs["A_R"] = ps.StudyRun("A_R", False, "record: OSError: missing")
+    d = ps.study_distances(_ladder_table(), runs)
+    assert _all_inf(d.d_p["ka"]) and _all_inf(d.d1["ka"]) and _all_inf(d.d2)
+    assert all(v == 0.0 for v in d.d_noise.values())  # noise vs P: both usable
+    assert d.unusable == {"A_R": "record: OSError: missing"}
+
+    runs["A_R"] = _admissible("A_R", _sin())
+    runs["A_R3"] = ps.StudyRun("A_R3", False, "beats: ValueError: short")
+    d = ps.study_distances(_ladder_table(), runs)
+    assert _all_inf(d.d2)
+    assert not _all_inf(d.d_p["ka"]) and not _all_inf(d.d1["ka"])
+    assert d.unusable == {"A_R3": "beats: ValueError: short"}
+
+    del runs["A_N"]
+    d = ps.study_distances(_ladder_table(), runs)
+    assert _all_inf(d.d_noise)
+    assert d.unusable["A_N"] == "missing"
+
+
+def test_an_unusable_reference_3_run_makes_every_cell_unmeasurable():
+    runs = _runs(A_P=_sin(), A_R=_sin(), A_R2=_sin(), A_N=_sin())
+    runs["A_R3"] = ps.StudyRun("A_R3", False, "record: OSError: missing")
+    table = _ladder_table()
+    d = ps.study_distances(table, runs)
+    cells = ps.error_cells(table, d)
+    assert all(
+        c.reason == "unmeasurable" and c.epsilon == INF for c in cells["ka"].values()
+    )
+    assert ps.box_verdicts(table, d, cells, through=16) == {"ka": "inconclusive"}
+
+
+def test_distances_refuse_a_bad_table():
     with pytest.raises(ps.RunTableError):
         ps.study_distances(_ladder_table()[:-1], _runs(A_P=_sin()))
+
+
+def test_a_table_without_a_reference_3_row_is_only_ever_inconclusive():
+    """Every cell: reason no_reference_3, an unmeasurable-kind fallback, ε* +inf."""
+    table = _ladder_table(with_r3=False)
+    runs = _runs(A_P=_sin(), A_R=_sin(), A_R2=_sin(), A_N=_sin())
+    d = ps.study_distances(table, runs)
+    cells = ps.error_cells(table, d)
+    for cell in cells["ka"].values():
+        assert cell.reason == "no_reference_3" == ps.REASON_NO_REFERENCE_3
+        assert cell.fallback == "unmeasurable" and cell.k is None
+        assert cell.epsilon == INF
+    assert ps.box_verdicts(table, d, cells, through=16) == {"ka": "inconclusive"}
+
+
+def test_a_table_without_a_reference_2_row_is_only_ever_inconclusive():
+    table = (
+        _row("A_P", ps.ROLE_PRODUCTION, "ka"),
+        _row("A_R", ps.ROLE_REFERENCE, "ka"),
+        _row("A_N", ps.ROLE_NOISE, "ka"),
+    )
+    runs = _runs(A_P=_sin(), A_R=_sin(), A_N=_sin())
+    d = ps.study_distances(table, runs)
+    cells = ps.error_cells(table, d)
+    for cell in cells["ka"].values():
+        assert cell.fallback == "unmeasurable" and cell.epsilon == INF
+    assert ps.box_verdicts(table, d, cells, through=16) == {"ka": "inconclusive"}
 
 
 # --------------------------------------------------------------------------- 3.3 K and eps*

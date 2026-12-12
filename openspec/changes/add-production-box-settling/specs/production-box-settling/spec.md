@@ -300,6 +300,10 @@ unless stated:
 | `d2(b, c)` | the `reference_3` run | the `reference_2` run of its kinematics, with the peak of that kinematics' `reference` run |
 | `D_noise(b, c)` | the `noise` run | the `production` run of its kinematics, applied to every k |
 
+A distance whose run, reference or peak run is missing or inadmissible SHALL be +inf in every
+cell, and the run SHALL be listed with its reason. A table without a `reference_3` row SHALL have
+d2 = +inf in every cell.
+
 ρ(b, c) SHALL be d1 / d2, with d1 of the `reference_3` kinematics. K(b, c) SHALL be the first
 that applies:
 
@@ -324,6 +328,9 @@ For a kinematics without a `reference_3` run, a non-null K SHALL be raised to at
 
 A cell with K null is a **fallback cell**, of kind `not_monotone` or `unmeasurable` after its
 reason.
+
+When the table has no `reference_3` row, nothing measures K: every cell of every kinematics SHALL
+have reason `no_reference_3`, K null, ε\* +inf, and be a fallback cell of kind `unmeasurable`.
 
 For a kinematics without a `reference_2` run, ε\* SHALL be the largest of the others' ε\* at
 (b, c). It SHALL be +inf if any of them is not finite, whatever the order. The cell is a fallback
