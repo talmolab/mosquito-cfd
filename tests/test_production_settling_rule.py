@@ -558,3 +558,113 @@ def test_no_source_cell_is_an_unbounded_fallback():
     """A table with no reference_2 run: nothing bounds the reference's error."""
     cell = ps.combined_cell([])
     assert cell.epsilon == INF and cell.fallback == "unmeasurable" and cell.k is None
+
+
+# --------------------------------------------------------------------------- 3.4 box verdict
+
+
+def _measured(eps):
+    return ps.Cell(1.5, "measured", eps, None)
+
+
+def _verdict(changes=None, *, through=16, d_p=0.0159, eps=0.004, cells=None):
+    """The verdict with ``D_P`` and ε* constant except where ``changes``/``cells`` say."""
+    dp = {key: d_p for key in ps.STUDY_KEYS}
+    cs = {key: _measured(eps) for key in ps.STUDY_KEYS}
+    dp.update(changes or {})
+    cs.update(cells or {})
+    return ps.box_verdict(dp, cs, through=through)
+
+
+def test_box_verdict_holds_departs_and_is_inconclusive():
+    """Scenario: Box verdict (the first four cases)."""
+    assert _verdict() == "holds"
+    assert _verdict({(16, "CF_x"): 0.0241}) == "departs"
+    assert _verdict({(1, "CF_y"): 0.0241}) == "departs"
+    assert _verdict({(5, "CF_mx"): 0.0161}) == "inconclusive"
+
+
+def test_the_verdict_runs_through_beat_b_inclusive():
+    assert _verdict({(16, "CF_x"): 0.0241}, through=9) == "holds"
+    assert _verdict({(9, "CF_x"): 0.0241}, through=9) == "departs"
+    assert _verdict({(9, "CF_x"): 0.0241}, through=8) == "holds"
+
+
+def _one(key, d_p, cell):
+    """One named cell; every other cell has ``D_P`` 0 and ε* 0.004."""
+    return _verdict({key: d_p}, d_p=0.0, cells={key: cell})
+
+
+KEY = (6, "CF_mz")
+
+
+@pytest.mark.parametrize("d_p", [0.005, 0.03])
+def test_a_not_monotone_cell_neither_holds_nor_departs(d_p):
+    cell = ps.reference_3_cell(0.001, 0.0012, 0.0)
+    assert cell.fallback == "not_monotone"
+    assert _one(KEY, d_p, cell) == "inconclusive"
+
+
+def test_an_unmeasurable_cell_departs_but_never_holds():
+    cell = ps.reference_3_cell(0.003, 0.001, 0.0005)
+    assert cell.fallback == "unmeasurable"
+    assert cell.epsilon == pytest.approx(0.0185, abs=1e-12)
+    assert _one(KEY, 0.001, cell) == "inconclusive"
+    assert _one(KEY, 0.04, cell) == "departs"
+
+
+def test_a_cell_from_mixed_sources_is_inconclusive():
+    u = ps.reference_3_cell(0.003, 0.001, 0.0005)
+    n = ps.reference_3_cell(0.001, 0.0012, 0.0)
+    assert _one(KEY, 0.04, ps.combined_cell([u, n])) == "inconclusive"
+    assert _one(KEY, 0.04, ps.combined_cell([n, u])) == "inconclusive"
+
+
+def test_an_uncapped_k_keeps_the_verdict_inconclusive():
+    cell = ps.reference_3_cell(0.0011, 0.001, 0.0)
+    assert cell.epsilon == pytest.approx(0.0121, abs=1e-12)
+    assert _one(KEY, 0.01, cell) == "inconclusive"
+
+
+@pytest.mark.parametrize(
+    ("d_p", "eps"),
+    [(NAN, 0.004), (0.0159, NAN), (INF, 0.004), (NAN, NAN), (0.03, INF)],
+)
+def test_a_non_finite_value_never_holds_or_departs(d_p, eps):
+    assert _one(KEY, d_p, _measured(eps)) == "inconclusive"
+
+
+@pytest.mark.parametrize("through", [0, 17, None, 9.0, True])
+def test_the_verdict_refuses_a_beat_outside_the_study(through):
+    with pytest.raises(ValueError, match="through"):
+        _verdict(through=through)
+
+
+def test_the_pilot_labels_map_to_the_study_labels():
+    assert ps.PILOT_LABELS == {
+        bp.DOESNT_MATTER: "holds",
+        bp.MATTERS: "departs",
+        bp.INCONCLUSIVE: "inconclusive",
+    }
+    assert (ps.HOLDS, ps.DEPARTS, ps.INCONCLUSIVE) == (
+        "holds",
+        "departs",
+        "inconclusive",
+    )
+
+
+def test_box_verdicts_per_kinematics_and_none_without_n_star():
+    table = _ladder_table()
+    d = ps.Distances(
+        d_p={"ka": {key: 0.0159 for key in ps.STUDY_KEYS}},
+        d1={"ka": {key: 0.003 for key in ps.STUDY_KEYS}},
+        d2={key: 0.001 for key in ps.STUDY_KEYS},
+        d_noise={key: 0.0 for key in ps.STUDY_KEYS},
+        reference_3_kinematics="ka",
+    )
+    d.d_p["ka"][(12, "CF_x")] = 0.03
+    cells = ps.error_cells(table, d)
+    # ε* = 1.5 * 0.003 = 0.0045: 0.0159 + 0.0045 > 0.02 is inconclusive; 0.03 departs.
+    assert ps.box_verdicts(table, d, cells, through=11) == {"ka": "inconclusive"}
+    assert ps.box_verdicts(table, d, cells, through=12) == {"ka": "departs"}
+    assert ps.box_verdicts(table, d, cells, through=None) == {"ka": None}
