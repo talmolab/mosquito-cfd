@@ -1396,3 +1396,127 @@ def study_distances(table: Sequence[RunRow], runs: Mapping[str, StudyRun]) -> Di
         beats(ROLE_NOISE, noise.kinematics), beats(ROLE_PRODUCTION, noise.kinematics)
     )
     return Distances(d_p, d1, d2, d_noise, k3)
+
+
+# --------------------------------------------------------------------------- K and eps*
+# Spec requirement "Per-beat error budget": K, ε* and fallback cells.
+
+REASON_UNMEASURABLE = "unmeasurable"
+REASON_NOT_MONOTONE = "not_monotone"
+REASON_FLOORED = "floored"
+REASON_MEASURED = "measured"
+#: The reason of a kinematics without a reference_2 run: the largest of the others' ε*.
+REASON_LARGEST_OF_OTHERS = "largest_of_others"
+
+
+@dataclass(frozen=True)
+class Cell:
+    """K and ε* at one (beat, coefficient) of one kinematics.
+
+    Attributes:
+        k: K, or ``None`` (a fallback cell).
+        reason: The reason K was chosen (the reference_3 kinematics' reason for a borrowed K).
+        epsilon: ε*, possibly ``+inf``.
+        fallback: ``None``, or the fallback kind (``not_monotone`` or ``unmeasurable``).
+    """
+
+    k: float | None
+    reason: str
+    epsilon: float
+    fallback: str | None
+
+
+def _finite(*values: float) -> bool:
+    return all(math.isfinite(v) for v in values)
+
+
+def _inflation(d1: float, d2: float, noise: float) -> tuple[float | None, str]:
+    """K and its reason, the first rule that applies (d1 of the reference_3 kinematics)."""
+    if not _finite(d1, d2, noise) or d2 == 0 or d2 <= 2 * noise:
+        return None, REASON_UNMEASURABLE
+    rho = d1 / d2
+    if rho <= 1:
+        return None, REASON_NOT_MONOTONE
+    k = rho / (rho - 1)
+    if k < K_MIN:
+        return K_MIN, REASON_FLOORED
+    return k, REASON_MEASURED
+
+
+def _epsilon(k: float | None, d1: float, d2: float, noise: float) -> float:
+    """ε* from K (possibly borrowed) and this kinematics' own d1."""
+    if k is None:
+        if not _finite(d1, d2, noise):
+            return math.inf
+        return bp.error_budget(d1, d2, noise, K_MAX, REASON_NOT_MONOTONE)
+    if not _finite(d1, noise):
+        return math.inf
+    return k * d1 + noise
+
+
+def reference_3_cell(d1: float, d2: float, noise: float) -> Cell:
+    """The cell of the kinematics with the reference_3 run."""
+    k, reason = _inflation(d1, d2, noise)
+    return Cell(
+        k, reason, _epsilon(k, d1, d2, noise), None if k is not None else reason
+    )
+
+
+def borrowed_cell(d1: float, d2: float, noise: float, source: Cell) -> Cell:
+    """The cell of a kinematics with a reference_2 run but no reference_3 run.
+
+    K comes from ``source`` (the reference_3 kinematics' cell), raised to at least
+    ``K_FLOOR_BORROWED``; a null K stays null. ``d1`` is this kinematics' own.
+    """
+    k = None if source.k is None else max(source.k, K_FLOOR_BORROWED)
+    return Cell(k, source.reason, _epsilon(k, d1, d2, noise), source.fallback)
+
+
+def combined_cell(sources: Sequence[Cell]) -> Cell:
+    """The cell of a kinematics without a reference_2 run: the largest of ``sources``' ε*.
+
+    ``+inf`` if any source is not finite, whatever the order. A fallback cell if any source
+    is, of kind ``not_monotone`` if any source is of that kind.
+    """
+    if not sources:
+        return Cell(None, REASON_LARGEST_OF_OTHERS, math.inf, REASON_UNMEASURABLE)
+    values = [s.epsilon for s in sources]
+    epsilon = max(values) if _finite(*values) else math.inf
+    kinds = {s.fallback for s in sources} - {None}
+    if REASON_NOT_MONOTONE in kinds:
+        fallback = REASON_NOT_MONOTONE
+    elif kinds:
+        fallback = REASON_UNMEASURABLE
+    else:
+        fallback = None
+    return Cell(None, REASON_LARGEST_OF_OTHERS, epsilon, fallback)
+
+
+def error_cells(
+    table: Sequence[RunRow], distances: Distances
+) -> dict[str, dict[Key, Cell]]:
+    """K and ε* per kinematics (with a production or reference_2 row) and cell.
+
+    Raises:
+        RunTableError: If the table is refused.
+    """
+    validate_run_table(table)
+    k3 = distances.reference_3_kinematics
+    out: dict[str, dict[Key, Cell]] = {}
+    for key in STUDY_KEYS:
+        d2, noise = distances.d2[key], distances.d_noise[key]
+        d1_k3 = math.nan if k3 is None else distances.d1[k3][key]
+        source = reference_3_cell(d1_k3, d2, noise)
+        for k in kinematics_of(table, ROLE_REFERENCE_2):
+            d1 = distances.d1[k][key]
+            cell = source if k == k3 else borrowed_cell(d1, d2, noise, source)
+            out.setdefault(k, {})[key] = cell
+    with_reference_2 = kinematics_of(table, ROLE_REFERENCE_2)
+    for k in kinematics_of(table, ROLE_PRODUCTION):
+        if k in with_reference_2:
+            continue
+        out[k] = {
+            key: combined_cell([out[o][key] for o in with_reference_2])
+            for key in STUDY_KEYS
+        }
+    return out

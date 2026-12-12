@@ -165,7 +165,7 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
       functions.
 - [x] 3.2 **Tests first**, scenario "Distances over sixteen beats and their arguments". Mutate:
       each argument swap, and d2's peak taken from R2.
-- [ ] 3.3 **Tests first**, scenario "K and ε\* known answers", asserting each reason. Mutate:
+- [x] 3.3 **Tests first**, scenario "K and ε\* known answers", asserting each reason. Mutate:
       `unmeasurable` after `not_monotone`; a constant borrowed K; `max(K or 0, 3)`; the fallback
       kind taken from the first source; `max` without the NaN guard, in both orders. Then K and ε\*.
 - [ ] 3.4 **Tests first**, scenario "Box verdict". Mutate: the beat range `range(1, N*)` and

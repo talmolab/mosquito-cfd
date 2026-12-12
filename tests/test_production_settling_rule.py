@@ -552,3 +552,9 @@ def test_error_cells_wire_each_kinematics_to_its_rule():
     assert cells["kb"][key].epsilon == pytest.approx(0.033, abs=1e-12)
     assert cells["kc"][key].epsilon == pytest.approx(0.033, abs=1e-12)
     assert set(cells["kc"]) == set(ps.STUDY_KEYS)
+
+
+def test_no_source_cell_is_an_unbounded_fallback():
+    """A table with no reference_2 run: nothing bounds the reference's error."""
+    cell = ps.combined_cell([])
+    assert cell.epsilon == INF and cell.fallback == "unmeasurable" and cell.k is None
