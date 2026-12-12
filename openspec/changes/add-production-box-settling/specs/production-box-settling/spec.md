@@ -44,7 +44,16 @@ kinematics, never by run name. A run table SHALL be refused, naming the problem,
 - more than one `reference_3` row;
 - a `production` kinematics without a `reference` row;
 - a `reference_3` kinematics without a `reference_2` row;
-- two rows with the same role and kinematics.
+- two rows with the same role and kinematics;
+- a run name that is not letters, digits and `_`, or two run names equal when case is ignored
+  (each name becomes a file name, and a Windows checkout ignores case);
+- a box that is not its role's (`production`, `noise` and `probe` in `production`; `reference`,
+  `reference_2` and `reference_3` in `R`, `R2` and `R3`);
+- frames that are not a whole number of at least 1;
+- a `probe` kinematics without a `production` row, probe overrides other than `max_step=400`, or
+  overrides on a row that is not the probe.
+
+Roles are selected through one function that refuses an unknown role.
 
 #### Scenario: The run table and boxes
 
@@ -175,8 +184,12 @@ recompute any protected hash.
 `R3_s55` deck in the study image. It SHALL set:
 - the image by digest;
 - `priorityClassName: high`;
-- an A40 GPU;
-- `activeDeadlineSeconds` and the retry `maxDuration` both equal to `R3_WINDOW_HOURS`.
+- one GPU and no node selector: every GPU of the lab's Run:ai cluster is an A40, and
+  the pilot's R3 ran this way;
+- `activeDeadlineSeconds` equal to `R3_WINDOW_HOURS`;
+- the retry `maxDuration` equal to `R3_RETRY_HOURS`: Argo checks it only before starting a
+  retry, and a run restarts from step 0, so a retry that starts later than `R3_RETRY_HOURS`
+  cannot finish the measured 41 h run inside the window and would only hold the GPU.
 
 `cluster/argo/README.md` SHALL point to it.
 
@@ -184,7 +197,12 @@ recompute any protected hash.
 
 - **WHEN** the workflow file is parsed
 - **THEN** its image is the study image's digest, its deck path is the `R3_s55` deck, its
-  `priorityClassName` is `high`, it requests an A40, and both windows equal 60 h
+  `priorityClassName` is `high`, it requests one GPU and sets no node selector, and
+  its deadline is 60 h and its retry `maxDuration` 18 h
+- **AND** `priorityClassName` and the GPU request are in the template that runs the container,
+  `activeDeadlineSeconds` is in the workflow `spec`, `maxDuration` is under the run template's
+  `retryStrategy.backoff`, and the container's `--input-file` and `--max-step` arguments take the
+  workflow parameters checked above
 - **AND** the deck it names carries the 32 GiB arena
 
 ### Requirement: Pre-registered study constants
@@ -204,6 +222,7 @@ of `examples/production_settling/PREREGISTRATION.md`, and this requirement:
 | `SENSITIVITY_K` | 1.6, 3, 6 |
 | `K_FLOOR_BORROWED` | 3 |
 | `R3_WINDOW_HOURS` | 60 |
+| `R3_RETRY_HOURS` | 18 |
 
 The thresholds and error constants SHALL be imported from `boundary_pilot` (`TAU_FORCE`,
 `TAU_MOMENT`, `K_MIN`, `K_MAX`, `REFERENCE_FRACTION`, `PHASE_START`, `STEP_HEADROOM`) and the

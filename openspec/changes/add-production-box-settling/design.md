@@ -146,15 +146,29 @@ runai-talmo-lab` shows `priorityClassName: high` (checked 2026-12-10). The numer
 `high` is not visible: the `argo-user` service account cannot list priority classes, so this
 design does not state it. This study commits its workflow file,
 `examples/production_settling/cluster/R3_s55.yaml` (requirement "Cluster workflow for the R3
-run"), with the template's run step inlined. Its windows are 60 h:
+run"), with the template's run step inlined. Its deadline is 60 h and its retry window 18 h:
 - 60 h is 46% above the measured 41 h. `activeDeadlineSeconds` counts time spent Pending, so a
   long wait for a GPU shortens the run's margin; the launch check (task 7.4) confirms the pod is
   Running before the clock matters.
 - With no checkpoints, a retry restarts from step 0, so a failure after about hour 19 cannot
   finish inside the window and makes the outcome `inadmissible`.
+- **Why an 18 h retry window** (PR 1a review, user decision 2026-12-11). Argo checks the retry
+  `maxDuration` only before it starts a retry. A 60 h `maxDuration` would start a retry after a
+  late failure that cannot finish, and that retry would hold a non-preemptible A40 until the
+  deadline. 60 h less the measured 41.1 h is 18.9 h; `R3_RETRY_HOURS` = 18 leaves a margin. On
+  gpu-node8 (5.02 s/step, 38.8 h) a retry started between hours 18 and 21 could still have
+  finished; that case is given up for a bound on wasted GPU time.
 - A check at about hour 10 projects the finish time from the run log and reports to the user.
 - The pilot's 2026-12-07 quota check found about 8 GPUs of non-preemptible headroom. It is
   re-checked at launch.
+
+**Why no node selector.** Task 2.5 first called for an A40 selector key. The node labels
+cannot be read from here (the `argo-user` service account may not list nodes), and no pod
+in the namespace selects a GPU model. Every GPU of the lab's Run:ai cluster is an A40 (the
+user, 2026-12-11), and the pilot's R3 requested one GPU with no selector and ran on an A40.
+A selector on an unverified label could leave the pod Pending until the deadline, which a
+server dry run does not catch. So the workflow requests one GPU and sets no selector; the
+record's GPU refusal ("Study records and pins") rejects a run on any other model.
 
 **Disk** (estimate). #192's fine plotfile gives about 61 B/cell (513 MB for 8.39M cells, without
 `avg_pressure`, which adds an estimated 10–13%). That gives 24, 96, 360 and 1,440 MB per plotfile

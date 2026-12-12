@@ -299,27 +299,37 @@ pressure outflow, `4` slip wall. A path ending in `/` stands for every deck in t
 | Fine-grid pilot, base deck | `examples/prelim_sweep_fine_pilot/base_inputs.3d.fine` | 0 0 0 to 8 4 8 | `0 1 0` | `2 0 4` / `2 0 4` | 0.5, 4.0 |
 | Fine-grid pilot, run decks (pre-T2a pivot) | `examples/prelim_sweep_fine_pilot/inputs/` | 0 0 0 to 8 4 8 | `0 1 0` | `2 0 4` / `2 0 4` | 2.0, 2.5 |
 | Older decks (pre-T2a pivot) | `examples/flapping_wing/inputs.3d.production`, `examples/flapping_wing/inputs.3d.validation_v2` | 0 0 0 to 8 4 8 | `0 1 0` | `2 0 4` / `2 0 4` | 2.0, 2.5 |
+| Production settling study (decided box) | `examples/production_settling/decks/` | 0 -4 0 to 8 8 8 | `0 0 0` | `2 2 2` / `2 2 2` | 0.5, 4.0 |
 
-Every family shares the 8 × 4 × 8 domain and the y period. Apart from the z codes, the decks also
+Every family that predates the decision (every row not marked "decided box") shares
+the 8 × 4 × 8 domain and the y period. Apart from the z codes, the decks also
 differ in grid size, kinematics, run length and solver settings (for example `ns.init_iter` and
 `ns.cfl`). With the current span-along-y `wing.vertex`, the rows marked "pre-T2a pivot" put the
 pivot at midspan, below the wing, rather than at the span end. The two older decks were written
 for the old span-along-z wing, for which that point was the root; `inputs.3d.production` is also
 at a different operating point. The boundary-pilot
 decks in `examples/boundary_pilot/decks/` are generated, one per pilot box, and are described in
-[`examples/boundary_pilot/README.md`](../examples/boundary_pilot/README.md).
+[`examples/boundary_pilot/README.md`](../examples/boundary_pilot/README.md). The reference
+decks under `examples/production_settling/reference/` are boundary-study decks of the
+production settling study and have no row (list 2 of the requirement "New flapping-wing
+decks use the decided box"); they are described in
+[`examples/production_settling/README.md`](../examples/production_settling/README.md).
+In this section, "a deck that predates the decision" means one of the 72 decks of the closed list in
+list 1 of that requirement, all of them in the table's rows not marked "decided box";
+the boundary-pilot decks are boundary-study decks (list 2), so the statements below about decks
+that predate the decision do not cover them.
 
-**Span (y).** Every deck above is periodic in y with period 4. Lengths are in L_ref, the
+**Span (y).** Every deck that predates the decision is periodic in y with period 4. Lengths are in L_ref, the
 nominal chord. At mid-stroke (φ = 0) the wing spans y = 0.525 to 3.475 (2.95), centred at
 y = 2.0, so each tip is 1.05 from the root of the next periodic copy, about one chord. That is
-where the copies are closest. A run models
-a spanwise row of identical wings flapping in sync, not a single wing. The period was not chosen
-to model an isolated wing. The boundary pilot measured its effect against a far-field box on the
+where the copies are closest. A run of a deck
+that predates the decision models a spanwise row of identical wings flapping in sync, not a single
+wing. That period was not chosen to model an isolated wing. The boundary pilot measured its effect against a far-field box on the
 coarse grid (dx = 0.125): it matters
 ([#247](https://github.com/talmolab/mosquito-cfd/issues/247), see the decision below).
 
-**Lift direction (z).** Every deck in the table except the validation demo and its convergence
-decks uses z slip walls, `2 0 4`. Those three use z outflow, `2 0 2`. So the van Veen and grid-convergence checks validate a
+**Lift direction (z).** Of the decks that predate the decision, all except the validation demo
+and its convergence decks use z slip walls, `2 0 4`. Those three use z outflow, `2 0 2`. So the van Veen and grid-convergence checks validate a
 setup whose z boundary differs from the one the surrogates train on
 ([#248](https://github.com/talmolab/mosquito-cfd/issues/248)). On the coarse grid the pilot found
 that neither z treatment matters: slip walls and outflow at the current z faces are both within
@@ -341,6 +351,6 @@ New flapping-wing decks follow the requirement "Decided boundary model" of the
 `coordinate-convention` spec. Its companion requirement, "New flapping-wing decks use the decided
 box", sets the rule: apart from registered boundary-study decks, a deck added under `examples/`
 uses the production box's extents, boundaries, wing position and pivot, on a grid of cubic cells
-with `amr.n_cell` = 8k, 12k, 8k for a whole number k, and gets its own row in the table above. The decks already in the table are unchanged and
-keep the boundaries described here. A regenerated corpus (#192) is
+with `amr.n_cell` = 8k, 12k, 8k for a whole number k, and gets its own row in the table above, marked "decided box". The decks that predate the
+decision are unchanged and keep the boundaries described here. A regenerated corpus (#192) is
 written alongside the existing ones, not over them.

@@ -49,49 +49,49 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
         hard-coded path (docstring updated). The pointing test needs all three together.
       - Mutate: the prefix without its trailing `/`; the path dropped from the list.
 - [x] 0.4 Check with `git ls-files --eol` that the committed delta files are LF.
-- [ ] 0.5 User approval; push PR 0 with the user's OK; the user merges. Tell the authors of
+- [x] 0.5 User approval; push PR 0 with the user's OK; the user merges. Tell the authors of
       change 2 and #264 to base any edit of the deck-rule requirement or `STUDY_PATHS` on it.
 
 ## 1. Pre-registration, constants, run table (PR 1a)
 
-- [ ] 1.1 `.gitattributes`, in its own first commit, placed after the binary rules (as the pilot's
+- [x] 1.1 `.gitattributes`, in its own first commit, placed after the binary rules (as the pilot's
       rule is): `examples/production_settling/** eol=lf`,
       `tests/fixtures/production_settling/** -text`, `docker/build-args.env text eol=lf`. Then
       check `docker/build-args.env` out again (delete it, `git checkout -- docker/build-args.env`),
       confirm `git ls-files --eol` shows `i/lf w/lf`, and that its sha256 equals the Linux value.
       The index is unchanged (`i/lf` already).
-- [ ] 1.2 `examples/production_settling/PREREGISTRATION.md`: the `study-constants` block, the study
+- [x] 1.2 `examples/production_settling/PREREGISTRATION.md`: the `study-constants` block, the study
       image, the run table, the feasibility estimate (design D3) and the meaning of each outcome
       for the regeneration change. The rules are cited by spec requirement name, not copied (the
       pins freeze the file). `README.md` with a file table like the pilot's (file, who writes it,
       when): decks, manifest, `pins.json`, `deviations.json`, `protected_deviations.json`,
       `launch.json`, `records/`, data products; the pilot CSV location.
-- [ ] 1.3 **Tests first** (`tests/test_production_settling.py`), scenario "Constants agree": the
-      ten constants and the run table agree across the module, `PREREGISTRATION.md` and the
+- [x] 1.3 **Tests first** (`tests/test_production_settling.py`), scenario "Constants agree": the
+      eleven constants (`R3_RETRY_HOURS` added after the PR 1a review) and the run table agree across the module, `PREREGISTRATION.md` and the
       effective spec. One helper finds the spec in `openspec/changes/.../specs/` while the change
       is active and in `openspec/specs/production-box-settling/spec.md` after the archive, tested
       on temporary trees for both. Then the constants.
-- [ ] 1.4 **Tests first**, scenarios "The run table and boxes" and "Malformed run tables are
+- [x] 1.4 **Tests first**, scenarios "The run table and boxes" and "Malformed run tables are
       refused" (including the settle-beats cases). Mutate: refuse settle beats below 16 by role
       only (`production`, `noise`, `probe`), which `R2_s55` kills. Then the table, its validation
       and the production `Box`.
-- [ ] 1.5 **Tests first**, scenario "No configuration literals", on `production_settling.py`
+- [x] 1.5 **Tests first**, scenario "No configuration literals", on `production_settling.py`
       (task 6.1 extends it to the report module). Mutate: a module-level alias (the positive
       control).
 
 ## 2. Decks, workflow file, protected files (PR 1a)
 
-- [ ] 2.1 **Tests first** (`tests/test_production_settling_decks.py`), scenarios "Only declared keys
+- [x] 2.1 **Tests first** (`tests/test_production_settling_decks.py`), scenarios "Only declared keys
       differ", "f\* comes from the base deck" and "An undeclared key is refused" (each of its three
       keys), plus: the gate passes every deck, and the manifest holds its margins and the deck and
       base sha256.
-- [ ] 2.2 **Tests first**, scenarios "Regeneration is byte-identical and LF", "Decks are in their
+- [x] 2.2 **Tests first**, scenarios "Regeneration is byte-identical and LF", "Decks are in their
       directory" and "decks never recomputes protected hashes", and the "Protected files" bullet
       on `protected --init` refusing a CRLF file. Mutate: `decks` recomputing the hashes; the
       `\r` refusal removed; the renderer writing one `production` deck into `reference/`;
       the check reading only the top level of `reference/` (a deck in `reference/sub/`).
-- [ ] 2.3 **Tests first**, scenario "Decks match the pilot's runs except in declared output keys".
-- [ ] 2.4 Implement the renderer, the f\* reader, the manifest, `decks` and `protected --init`.
+- [x] 2.3 **Tests first**, scenario "Decks match the pilot's runs except in declared output keys".
+- [x] 2.4 Implement the renderer, the f\* reader, the manifest, `decks` and `protected --init`.
       Generate the 11 decks and `study_manifest.json`, then run `protected --init` once (after
       1.1's re-checkout). In the same commit, in `docs/coordinate-convention.md`'s
       `## Boundary model` section, with the wording agreed with change 2
@@ -131,26 +131,28 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
       textual conflicts in the table's last row, `docs/CHANGELOG.md`, `.gitattributes`,
       `openspec/project.md`'s examples tree and adjacent rows of `docs/future-work.md` (~line
       120); keep both sides and re-run the test file.
-- [ ] 2.5 **Tests first**, scenario "The workflow's values", with the literal expected values
-      written in the test (`activeDeadlineSeconds: 216000`, the `maxDuration` string, the A40
-      selector key). The test reads the YAML with a small line parser of its own (PyYAML is not a
+- [x] 2.5 **Tests first**, scenario "The workflow's values", with the literal expected values
+      written in the test (`activeDeadlineSeconds: 216000`, the `maxDuration` string, one GPU and no node
+      selector: design D2, "Why no node selector"). After the PR 1a review the retry window is
+      `R3_RETRY_HOURS` = 18 h (design D2, "Why an 18 h retry window"), and the test also checks
+      where each key sits and that the container's arguments take the checked parameters. The test reads the YAML with a small line parser of its own (PyYAML is not a
       dependency), and checks that `cluster/argo/README.md` names the file. Then
       `examples/production_settling/cluster/R3_s55.yaml`, in its own commit.
-- [ ] 2.6 In a separate `docs:` commit:
+- [x] 2.6 In a separate `docs:` commit:
       - `cluster/argo/README.md`: the `maxDuration` value at about lines 103–104 (the template
         says 20 h; the retry budget stays as it is), and a pointer to the R3 file;
       - `openspec/runai-dev-workflow.md`, preemptibility section: the pilot's R3
         (`boundary-pilot-np-qlkgv`) and this study's R3 use `priorityClassName: high`, verified
         with `argo get`; its numeric value and preemptibility are not visible to the `argo-user`
         service account. It is not added to the class table.
-- [ ] 2.7 **Tests first**, scenario "The active-change predicate". Also a test that fails when
+- [x] 2.7 **Tests first**, scenario "The active-change predicate". Also a test that fails when
       neither the change folder nor its archive exists, so a wrong root cannot skip silently.
       Mutate: the predicate's path string. Then the predicate.
-- [ ] 2.8 **Tests first**, scenario "Protected files". LF-pinning is read with `git check-attr`.
+- [x] 2.8 **Tests first**, scenario "Protected files". LF-pinning is read with `git check-attr`.
       The test's failure message for a `\r` names the re-checkout step of 1.1. Mutate: skip
       always; the `\r` check removed; a deviation matched by path only; one path dropped from the
       set. Then `protected_files` and an empty `protected_deviations.json`.
-- [ ] 2.9 Before pushing PR 1a: confirm the four pilot CSVs on the share still match their
+- [x] 2.9 Before pushing PR 1a: confirm the four pilot CSVs on the share still match their
       records' `force_csv_sha256`, and write the result in the PR body. The PR body also says that
       other Windows worktrees must check `docker/build-args.env` out again.
 
@@ -244,6 +246,10 @@ PREREGISTRATION.md src/mosquito_cfd/benchmarks/production_settling.py` is empty.
       - confirm the pod is Running, not Pending, since `activeDeadlineSeconds` counts Pending
         time;
       - at about hour 10, project the finish from the run log and report to the user.
+      - submit with `-p timestamp=<ISO-8601>`: the file's default `unset` is a placeholder;
+      - after a retry, AMReX has renamed the earlier attempt's plotfiles to `plt*.old.*` in
+        `runs/R3_s55/` (up to about 50 GB per attempt): list them, and delete them with the
+        user's OK before the record and the copy to `Z:`.
 
       Record; copy to `Z:` and verify as in 7.3.
 

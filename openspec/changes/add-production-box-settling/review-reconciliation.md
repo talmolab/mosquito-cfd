@@ -320,3 +320,11 @@ The user approved the proposal on 2026-12-10, after round 5.
 
 A pre-existing difference (the table test finds decks by `particle_inputs.hinge_y`, the deck rule by
 `particle_inputs.geometry_type = 4`) is left to a follow-up issue.
+
+## PR 1a changes to the approved spec (2026-12-11)
+
+| # | change | why | where |
+|---|---|---|---|
+| S1 | "an A40 GPU" became "one GPU and no node selector". | The node labels cannot be read with the `argo-user` service account; every GPU of the lab's Run:ai cluster is an A40 (user, 2026-12-11); the pilot's R3 ran this way. Made in its own commit before the workflow file. | spec "Cluster workflow for the R3 run"; design D2 "Why no node selector"; task 2.5 |
+| S2 | The retry `maxDuration` is `R3_RETRY_HOURS` = 18 h, no longer equal to the 60 h deadline (PR 1a `/review-pr`, option (a), user decision 2026-12-11). | Argo checks `maxDuration` only before a retry; with no checkpoints a retry started after about hour 19 cannot finish and would hold a non-preemptible A40 to hour 60. | spec "Cluster workflow for the R3 run" and constants table; design D2 "Why an 18 h retry window"; tasks 1.3, 2.5 |
+| S3 | The run-table refusal list names the refusals added after the PR 1a review (run names, case-insensitive duplicates, role boxes, frames, probe rows and overrides) and the one role selector. | The code refused them; the spec, which is the authority, did not say so. | spec "Study run set" |
