@@ -163,7 +163,7 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
       `evaluate_run`'s arguments. The record loader and the timing check (built in PR 1c and
       PR 1b-ii) are arguments of the run builder; the tests pass stand-ins that raise. Then the
       functions.
-- [ ] 3.2 **Tests first**, scenario "Distances over sixteen beats and their arguments". Mutate:
+- [x] 3.2 **Tests first**, scenario "Distances over sixteen beats and their arguments". Mutate:
       each argument swap, and d2's peak taken from R2.
 - [ ] 3.3 **Tests first**, scenario "K and ε\* known answers", asserting each reason. Mutate:
       `unmeasurable` after `not_monotone`; a constant borrowed K; `max(K or 0, 3)`; the fallback

@@ -1298,3 +1298,101 @@ def build_run(
     except Exception as exc:  # noqa: BLE001 - a bad run is a result, not a crash
         return StudyRun(row.run, False, f"{step}: {exc}", f_star=fs)
     return StudyRun(row.run, True, None, tuple(beats), verdict, fs)
+
+
+# --------------------------------------------------------------------------- distances
+# Spec requirement "Per-beat error budget": the distances.
+
+#: A cell of the per-beat budget: (beat, coefficient), beats counted from 1.
+Key = tuple[int, str]
+STUDY_KEYS: tuple[Key, ...] = tuple(
+    (b, c) for b in range(1, STUDY_BEATS + 1) for c in bp.COEFFICIENTS
+)
+
+
+@dataclass(frozen=True)
+class Distances:
+    """The study's distances, each ``boundary_pilot.distance(run, reference, b, c)``.
+
+    Attributes:
+        d_p: Per kinematics with a ``production`` row: its ``production`` run against its
+            ``reference`` run.
+        d1: Per kinematics with a ``reference_2`` row: that run against its ``reference`` run.
+        d2: The ``reference_3`` run against the ``reference_2`` run of its kinematics, with the
+            peak of that kinematics' ``reference`` run; ``+inf`` in every cell when the table has
+            no ``reference_3`` row.
+        d_noise: The ``noise`` run against the ``production`` run of its kinematics (applied to
+            every kinematics).
+        reference_3_kinematics: The kinematics of the ``reference_3`` row, or ``None``.
+    """
+
+    d_p: dict[str, dict[Key, float]]
+    d1: dict[str, dict[Key, float]]
+    d2: dict[Key, float]
+    d_noise: dict[Key, float]
+    reference_3_kinematics: str | None
+
+
+def kinematics_of(table: Sequence[RunRow], role: str) -> list[str]:
+    """The kinematics with a ``role`` row, in table order, each once."""
+    return list(dict.fromkeys(r.kinematics for r in rows_of(table, role)))
+
+
+def _role_beats(
+    table: Sequence[RunRow],
+    runs: Mapping[str, StudyRun],
+    role: str,
+    kinematics: str,
+) -> list[pd.DataFrame]:
+    (row,) = rows_of(table, role, kinematics)
+    run = runs.get(row.run)
+    if run is None or not run.admissible:
+        reason = "missing" if run is None else run.reason
+        raise ValueError(
+            f"run {row.run} ({role}, {kinematics}) is not usable: {reason}"
+        )
+    return list(run.beats)
+
+
+def _distance_cells(box, ref, *, peak=None) -> dict[Key, float]:
+    return {(b, c): bp.distance(box, ref, b, c, peak_beats=peak) for b, c in STUDY_KEYS}
+
+
+def study_distances(table: Sequence[RunRow], runs: Mapping[str, StudyRun]) -> Distances:
+    """Every distance of the per-beat error budget, selected by role and kinematics.
+
+    Args:
+        table: The run table (validated here).
+        runs: Each run's :class:`StudyRun`, keyed by the table's run names.
+
+    Raises:
+        RunTableError: If the table is refused.
+        ValueError: If a run the distances need is missing or inadmissible.
+    """
+    validate_run_table(table)
+
+    def beats(role: str, kinematics: str) -> list[pd.DataFrame]:
+        return _role_beats(table, runs, role, kinematics)
+
+    d_p = {
+        k: _distance_cells(beats(ROLE_PRODUCTION, k), beats(ROLE_REFERENCE, k))
+        for k in kinematics_of(table, ROLE_PRODUCTION)
+    }
+    d1 = {
+        k: _distance_cells(beats(ROLE_REFERENCE_2, k), beats(ROLE_REFERENCE, k))
+        for k in kinematics_of(table, ROLE_REFERENCE_2)
+    }
+    (k3,) = kinematics_of(table, ROLE_REFERENCE_3) or (None,)
+    if k3 is None:
+        d2 = {key: math.inf for key in STUDY_KEYS}
+    else:
+        d2 = _distance_cells(
+            beats(ROLE_REFERENCE_3, k3),
+            beats(ROLE_REFERENCE_2, k3),
+            peak=beats(ROLE_REFERENCE, k3),
+        )
+    (noise,) = rows_of(table, ROLE_NOISE)
+    d_noise = _distance_cells(
+        beats(ROLE_NOISE, noise.kinematics), beats(ROLE_PRODUCTION, noise.kinematics)
+    )
+    return Distances(d_p, d1, d2, d_noise, k3)
