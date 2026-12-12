@@ -756,7 +756,7 @@ Commit 8d: `feat(weekly-report): build and check the deck through the vault help
 Commit 8e: `feat(weekly-report): plan, helper and run copies in the metadata (advances #257)`.
 No dependency change.
 
-- [ ] 8.7 Metadata and folder. Write first: the revised Provenance scenarios (Outputs hashed;
+- [x] 8.7 Metadata and folder. Write first: the revised Provenance scenarios (Outputs hashed;
   Tool versions, all three runs; Helper state, including the unborn repo, the corrupt `.git` and
   the vault-versus-helper `dirty`; Helper state validated; Run copy, every case), the revised
   Draft cleared with the flag scenario, and `init` creating `deck/` and `.gitattributes`. Then

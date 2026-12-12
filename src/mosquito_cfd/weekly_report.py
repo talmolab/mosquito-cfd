@@ -28,6 +28,7 @@ import json
 import os
 import posixpath
 import re
+import shutil
 import struct
 import subprocess
 from collections.abc import Iterable, Mapping, Sequence
@@ -2393,7 +2394,7 @@ def _no_figure_problems(items: Sequence[ReportItem], no_figure: Any) -> list[str
 
 _KINDS = ("merged_pr", "open_pr", "issue", "vault_commit", "run")
 _URL_OPTIONAL = ("vault_commit", "run")
-_SOURCE_REPOS = ("mosquito-cfd", "vault")
+_SOURCE_REPOS = ("mosquito-cfd", "vault", "run-copy")
 _REASONS = ("archive", "docs-only", "proposal")
 _ORIGINS = {"reused": "visual", "generated": "automated"}
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -2441,11 +2442,113 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _tool_versions() -> dict[str, str]:
-    """The versions the figure and math-image bytes depend on (Report Provenance Metadata).
+NOT_INSTALLED = "not installed"
+NODE_VERSION_TIMEOUT_S = 10
 
-    The deck's own tools (text font, Node, pptxgenjs) are added with the deck build (task 8.7).
+
+def font_version_string(records: Iterable[Any]) -> str:
+    """The font's version (name ID 5) from its ``name`` table records.
+
+    The Windows English record (3, 1, 0x409, 5) is read as UTF-16BE; without it, the Mac Roman
+    record (1, 0, 0, 5) as Latin-1. Each record has ``platformID``, ``platEncID``, ``langID``,
+    ``nameID`` and ``string`` (bytes), as fontTools' name records do.
     """
+    found: dict[tuple[int, int, int], bytes] = {}
+    for record in records:
+        if record.nameID == 5:
+            found[(record.platformID, record.platEncID, record.langID)] = record.string
+    if (3, 1, 0x409) in found:
+        return found[(3, 1, 0x409)].decode("utf-16-be")
+    if (1, 0, 0) in found:
+        return found[(1, 0, 0)].decode("latin-1")
+    return NOT_INSTALLED
+
+
+class _NameRecord(NamedTuple):
+    platformID: int  # noqa: N815 (the OpenType field names)
+    platEncID: int  # noqa: N815
+    langID: int  # noqa: N815
+    nameID: int  # noqa: N815
+    string: bytes
+
+
+def _name_records(data: bytes) -> list[_NameRecord]:
+    """The records of an sfnt font's ``name`` table (OpenType spec, 'name' table, format 0/1)."""
+    num_tables = struct.unpack_from(">H", data, 4)[0]
+    for i in range(num_tables):
+        tag, _, offset, _ = struct.unpack_from(">4sIII", data, 12 + 16 * i)
+        if tag == b"name":
+            break
+    else:
+        return []
+    _, count, storage = struct.unpack_from(">HHH", data, offset)
+    records = []
+    for j in range(count):
+        platform_id, encoding, language, name_id, length, start = struct.unpack_from(
+            ">HHHHHH", data, offset + 6 + 12 * j
+        )
+        begin = offset + storage + start
+        records.append(
+            _NameRecord(
+                platform_id, encoding, language, name_id, data[begin : begin + length]
+            )
+        )
+    return records
+
+
+def _text_font_version() -> str:
+    """The version string of the file ``REPORT_TEXT_FONT`` resolves to, or ``not installed``."""
+    from matplotlib import font_manager
+
+    try:
+        path = Path(
+            font_manager.findfont(
+                font_manager.FontProperties(family=REPORT_TEXT_FONT),
+                fallback_to_default=False,
+            )
+        )
+    except ValueError:
+        return NOT_INSTALLED
+    if not path.name.lower().startswith(REPORT_TEXT_FONT_FILE):
+        return NOT_INSTALLED
+    try:
+        return font_version_string(_name_records(path.read_bytes()))
+    except (OSError, struct.error, UnicodeDecodeError):
+        return NOT_INSTALLED
+
+
+def _node_version() -> str:
+    """``node --version``, or ``not installed`` when node is missing, fails or times out."""
+    node = shutil.which("node")
+    if node is None:
+        return NOT_INSTALLED
+    try:
+        proc = subprocess.run(
+            [node, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=NODE_VERSION_TIMEOUT_S,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return NOT_INSTALLED
+    version = (proc.stdout or "").strip()
+    return version if proc.returncode == 0 and version else NOT_INSTALLED
+
+
+def _pptxgenjs_version(helper_dir: Path | None) -> str:
+    """The ``version`` in the helper's ``node_modules/pptxgenjs/package.json``."""
+    if helper_dir is None:
+        return NOT_INSTALLED
+    path = Path(helper_dir) / "node_modules" / "pptxgenjs" / "package.json"
+    try:
+        version = json.loads(path.read_text(encoding="utf-8")).get("version")
+    except (OSError, ValueError, AttributeError):
+        return NOT_INSTALLED
+    return version if isinstance(version, str) and version else NOT_INSTALLED
+
+
+def _tool_versions(helper_dir: Path | None = None) -> dict[str, str]:
+    """The versions the figure, math-image and deck bytes depend on (Report Provenance)."""
     import platform
     import zlib
 
@@ -2460,18 +2563,74 @@ def _tool_versions() -> dict[str, str]:
         "pillow": PIL.__version__,
         "zlib": zlib.ZLIB_RUNTIME_VERSION,
         "platform": platform.platform(),
+        "text_font": _text_font_version(),
+        "node": _node_version(),
+        "pptxgenjs": _pptxgenjs_version(helper_dir),
     }
 
 
+_OUTPUT_FILES = ("report.md", "deck.json", "make_deck.js", "report.pptx")
+
+
+def _plan_images(plan: Any) -> list[str]:
+    """Every ``image`` path the plan names, in document order."""
+    found: list[str] = []
+
+    def walk(value: Any) -> None:
+        if isinstance(value, dict):
+            image = value.get("image")
+            if isinstance(image, str):
+                found.append(image)
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+
+    walk(plan)
+    return found
+
+
 def _outputs(root: Path) -> dict[str, dict[str, str]]:
-    """The sha256 of ``report.md`` and ``report.pptx``; both must exist."""
+    """The sha256 of the report, the plan, the week's script, the deck and the plan's images."""
     outputs = {}
-    for name in ("report.md", "report.pptx"):
+    for name in _OUTPUT_FILES:
         path = root / name
         if not path.is_file():
             raise ValueError(f"outputs: {name} is missing from {root}")
         outputs[name] = {"sha256": _sha256(path)}
+    try:
+        plan = json.loads((root / "deck.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"outputs: deck.json is not readable JSON: {exc}") from exc
+    for image in _plan_images(plan):
+        path = _inside(root, image, f"outputs: plan image {image}")
+        if not path.is_file():
+            raise ValueError(f"outputs: plan image {image} is missing from {root}")
+        outputs[path.relative_to(root).as_posix()] = {"sha256": _sha256(path)}
     return outputs
+
+
+def _check_deck_style(deck_style: Any) -> dict[str, Any]:
+    """The helper state ``deck_style_state`` returned (Report Provenance Metadata)."""
+    where = "deck_style"
+    if not isinstance(deck_style, Mapping):
+        raise ValueError(f"{where}: must be an object, got {deck_style!r}")
+    path = _need_text(deck_style, "path", where)
+    if "\\" in path or path.startswith("/") or re.match(r"^[A-Za-z]:", path):
+        raise ValueError(f"{where}.path: {path!r} must be relative to its repo, with /")
+    commit = _need(deck_style, "commit", where)
+    if commit is not None and not is_full_commit_sha(commit):
+        raise ValueError(f"{where}.commit: neither null nor a full commit: {commit!r}")
+    dirty = _need(deck_style, "dirty", where)
+    if not isinstance(dirty, bool):
+        raise ValueError(f"{where}.dirty: must be a bool, got {dirty!r}")
+    if commit is None and not dirty:
+        raise ValueError(f"{where}: a helper with no commit cannot be clean")
+    lock = _need(deck_style, "package_lock_sha256", where)
+    if lock is not None and not (isinstance(lock, str) and _SHA256.fullmatch(lock)):
+        raise ValueError(f"{where}.package_lock_sha256: not a sha256: {lock!r}")
+    return {"path": path, "commit": commit, "dirty": dirty, "package_lock_sha256": lock}
 
 
 def _check_repos(repos: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
@@ -2486,7 +2645,31 @@ def _check_repos(repos: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     return checked
 
 
-def _check_reference(ref: Any, index: int) -> dict[str, Any]:
+def _check_run_copy(source: Any, at: str, folder: Path) -> None:
+    """A run-copy source: ``runs/<name>`` in the folder, whose bytes match ``sha256``."""
+    path = _need_text(source, "path", at)
+    parts = path.split("/")
+    if (
+        "\\" in path
+        or len(parts) != 2
+        or parts[0] != "runs"
+        or parts[1] in ("", ".", "..")
+    ):
+        raise ValueError(
+            f"{at}.path: {path!r} must be runs/<name> inside the report folder"
+        )
+    digest = _need(source, "sha256", at)
+    if not (isinstance(digest, str) and _SHA256.fullmatch(digest)):
+        raise ValueError(f"{at}.sha256: not a sha256: {digest!r}")
+    _need_text(source, "location", at)
+    target = folder / "runs" / parts[1]
+    if not target.is_file():
+        raise ValueError(f"{at}.path: {path} does not exist in the report folder")
+    if _sha256(target) != digest:
+        raise ValueError(f"{at}.sha256: does not match {path}")
+
+
+def _check_reference(ref: Any, index: int, folder: Path) -> dict[str, Any]:
     where = f"references[{index}]"
     title = _need_text(ref, "item_title", where)
     where = f"references[{index}] ({title!r})"
@@ -2504,6 +2687,9 @@ def _check_reference(ref: Any, index: int) -> dict[str, Any]:
         repo = _need(source, "repo", at)
         if repo not in _SOURCE_REPOS:
             raise ValueError(f"{at}.repo: {repo!r} is not one of {_SOURCE_REPOS}")
+        if repo == "run-copy":
+            _check_run_copy(source, at, folder)
+            continue
         _need_text(source, "path", at)
         _need_sha(source, "commit", at)
     return dict(ref)
@@ -2633,6 +2819,8 @@ def build_metadata(
     now: datetime,
     repos: Mapping[str, Any],
     main_commit: str,
+    deck_style: Mapping[str, Any],
+    helper_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     """Validate ``spec`` against the report folder and write ``metadata.json``.
 
@@ -2643,15 +2831,19 @@ def build_metadata(
         now: The aware generation time.
         repos: ``{"mosquito_cfd": {...}, "vault": {...}}`` with ``commit`` and ``dirty``.
         main_commit: The full commit of mosquito-cfd ``origin/main``.
+        deck_style: The helper state from :func:`deck_style_state`.
+        helper_dir: The helper folder, whose ``node_modules`` gives the pptxgenjs version
+            (``not installed`` when ``None``).
 
     Returns:
         The metadata written (sorted keys, LF, trailing newline, UTF-8). It records the
-        sha256 of ``report.md`` and ``report.pptx`` under ``outputs``, and under
-        ``tool_versions`` the versions the figure and deck bytes depend on.
+        sha256 of the report, the plan, ``make_deck.js``, the deck and every plan image under
+        ``outputs``; the helper state under ``deck_style``; and under ``tool_versions`` the
+        versions the figure, math-image and deck bytes depend on.
 
     Raises:
         ValueError: any missing or malformed field, naming the field and figure or reference,
-            or a missing ``report.md`` or ``report.pptx``.
+            or a missing output file or plan image.
     """
     root = Path(folder).resolve()
     report_date = _need(spec, "report_date", "spec")
@@ -2667,9 +2859,11 @@ def build_metadata(
     if not is_full_commit_sha(main_commit):
         raise ValueError(f"main_commit: not a full commit: {main_commit!r}")
     checked_repos = _check_repos(repos)
+    checked_style = _check_deck_style(deck_style)
     window = report_window(root.parent, day)
     references = [
-        _check_reference(r, i) for i, r in enumerate(_need(spec, "references", "spec"))
+        _check_reference(r, i, root)
+        for i, r in enumerate(_need(spec, "references", "spec"))
     ]
     excluded = [
         _check_excluded(p, i) for i, p in enumerate(_need(spec, "excluded_prs", "spec"))
@@ -2689,8 +2883,11 @@ def build_metadata(
         },
         "generated_at": now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "repos": checked_repos,
-        "tool_versions": _tool_versions(),
+        "tool_versions": _tool_versions(
+            None if helper_dir is None else Path(helper_dir)
+        ),
         "outputs": _outputs(root),
+        "deck_style": checked_style,
         "references": references,
         "excluded_prs": excluded,
         "figures": figures,
@@ -2716,8 +2913,10 @@ def _write_atomic(path: Path, text: str) -> None:
 # Report folders and repository state (used by scripts/weekly_report.py)
 # ---------------------------------------------------------------------------
 
-_DRAFT_FILES = ("report.md", "report.pptx", "metadata.json")
-_DRAFT_DIRS = ("figures", "scripts")
+_DRAFT_FILES = ("report.md", "report.pptx", "deck.json", "metadata.json")
+_DRAFT_DIRS = ("figures", "scripts", "deck", "runs")
+_NEW_DIRS = ("figures", "scripts", "deck")
+GITATTRIBUTES = b"* -text\n"
 
 
 def date_folder_tracked(reports_dir: Path | str, name: str) -> bool:
@@ -2749,11 +2948,12 @@ def date_folder_tracked(reports_dir: Path | str, name: str) -> bool:
 def init_report_folder(
     reports_dir: Path | str, report_date: date, *, overwrite_draft: bool = False
 ) -> tuple[Path, ReportWindow, list[str]]:
-    """Create ``reports_dir/<date>/{figures,scripts}`` for a new report.
+    """Create ``reports_dir/<date>/{figures,scripts,deck}`` and ``.gitattributes``.
 
     A folder git already tracks is never touched. An untracked draft is cleared only with
-    ``overwrite_draft``: its report files and the contents of ``figures/`` and ``scripts/`` are
-    deleted; any other file is kept and returned.
+    ``overwrite_draft``: its ``report.md``, ``report.pptx``, ``deck.json`` and
+    ``metadata.json`` and the contents of ``figures/``, ``scripts/``, ``deck/`` and ``runs/``
+    are deleted, and ``.gitattributes`` is rewritten; any other file is kept and returned.
 
     Returns:
         ``(folder, window, kept)``, where ``kept`` lists the other files left in place.
@@ -2785,6 +2985,8 @@ def init_report_folder(
                 len(rel.parts) == 1 and rel.name in _DRAFT_FILES
             ):
                 entry.unlink()
+            elif rel.as_posix() == ".gitattributes":
+                continue  # rewritten below
             else:
                 kept.append(rel.as_posix())
         for sub in _DRAFT_DIRS:
@@ -2793,15 +2995,19 @@ def init_report_folder(
                 for child in sorted(target.rglob("*"), reverse=True):
                     if child.is_dir():
                         child.rmdir()
-    for sub in _DRAFT_DIRS:
+    for sub in _NEW_DIRS:
         (folder / sub).mkdir(parents=True, exist_ok=True)
+    (folder / ".gitattributes").write_bytes(GITATTRIBUTES)
     return folder, window, kept
 
 
-def vault_state(folder: Path | str) -> dict[str, Any]:
+def vault_state(
+    folder: Path | str, helper_dir: Path | str | None = None
+) -> dict[str, Any]:
     """HEAD commit and tracked-change state of the repository holding ``folder``.
 
-    ``dirty`` counts tracked changes outside ``folder`` only; untracked files are ignored.
+    ``dirty`` counts tracked changes outside ``folder`` and outside ``helper_dir`` (which has
+    its own ``dirty``, :func:`deck_style_state`) only; untracked files are ignored.
 
     Raises:
         RuntimeError: ``folder`` is not in a repository, or the repository has no commits.
@@ -2819,6 +3025,10 @@ def vault_state(folder: Path | str) -> dict[str, Any]:
     args = ["status", "--porcelain", "--untracked-files=no", "--", "."]
     if rel:
         args.append(f":(exclude){rel}")
+    if helper_dir is not None:
+        helper = Path(helper_dir).resolve()
+        if helper.is_relative_to(root.resolve()) and helper != root.resolve():
+            args.append(f":(exclude){helper.relative_to(root.resolve()).as_posix()}")
     status = _run_git(root, *args)
     if status.returncode != 0:
         raise RuntimeError(f"git status failed for vault {root}: {_stderr(status)}")
@@ -2826,6 +3036,48 @@ def vault_state(folder: Path | str) -> dict[str, Any]:
         "commit": head.stdout.decode().strip(),
         "dirty": bool(status.stdout.strip()),
     }
+
+
+def deck_style_state(helper_dir: Path | str) -> dict[str, Any]:
+    """The vault deck helper's state for ``metadata.json`` (Report Provenance Metadata).
+
+    Returns:
+        ``path`` (relative to its repo root, with ``/``), ``commit`` (the last commit touching
+        the folder, or ``None``), ``dirty`` (tracked changes or untracked, not ignored, files;
+        always true without a commit) and ``package_lock_sha256`` (or ``None``).
+
+    Raises:
+        RuntimeError: ``helper_dir`` is not in a git repository, or git fails.
+    """
+    helper = Path(helper_dir).resolve()
+    top = _run_git(helper, "rev-parse", "--show-toplevel")
+    if top.returncode != 0:
+        raise RuntimeError(
+            f"deck-style helper {helper} is not in a git repository: {_stderr(top)}"
+        )
+    root = Path(top.stdout.decode("utf-8", "surrogateescape").strip()).resolve()
+    rel = helper.relative_to(root).as_posix() if helper != root else "."
+    lock = helper / "package-lock.json"
+    state: dict[str, Any] = {
+        "path": rel,
+        "commit": None,
+        "dirty": True,
+        "package_lock_sha256": _sha256(lock) if lock.is_file() else None,
+    }
+    if repo_head_state(root) == "unborn":
+        return state
+    log = _run_git(root, "log", "-1", "--format=%H", "--", rel)
+    if log.returncode != 0:
+        raise RuntimeError(f"git log failed for helper {helper}: {_stderr(log)}")
+    commit = log.stdout.decode().strip()
+    if not commit:
+        return state
+    status = _run_git(root, "status", "--porcelain", "--untracked-files=all", "--", rel)
+    if status.returncode != 0:
+        raise RuntimeError(f"git status failed for helper {helper}: {_stderr(status)}")
+    state["commit"] = commit
+    state["dirty"] = bool(status.stdout.strip())
+    return state
 
 
 def mosquito_state(repo: Path | str) -> tuple[dict[str, Any], str]:

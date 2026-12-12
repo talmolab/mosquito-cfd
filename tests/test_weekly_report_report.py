@@ -8,14 +8,16 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from _git_fakes import make_repo
+from _git_fakes import commit_all, git, make_repo, write_file
 
 from mosquito_cfd import weekly_report as wr
 
@@ -1281,7 +1283,41 @@ def folder(tmp_path, monkeypatch):
     script.write_text("print('figure')\n", encoding="utf-8", newline="\n")
     (folder / "report.md").write_text(FOLDER_REPORT, encoding="utf-8", newline="\n")
     _write_deck(folder, _spec(folder))
+    _write_plan_files(folder)
     return folder
+
+
+# A plan with two math images. build_metadata hashes the plan and every image it names; it does
+# not rebuild the plan from report.md (the CLI tests run the real `deck --plan-only`).
+FOLDER_PLAN = {
+    "schema_version": 2,
+    "items": [
+        {
+            "key": {"image": "deck/1-key.png", "runs": [], "source": "$x$"},
+            "panel": [{"image": None, "runs": [], "source": "words"}],
+            "scope": None,
+            "definitions": {
+                "equation": None,
+                "terms": [
+                    {"image": "deck/1-term-1.png", "runs": [], "source": "$x$ x"}
+                ],
+            },
+        }
+    ],
+    "closing": {"also": [], "next": []},
+}
+PLAN_IMAGES = ("deck/1-key.png", "deck/1-term-1.png")
+
+
+def _write_plan_files(folder: Path) -> None:
+    (folder / "deck.json").write_text(
+        json.dumps(FOLDER_PLAN, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
+    for image in PLAN_IMAGES:
+        _png(folder / image, 40, 300)
+    (folder / "make_deck.js").write_text(
+        "// the week's deck\n", encoding="ascii", newline="\n"
+    )
 
 
 FOLDER_REPORT = """\
@@ -1313,7 +1349,24 @@ def _write_deck(folder: Path, spec: dict) -> Path:
     return path
 
 
-_INTERIM_TOOL_KEYS = {"python", "matplotlib", "freetype", "pillow", "zlib", "platform"}
+TOOL_KEYS = {
+    "python",
+    "matplotlib",
+    "freetype",
+    "pillow",
+    "zlib",
+    "platform",
+    "text_font",
+    "node",
+    "pptxgenjs",
+}
+FIGURE_TOOL_KEYS = ("python", "matplotlib", "freetype", "pillow", "zlib", "platform")
+DECK_STYLE = {
+    "path": "deck-style",
+    "commit": SHA_B,
+    "dirty": False,
+    "package_lock_sha256": "d" * 64,
+}
 
 
 def _spec(folder: Path) -> dict:
@@ -1377,13 +1430,24 @@ REPOS = {
 }
 
 
-def _build(folder, spec=None, *, now=NOW, repos=None, main_commit=SHA_A):
+def _build(
+    folder,
+    spec=None,
+    *,
+    now=NOW,
+    repos=None,
+    main_commit=SHA_A,
+    deck_style=None,
+    helper_dir=None,
+):
     return wr.build_metadata(
         folder,
         _spec(folder) if spec is None else spec,
         now=now,
         repos=copy.deepcopy(REPOS) if repos is None else repos,
         main_commit=main_commit,
+        deck_style=copy.deepcopy(DECK_STYLE) if deck_style is None else deck_style,
+        helper_dir=helper_dir,
     )
 
 
@@ -1401,30 +1465,241 @@ def test_metadata_round_trip(folder):
     }
     assert meta["generated_at"] == "2026-12-07T18:30:00Z"
     assert meta["repos"] == REPOS
-    assert set(meta["tool_versions"]) == _INTERIM_TOOL_KEYS
+    assert set(meta["tool_versions"]) == TOOL_KEYS
     assert meta["figures"] == _spec(folder)["figures"]
+    assert meta["deck_style"] == DECK_STYLE
+
+
+OUTPUT_FILES = ("report.md", "deck.json", "make_deck.js", "report.pptx", *PLAN_IMAGES)
 
 
 def test_outputs_hashed(folder):
-    """Scenario: Outputs hashed (report.md and report.pptx; each is required)."""
+    """Scenario: Outputs hashed (report, plan, script, deck and the plan's images)."""
     meta = _build(folder)
     assert meta["outputs"] == {
-        "report.md": {"sha256": _sha(folder / "report.md")},
-        "report.pptx": {"sha256": _sha(folder / "report.pptx")},
+        name: {"sha256": _sha(folder / name)} for name in OUTPUT_FILES
     }
-    (folder / "report.pptx").unlink()
-    with pytest.raises(ValueError, match=re.escape("report.pptx")):
-        _build(folder)
-    (folder / "report.md").unlink()
-    with pytest.raises(ValueError, match=re.escape("report.md")):
+    assert all("\\" not in key for key in meta["outputs"])
+
+
+@pytest.mark.parametrize("name", OUTPUT_FILES)
+def test_each_output_is_required(folder, name):
+    (folder / name).unlink()
+    with pytest.raises(ValueError, match=re.escape(name)):
         _build(folder)
 
 
-def test_tool_versions(folder):
-    """Scenario: Tool versions (the interim set until the deck tools are recorded, task 8.7)."""
-    versions = _build(folder)["tool_versions"]
-    assert set(versions) == _INTERIM_TOOL_KEYS
+def test_plan_that_is_not_json_is_named(folder):
+    (folder / "deck.json").write_text("{not json", encoding="utf-8")
+    with pytest.raises(ValueError, match=re.escape("deck.json")):
+        _build(folder)
+
+
+def test_plan_image_outside_the_folder_is_refused(folder):
+    plan = json.loads((folder / "deck.json").read_text(encoding="utf-8"))
+    plan["items"][0]["key"]["image"] = "../outside.png"
+    (folder / "deck.json").write_text(json.dumps(plan), encoding="utf-8")
+    _png(
+        folder.parent / "outside.png", 40, 300
+    )  # it exists: only the path rule refuses it
+    with pytest.raises(ValueError, match=re.escape("../outside.png")):
+        _build(folder)
+
+
+def _no_node(monkeypatch):
+    real = shutil.which
+    monkeypatch.setattr(
+        wr.shutil,
+        "which",
+        lambda name, *a, **k: None if name == "node" else real(name, *a, **k),
+    )
+
+
+def _fake_node(tmp_path: Path, monkeypatch, version: str = "v22.17.1") -> None:
+    """A ``node`` on PATH that prints ``version`` for ``--version``."""
+    bin_dir = tmp_path / "fake-node-bin"
+    bin_dir.mkdir()
+    if sys.platform == "win32":
+        (bin_dir / "node.cmd").write_text(
+            f"@echo off\r\necho {version}\r\n", encoding="ascii"
+        )
+    else:
+        script = bin_dir / "node"
+        script.write_text(f"#!/bin/sh\necho {version}\n", encoding="ascii")
+        script.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ["PATH"])
+
+
+def _helper_with_pptxgenjs(root: Path, version: str = "4.0.1") -> Path:
+    helper = root / "deck-style"
+    write_file(
+        helper,
+        "node_modules/pptxgenjs/package.json",
+        json.dumps({"name": "pptxgenjs", "version": version}).encode(),
+    )
+    return helper
+
+
+def test_tool_versions_without_the_deck_tools(folder, monkeypatch, tmp_path):
+    """Scenario: Tool versions (Calibri hidden, no node, no helper node_modules)."""
+    _no_node(monkeypatch)
+    helper = tmp_path / "bare-helper"
+    helper.mkdir()
+    versions = _build(folder, helper_dir=helper)["tool_versions"]
+    assert set(versions) == TOOL_KEYS
+    assert versions["text_font"] == "not installed"
+    assert versions["node"] == "not installed"
+    assert versions["pptxgenjs"] == "not installed"
     assert re.fullmatch(r"\d+(\.\d+)+", versions["zlib"]), versions["zlib"]
+    assert _build(folder)["tool_versions"]["pptxgenjs"] == "not installed"  # no helper
+
+
+def _stand_in_version() -> str:
+    from fontTools.ttLib import TTFont
+    from matplotlib import font_manager
+
+    path = font_manager.findfont(
+        font_manager.FontProperties(family=wr.REPORT_TEXT_FONT),
+        fallback_to_default=False,
+    )
+    return TTFont(path)["name"].getName(5, 3, 1, 0x409).toUnicode()
+
+
+def test_tool_versions_with_the_deck_tools(folder, monkeypatch, tmp_path, stand_in):
+    """Scenario: Tool versions (stand-in font, fake node v22.17.1, pptxgenjs 4.0.1)."""
+    _fake_node(tmp_path, monkeypatch)
+    helper = _helper_with_pptxgenjs(tmp_path)
+    versions = _build(folder, helper_dir=helper)["tool_versions"]
+    assert set(versions) == TOOL_KEYS
+    assert versions["text_font"] == _stand_in_version()
+    assert versions["text_font"].startswith("Version")
+    assert versions["node"] == "v22.17.1"
+    assert versions["pptxgenjs"] == "4.0.1"
+
+
+@pytest.mark.parametrize("content", ["", "{", "[]", '{"version": 4}'])
+def test_unreadable_pptxgenjs_package_is_not_installed(folder, tmp_path, content):
+    helper = tmp_path / "deck-style"
+    write_file(helper, "node_modules/pptxgenjs/package.json", content.encode())
+    versions = _build(folder, helper_dir=helper)["tool_versions"]
+    assert versions["pptxgenjs"] == "not installed"
+
+
+def test_node_that_fails_is_not_installed(folder, monkeypatch, tmp_path):
+    bin_dir = tmp_path / "failing-node"
+    bin_dir.mkdir()
+    if sys.platform == "win32":
+        (bin_dir / "node.cmd").write_text(
+            "@echo off\r\necho v1.0.0\r\nexit /b 3\r\n", encoding="ascii"
+        )
+    else:
+        script = bin_dir / "node"
+        script.write_text("#!/bin/sh\necho v1.0.0\nexit 3\n", encoding="ascii")
+        script.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ["PATH"])
+    assert _build(folder)["tool_versions"]["node"] == "not installed"
+
+
+def test_node_that_times_out_is_not_installed(folder, monkeypatch):
+    monkeypatch.setattr(wr.shutil, "which", lambda name, *a, **k: "/fake/node")
+    real_run = subprocess.run
+
+    def run(argv, *args, **kwargs):
+        if argv and argv[0] == "/fake/node":
+            assert kwargs.get("timeout") == 10
+            raise subprocess.TimeoutExpired(argv, 10)
+        return real_run(argv, *args, **kwargs)
+
+    monkeypatch.setattr(wr.subprocess, "run", run)
+    assert _build(folder)["tool_versions"]["node"] == "not installed"
+
+
+def test_text_font_resolving_to_another_file_is_not_installed(
+    folder, monkeypatch, stand_in
+):
+    """A family that resolves to a file other than the expected one is not the text font."""
+    monkeypatch.setattr(wr, "REPORT_TEXT_FONT_FILE", "calibri")
+    assert _build(folder)["tool_versions"]["text_font"] == "not installed"
+
+
+def _sfnt(tables: list[tuple[bytes, bytes]]) -> bytes:
+    """A minimal sfnt: the offset table, the table directory, then each table's bytes."""
+    import struct
+
+    header = struct.pack(">IHHHH", 0x00010000, len(tables), 0, 0, 0)
+    offset = 12 + 16 * len(tables)
+    directory, body = b"", b""
+    for tag, data in tables:
+        directory += struct.pack(">4sIII", tag, 0, offset + len(body), len(data))
+        body += data
+    return header + directory + body
+
+
+def _name_table(records: list[tuple[int, int, int, int, bytes]]) -> bytes:
+    import struct
+
+    storage = 6 + 12 * len(records)
+    head = struct.pack(">HHH", 0, len(records), storage)
+    rows, strings = b"", b""
+    for platform, encoding, language, name_id, data in records:
+        rows += struct.pack(
+            ">HHHHHH", platform, encoding, language, name_id, len(data), len(strings)
+        )
+        strings += data
+    return head + rows + strings
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_name_records_read_from_the_font_bytes(first):
+    """The name table is found wherever it sits in the table directory."""
+    name = _name_table(
+        [
+            (3, 1, 0x409, 4, "Text".encode("utf-16-be")),
+            (3, 1, 0x409, 5, "Version 9.1".encode("utf-16-be")),
+        ]
+    )
+    other = (b"head", b"\0" * 54)
+    tables = [(b"name", name), other] if first else [other, (b"name", name)]
+    records = wr._name_records(_sfnt(tables))
+    assert wr.font_version_string(records) == "Version 9.1"
+
+
+def test_name_records_without_a_name_table():
+    assert wr._name_records(_sfnt([(b"head", b"\0" * 54)])) == []
+
+
+class _Record:
+    def __init__(self, platform, encoding, language, name_id, data):
+        self.platformID, self.platEncID, self.langID = platform, encoding, language
+        self.nameID, self.string = name_id, data
+
+
+def test_font_version_reads_the_mac_roman_record():
+    """Scenario: Tool versions (a name table with only the (1, 0, 0, 5) record)."""
+    records = [_Record(1, 0, 0, 5, "Version 6.23 é".encode("latin-1"))]
+    assert wr.font_version_string(records) == "Version 6.23 é"
+
+
+def test_font_version_prefers_the_windows_record():
+    records = [
+        _Record(1, 0, 0, 5, b"Version mac"),
+        _Record(3, 1, 0x409, 5, "Version win".encode("utf-16-be")),
+        _Record(3, 1, 0x409, 4, "Calibri".encode("utf-16-be")),
+    ]
+    assert wr.font_version_string(records) == "Version win"
+
+
+@pytest.mark.parametrize(
+    "records",
+    [
+        [],
+        [_Record(3, 1, 0x409, 4, "Calibri".encode("utf-16-be"))],
+        [_Record(3, 1, 0x407, 5, "Version de".encode("utf-16-be"))],
+        [_Record(1, 0, 1, 5, b"Version other language")],
+    ],
+)
+def test_font_version_without_a_record(records):
+    assert wr.font_version_string(records) == "not installed"
 
 
 def test_metadata_relative_folder(folder, monkeypatch):
@@ -1754,7 +2029,249 @@ def test_generated_figure_is_reproducible_from_the_folder(folder, tmp_path):
     second = tmp_path / "second.png"
     _run_script(script, second, tmp_path, "two")
     assert _sha(second) == meta["figures"][0]["sha256"]
-    assert meta["tool_versions"] == _tool_versions()
+    recorded = meta["tool_versions"]
+    assert {key: recorded[key] for key in FIGURE_TOOL_KEYS} == _tool_versions()
+
+
+# ---------------------------------------------------------------------------
+# The deck helper's state and run copies (Report Provenance Metadata)
+# ---------------------------------------------------------------------------
+
+
+def _helper_repo(tmp_path, monkeypatch):
+    repo = make_repo(
+        tmp_path,
+        monkeypatch,
+        {
+            ".gitignore": b"node_modules/\n",
+            "deck-style/house_style.js": b"// helper\n",
+            "deck-style/package-lock.json": b'{"lockfileVersion": 3}\n',
+            "notes/other.md": b"note\n",
+        },
+        name="vault",
+    )
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    # A later commit elsewhere, so "the last commit touching the folder" is not just HEAD.
+    write_file(repo, "notes/other.md", b"note, edited\n")
+    commit_all(repo, "notes only")
+    return repo, repo / "deck-style"
+
+
+def _last_helper_commit(repo):
+    return git(repo, "log", "-1", "--format=%H", "--", "deck-style").decode().strip()
+
+
+def test_helper_state(tmp_path, monkeypatch):
+    """Scenario: Helper state (clean, edited, untracked file, ignored node_modules)."""
+    repo, helper = _helper_repo(tmp_path, monkeypatch)
+    last = _last_helper_commit(repo)
+    assert last != git(repo, "rev-parse", "HEAD").decode().strip()
+    lock_sha = _sha(helper / "package-lock.json")
+
+    state = wr.deck_style_state(helper)
+    assert state == {
+        "path": "deck-style",
+        "commit": last,
+        "dirty": False,
+        "package_lock_sha256": lock_sha,
+    }
+
+    original = (helper / "house_style.js").read_bytes()
+    (helper / "house_style.js").write_bytes(b"// edited\n")
+    assert wr.deck_style_state(helper)["dirty"] is True
+    (helper / "house_style.js").write_bytes(original)
+
+    write_file(helper, "draft.js", b"// new\n")
+    assert wr.deck_style_state(helper)["dirty"] is True
+    (helper / "draft.js").unlink()
+
+    write_file(helper, "node_modules/pptxgenjs/package.json", b"{}")
+    state = wr.deck_style_state(helper)
+    assert state["dirty"] is False and state["commit"] == last
+
+
+def test_untracked_helper_in_a_repo_with_commits(tmp_path, monkeypatch):
+    repo, _ = _helper_repo(tmp_path, monkeypatch)
+    other = repo / "tools" / "my-style"
+    write_file(other, "house_style.js", b"// untracked\n")
+    state = wr.deck_style_state(other)
+    assert state == {
+        "path": "tools/my-style",
+        "commit": None,
+        "dirty": True,
+        "package_lock_sha256": None,
+    }
+
+
+def test_helper_in_an_unborn_repo(tmp_path, monkeypatch):
+    repo = make_repo(
+        tmp_path,
+        monkeypatch,
+        {"deck-style/house_style.js": b"// helper\n"},
+        name="vault",
+        commit=False,
+    )
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    state = wr.deck_style_state(repo / "deck-style")
+    assert state["commit"] is None and state["dirty"] is True
+
+
+def test_helper_in_a_corrupt_repo_raises(tmp_path, monkeypatch):
+    repo, helper = _helper_repo(tmp_path, monkeypatch)
+    (repo / ".git").rename(repo / ".git-moved")  # git objects are read-only
+    (repo / ".git").write_text("gitdir: nowhere-at-all\n", encoding="utf-8")
+    with pytest.raises(RuntimeError):
+        wr.deck_style_state(helper)
+
+
+def test_helper_outside_any_repo_raises(tmp_path, monkeypatch):
+    make_repo(tmp_path, monkeypatch, name="_isolation")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    helper = tmp_path / "loose" / "deck-style"
+    helper.mkdir(parents=True)
+    with pytest.raises(RuntimeError):
+        wr.deck_style_state(helper)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"commit": "abc1234"},
+        {"commit": "B" * 40},
+        {"dirty": "false"},
+        {"dirty": 0},
+        {"commit": None, "dirty": False},
+        {"package_lock_sha256": "abc"},
+        {"path": ""},
+        {"path": "C:\\vault\\deck-style"},
+    ],
+)
+def test_helper_state_validated(folder, change):
+    """Scenario: Helper state validated."""
+    deck_style = {**DECK_STYLE, **change}
+    with pytest.raises(ValueError, match="deck_style"):
+        _build(folder, deck_style=deck_style)
+    assert not (folder / "metadata.json").exists()
+
+
+@pytest.mark.parametrize("missing", ["path", "commit", "dirty", "package_lock_sha256"])
+def test_helper_state_field_missing(folder, missing):
+    deck_style = {k: v for k, v in DECK_STYLE.items() if k != missing}
+    with pytest.raises(ValueError, match="deck_style"):
+        _build(folder, deck_style=deck_style)
+
+
+@pytest.mark.parametrize("deck_style", [None, "deck-style", []])
+def test_helper_state_not_an_object(folder, deck_style):
+    with pytest.raises(ValueError, match="deck_style"):
+        wr.build_metadata(
+            folder,
+            _spec(folder),
+            now=NOW,
+            repos=copy.deepcopy(REPOS),
+            main_commit=SHA_A,
+            deck_style=deck_style,
+        )
+
+
+def test_helper_state_untracked_is_accepted(folder):
+    untracked = {
+        **DECK_STYLE,
+        "commit": None,
+        "dirty": True,
+        "package_lock_sha256": None,
+    }
+    meta = _build(folder, deck_style=untracked)
+    assert meta["deck_style"] == untracked
+
+
+def _run_copy_spec(folder, path="runs/a.json", digest=None):
+    spec = _spec(folder)
+    spec["references"][1]["sources"] = [
+        {
+            "repo": "run-copy",
+            "path": path,
+            "sha256": digest or _sha(folder / "runs" / "a.json"),
+            "location": "gh-04:/data/runs/x/run_metadata.json",
+        }
+    ]
+    return spec
+
+
+def test_run_copy(folder):
+    """Scenario: Run copy (a matching copy passes; the outputs keys use /)."""
+    write_file(folder, "runs/a.json", b'{"run": "x"}\n')
+    meta = _build(folder, _run_copy_spec(folder))
+    source = meta["references"][1]["sources"][0]
+    assert source["repo"] == "run-copy" and source["path"] == "runs/a.json"
+    assert all("\\" not in key for key in meta["outputs"])
+    assert "deck/1-key.png" in meta["outputs"]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "edited",
+        "missing",
+        "../a.json",
+        "runs/sub/a.json",
+        "runs\\a.json",
+        "absolute",
+        "runs/",
+        "runs/../a.json",
+        "runs/a.json/x",
+        "runs/a\\b.json",
+    ],
+)
+def test_run_copy_rejected(folder, case):
+    """Scenario: Run copy (edited, missing, or a path not directly under runs/)."""
+    write_file(folder, "runs/a.json", b'{"run": "x"}\n')
+    spec = _run_copy_spec(folder)
+    source = spec["references"][1]["sources"][0]
+    if case == "edited":
+        write_file(folder, "runs/a.json", b'{"run": "edited"}\n')
+    elif case == "missing":
+        (folder / "runs" / "a.json").unlink()
+    elif case == "absolute":
+        source["path"] = str((folder / "runs" / "a.json").resolve())
+    else:
+        if case == "runs/sub/a.json":
+            write_file(folder, "runs/sub/a.json", b'{"run": "x"}\n')
+        if case == "runs/a\\b.json":
+            # On Windows this path names runs/a/b.json: make that file exist, and the
+            # literal name elsewhere, so only the backslash rule can refuse it.
+            write_file(folder, "runs/a/b.json", b'{"run": "x"}\n')
+            (folder / "runs" / "a\\b.json").write_bytes(b'{"run": "x"}\n')
+        if case in ("../a.json", "runs/../a.json"):
+            write_file(folder.parent, "a.json", b'{"run": "x"}\n')
+            write_file(folder, "a.json", b'{"run": "x"}\n')
+        source["path"] = case
+    with pytest.raises(ValueError, match=re.escape("references[1]")):
+        _build(folder, spec)
+    assert not (folder / "metadata.json").exists()
+
+
+@pytest.mark.parametrize("field", ["sha256", "location", "path"])
+def test_run_copy_needs_its_fields(folder, field):
+    write_file(folder, "runs/a.json", b'{"run": "x"}\n')
+    spec = _run_copy_spec(folder)
+    del spec["references"][1]["sources"][0][field]
+    with pytest.raises(ValueError, match=re.escape("references[1]")):
+        _build(folder, spec)
+
+
+def test_run_copy_bad_sha_format(folder):
+    write_file(folder, "runs/a.json", b'{"run": "x"}\n')
+    with pytest.raises(ValueError, match=re.escape("references[1]")):
+        _build(folder, _run_copy_spec(folder, digest="ABC"))
+
+
+def test_run_copy_blank_location(folder):
+    write_file(folder, "runs/a.json", b'{"run": "x"}\n')
+    spec = _run_copy_spec(folder)
+    spec["references"][1]["sources"][0]["location"] = "  "
+    with pytest.raises(ValueError, match=re.escape("references[1]")):
+        _build(folder, spec)
 
 
 # ---------------------------------------------------------------------------

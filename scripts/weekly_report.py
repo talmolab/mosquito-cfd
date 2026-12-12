@@ -7,7 +7,7 @@ Subcommands (all print JSON on success; every error is one line on stderr and a 
     classify FILE|- [--start YYYY-MM-DD --end YYYY-MM-DD]
     lint     FOLDER SPEC.json
     deck     FOLDER SPEC.json [--deck-style DIR] [--preview DIR] [--plan-only]
-    metadata FOLDER SPEC.json [--repo PATH]
+    metadata FOLDER SPEC.json [--repo PATH] [--deck-style DIR]
 
 ``classify`` reads the JSON that ``gh pr list/view --json number,title,url,mergedAt,files``
 prints; this script never runs ``gh`` or touches the network. There is no default reports
@@ -415,7 +415,9 @@ def cmd_metadata(args: argparse.Namespace) -> int:
     """Validate SPEC.json and write metadata.json with both repos' state."""
     spec = _read_json(args.spec)
     folder = Path(args.folder)
-    vault = wr.vault_state(folder)
+    helper = _helper_dir(folder, args.deck_style)
+    vault = wr.vault_state(folder, helper)
+    deck_style = wr.deck_style_state(helper)
     mosquito, main_commit = wr.mosquito_state(args.repo)
     meta = wr.build_metadata(
         folder,
@@ -423,6 +425,8 @@ def cmd_metadata(args: argparse.Namespace) -> int:
         now=datetime.now(UTC),
         repos={"mosquito_cfd": mosquito, "vault": vault},
         main_commit=main_commit,
+        deck_style=deck_style,
+        helper_dir=helper,
     )
     _emit(
         {
@@ -483,6 +487,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("folder")
     p.add_argument("spec")
     p.add_argument("--repo", type=Path, default=REPO_ROOT)
+    p.add_argument(
+        "--deck-style",
+        type=Path,
+        help="the vault deck helper folder (default: deck-style/ at the folder's git root)",
+    )
     p.set_defaults(handler=cmd_metadata)
     return parser
 

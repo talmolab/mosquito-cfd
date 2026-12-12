@@ -163,23 +163,41 @@ def test_draft_cleared_with_the_flag(tmp_path, monkeypatch, capsys):
     folder = reports / DATE
     write_file(folder, "metadata.json", b"{}\n")
     write_file(folder, "report.md", b"draft\n")
+    write_file(folder, "report.pptx", b"PK draft deck")
+    write_file(folder, "deck.json", b"{}\n")
+    write_file(folder, "deck/1-key.png", b"png")
+    write_file(folder, "runs/a.json", b"{}\n")
     write_file(folder, "figures/a.png", b"png")
     write_file(folder, "scripts/a.py", b"print()\n")
+    write_file(folder, "make_deck.js", b"// hand-edited\n")
     write_file(folder, "notes.txt", b"keep me\n")
     write_file(folder, "report.html", b"<p>old</p>\n")
-    write_file(folder, "report.pptx", b"PK draft deck")
+    write_file(folder, ".gitattributes", b"* text=auto\n")
     code, out, _ = _init(reports, capsys, "--overwrite-draft")
     assert code == 0
-    assert (
-        not (folder / "metadata.json").exists() and not (folder / "report.md").exists()
-    )
-    assert not (folder / "report.pptx").exists()
-    assert list((folder / "figures").iterdir()) == []
-    assert list((folder / "scripts").iterdir()) == []
+    for gone in ("metadata.json", "report.md", "report.pptx", "deck.json"):
+        assert not (folder / gone).exists(), gone
+    for empty in ("figures", "scripts", "deck"):
+        assert list((folder / empty).iterdir()) == [], empty
+    assert [p for p in (folder / "runs").rglob("*") if p.is_file()] == []
+    assert (folder / ".gitattributes").read_bytes() == b"* -text\n"
+    assert (folder / "make_deck.js").read_bytes() == b"// hand-edited\n"
     assert (folder / "notes.txt").read_bytes() == b"keep me\n"
     assert (folder / "report.html").read_bytes() == b"<p>old</p>\n"
     kept = _json(out)["kept"]
-    assert "notes.txt" in kept and "report.html" in kept
+    assert sorted(kept) == ["make_deck.js", "notes.txt", "report.html"]
+
+
+def test_init_creates_deck_folder_and_gitattributes(isolated, capsys):
+    """Report Folder Layout: init creates figures/, scripts/ and deck/ and .gitattributes."""
+    reports = isolated / "reports"
+    code, out, err = _init(reports, capsys)
+    assert code == 0, err
+    folder = reports / DATE
+    for sub in ("figures", "scripts", "deck"):
+        assert (folder / sub).is_dir() and list((folder / sub).iterdir()) == []
+    assert (folder / ".gitattributes").read_bytes() == b"* -text\n"
+    assert not (folder / "runs").exists()
 
 
 def test_committed_folder_removed_from_the_index_is_still_tracked(
@@ -916,12 +934,29 @@ def test_lint_does_not_create_metadata(isolated, capsys):
 # ---------------------------------------------------------------------------
 
 
+HELPER_FILES = {
+    ".gitignore": b"node_modules/\n",
+    "deck-style/house_style.js": b"// the vault deck helper\n",
+    "deck-style/package-lock.json": b'{"lockfileVersion": 3, "packages": {}}\n',
+    "deck-style/.gitattributes": b"* -text\n",
+}
+
+
+def _plan_only(folder, helper, capsys):
+    code, _, err = _run(
+        _deck_argv(folder, "--plan-only", "--deck-style", str(helper)), capsys
+    )
+    assert code == 0, err
+
+
 @pytest.fixture
-def metadata_setup(tmp_path, monkeypatch):
-    """A vault repo holding a report folder, and a mosquito-cfd repo with origin/main."""
-    vault, reports = _vault(tmp_path, monkeypatch)
+def metadata_setup(tmp_path, monkeypatch, capsys, stand_in):
+    """A vault repo with a committed deck-style helper and a report folder whose plan, images
+    and make_deck.js come from ``deck --plan-only``; a mosquito-cfd repo with origin/main."""
+    vault, reports = _vault(tmp_path, monkeypatch, HELPER_FILES)
     folder = reports / DATE
     shutil.copytree(FIXTURES / "good", folder)
+    _plan_only(folder, vault / "deck-style", capsys)
     _write_deck(folder)
     mosquito = make_repo(tmp_path, monkeypatch, {"x.py": b"x\n"}, name="mosquito")
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
@@ -951,6 +986,115 @@ def test_metadata_writes_file(metadata_setup, capsys):
         meta["repos"]["vault"]["commit"]
         == git(vault, "rev-parse", "HEAD").decode().strip()
     )
+    assert meta["deck_style"] == {
+        "path": "deck-style",
+        "commit": git(vault, "log", "-1", "--format=%H", "--", "deck-style")
+        .decode()
+        .strip(),
+        "dirty": False,
+        "package_lock_sha256": hashlib.sha256(
+            HELPER_FILES["deck-style/package-lock.json"]
+        ).hexdigest(),
+    }
+    plan = json.loads((folder / "deck.json").read_text(encoding="utf-8"))
+    images = {
+        line["image"]
+        for item in plan["items"]
+        for line in [
+            item["key"],
+            *item["panel"],
+            item["scope"],
+            *(
+                [item["definitions"]["equation"], *item["definitions"]["terms"]]
+                if item["definitions"]
+                else []
+            ),
+        ]
+        if line and line.get("image")
+    }
+    assert images and set(meta["outputs"]) == {
+        "report.md",
+        "deck.json",
+        "make_deck.js",
+        "report.pptx",
+        *images,
+    }
+    assert set(meta["tool_versions"]) >= {"text_font", "node", "pptxgenjs"}
+
+
+def test_metadata_with_a_given_helper(metadata_setup, capsys, tmp_path, monkeypatch):
+    """``metadata --deck-style DIR`` records that helper, relative to its own repo."""
+    _, folder, mosquito = metadata_setup
+    other = make_repo(
+        tmp_path,
+        monkeypatch,
+        {"styles/deck-style/house_style.js": b"// another helper\n"},
+        name="other-vault",
+    )
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    helper = other / "styles" / "deck-style"
+    code, _, err = _run(
+        [
+            "metadata",
+            str(folder),
+            str(folder / "spec.json"),
+            "--repo",
+            str(mosquito),
+            "--deck-style",
+            str(helper),
+        ],
+        capsys,
+    )
+    assert code == 0, err
+    meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+    assert meta["deck_style"]["path"] == "styles/deck-style"
+    assert meta["deck_style"]["package_lock_sha256"] is None
+
+
+def test_metadata_records_the_helper_pptxgenjs(metadata_setup, capsys):
+    """``tool_versions.pptxgenjs`` comes from the helper ``metadata`` resolved."""
+    vault, folder, mosquito = metadata_setup
+    write_file(
+        vault,
+        "deck-style/node_modules/pptxgenjs/package.json",
+        b'{"name": "pptxgenjs", "version": "4.0.1"}',
+    )
+    code, _, err = _metadata(folder, mosquito, capsys)
+    assert code == 0, err
+    meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+    assert meta["tool_versions"]["pptxgenjs"] == "4.0.1"
+    assert meta["deck_style"]["dirty"] is False  # node_modules is ignored
+
+
+def test_metadata_without_a_helper_folder(metadata_setup, capsys):
+    vault, folder, mosquito = metadata_setup
+    shutil.rmtree(vault / "deck-style")
+    code, _, err = _metadata(folder, mosquito, capsys)
+    assert code != 0 and "deck-style" in err
+    assert not (folder / "metadata.json").exists()
+
+
+def test_vault_dirty_excludes_the_helper(metadata_setup, capsys):
+    """Scenario: Helper state (a tracked edit in the helper only: vault clean, helper dirty)."""
+    vault, folder, mosquito = metadata_setup
+    write_file(vault, "deck-style/house_style.js", b"// edited, not committed\n")
+    helper = vault / "deck-style"
+    assert wr.vault_state(folder, helper)["dirty"] is False
+    assert wr.vault_state(folder)["dirty"] is True
+    assert wr.deck_style_state(helper)["dirty"] is True
+    code, _, err = _metadata(folder, mosquito, capsys)
+    assert code == 0, err
+    meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+    assert meta["repos"]["vault"]["dirty"] is False
+    assert meta["deck_style"]["dirty"] is True
+
+
+def test_metadata_needs_the_plan(metadata_setup, capsys):
+    _, folder, mosquito = metadata_setup
+    (folder / "make_deck.js").unlink()
+    code, _, err = _metadata(folder, mosquito, capsys)
+    assert code != 0 and "make_deck.js" in err
+    assert not (folder / "metadata.json").exists()
 
 
 def test_vault_dirty_ignores_the_report_and_untracked_files(metadata_setup, capsys):
@@ -992,11 +1136,13 @@ def test_folder_outside_any_repo(isolated, capsys):
     assert code != 0 and str(folder) in err
 
 
-def test_unborn_vault(tmp_path, monkeypatch, capsys):
+def test_unborn_vault(tmp_path, monkeypatch, capsys, stand_in):
     """A vault with an unborn HEAD makes ``metadata`` exit nonzero, naming the vault."""
-    vault, reports = _vault(tmp_path, monkeypatch, commit=False)
+    vault, reports = _vault(tmp_path, monkeypatch, HELPER_FILES, commit=False)
     folder = reports / DATE
     shutil.copytree(FIXTURES / "good", folder)
+    _plan_only(folder, vault / "deck-style", capsys)
+    _write_deck(folder)
     mosquito = make_repo(tmp_path, monkeypatch, name="mosquito")
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
     git(mosquito, "update-ref", "refs/remotes/origin/main", "HEAD")
