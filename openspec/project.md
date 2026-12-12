@@ -490,7 +490,9 @@ runbook directly. Before submitting at all, also cluster-freely check wing geome
 **Weekly subgroup report:** `/weekly-report` (`.claude/commands/weekly-report.md`) drafts the
 Monday report and builds its PowerPoint deck in the vault, with tested helpers in
 `src/mosquito_cfd/weekly_report.py`, `src/mosquito_cfd/weekly_report_deck.py` and
-`scripts/weekly_report.py`. The procedure lives in the command file only.
+`scripts/weekly_report.py`. These write the slide plan `deck.json`; the vault's house-style
+helper (`<vault root>/deck-style/`, a Node package) draws the deck from it, and PowerPoint checks
+the deck against the plan. The procedure lives in the command file only.
 
 ## References
 

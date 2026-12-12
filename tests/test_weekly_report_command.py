@@ -43,7 +43,7 @@ HEADINGS = (
 )
 
 ANCHORS: dict[str, tuple[str, ...]] = {
-    "## Prerequisites": ("STIX Two Text", "python-pptx"),
+    "## Prerequisites": ("Calibri", "node", "PowerPoint", "deck-style"),
     "## Content rules": (
         "about 20 seconds",
         "no internal code names",
@@ -63,8 +63,15 @@ ANCHORS: dict[str, tuple[str, ...]] = {
         "at most 70",
         "never drop the qualifier",
         "name the species measured",
-        'write "about", "at most", "at least"',
         "defined in the item's `**Defined:**` line",
+        "never shows `_` or `^` as text",
+        "Every item has a figure",
+        "Every symbol on a slide is defined in the item's `**Terms:**` line",
+        "one full sentence that a CFD scientist outside this project can follow",
+        "The Also line is for tooling, provenance, refactors and process",
+        "only ASCII is allowed",
+        "also appears, with the same sign, digits and exponent",
+        "copied into lab-meeting decks without its notes",
     ),
     "## Step 0: Confirm the meeting date and unrecorded runs": (
         "Any cluster or GPU runs this week not recorded in a PR or issue? "
@@ -96,21 +103,27 @@ ANCHORS: dict[str, tuple[str, ...]] = {
         "#208",
         "Provisional (unmerged PR #N):",
         "report_style()",
+        "apply_report_ticks",
+        "Step 3's file list",
+        "no_figure",
     ),
-    "## Step 5: Draft the report": ("**Defined:**",),
+    "## Step 5: Draft the report": ("**Defined:**", "**Terms:**", "result PRs"),
     "## Step 6: Lint, deck and metadata": ("scripts/weekly_report.py deck",),
     "## Step 7: Review gate": (
         "file:///",
-        "Slides(i).Export",
-        "MainSequence.Count",
-        "TriggerType",
+        "slide-<n>.png",
         "scratch folder",
-        "preview was skipped",
+        "crowding",
         "Slide Show",
-        "each bullet appears on its own click",
+        "room between lines",
+        "look like LaTeX",
+        "open the PR",
         "speaker notes",
-        "readable on its own slide",
-        "STIX Two Text",
+        "each click add one line",
+        "outside the project",
+        "lab-meeting deck",
+        "figure's labels",
+        "`no_figure` entry",
         "until the user has confirmed the deck check",
     ),
     "## Step 8: Vault commit gate": (
@@ -130,8 +143,13 @@ ANCHORS: dict[str, tuple[str, ...]] = {
         "git update-ref -d HEAD",
         "git rm -r --cached",
         "report.pptx",
+        "deck.json",
+        "make_deck.js",
+        ".gitattributes",
         "deck check",
         "rebuilt and checked again",
+        "deck_style_state",
+        "deck-style:",
     ),
     "## Step 9: Port-issue gate": ("advances #N", "/new-feature", "drag `report.pptx`"),
 }
@@ -139,7 +157,15 @@ ANCHORS: dict[str, tuple[str, ...]] = {
 GATE = "only after the user's explicit OK"
 GATE_SECTIONS = ("## Step 8: Vault commit gate", "## Step 9: Port-issue gate")
 GOOGLE = "never write to Google Docs or Google Drive"
-RETIRED = ("report.html", "weekly_report.py render", "import markdown", "markdown>=")
+RETIRED = (
+    "report.html",
+    "weekly_report.py render",
+    "import markdown",
+    "markdown>=",
+    "STIX",
+    "python-pptx",
+    "**Symbols:**",
+)
 GOOGLE_TOOL = re.compile(r"mcp__\w*Google\w*")
 NEVER_TOKENS = ("git add -A", "git push", "--amend", "--no-verify")
 NEGATIONS = re.compile(r"\b(?:not|never|don't)\b")
@@ -480,6 +506,9 @@ def test_deleted_deck_check_anchor_fails():
         ("Open `report.html` too.", "report.html"),
         ("Run `uv run python scripts/weekly_report.py render <folder>`.", "render"),
         ("Upload with mcp__claude_ai_Google_Drive__create_file.", "Google"),
+        ("Set the slides in STIX Two Text.", "STIX"),
+        ("Install `python-pptx` first.", "python-pptx"),
+        ("Add a `**Symbols:**` line.", "**Symbols:**"),
     ],
 )
 def test_retired_output_or_google_tool_fails(extra, word):

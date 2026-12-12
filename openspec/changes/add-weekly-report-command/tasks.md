@@ -772,7 +772,7 @@ No dependency change.
 
 Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #257)`.
 
-- [ ] 8.8 Command. First update `tests/test_weekly_report_command.py` to the revised
+- [x] 8.8 Command. First update `tests/test_weekly_report_command.py` to the revised
   CI-Enforced Command Structure, and watch it fail:
   - the new Content-rules anchors ("never shows `_` or `^` as text", "Every item has a figure",
     the definitions, panel and Also rules, "only ASCII is allowed", "also appears, with the same
