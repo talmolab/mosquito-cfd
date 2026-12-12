@@ -251,7 +251,11 @@ For each run the study SHALL do these steps in order:
 A run SHALL be admissible when it has at least `STUDY_BEATS` complete beats and every force value
 is finite. A run SHALL be inadmissible, with the error as its reason, when any of these raises:
 loading its record, building its coefficients, its timing check, or `settling.evaluate_run`. The
-outcome SHALL NOT raise.
+reason SHALL name the step and the exception type. A timing check that returns a value instead of
+`None` SHALL count as failed, and an f\* that is not a finite positive number SHALL make the run
+inadmissible. A `MemoryError` SHALL propagate: it is not a property of the run. Otherwise the
+outcome SHALL NOT raise. A run's loaded record SHALL be kept whatever fails after it, so its C5
+status can be read.
 
 `settling.evaluate_run` SHALL be called with the run's `coefficient_frame` rows with
 `wingbeat < S`, `frequency_fstar` = f\* read from the run's base deck, `dt = 5e-4` and

@@ -831,3 +831,106 @@ def test_a_synthetic_run_table(monkeypatch):
         assert cells["yb"][key].epsilon == max(
             cells["xa"][key].epsilon, cells["zz"][key].epsilon
         )
+
+
+# --------------------------------------------------------------------------- review of 1b-i: runs
+
+
+def test_the_reason_names_the_exception_type():
+    run = _build(_row(), _frame(1.0), 1.0, coefficients=KeyError("CF_x"))
+    assert run.reason == "coefficients: KeyError: 'CF_x'"
+    run = _build(_row(), _frame(1.0), 1.0, load_record=ValueError())
+    assert run.reason == "record: ValueError: "
+
+
+def test_a_memory_error_is_not_a_property_of_the_run():
+    with pytest.raises(MemoryError):
+        _build(_row(), _frame(1.0), 1.0, coefficients=MemoryError())
+
+
+def test_the_loaded_record_is_kept_whatever_fails_later():
+    record = {"run": "A_P", "c5_status": "failed"}
+
+    def build(**raises):
+        return ps.build_run(
+            _row(),
+            load_record=lambda row: record,
+            check_timing=lambda row, rec: None,
+            f_star=lambda row: 1.0,
+            coefficients=lambda row, rec: (
+                _frame(1.0, 15) if raises.get("short") else _frame(1.0)
+            ),
+        )
+
+    assert build().record is record
+    short = build(short=True)
+    assert not short.admissible and short.record is record
+    failed = _build(_row(), _frame(1.0), 1.0, load_record=OSError("gone"))
+    assert failed.record is None
+
+
+@pytest.mark.parametrize("returned", [["dt is NaN at step 7"], False, "bad", 0])
+def test_a_timing_check_that_returns_a_value_fails_the_run(returned):
+    run = ps.build_run(
+        _row(),
+        load_record=lambda row: {},
+        check_timing=lambda row, rec: returned,
+        f_star=lambda row: 1.0,
+        coefficients=lambda row, rec: _frame(1.0),
+    )
+    assert not run.admissible
+    assert run.reason.startswith("timing: ") and repr(returned) in run.reason
+
+
+@pytest.mark.parametrize("value", [0.0, -1.0, NAN, INF, None, "1.0", True])
+def test_a_bad_f_star_is_refused_at_its_own_step(value):
+    run = _build(_row(), _frame(1.0), value)
+    assert not run.admissible
+    assert run.reason.startswith("f*: ")
+
+
+def test_f_star_is_stored():
+    assert _build(_row(), _frame(1.15), 1.15).f_star == 1.15
+
+
+def test_a_longer_frame_keeps_its_first_sixteen_beats():
+    run = _build(_row(), _frame(1.0, 18), 1.0)
+    assert run.admissible and len(run.beats) == 16
+    assert int(run.beats[-1]["wingbeat"].iloc[0]) == 15
+
+
+def test_a_nan_in_the_clamped_final_row_is_inadmissible():
+    """Deliberate: every force value must be finite, the clamped row included (as the pilot)."""
+    frame = _frame(0.85)
+    frame.loc[frame.index[-1], "CF_z"] = np.nan
+    run = _build(_row(), frame, 0.85)
+    assert not run.admissible and "not finite" in run.reason
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"admissible": True, "reason": None, "beats": _beats(_sin(), beats=10)},
+        {"admissible": True, "reason": "why", "beats": _beats(_sin())},
+        {"admissible": False, "reason": None},
+        {"admissible": False, "reason": ""},
+        {"admissible": False, "reason": "bad", "beats": _beats(_sin())},
+    ],
+)
+def test_a_study_run_refuses_an_inconsistent_state(fields):
+    with pytest.raises(ValueError, match="StudyRun"):
+        ps.StudyRun("x", **fields)
+
+
+def test_settle_decision_is_decide_beat_count():
+    verdict = settling.evaluate_run(
+        "x", _late_drift(1.0), frequency_fstar=1.0, dt=DT, stop_time=16.0
+    )
+    assert ps.settle_decision(verdict) == settling.decide_beat_count([verdict])
+    assert ps.settle_decision(verdict).action == ps.STOP
+
+
+@pytest.mark.parametrize("beats", [0, 17, 4.0, True])
+def test_settle_verdict_refuses_a_beat_count_outside_the_study(beats):
+    with pytest.raises(ValueError, match="beats"):
+        ps.settle_verdict("x", _frame(1.0), f_star=1.0, beats=beats)
