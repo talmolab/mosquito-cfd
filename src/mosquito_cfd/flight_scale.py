@@ -811,6 +811,102 @@ def matched_point(registry: dict[str, SourcedValue] | None = None) -> dict[str, 
     }
 
 
+def arena_kinematic_viscosity(registry: dict[str, SourcedValue] | None = None) -> float:
+    """Kinematic viscosity of air at the registry's arena temperature (USSA 1976) [m^2/s].
+
+    Args:
+        registry: Sourced values; ``None`` means :data:`SOURCED`, resolved at call time.
+    """
+    reg = SOURCED if registry is None else registry
+    return air_kinematic_viscosity_ussa1976(_value(reg, "arena_temperature"))
+
+
+def deck_unit_length_m(
+    registry: dict[str, SourcedValue] | None = None, match: str = "mean"
+) -> float:
+    """The physical length given to the deck's unit length (the nominal maximum chord).
+
+    One stated choice, not a fact about the simulation: ``match="mean"`` makes our mean chord
+    equal the mosquito's (the chord of Definition L); ``match="max"`` makes the maximum chords
+    equal.
+
+    Args:
+        registry: Sourced values; ``None`` means :data:`SOURCED`, resolved at call time.
+        match: ``"mean"`` or ``"max"``.
+
+    Returns:
+        The length [m] (SI).
+
+    Raises:
+        ValueError: If ``match`` is neither.
+    """
+    mos, sim = mosquito_planform(registry), sim_planform()
+    if match == "mean":
+        return mos.mean_chord / sim.mean_chord
+    if match == "max":
+        return mos.max_chord / sim.max_chord
+    raise ValueError(f"match must be 'mean' or 'max' (got {match!r})")
+
+
+def _positive_real(name: str, value: float) -> float:
+    """``value`` as a finite, positive float.
+
+    A bool, anything that is not a real number (a string, bytes, None, a complex, a
+    Decimal, a numpy bool or a numpy array, 0-d included, none of which numbers.Real
+    includes) and an int beyond the float range are refused.
+    """
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        raise ValueError(f"{name} must be a finite positive number (got {value!r})")
+    try:
+        number = float(value)
+    except OverflowError:
+        raise ValueError(
+            f"{name} must be finite and positive (got an int beyond the float range)"
+        ) from None
+    return _positive(name, number)
+
+
+def equivalent_frequency(
+    f_star: float,
+    nu_star: float,
+    registry: dict[str, SourcedValue] | None = None,
+    match: str = "mean",
+) -> float:
+    """The frequency in hertz that a deck frequency corresponds to, under one stated choice.
+
+    The deck's time unit is ``l**2 * nu_star / nu``, so ``f = f_star * nu / (l**2 * nu_star)``,
+    with ``l`` from :func:`deck_unit_length_m` and ``nu`` from :func:`arena_kinematic_viscosity`.
+    Conditional on that ``l`` and fluid, not a property of the deck.
+
+    Args:
+        f_star: Deck frequency (wingbeats per time unit).
+        nu_star: Deck dimensionless viscosity (``ns.vel_visc_coef`` with ``ns.fluid_rho = 1``).
+        registry: Sourced values; ``None`` means :data:`SOURCED`, resolved at call time.
+        match: The choice of ``l``, as in :func:`deck_unit_length_m`.
+
+    Returns:
+        The equivalent frequency [Hz].
+
+    Raises:
+        ValueError: If ``f_star`` or ``nu_star`` is a bool, not a real number (a string,
+            bytes, None, a complex, a Decimal, a numpy bool or array), an int beyond the float
+            range, or not finite and positive; if the result is not finite and positive
+            (overflow or underflow); or if ``match`` is unknown.
+    """
+    f_star = _positive_real("f_star", f_star)
+    nu_star = _positive_real("nu_star", nu_star)
+    nu = arena_kinematic_viscosity(registry)
+    length = deck_unit_length_m(registry, match)
+    denominator = length**2 * nu_star
+    hz = f_star * nu / denominator if denominator > 0 else math.inf
+    if not (math.isfinite(hz) and hz > 0):
+        raise ValueError(
+            f"equivalent frequency is not finite and positive (f_star={f_star}, "
+            f"nu_star={nu_star})"
+        )
+    return hz
+
+
 def _reversal_stats(
     tau: np.ndarray, stroke: np.ndarray, deviation: np.ndarray, rotation: np.ndarray
 ) -> dict[str, object]:
@@ -929,6 +1025,10 @@ MODULE_INPUTS = (
     ("constants", "PRELIM_GRID_STROKE_AMP_DEG"),
     ("constants", "PRELIM_GRID_FREQUENCY_FSTAR"),
     ("constants", "PRELIM_GRID_PITCH_AMP_DEG"),
+    ("constants", "MOSQUITO_REF_PHI_AMP_DEG"),
+    ("constants", "MOSQUITO_REF_PITCH_AMP_DEG"),
+    ("constants", "MOSQUITO_REF_F_STAR"),
+    ("constants", "MOSQUITO_REF_NU_STAR"),
     ("flight_scale", "USSA_BETA"),
     ("flight_scale", "USSA_SUTHERLAND_S_K"),
     ("flight_scale", "USSA_R_STAR"),

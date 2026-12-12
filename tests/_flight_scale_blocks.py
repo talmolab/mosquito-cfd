@@ -9,7 +9,9 @@ To rewrite the blocks after an input changes (from the repository root)::
     uv run python tests/_flight_scale_blocks.py
 """
 
+import json
 import math
+import stat
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -23,10 +25,58 @@ BLOCKS = {
     "inputs": "page",
     "comparison": "page",
     "matched": "page",
+    "frequency": "page",
     "reversal": "page",
     "notes": "page",
     "headline": "future-work",
 }
+
+# The mosquito reference pilot's stage (add-mosquito-reference-point, #201): "proposed",
+# "registered" (PREREGISTRATION.md committed) or "decided" (mref_report.json committed).
+# stage_problems() checks it against the files in PILOT_DIR.
+PILOT_STAGE = "proposed"
+PILOT_DIR = _REPO / "examples" / "mosquito_reference"
+_PILOT_FILES = ("PREREGISTRATION.md", "mref_report.json", "DECISION.md")
+_STAGE_FILES = {
+    # stage: whether each of _PILOT_FILES must be present
+    "proposed": (False, False, False),
+    "registered": (True, False, False),
+    "decided": (True, True, True),
+}
+# The pilot's outcome names (mosquito-reference-pilot spec, "The outcome rule").
+_OUTCOMES = frozenset(
+    {"AS_RESOLVED_AS_VAL", "LESS_RESOLVED_THAN_VAL", "INCONCLUSIVE", "NOT_GRADED"}
+)
+
+
+def _present(path: Path, *, as_file: bool) -> bool:
+    """Whether ``path`` exists (as a regular file, when ``as_file``).
+
+    Uses ``lstat``, so any error other than absence (such as a permission error) propagates
+    instead of reading as "absent".
+    """
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return False
+    return stat.S_ISREG(mode) if as_file else True
+
+
+def stage_problems(
+    stage: str | None = None, pilot_dir: Path | None = None
+) -> list[str]:
+    """Why ``stage`` (default :data:`PILOT_STAGE`) does not match the files in ``pilot_dir``."""
+    stage = PILOT_STAGE if stage is None else stage
+    pilot_dir = PILOT_DIR if pilot_dir is None else pilot_dir
+    if stage not in _STAGE_FILES:
+        return [f"pilot stage {stage!r} is not one of {sorted(_STAGE_FILES)}"]
+    problems = []
+    for name, wanted in zip(_PILOT_FILES, _STAGE_FILES[stage], strict=True):
+        # A required file must be a regular file; a forbidden name may not exist in any form.
+        if _present(pilot_dir / name, as_file=wanted) != wanted:
+            state = "requires" if wanted else "forbids"
+            problems.append(f"pilot stage {stage!r} {state} {name}")
+    return problems
 
 
 def begin(name: str) -> str:
@@ -296,11 +346,135 @@ def _matched(registry) -> str:
         f"At f* = {_fstar(mp['f_star'])} that Re_P is {mp['re_p_vs_validated']} the "
         f"validated run's ({_re(mp['validated_re_p'])}) and {outside} the corpus range "
         f"({_span(cor['re_p'], _re)}). Its ν* is {_ratio(mp['nu_factor'])}× "
-        f"{mp['nu_vs_validated']} than the validated {mp['validated_nu_star']:g}. Grid "
-        "resolution there has not been checked. It is a reference point for the #204 "
-        "corpus decision, not a recommendation."
+        f"{mp['nu_vs_validated']} than the validated {mp['validated_nu_star']:g}."
     )
-    return table + "\n\n" + caveat
+    deck = (
+        "The reference point's deck values are "
+        f"φ₀ = {fs.constants.MOSQUITO_REF_PHI_AMP_DEG:g}°, α₀ = {_deg(fs.constants.MOSQUITO_REF_PITCH_AMP_DEG)}, "
+        f"f* = {_fstar(fs.constants.MOSQUITO_REF_F_STAR)} and ν* = {fs.constants.MOSQUITO_REF_NU_STAR:g} "
+        "(`MOSQUITO_REF_*` in `constants.py`): φ₀ and ν* rounded to four significant "
+        "figures; α₀ is chosen, not matched. "
+        + _stage_sentence()
+        + " It is a reference "
+        "point, not a recommendation for a corpus."
+    )
+    return table + "\n\n" + caveat + "\n\n" + deck
+
+
+_PILOT_LINK = "../examples/mosquito_reference/"
+
+
+def _pilot_outcome() -> str:
+    """The ``outcome`` field of the pilot's committed report, one of :data:`_OUTCOMES`."""
+    path = PILOT_DIR / "mref_report.json"
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as err:
+        raise ValueError(f"{path}: unreadable report, so no outcome ({err})") from None
+    outcome = report.get("outcome") if isinstance(report, dict) else None
+    if not isinstance(outcome, str) or outcome not in _OUTCOMES:
+        raise ValueError(
+            f"{path}: outcome must be one of {sorted(_OUTCOMES)} (got {outcome!r})"
+        )
+    return outcome
+
+
+def _stage_sentence() -> str:
+    """The grid-resolution sentence for :data:`PILOT_STAGE`."""
+    if PILOT_STAGE == "proposed":
+        return (
+            "Grid resolution there has not been checked; a pre-registered pilot is proposed "
+            "in OpenSpec change `add-mosquito-reference-point` (#201)."
+        )
+    if PILOT_STAGE == "registered":
+        return (
+            "Grid resolution there has not been checked; the pilot that checks it is "
+            f"pre-registered in [PREREGISTRATION.md]({_PILOT_LINK}PREREGISTRATION.md)."
+        )
+    if PILOT_STAGE == "decided":
+        return (
+            f"The pre-registered grid-resolution pilot's outcome is `{_pilot_outcome()}` "
+            f"([DECISION.md]({_PILOT_LINK}DECISION.md))."
+        )
+    raise ValueError(f"pilot stage {PILOT_STAGE!r} has no sentence")
+
+
+def _frequency_rows(registry) -> list[tuple[str, float, float, str]]:
+    """The frequency block's rows: (label, f*, ν*, ν* as shown), shared with derived_values."""
+    mp = fs.matched_point(registry)
+    validated = fs.constants.VALIDATED_NU_STAR
+    return [
+        (
+            "Matched point (exact ν*)",
+            mp["f_star"],
+            mp["nu_star"],
+            f"{mp['nu_star']:.5g}",
+        ),
+        (
+            "Reference point (deck values)",
+            fs.constants.MOSQUITO_REF_F_STAR,
+            fs.constants.MOSQUITO_REF_NU_STAR,
+            f"{fs.constants.MOSQUITO_REF_NU_STAR:g}",
+        ),
+        ("Validated point", fs.constants.VALIDATED_F_STAR, validated, f"{validated:g}"),
+    ] + [
+        ("Corpus level", f, validated, f"{validated:g}")
+        for f in fs.constants.PRELIM_GRID_FREQUENCY_FSTAR
+    ]
+
+
+def _frequency(registry) -> str:
+    table = [
+        _row(
+            [
+                "Configuration",
+                "Deck frequency",
+                "Deck viscosity",
+                "Equivalent frequency",
+            ]
+        ),
+        _row(["---"] * 4),
+    ]
+    # Each row names f* and Hz in its own cells, so the frequency rule of the grid-anchor
+    # guard fires on a copy of the table anywhere but this block.
+    for label, f_star, nu_star, nu_text in _frequency_rows(registry):
+        hz = fs.equivalent_frequency(f_star, nu_star, registry)
+        table.append(
+            _row([label, f"f* = {_fstar(f_star)}", f"ν* = {nu_text}", f"{hz:.2f} Hz"])
+        )
+    ell = fs.deck_unit_length_m(registry)
+    ell_max = fs.deck_unit_length_m(registry, match="max")
+    reg = fs.SOURCED if registry is None else registry
+    temperature = reg["arena_temperature"].value
+    nu = fs.arena_kinematic_viscosity(registry)
+    mos_max = fs.mosquito_planform(registry).max_chord
+    ours_max = ell * fs.sim_planform().max_chord
+    if ours_max > mos_max:
+        chords = "the longer"
+    elif ours_max < mos_max:
+        chords = "the shorter"
+    else:
+        chords = "the same length"
+    text = (
+        "A deck frequency f* has no value in hertz until a length and a fluid are chosen: the "
+        "deck's time unit is ℓ²ν*/ν, so f = f*·ν/(ℓ²ν*). This table states one choice. ℓ, "
+        "the physical length given to the deck's unit length (the simulated wing's nominal "
+        f"maximum chord), is ℓ = {1e3 * ell:.5f} mm, which makes our mean chord equal the "
+        "mosquito's (the chord of Definition L). The mosquito's maximum chord is "
+        f"{1e3 * mos_max:.5f} mm, so under this choice our maximum chord is {chords}. "
+        f"The fluid is air at {temperature:g} °C, ν = {nu:.4e} m²/s (USSA 1976). Choosing ℓ "
+        "instead so that the maximum chords are equal multiplies every row by "
+        f"{(ell / ell_max) ** 2:.4f}. The first row returns the measured frequency because "
+        "the matched point reproduces the mosquito's k and Re_L in the same air, and ℓ makes "
+        "the two mean chords equal; it checks the algebra, not the physics.\n\n"
+        "Only the ratio of the deck frequency to ν*, together with φ₀, sets the Reynolds "
+        "number (Re_L ∝ φ₀·f*/ν*), and k does not depend on frequency (Definition L), so the "
+        "corpus's frequency axis is a Reynolds-number axis (the decks hold `ns.fixed_dt` "
+        "fixed, so the steps per wingbeat vary along it). The two trade one for one, so the "
+        f"reference point can keep f* = {_fstar(fs.constants.MOSQUITO_REF_F_STAR)}, the "
+        "validated time scale, and lower ν* instead."
+    )
+    return "\n".join(table) + "\n\n" + text
 
 
 def _reversal() -> str:
@@ -417,6 +591,8 @@ def render(name: str, registry: Mapping | None = None) -> str:
         return _comparison(registry)
     if name == "matched":
         return _matched(registry)
+    if name == "frequency":
+        return _frequency(registry)
     if name == "reversal":
         return _reversal()
     if name == "notes":
@@ -468,6 +644,10 @@ def derived_values() -> list[float]:
     for ratio in fs.notes().values():
         out.extend([ratio, _percent_off(ratio)])
     out.append(fs.air_kinematic_viscosity_ussa1976(cmp_["mosquito"]["temperature"]))
+    # the frequency block: every row, ℓ for both choices (in mm) and the factor
+    out.extend(fs.equivalent_frequency(f, nu) for _, f, nu, _ in _frequency_rows(None))
+    ell, ell_max = fs.deck_unit_length_m(), fs.deck_unit_length_m(match="max")
+    out.extend([1e3 * ell, 1e3 * ell_max, (ell / ell_max) ** 2])
     return [v for v in out if math.isfinite(v)]
 
 

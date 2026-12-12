@@ -62,7 +62,7 @@ PR, in its feature commit. Stop for the maintainer's approval before every push.
 
 Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
 
-- [ ] 2.1 **Tests first** for the guard exemption in `tests/test_grid_anchor_claims.py` and
+- [x] 2.1 **Tests first** for the guard exemption in `tests/test_grid_anchor_claims.py` and
       `tests/test_grid_anchor_tree.py`: cases (a)–(i) of the scenario "Only the generated frequency
       table may convert a deck frequency to hertz", plus the species and anchor cases, on temporary
       copies, with markers built by `_flight_scale_blocks.begin`/`end`. The violating sentences
@@ -71,8 +71,12 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
       with and without the converted-frequency sentence, and assert the specific malformed-exemption
       message. State which are red: (d)–(h) (no malformed-exemption check exists) and a page holding
       the block (no exemption exists); (a)–(c) and (i) are regression guards, green today.
-- [ ] 2.2 Implement the exemption. Green. Commit (A) before any page holds the block.
-- [ ] 2.3 **Tests first** in `tests/test_flight_scale.py`:
+- [x] 2.2 Implement the exemption. Green. Commit (A) before any page holds the block.
+      Notes: (i) was red, not green: without the split at the marker line the sentence and the
+      marker form one unit, so the reported unit was not the sentence alone. Added beyond the
+      list: two begin markers before one end; a marker that is not a whole line (malformed); a
+      marker in a specification (malformed); a line next to a marker is scanned once.
+- [x] 2.3 **Tests first** in `tests/test_flight_scale.py`:
   - the constants block has exactly the four names, each defined once, with the literal values
     21.33, 0.02774, 1.0 and 30.0 (an AST check);
   - the rounded matched point equals `MOSQUITO_REF_PHI_AMP_DEG`/`MOSQUITO_REF_NU_STAR`;
@@ -88,19 +92,25 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
     (line 158) asserts the new sentence instead of "#204", which the block no longer names.
 
   Red: the constants and the sentence are missing.
-- [ ] 2.4 Commit (B): the four constants with source comments (the α₀ comment points to the
+- [x] 2.4 Commit (B): the four constants with source comments (the α₀ comment points to the
       `reversal` block and states the η condition); their `MODULE_INPUTS` entries; the matched
       block's rendering of them (their first read, so the AST test's "every listed entry is read"
       holds); `PILOT_STAGE = "proposed"` and its entry in the AST test's exemption set (with any
       other UPPER_CASE constant the stage check defines, such as a pilot-directory path); `DRIFTS`
       entries {`matched`} for all four (no `frequency` block exists yet); `rewrite`. `git diff` on
       `constants.py` shows additions only.
-- [ ] 2.5 **Tests first** for `flight_scale.equivalent_frequency`: the exact matched point gives
+      Notes: change 1's `test_no_constant_is_named_after_a_species` forbade the four names; by the
+      maintainer's decision (2026-12-11) the `force-surrogate` delta now MODIFIES "Preliminary
+      kinematic sweep grid" to exempt exactly those four, and the test lists them literally
+      (design D2). The stage check (`stage_problems`, `PILOT_DIR`, `_STAGE_FILES`) and its
+      mispairing tests landed here rather than in 2.6; the `registered`/`decided` sentences
+      stay in 2.6. Mutation: 26 mutants of commit B killed.
+- [x] 2.5 **Tests first** for `flight_scale.equivalent_frequency`: the exact matched point gives
       the registry frequency (rel 1e-12; an identity, kept as an algebra check); the known answers
       579.06, 139.68, 118.73, 160.63; ℓ = 0.99309 mm; the mosquito's maximum chord 0.92969 mm;
       factor 1.1411 (rel 1e-4); `ValueError` naming the argument for 0, −1, inf, nan. Red.
       Implement. Green.
-- [ ] 2.6 **Tests first** for the `frequency` block in `tests/test_flight_scale_blocks.py`:
+- [x] 2.6 **Tests first** for the `frequency` block in `tests/test_flight_scale_blocks.py`:
   - `frequency` in `BLOCKS` and in `ALL` (line 27); `check` names `frequency` after a digit edit;
   - the `DRIFTS` sets of the spec: `MOSQUITO_REF_F_STAR` and `MOSQUITO_REF_NU_STAR` widened to
     {`matched`, `frequency`}; `frequency` added to `_P` users the spec lists (the SOURCED entries
@@ -119,7 +129,7 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
 
   Red. Implement the rendering; add the pointer sentence; run `rewrite`. Green. Read the rendered
   page and confirm each stated assumption.
-- [ ] 2.7 Docs, in commit (C):
+- [x] 2.7 Docs, in commit (C):
   - **Tests first** for the roadmap scenario "The roadmap links to the table and converts no deck
     frequency": the "Sweep design" section links to the table; the frequency rule fires on no unit;
     the only hertz value is Bomphrey's measurement. Red (no link). Edit the roadmap (update any
@@ -128,12 +138,34 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
     table and the reference point, in prose with no derived decimal; the "Low Re" table row (L121)
     says the reference point lies above the sweep's Re and that its resolution is being checked.
   - CHANGELOG, naming the guard's new exemption.
-- [ ] 2.8 Mutation testing: the rounding helper (digits, which constant is named), the
+  Notes: ℓ comes from `flight_scale.deck_unit_length_m(match="mean"|"max")`; the block
+  generates which maximum chord is longer; the `frequency` renderer and `derived_values` read
+  constants as `fs.constants.X` (no local alias), so the AST input guard sees every read.
+- [x] 2.8 Mutation testing: the rounding helper (digits, which constant is named), the
       `equivalent_frequency` formula (ℓ squared, the viscosity call, each guard), the exemption
       (marker match, file match, whole-line rule, each malformed case, rule scope), the DRIFTS
       render path, the stage check. Each mutant killed or shown equivalent with a reason.
-- [ ] 2.9 `uv sync --frozen --group viz`, `uv run --frozen pytest -m "not gpu"` (Git Bash), ruff on
+      Result: commit A 23 mutants, commit B 26, commit C 33; every one killed (survivors of
+      the first runs were closed by new tests: a line next to a marker is scanned once,
+      `PILOT_DIR` pinned, row cells computed from their own values, the registry argument,
+      the mosquito's maximum chord with `CHORD` changed).
+      Review-fix commit: 23 mutants, every one killed. The fixes are text touching a marker
+      fails closed, the real block's lines need the exemption, the decided stage needs
+      `DECISION.md` and a known outcome, `equivalent_frequency` refuses bools, overflow and a
+      non-finite result, and each row names f* and Hz in its own cells. Two mutants survived
+      the first run, and new tests close them: a whitespace-only line next to a marker counts
+      as blank, and the prose's f* follows `MOSQUITO_REF_F_STAR`.
+      Re-review of that commit: `equivalent_frequency` refuses anything that is not a real
+      number (strings and bytes had become accepted; numpy bools were never refused), and an
+      unhashable or deeply nested report outcome raises `ValueError`. 4 mutants: 3 killed, 1
+      equivalent (a separate numpy-bool clause, since `numbers.Real` excludes numpy bools;
+      the clause was removed). Its re-review found Decimal untested, so a mutant that lists
+      the refused types survived; Decimal, a numpy complex, a 0-d array and a float-only
+      object were added, and that mutant is killed.
+- [x] 2.9 `uv sync --frozen --group viz`, `uv run --frozen pytest -m "not gpu"` (Git Bash), ruff on
       CI's paths, `openspec validate --strict`; /review-pr, focused re-reviews, /pre-merge-check.
+      Result: 6384 passed, 55 skipped; `flight_scale.py` and `constants.py` 100% covered;
+      /review-pr found nothing blocking; three focused re-reviews of the fix commits converged.
 
 ## 3. PR 2b: pilot tooling, pre-registration and decks (no runs; D5–D7)
 

@@ -40,6 +40,8 @@ grid-resolution check there according to `PILOT_STAGE`, a string constant of
 - `registered`: the same, linking to `examples/mosquito_reference/PREREGISTRATION.md`;
 - `decided`: the pilot's outcome, read from the `outcome` field of
   `examples/mosquito_reference/mref_report.json`, linking to `examples/mosquito_reference/DECISION.md`.
+  The outcome SHALL be one of the pilot's four outcome names; anything else, or an unreadable
+  report, raises `ValueError`.
 
 It SHALL NOT call the point a recommendation for a corpus; any later corpus decision is a separate
 change. The comparison block SHALL also give the mosquito-to-simulation ratios of Re_L, Re_P
@@ -80,9 +82,10 @@ and k, and the page SHALL say in which direction Re differs.
 
 - **GIVEN** `PILOT_STAGE` and the files under `examples/mosquito_reference/`
 - **WHEN** the stage is checked
-- **THEN** `proposed` requires that no `PREREGISTRATION.md` exists, `registered` requires it and
-  no `mref_report.json`, and `decided` requires the report; any other pairing fails, naming the
-  stage
+- **THEN** `proposed` requires that none of `PREREGISTRATION.md`, `mref_report.json` and
+  `DECISION.md` exists, `registered` requires `PREREGISTRATION.md` and neither of the others, and
+  `decided` requires all three; any other pairing fails, naming the stage and the file. A required
+  file must be a regular file; a forbidden name may not exist in any form
 - **AND** each stage's sentence is rendered by a test, with no link at `proposed`
 - **AND** at `decided`, a temporary report with another outcome makes `check` name exactly
   `matched`
@@ -114,7 +117,8 @@ a tuple of numbers) that `flight_scale` or `tests/_flight_scale_blocks.py` reads
 
 A name with leading underscores counts as UPPER_CASE when the rest of it is. Non-numeric module
 constants are not inputs: `SOURCED`, `MODULE_INPUTS`, the sha256 and
-fixture-path constants, the source and tag allowlists, block names and markers, and `PILOT_STAGE`. The AST test
+fixture-path constants, the source and tag allowlists, block names and markers, `PILOT_STAGE`, and
+the stage check's pilot directory, file names, stage table, outcome names and link prefix. The AST test
 SHALL hold them in an explicit exemption set. Numerical-method parameters (the S2 sample count, the
 20 °C and 30 °C comparison temperatures) SHALL be literals at the call site, not module constants.
 A tuple SHALL be perturbed element by element. The corpus SHALL use ν\* = `constants.VALIDATED_NU_STAR`,
@@ -249,14 +253,18 @@ cannot move the reference point silently: a test detects the drift instead.
 
 ### Requirement: Equivalent frequency table
 
-`flight_scale` SHALL provide `equivalent_frequency(f_star, nu_star, registry=None) -> float`, the
-frequency in hertz that a deck frequency corresponds to under one stated choice:
+`flight_scale` SHALL provide `equivalent_frequency(f_star, nu_star, registry=None, match="mean")
+-> float`, the frequency in hertz that a deck frequency corresponds to under one stated choice:
 `f_star · ν / (ℓ² · nu_star)`, where ν is the kinematic viscosity of air at the arena temperature
-(`air_kinematic_viscosity_ussa1976`), and ℓ is the physical length given to the deck's unit length
-(the simulated wing's nominal maximum chord). ℓ is chosen as the mosquito's mean chord divided by the
-simulated outline's mean chord in deck units, so that the two mean chords are equal, as in
-Definition L. It SHALL raise `ValueError` naming the argument for a non-positive or non-finite
-`f_star` or `nu_star`.
+(`arena_kinematic_viscosity(registry)`, through `air_kinematic_viscosity_ussa1976`), and ℓ is the
+physical length given to the deck's unit length (the simulated wing's nominal maximum chord),
+`deck_unit_length_m(registry, match)`. With `match="mean"`, ℓ is the mosquito's mean chord divided
+by the simulated outline's mean chord in deck units, so that the two mean chords are equal, as in
+Definition L; with `match="max"` the maximum chords are equal; any other `match` raises
+`ValueError`. It SHALL raise `ValueError` naming the argument for a non-positive, non-finite or
+boolean (numpy's included) `f_star` or `nu_star`, for one that is not a real number (a string,
+bytes, None, a complex, a Decimal or a numpy array, 0-d included), and for an int beyond the float range, and `ValueError` when the
+result is not finite and positive.
 
 The page SHALL hold a generated block `frequency`, rendered by `tests/_flight_scale_blocks.py`,
 placed in its own `###` section directly after the section `### A matched configuration` that holds
@@ -265,7 +273,9 @@ point to it from the comparison text. The block SHALL contain:
 
 - one row each for the exact matched point, the reference point's deck values, the validated
   point, and each level of `PRELIM_GRID_FREQUENCY_FSTAR` at `VALIDATED_NU_STAR`, with the deck
-  frequency, ν\* and the equivalent frequency;
+  frequency, ν\* and the equivalent frequency, each row naming f\* and hertz in its own cells
+  (requirement "Grid descriptions do not claim a mosquito anchor" of `force-surrogate`); the
+  matched row uses the matched point's own f\*;
 - the assumptions: ℓ in millimetres beside the mosquito's maximum chord in millimetres, the
   temperature, ν in e-notation (as the page already writes it) and its standard (USSA 1976);
 - the factor by which every row changes if ℓ is chosen instead so that the maximum chords are

@@ -12,18 +12,24 @@ import re
 import shutil
 from pathlib import Path
 
+import _flight_scale_blocks as blocks
 import _spec_claims
 import pytest
 from test_grid_anchor_claims import (
     BINARY_EXTENSIONS,
+    CONVERTED_FREQUENCY,
     EXCLUDED_FILES,
     EXCLUDED_PREFIXES,
+    EXEMPTION_ANCHOR,
+    EXEMPTION_SPECIES,
     GENUS,
+    frequency,
     in_scope,
     reynolds_values,
     scan,
     scan_specs,
     tracked_files,
+    units,
 )
 
 from mosquito_cfd import flight_scale as fs
@@ -199,6 +205,219 @@ def test_the_specification_scan_reads_every_capability():
 
 
 # --------------------------------------------------------------------------------------------
+# The frequency-table exemption (add-mosquito-reference-point, design D4)
+# --------------------------------------------------------------------------------------------
+
+_PAGE = f"docs/{_FLIGHT_SCALE_PAGE}"
+_OTHER = "docs/other.md"
+_BEGIN = blocks.begin("frequency")
+_END = blocks.end("frequency")
+_NEUTRAL = "| row | value |"
+_EXEMPTION = "[frequency exemption]"
+
+
+def _doc(*parts: str) -> str:
+    return "\n\n".join(("# Page", "Intro.", *parts, "Outro.")) + "\n"
+
+
+def _block(inner: str = _NEUTRAL) -> str:
+    return f"{_BEGIN}\n\n{inner}\n\n{_END}"
+
+
+def _scan(tmp_path: Path, files: dict[str, str]) -> list[str]:
+    for path, text in files.items():
+        target = tmp_path / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    return scan(tmp_path, list(files))
+
+
+def _rules(found: list[str]) -> set[str]:
+    return {v.split("[", 1)[1].split("]", 1)[0] for v in found}
+
+
+def test_the_page_may_convert_a_deck_frequency_inside_the_block(tmp_path):
+    assert _scan(tmp_path, {_PAGE: _doc(_block(CONVERTED_FREQUENCY))}) == []
+
+
+_OUTSIDE = {
+    "a, above the begin marker": {
+        _PAGE: _doc(CONVERTED_FREQUENCY, _block()),
+    },
+    "b, below the end marker": {
+        _PAGE: _doc(_block(), CONVERTED_FREQUENCY),
+    },
+    "c, in another file": {
+        _PAGE: _doc(_block()),
+        _OTHER: _doc(CONVERTED_FREQUENCY),
+    },
+}
+
+
+@pytest.mark.parametrize("case", list(_OUTSIDE))
+def test_a_conversion_outside_the_block_fails_on_the_frequency_rule(tmp_path, case):
+    found = _scan(tmp_path, _OUTSIDE[case])
+    assert len(found) == 1, found
+    assert _rules(found) == {"frequency"}
+    assert repr(CONVERTED_FREQUENCY) in found[0]
+
+
+_ADJACENT = "a line next to a marker is not blank"
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        _doc(f"{CONVERTED_FREQUENCY}\n{_block()}"),
+        _doc(f"{_block()}\n{CONVERTED_FREQUENCY}"),
+        _doc(f"{CONVERTED_FREQUENCY}\n{_block(CONVERTED_FREQUENCY)}"),
+        _doc(f"{_block(CONVERTED_FREQUENCY)}\n{CONVERTED_FREQUENCY}"),
+    ],
+    ids=["i, directly above", "directly below", "above, block too", "below, block too"],
+)
+def test_text_touching_a_marker_fails_closed(tmp_path, page):
+    """Case (i) and its mirror: rendered Markdown would join the line to the block, so the
+    file is a malformed exemption, scanned whole, and the conversion fails the frequency rule.
+    """
+    found = _scan(tmp_path, {_PAGE: page})
+    assert f"{_PAGE}: {_EXEMPTION} {_ADJACENT}" in found, found
+    hits = [v for v in found if v.startswith(f"{_PAGE}: [frequency] ")]
+    assert len(hits) == page.count(CONVERTED_FREQUENCY)
+
+
+def test_a_marker_at_the_start_or_end_of_the_file_needs_no_blank_line(tmp_path):
+    page = f"{_BEGIN}\n\n{CONVERTED_FREQUENCY}\n\n{_END}"
+    assert _scan(tmp_path, {_PAGE: page}) == []
+    assert _scan(tmp_path, {_PAGE: page + "\n"}) == []
+
+
+def test_a_whitespace_only_line_next_to_a_marker_counts_as_blank(tmp_path):
+    page = _doc(f"Text.\n   \n{_BEGIN}\n\n{CONVERTED_FREQUENCY}\n\n{_END}\n\t\nMore.")
+    assert _scan(tmp_path, {_PAGE: page}) == []
+
+
+def test_a_valid_block_in_a_crlf_file_is_exempt(tmp_path):
+    page = _doc(_block(CONVERTED_FREQUENCY)).replace("\n", "\r\n")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / _PAGE).write_bytes(page.encode("utf-8"))
+    assert scan(tmp_path, [_PAGE]) == []
+
+
+def _malformed(sentence: str) -> dict[str, tuple[dict[str, str], str, str]]:
+    """Case → (files, file named, fault named)."""
+    return {
+        "d, a second pair": (
+            {_PAGE: _doc(_block(), _block(sentence))},
+            _PAGE,
+            "a second pair of markers",
+        ),
+        "e, a begin marker without an end marker": (
+            {_PAGE: _doc(_block(), _BEGIN, sentence)},
+            _PAGE,
+            "a begin marker has no end marker",
+        ),
+        "e, a begin marker without an end marker, before the pair": (
+            {_PAGE: _doc(_BEGIN, sentence, _block())},
+            _PAGE,
+            "a begin marker has no end marker",
+        ),
+        "f, a full pair in another file": (
+            {_PAGE: _doc(_block()), _OTHER: _doc(_block(sentence))},
+            _OTHER,
+            f"a marker outside {_PAGE}",
+        ),
+        "g, between an end marker and a later begin marker": (
+            {_PAGE: _doc(_END, sentence, _BEGIN)},
+            _PAGE,
+            "an end marker comes before its begin marker",
+        ),
+        "h, an end marker without a begin marker": (
+            {_PAGE: _doc(_block(), _END, sentence)},
+            _PAGE,
+            "an end marker has no begin marker",
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    "with_sentence", [True, False], ids=["sentence", "no-sentence"]
+)
+@pytest.mark.parametrize("case", list(_malformed("")))
+def test_a_malformed_exemption_fails(tmp_path, case, with_sentence):
+    sentence = CONVERTED_FREQUENCY if with_sentence else "Neutral text."
+    files, path, fault = _malformed(sentence)[case]
+    found = _scan(tmp_path, files)
+    assert f"{path}: {_EXEMPTION} {fault}" in found, found
+    if with_sentence:
+        # No exemption is applied in a malformed file, so the sentence is reported too.
+        assert f"{path}: [frequency] {CONVERTED_FREQUENCY!r}" in found
+
+
+@pytest.mark.parametrize(
+    "line",
+    [f"  {_BEGIN}", f"{_BEGIN} trailing", f"text {_BEGIN}", f"{_BEGIN}  "],
+    ids=["indented", "trailing", "leading", "trailing-space"],
+)
+def test_a_marker_that_is_not_a_whole_line_is_malformed(tmp_path, line):
+    page = _doc(f"{line}\n\n{CONVERTED_FREQUENCY}\n\n{_END}")
+    found = _scan(tmp_path, {_PAGE: page})
+    assert f"{_PAGE}: {_EXEMPTION} a marker is not a whole line" in found, found
+    assert f"{_PAGE}: [frequency] {CONVERTED_FREQUENCY!r}" in found
+
+
+@pytest.mark.parametrize(
+    ("sentence", "rule"),
+    [(EXEMPTION_SPECIES, "species"), (EXEMPTION_ANCHOR, "anchor")],
+)
+def test_every_other_rule_applies_inside_the_block(tmp_path, sentence, rule):
+    found = _scan(
+        tmp_path, {_PAGE: _doc(_block(f"{sentence}\n\n{CONVERTED_FREQUENCY}"))}
+    )
+    assert found == [f"{_PAGE}: [{rule}] {sentence!r}"]
+
+
+def test_a_line_next_to_a_marker_is_scanned_once(tmp_path):
+    """Text touching a marker is reported once per rule, beside the adjacency fault."""
+    page = _doc(f"{EXEMPTION_SPECIES}\n{_block()}\n{EXEMPTION_ANCHOR}")
+    found = _scan(tmp_path, {_PAGE: page})
+    assert found[0] == f"{_PAGE}: {_EXEMPTION} {_ADJACENT}"
+    assert _rules(found[1:]) == {"species", "anchor"}
+    assert len(found) == 3
+
+
+def test_the_real_block_needs_the_exemption():
+    """Without the exemption the committed page fails the frequency rule, inside the block
+    only; with it the page passes. A copy of the block in any other file fails.
+    """
+    text = (_REPO / _PAGE).read_text(encoding="utf-8")
+    inside = blocks.extract(text, "frequency")
+    flagged = [u for u in units(inside) if frequency(u)]
+    assert len(flagged) == 6
+    assert [u for u in units(blocks.strip_blocks(text)) if frequency(u)] == []
+    assert scan(_REPO, [_PAGE]) == []
+
+
+def test_a_copy_of_the_block_elsewhere_fails(tmp_path):
+    found = _scan(tmp_path, {_OTHER: _doc(blocks.render("frequency"))})
+    assert len([v for v in found if "[frequency]" in v]) == 6
+    assert _rules(found) == {"frequency"}
+
+
+def test_a_marker_in_a_specification_is_malformed(tmp_path):
+    specs, changes = tmp_path / "specs", tmp_path / "changes"
+    (changes / "archive").mkdir(parents=True)
+    spec = specs / "cap" / "spec.md"
+    spec.parent.mkdir(parents=True)
+    spec.write_text(
+        "# cap\n\n## Requirements\n\n### Requirement: R\n\nThe system SHALL work.\n\n"
+        f"{_block()}\n\n#### Scenario: s\n\n- **Then** ok\n",
+        encoding="utf-8",
+    )
+    found = scan_specs(specs, changes)
+    assert f"spec cap: {_EXEMPTION} a marker outside {_PAGE}" in found, found
+
+
+# --------------------------------------------------------------------------------------------
 # Positive anchors: the corrected documents state the facts
 # --------------------------------------------------------------------------------------------
 
@@ -253,6 +472,34 @@ def test_section_ends_at_the_next_heading_of_either_level():
 )
 def test_the_roadmap_home_states_the_facts(phrase):
     assert phrase in _section("docs/force_surrogate/roadmap.md", "## Sweep design")
+
+
+def _raw_section(path: str, heading: str) -> str:
+    text = (_REPO / path).read_text(encoding="utf-8").replace("\r\n", "\n")
+    start = text.index(f"\n{heading}\n")
+    ends = [
+        i for i in (text.find(m, start + 1) for m in ("\n## ", "\n### ")) if i != -1
+    ]
+    return text[start : min(ends) if ends else None]
+
+
+_HZ_VALUE = re.compile(r"\d+(?:\.\d+)?(?:\s*±\s*\d+(?:\.\d+)?)?\s*Hz\b")
+
+
+def test_the_roadmap_links_to_the_table_and_converts_no_deck_frequency():
+    """Spec "The roadmap links to the table and converts no deck frequency"."""
+    section = _raw_section("docs/force_surrogate/roadmap.md", "## Sweep design")
+    assert "](../mosquito-flight-scale.md#equivalent-frequencies)" in section
+    assert [u for u in units(section) if frequency(u)] == []
+    assert _HZ_VALUE.findall(section) == ["717 ± 59 Hz"]
+
+
+def test_the_hertz_scan_sees_a_converted_value():
+    """Positive control for the scan above (the sentence is defined in the claims file)."""
+    assert _HZ_VALUE.findall(f"{CONVERTED_FREQUENCY} Bomphrey: 717 ± 59 Hz") == [
+        "579.06 Hz",
+        "717 ± 59 Hz",
+    ]
 
 
 @pytest.mark.parametrize(
