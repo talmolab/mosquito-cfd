@@ -674,3 +674,99 @@ def test_the_threshold_itself_holds_and_does_not_depart():
     """``D_P - ε* > τ`` and ``D_P + ε* <= τ`` are strict and non-strict: D_P = τ, ε* = 0."""
     assert _one(KEY, ps.TAU_MOMENT, _measured(0.0)) == "holds"
     assert _one((6, "CF_z"), ps.TAU_FORCE, _measured(0.0)) == "holds"
+
+
+# --------------------------------------------------------------------------- 3.5 synthetic table
+
+
+class _Untouchable:
+    """Stands in for the module's run table: any access raises."""
+
+    def _refuse(self, *args, **kwargs):
+        raise AssertionError("the module's own run table was read")
+
+    __iter__ = __len__ = __getitem__ = __bool__ = __contains__ = _refuse
+
+    def __getattr__(self, name):
+        self._refuse()
+
+
+def _synthetic_table():
+    """Three non-corpus kinematics: ``xa`` (R, R2), ``yb`` (R only), ``zz`` (all, listed last)."""
+    return (
+        _row("A_P", ps.ROLE_PRODUCTION, "xa"),
+        _row("A_R", ps.ROLE_REFERENCE, "xa"),
+        _row("A_R2", ps.ROLE_REFERENCE_2, "xa"),
+        _row("B_P", ps.ROLE_PRODUCTION, "yb"),
+        _row("B_R", ps.ROLE_REFERENCE, "yb"),
+        _row("C_P", ps.ROLE_PRODUCTION, "zz"),
+        _row("C_R", ps.ROLE_REFERENCE, "zz"),
+        _row("C_R2", ps.ROLE_REFERENCE_2, "zz"),
+        _row("C_R3", ps.ROLE_REFERENCE_3, "zz"),
+        _row("C_N", ps.ROLE_NOISE, "zz"),
+        _row("C_probe", ps.ROLE_PROBE, "zz"),
+    )
+
+
+def _amp(a):
+    return lambda wingbeat, phase: a * np.sin(2 * np.pi * phase)
+
+
+def _xa_r2(wingbeat, phase):
+    s = np.sin(2 * np.pi * phase)
+    return {c: (1.0005 if c == "CF_x" else 1.006) * s for c in COEFFICIENTS}
+
+
+def test_a_synthetic_run_table(monkeypatch):
+    """Scenario: A synthetic run table.
+
+    zz: d1 = 0.0011 / sqrt(2), d2 = 0.001 / sqrt(2), so K = 11 (rho 1.1). xa's own d1 is
+    0.006 / sqrt(2) (its own rho would be 6), except 0.0005 / sqrt(2) in CF_x; it borrows
+    K = 11. yb takes the larger ε*: zz's in CF_x, xa's elsewhere.
+    """
+    table = _synthetic_table()
+    ps.validate_run_table(table)
+    monkeypatch.setattr(ps, "RUN_TABLE", _Untouchable())
+    f_star = 1.0
+    amplitudes = {
+        "A_P": 1.0, "A_R": 1.0, "A_R2": 1.006,
+        "B_P": 1.0, "B_R": 1.0,
+        "C_P": 1.0, "C_R": 1.0, "C_R2": 1.0011, "C_R3": 1.0021, "C_N": 1.0,
+    }  # fmt: skip
+    runs = {}
+    for row in table:
+        if row.role == ps.ROLE_PROBE:
+            frame = _frame(f_star, 1)  # 400-step probe: never 16 beats
+        elif row.run == "A_R2":
+            frame = _frame(f_star, 16, _xa_r2)
+        else:
+            frame = _frame(f_star, 16, _amp(amplitudes[row.run]))
+        runs[row.run] = _build(row, frame, f_star)
+    assert not runs["C_probe"].admissible
+    assert all(r.admissible for name, r in runs.items() if name != "C_probe")
+
+    d = ps.study_distances(table, runs)
+    cells = ps.error_cells(table, d)
+    verdicts = ps.box_verdicts(table, d, cells, through=ps.STUDY_BEATS)
+
+    assert d.reference_3_kinematics == "zz"
+    assert set(cells) == set(verdicts) == {"xa", "yb", "zz"}
+    root2 = math.sqrt(2)
+    for b in range(2, ps.STUDY_BEATS + 1):
+        for c in COEFFICIENTS:
+            key = (b, c)
+            assert cells["zz"][key].k == pytest.approx(11, rel=1e-6)
+            assert cells["xa"][key].k == pytest.approx(11, rel=1e-6)
+            xa_d1 = 0.0005 if c == "CF_x" else 0.006
+            assert cells["xa"][key].epsilon == pytest.approx(
+                11 * xa_d1 / root2, rel=1e-6
+            )
+            assert cells["zz"][key].epsilon == pytest.approx(
+                11 * 0.0011 / root2, rel=1e-6
+            )
+            larger = "zz" if c == "CF_x" else "xa"
+            assert cells["yb"][key].epsilon == cells[larger][key].epsilon
+    for key in ps.STUDY_KEYS:
+        assert cells["yb"][key].epsilon == max(
+            cells["xa"][key].epsilon, cells["zz"][key].epsilon
+        )

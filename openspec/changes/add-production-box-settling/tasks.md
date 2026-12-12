@@ -171,7 +171,7 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
 - [x] 3.4 **Tests first**, scenario "Box verdict". Mutate: the beat range `range(1, N*)` and
       `range(1, STUDY_BEATS + 1)`; `not_monotone` cells allowed to depart; fallback cells allowed
       to hold; `unmeasurable` cells barred from departing; K capped at `K_MAX`. Then the verdict.
-- [ ] 3.5 **Tests first**, scenario "A synthetic run table". Mutate: a run-name lookup.
+- [x] 3.5 **Tests first**, scenario "A synthetic run table". Mutate: a run-name lookup.
 
 ## 4. Outcome and controls (PR 1b-ii)
 
