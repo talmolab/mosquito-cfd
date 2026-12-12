@@ -350,3 +350,20 @@ Five reviewers, verdict COMMENT, no blocking finding. The user decided items 1â€
 | S11 | `Cell`'s docstring said "`k` None means a fallback cell", but a kinematics without a reference_2 run has no K and is a fallback only when a source is; a borrowed K could be the int 3 and was reported with the source's reason alone; `box_verdicts` dropped `thresholds`; distances or cells from another table gave a bare `KeyError`. | Docstring: `fallback` marks a fallback cell. K is always a float, and `Cell.borrowed` flags a borrowed K. `box_verdicts` passes `thresholds` through. `error_cells` and `box_verdicts` refuse distances or cells that do not match the table. Tests added for `through = 1` and the synthetic table's verdicts. | `production_settling.py` |
 
 Left for later PRs: exception text with absolute paths could reach the report (PR 1c/1d sanitise it or store the step and type apart); N\* must reach `box_verdict` as a Python `int`, since `np.int64` is refused (PR 1b-ii pins this); the mutant that swaps d2's two arguments is equivalent on aligned phase grids.
+
+## Re-review of the PR 1b-i fixes (2026-12-11)
+
+Each fix was reproduced at the pre-fix commit and again after the fix, by an independent reviewer. S6, S9, S10 and S11 are confirmed. The re-review found three gaps in S7, S8 and S11, now fixed and tested.
+
+| # | finding | resolution | where |
+|---|---|---|---|
+| S12 | S8: when the reference_3 kinematics' R run was unusable, its R3 run was never looked up, so it was missing from `Distances.unusable`. | The R3, R2 and R runs are all looked up before d2 is decided. | `study_distances` |
+| S13 | S7: a production kinematics without a reference_2 row got reason `largest_of_others` in a table without a reference_3 row. The spec says every cell of every kinematics gets `no_reference_3`. | That kinematics also gets the `no_reference_3` cell. The test asserts the reason. | `error_cells` |
+| S14 | S11: `borrowed` was set even when there was no K to borrow (a null K, or no reference_3 row). | `borrowed` only when a K was borrowed. | `borrowed_cell` |
+
+Accepted as they are (fail-closed, or for later PRs):
+- f\* given as a numpy scalar other than `float64` is refused. `read_f_star` returns a Python `float`.
+- A timing helper that returns a problem list or a dict fails every run. This is the spec's rule, so PR 1c wraps such helpers, and its fixture test catches a missed wrap.
+- `StudyRun` does not type-check `admissible` or check the verdict against admissibility. Only `build_run` and tests construct it.
+- `_check_distances` compares the kinematics only, so half-filled cell dicts still raise `KeyError`. Distances come only from `study_distances`.
+- An empty exception message leaves a trailing space in the reason.
