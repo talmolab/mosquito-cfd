@@ -9,6 +9,7 @@ clones shallow, and no test calls git on this repository.
 from __future__ import annotations
 
 import copy
+import functools
 import hashlib
 import importlib.util
 import json
@@ -331,6 +332,7 @@ def _build(base, run, *, run_dir=None, **kw):
         repo_root=REPO,
         gpu_model=kw.pop("gpu_model", GPU[row.host]),
         image_digest=IMAGE_DIGEST,
+        iamrex_label=kw.pop("iamrex_label", bpr.build_args_iamrex(REPO)),
         reference_csv=kw.pop("reference_csv", reference),
         reference_sha256=kw.pop("reference_sha256", sha),
         workflow_name=WORKFLOW_NAME if row.host == "a40" else None,
@@ -522,6 +524,7 @@ def test_record_refuses_a_run_that_is_not_in_the_table(tmp_path):
             repo_root=REPO,
             gpu_model=GPU["a5000"],
             image_digest=IMAGE_DIGEST,
+            iamrex_label=bpr.build_args_iamrex(REPO),
             runner=FakeGit(),
         )
 
@@ -549,11 +552,16 @@ def _pins(rec):
     }
 
 
+@functools.cache
+def _code_pins():
+    """The pins of the code under test (each built record holds them)."""
+    return rep.current_pins(REPO)
+
+
 def _check(records, **kw):
-    first = next(iter(records.values()))
-    kw.setdefault("current", _pins(first))
+    kw.setdefault("current", copy.deepcopy(_code_pins()))
     kw.setdefault("deviations_text", "[]\n")
-    kw.setdefault("python_minor", first["python_minor"])
+    kw.setdefault("python_minor", f"{sys.version_info.major}.{sys.version_info.minor}")
     kw.setdefault("is_ancestor", lambda a, b: True)
     return rep.record_problems(records, table=ps.RUN_TABLE, repo_root=REPO, **kw)
 
@@ -985,3 +993,90 @@ def test_a_real_record_and_csv_are_admissible_with_the_default_coefficients(tmp_
     (run_dir / "IB_Particle_1.csv").write_bytes(b"iStep,time\n")
     study = states()[row.run].study
     assert study.reason.startswith("coefficients: ") and "sha256" in study.reason
+
+
+def _record_cli(tmp_path, records):
+    return _cli().main(
+        [
+            "record",
+            "--run",
+            "R_s35",
+            "--run-dir",
+            str(tmp_path / "run"),
+            "--records-dir",
+            str(records),
+            "--gpu-model",
+            GPU["a5000"],
+            "--image-digest",
+            IMAGE_DIGEST,
+            "--iamrex-label",
+            "0" * 40,
+            "--repo-root",
+            str(REPO),
+        ]
+    )
+
+
+def test_the_record_cli_never_overwrites_a_record(tmp_path, capsys, monkeypatch):
+    def no_build(**kwargs):
+        raise AssertionError("built a record although one exists")
+
+    monkeypatch.setattr(rep, "build_record", no_build)
+    records = tmp_path / "records"
+    records.mkdir()
+    (records / "launch.json").write_text(json.dumps(_launch()), encoding="utf-8")
+    (records / "R_s35.json").write_text("{}", encoding="utf-8")
+    assert _record_cli(tmp_path, records) == 1
+    assert "never overwritten" in capsys.readouterr().err
+    assert (records / "R_s35.json").read_text(encoding="utf-8") == "{}"
+
+
+def test_the_record_cli_needs_launch_json(tmp_path, capsys):
+    records = tmp_path / "records"
+    records.mkdir()
+    assert _record_cli(tmp_path, records) == 1
+    assert "launch.json" in capsys.readouterr().err
+    assert list(records.iterdir()) == []
+
+
+def test_the_record_cli_writes_nothing_for_a_refused_record(
+    tmp_path, capsys, monkeypatch
+):
+    """The new record is checked with the others first; a refused one is not written."""
+    records = tmp_path / "records"
+    records.mkdir()
+    (records / "launch.json").write_text(json.dumps(_launch()), encoding="utf-8")
+    monkeypatch.setattr(rep, "build_record", lambda **kw: {"run": "R_s35"})
+    monkeypatch.setattr(rep, "git_is_ancestor", lambda root, **kw: lambda a, b: True)
+    assert _record_cli(tmp_path, records) == 1
+    assert "missing field" in capsys.readouterr().err
+    assert sorted(p.name for p in records.iterdir()) == ["launch.json"]
+
+
+def test_overrides_the_command_passes_but_the_row_does_not_declare(built):
+    """The command and the record agree, but the row declares no override."""
+    records = _base(built)
+    rec = records["R_s35"]
+    rec["overrides"] = [f"max_step={ps.PROBE_STEPS}"]
+    rec["command"] = f"{rec['command']} max_step={ps.PROBE_STEPS}"
+    refused = _check(records)
+    assert any(p.startswith("overrides: ") for p in refused["R_s35"])
+
+
+def test_record_refuses_a_plotfile_without_its_header(tmp_path):
+    row = _row("R_s35")
+    run_dir = _run_dir(tmp_path, row, plotfiles=True)
+    first = next(p for p in sorted(run_dir.iterdir()) if p.name.startswith("plt"))
+    (first / "Header").unlink()
+    with pytest.raises(rep.RecordRefused, match=f"{first.name} has no Header"):
+        _build(tmp_path, row.run, run_dir=run_dir)
+
+
+def test_a_chain_running_past_the_current_value_is_refused(built):
+    """The record's chain must end exactly at the current value, not pass through it."""
+    records = _base(built)
+    old, current = _changed_dist(records, new="b" * 64)
+    text = _deviations(_entry(DIST, old, "b" * 64), _entry(DIST, "b" * 64, "c" * 64))
+    refused = _check(records, current=current, deviations_text=text)
+    assert set(refused) == set(records)
+    assert all(any(p.startswith("changed code: ") for p in v) for v in refused.values())
