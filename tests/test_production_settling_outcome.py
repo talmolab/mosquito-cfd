@@ -714,3 +714,29 @@ def test_the_detail_names_no_directory(tmp_path):
     assert "backwards.csv" in result.detail
     assert str(tmp_path) not in result.detail
     assert tmp_path.as_posix() not in result.detail
+
+
+# --------------------------------------------------------------------------- 4.1 outcome, review of 1b-ii
+
+
+def test_outcome_refuses_a_state_under_another_run_s_name():
+    states = _states()
+    p35 = _one(ps.ROLE_PRODUCTION, S35).run
+    states[P55.run] = ps.RunState(states[p35].study, "passed")
+    with pytest.raises(ValueError, match=p35):
+        ps.outcome(TABLE, states)
+
+
+def test_n_star_run_is_the_verdict_s_n_star_even_when_the_run_stops():
+    """The spec's N*_run is the RunVerdict's n_star; whether it settled is the far-field
+    decision (a noise floor above MAX_NOISE stops a run that has an n_star)."""
+    states = _states()
+    r3 = states[R3_55.run]
+    noisy = dataclasses.replace(r3.study.verdict, max_noise=2 * settling.MAX_NOISE)
+    states[R3_55.run] = ps.RunState(
+        dataclasses.replace(r3.study, verdict=noisy), r3.c5_status
+    )
+    result = ps.outcome(TABLE, states)
+    assert result.n_star_run[R3_55.run] == 6
+    assert result.far_field[S55].action == "stop"
+    assert result.outcome == "box_assisted"
