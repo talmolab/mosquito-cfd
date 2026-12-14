@@ -39,16 +39,20 @@ from mosquito_cfd.benchmarks.boundary_pilot import STEP_HEADROOM as STEP_HEADROO
 from mosquito_cfd.benchmarks.boundary_pilot import TAU_FORCE as TAU_FORCE
 from mosquito_cfd.benchmarks.boundary_pilot import TAU_MOMENT as TAU_MOMENT
 from mosquito_cfd.force_surrogate.constants import DT
+from mosquito_cfd.force_surrogate.dataset import deduplicate_init_iter_rows
 from mosquito_cfd.force_surrogate.geometry_guard import read_deck_value
-from mosquito_cfd.force_surrogate.settling import MIN_BEATS as MIN_BEATS
 from mosquito_cfd.force_surrogate.settling import (
+    FORCE_COLUMNS,
     Decision,
     RunVerdict,
     _split_beats,
+    compare_force_csv,
     decide_beat_count,
     drop_clamped_rows,
     evaluate_run,
+    print_unit,
 )
+from mosquito_cfd.force_surrogate.settling import MIN_BEATS as MIN_BEATS
 
 # --------------------------------------------------------------------------- constants
 # Spec requirement "Pre-registered study constants"; pinned to the spec's table and to
@@ -1899,4 +1903,151 @@ def outcome(
         verdicts,
         n_star_run,
         far_field,
+    )
+
+
+# --------------------------------------------------------------------------- C5
+# Spec requirement "C5 control".
+
+
+@dataclass(frozen=True)
+class C5Result:
+    """C5 for one run, as its record stores it.
+
+    Attributes:
+        status: ``passed``, ``failed``, ``reference_missing`` or ``reference_refused``.
+        n_compared: The steps compared (0 when the reference is missing or refused).
+        max_print_units: The largest ``|run - reference|`` over the compared steps and
+            ``Fx..Mz``, in print units of the reference value; ``None`` when nothing was
+            compared.
+        exact: For the probe, whether every printed ``Fx..Mz`` is equal over its
+            ``PROBE_STEPS`` steps; ``None`` for any other run.
+        detail: What happened, naming the run.
+    """
+
+    status: str
+    n_compared: int
+    max_print_units: float | None
+    exact: bool | None
+    detail: str
+
+
+def _stepped(frame: pd.DataFrame, n: int) -> pd.DataFrame:
+    steps = np.rint(frame["time"].to_numpy(dtype=float) / DT).astype(np.int64)
+    out = frame.assign(_step=steps)
+    return out[out["_step"] < n].drop_duplicates("_step").set_index("_step")
+
+
+def _print_unit_differences(
+    run: pd.DataFrame, reference: pd.DataFrame, n: int
+) -> np.ndarray:
+    """``|run - reference|`` in print units of the reference, at their common steps below n."""
+    run_rows, ref_rows = _stepped(run, n), _stepped(reference, n)
+    common = run_rows.index.intersection(ref_rows.index)
+    out = []
+    for column in FORCE_COLUMNS:
+        ref_values = ref_rows.loc[common, column].to_numpy(dtype=float)
+        diff = np.abs(run_rows.loc[common, column].to_numpy(dtype=float) - ref_values)
+        unit = np.atleast_1d(print_unit(ref_values))
+        # An exact-zero reference has no print unit: equal is 0 units, unequal infinitely many.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            units = np.where(unit > 0, diff / unit, np.where(diff == 0, 0.0, math.inf))
+        out.append(units)
+    return np.concatenate(out) if out else np.array([])
+
+
+def c5_control(
+    row: RunRow,
+    run_csv: Path | str,
+    reference_csv: Path | str,
+    *,
+    reference_sha256: str,
+    f_star: float,
+) -> C5Result:
+    """C5: the run's raw forces against its pilot reference, by ``compare_force_csv``'s rule.
+
+    The reference is refused unless its sha256 equals the pilot record's ``force_csv_sha256``,
+    and is de-duplicated (``dataset.deduplicate_init_iter_rows``) before the comparison, with
+    ``dt = DT``, ``run_stop_time = STUDY_BEATS / f*``, ``reference_stop_time = C5_BEATS / f*``
+    and ``declared_steps`` ``PROBE_STEPS`` for the probe, else ``None``.
+
+    Args:
+        row: The run's row; it must have a C5 reference.
+        run_csv: The study run's ``IB_Particle_1.csv``.
+        reference_csv: The pilot run's ``IB_Particle_1.csv``.
+        reference_sha256: The pilot record's ``force_csv_sha256``.
+        f_star: The run's f*.
+
+    Raises:
+        ValueError: If the row has no C5 reference, or f* is not a finite positive number.
+    """
+    if row.c5_reference is None:
+        raise ValueError(f"run {row.run} has no C5 reference")
+    f = _accepted_f_star(f_star)
+    ref_path = Path(reference_csv)
+    if not ref_path.is_file():
+        return C5Result(
+            C5_REFERENCE_MISSING,
+            0,
+            None,
+            None,
+            f"{row.run}: C5 reference {row.c5_reference} ({ref_path.name}) is missing",
+        )
+    if sha256_bytes(ref_path.read_bytes()) != reference_sha256:
+        return C5Result(
+            C5_REFERENCE_REFUSED,
+            0,
+            None,
+            None,
+            f"{row.run}: C5 reference {row.c5_reference} ({ref_path.name}) has another "
+            "sha256 than the pilot record's",
+        )
+    reference = deduplicate_init_iter_rows(
+        pd.read_csv(ref_path), name=row.c5_reference, csv_path=ref_path
+    )
+    probe = row.role == ROLE_PROBE
+    run_stop, reference_stop = STUDY_BEATS / f, C5_BEATS / f
+    comparison = compare_force_csv(
+        run_csv,
+        reference,
+        config_name=row.run,
+        dt=DT,
+        run_stop_time=run_stop,
+        reference_stop_time=reference_stop,
+        declared_steps=PROBE_STEPS if probe else None,
+    )
+    run = pd.read_csv(run_csv)
+    columns = {"iStep", "time", *FORCE_COLUMNS}
+    units = np.array([])
+    if columns <= set(run.columns) and columns <= set(reference.columns):
+        try:
+            run = deduplicate_init_iter_rows(run, name=row.run, csv_path=run_csv)
+        except ValueError:
+            run = None
+        if run is not None:
+            kept_run = drop_clamped_rows(run, stop_time=run_stop, dt=DT)
+            kept_ref = drop_clamped_rows(
+                reference.sort_values("time", kind="stable"),
+                stop_time=reference_stop,
+                dt=DT,
+            )
+            n = PROBE_STEPS if probe else len(kept_ref)
+            units = _print_unit_differences(kept_run, kept_ref, n)
+    exact = None
+    if probe:
+        exact = bool(
+            comparison.passed
+            and units.size == len(FORCE_COLUMNS) * PROBE_STEPS
+            and np.all(units == 0)
+        )
+    status = C5_PASSED if comparison.passed else C5_FAILED
+    detail = f"{row.run}: C5 against {row.c5_reference} {status}" + (
+        f" ({'; '.join(comparison.failures)})" if comparison.failures else ""
+    )
+    return C5Result(
+        status,
+        comparison.n_compared,
+        float(np.max(units)) if units.size else None,
+        exact,
+        detail,
     )
