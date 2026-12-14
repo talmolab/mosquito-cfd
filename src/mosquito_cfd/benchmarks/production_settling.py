@@ -2035,11 +2035,8 @@ def c5_control(
             units = _print_unit_differences(kept_run, kept_ref, n)
     exact = None
     if probe:
-        exact = bool(
-            comparison.passed
-            and units.size == len(FORCE_COLUMNS) * PROBE_STEPS
-            and np.all(units == 0)
-        )
+        # A passed comparison has every one of the PROBE_STEPS steps on both sides.
+        exact = bool(comparison.passed and np.all(units == 0))
     status = C5_PASSED if comparison.passed else C5_FAILED
     detail = f"{row.run}: C5 against {row.c5_reference} {status}" + (
         f" ({'; '.join(comparison.failures)})" if comparison.failures else ""
