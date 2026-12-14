@@ -897,6 +897,15 @@ def test_a_header_only_raw_csv_is_read_not_refused(gate, tmp_path):
     recs["VAL_F_PROBE"]["force_csv_sha256"] = rep._sha256_file(csv)
     csvs, problems = rep.raw_force_csvs(recs, {}, raw)
     assert set(csvs) == {"MREF_F_PROBE", "VAL_F_PROBE"} and not problems
+    recs["VAL_F_PROBE"]["steps"] = 0
+    table = rep.force_table(csvs)
+    errors: dict[str, str] = {}
+    frames = rep.run_frames(recs, table, refusals={}, errors=errors)
+    assert "VAL_F_PROBE" not in frames
+    assert errors["VAL_F_PROBE"] == "the force CSV has no rows"
+    entry = rep.probe_admissibility(recs, frames, {}, errors=errors)["VAL_F_PROBE"]
+    assert "the force CSV has no rows" in entry["reasons"]
+    assert "no force CSV" not in entry["reasons"]
 
 
 def test_a_full_runs_record_that_is_not_an_object_is_named_in_the_report():

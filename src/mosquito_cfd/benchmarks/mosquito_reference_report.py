@@ -843,8 +843,9 @@ def run_frames(
 ) -> dict[str, pd.DataFrame]:
     """The body-frame coefficients of every run and probe with an accepted record and rows.
 
-    A run whose rows cannot be reconstructed (a repeated step, say) has no frame; its message
-    is put in ``errors`` when given.
+    A run whose rows cannot be reconstructed (a repeated step, say), or whose record has no
+    steps (a force CSV with a header and no rows), has no frame; its message is put in
+    ``errors`` when given.
     """
     kin = _kin(kinematics)
     by_run = {r.name: r for r in runs}
@@ -858,6 +859,8 @@ def run_frames(
             continue
         rows = table[table["run"] == name]
         if rows.empty:
+            if errors is not None and records[name].get("steps") == 0:
+                errors[name] = "the force CSV has no rows"
             continue
         try:
             out[name] = _body(rows, kin[k], name)

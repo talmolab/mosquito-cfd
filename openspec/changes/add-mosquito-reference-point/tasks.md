@@ -358,6 +358,9 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       row, padded with NaN, is refused as a non-finite force; `read_table` checks columns, not
       types.
       Mutation of these fixes: 7 mutants, all killed.
+      Fourth re-review (by reproduction): no blocking or important. A header-only probe was
+      reported as "no force CSV"; it now says "the force CSV has no rows" (test; the mutant
+      is killed). Not changed: `str.strip` keeps a zero-width space as a command word.
 - [ ] 3.10 Full suite, ruff, `openspec validate --strict`; /review-pr, focused re-reviews,
       /pre-merge-check (which also runs `git diff --name-only origin/main...HEAD` against the
       protected paths and checks the freeze). The PR description states the freeze that starts at
