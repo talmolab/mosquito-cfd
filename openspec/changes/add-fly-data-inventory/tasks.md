@@ -512,9 +512,13 @@ by reproduction.
 
 - [x] 12.1 The CI failure: the owned-clone test isolates itself from the runner's system and
   global git configuration (a configuration trusting every directory reproduces "DID NOT
-  RAISE"). The code-quote read turns off fetching a missing object (`GIT_NO_LAZY_FETCH=1` and
-  `-c protocol.allow=never`), shown by a partial clone whose upload-pack command writes a marker.
-  `SOURCED` and `STATEMENTS` are keyed by `by_name`, which refuses a repeated name.
+  RAISE"); it also clears configuration given in the environment. The code-quote read passes
+  `--no-lazy-fetch` and `--no-replace-objects` to git, shown by a partial clone whose upload-pack
+  command writes a marker and which allows the `file` transport, and by a replace ref that swaps
+  the quoted blob. (The first version used `GIT_NO_LAZY_FETCH` and `protocol.allow=never`; its
+  re-review showed the clone's `protocol.file.allow` overrides the latter and that a replace ref
+  could forge the quote.) `SOURCED` and `STATEMENTS` are keyed by `by_name`, which refuses a
+  repeated name.
 - [x] 12.2 The findings check: cases for a finding's unknown keys, a missing note, a not-stated
   statement and a no-value entry under both confirmed and refuted, missing inventory evidence
   keys and evidence that is not an object, with messages naming the finding, and a `schema` that

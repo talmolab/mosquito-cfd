@@ -1648,10 +1648,12 @@ parser is not reused.
 A git source SHALL be cloned to its directory under `FLY_DATA_ROOT` at the manifest's commit, and
 read with `git show <commit>:<path>`; no code from it is run. The read names the clone's resolved
 path, and only that path, as a `safe.directory`, so a clone on a share owned by another account is
-read rather than refused for "dubious ownership". Because the clone's own configuration is then
-read, and can name commands, the read SHALL also turn off fetching a missing object, both with
-`GIT_NO_LAZY_FETCH=1` in its environment and with `-c protocol.allow=never`, so no transport or
-upload-pack command it names is run. A `FlyValue`, `FieldUnit` or
+read rather than refused for "dubious ownership". Because the clone's own configuration and refs
+are then trusted, and another account can write them, the read SHALL pass `--no-lazy-fetch` and
+`--no-replace-objects` to git itself, so no transport or upload-pack command the clone names is
+run to fetch a missing object, and no replace ref makes the pinned commit show other content. A
+git too old to know either option exits with an error, and the quote is reported. (A general
+`protocol.allow=never` is not enough: the clone's own `protocol.<name>.allow` overrides it.) A `FlyValue`, `FieldUnit` or
 statement whose source (for a `FlyValue`'s unit, its `unit_source_id`; for a `FieldUnit`, its
 `doc_source_id`) is a git source SHALL have a `path:line` locator and a quote that is that line
 stripped of surrounding whitespace or, when the stripped line is longer than the 240-character
@@ -1680,11 +1682,19 @@ quote and unit quote from a git source.
 #### Scenario: A clone configured to fetch through a command runs nothing
 
 - **GIVEN** a synthetic git repository configured as a partial clone whose promisor remote names
-  an upload-pack command that writes a marker file, and a commit it does not hold
+  an upload-pack command that writes a marker file, which also allows the `file` transport, and
+  a commit it does not hold
 - **WHEN** the code-quote check reads a quote at that commit
 - **THEN** it reports the quote, and the marker is not written, although a plain `git show` of
-  that commit writes it; and the read passes both `GIT_NO_LAZY_FETCH=1` and
-  `protocol.allow=never`
+  that commit writes it
+
+#### Scenario: A clone cannot replace what its commit holds
+
+- **GIVEN** a synthetic git repository with a replace ref swapping the quoted file's blob for
+  another, so a plain `git show` of the commit shows the other content
+- **WHEN** the code-quote check reads the quote at that commit
+- **THEN** it reports nothing; and the read passes `--no-lazy-fetch` and `--no-replace-objects`
+  to git before the command
 
 #### Scenario: A missing clone fails when the data root is set
 

@@ -1514,6 +1514,9 @@ def _without_outer_git_config(monkeypatch, tmp_path) -> None:
     empty.write_text("", encoding="utf-8")
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
+    # Configuration can also come from the environment.
+    for name in ("GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"):
+        monkeypatch.delenv(name, raising=False)
 
 
 def test_a_clone_owned_by_another_account_is_still_read(clone, monkeypatch, tmp_path):
@@ -1543,6 +1546,8 @@ def test_a_clone_configured_to_fetch_through_a_command_runs_nothing(clone, tmp_p
     _git(repo, "config", "remote.origin.url", (tmp_path / "nowhere").resolve().as_uri())
     _git(repo, "config", "remote.origin.promisor", "true")
     _git(repo, "config", "remote.origin.uploadpack", f"sh {script.as_posix()}")
+    # The clone may also allow the transport itself, which overrides a general protocol.allow.
+    _git(repo, "config", "protocol.file.allow", "always")
     missing = "1" * 40
     quotes = [("short exact", "a/model.xml:2", SHORT_LINE)]
     # Positive control: plain git does run the command for the missing commit.
@@ -1560,15 +1565,29 @@ def test_a_clone_configured_to_fetch_through_a_command_runs_nothing(clone, tmp_p
     assert reg.code_quote_problems(repo, commit, quotes) == []
 
 
-def test_the_read_turns_off_fetching_both_ways(clone, monkeypatch):
-    # Either switch alone stops the fetch above on a recent git; both are kept, because
-    # GIT_NO_LAZY_FETCH needs git 2.45 and protocol.allow=never works on any version.
+def test_a_clone_cannot_replace_what_its_commit_holds(clone):
+    # A replace ref planted in the clone would make the pinned commit show other content.
+    repo, commit = clone
+    forged = repo / "forged.txt"
+    forged.write_text("<mujoco>\n  forged line  \n", encoding="utf-8", newline="\n")
+    forged_blob = _git(repo, "hash-object", "-w", str(forged))
+    real_blob = _git(repo, "rev-parse", f"{commit}:a/model.xml")
+    _git(repo, "replace", real_blob, forged_blob)
+    # Positive control: plain git shows the forged content.
+    assert "forged line" in _git(repo, "show", f"{commit}:a/model.xml")
+    quotes = [("short exact", "a/model.xml:2", SHORT_LINE)]
+    assert reg.code_quote_problems(repo, commit, quotes) == []
+
+
+def test_the_read_refuses_lazy_fetch_and_replace_refs_by_option(clone, monkeypatch):
+    # Both are options to git itself, before the command: a git too old to know one exits with
+    # an error, so the quote is reported rather than read without the guard.
     repo, commit = clone
     calls = []
     real_run = subprocess.run
 
     def spy(args, **kwargs):
-        calls.append((args, kwargs))
+        calls.append(args)
         return real_run(args, **kwargs)
 
     monkeypatch.setattr(reg.subprocess, "run", spy)
@@ -1576,9 +1595,9 @@ def test_the_read_turns_off_fetching_both_ways(clone, monkeypatch):
         reg.code_quote_problems(repo, commit, [("x", "a/model.xml:2", SHORT_LINE)])
         == []
     )
-    ((args, kwargs),) = calls
-    assert args[args.index("protocol.allow=never") - 1] == "-c"
-    assert kwargs["env"]["GIT_NO_LAZY_FETCH"] == "1"
+    (args,) = calls
+    show = args.index("show")
+    assert {"--no-lazy-fetch", "--no-replace-objects"} <= set(args[:show])
 
 
 def _git_manifest(commit: str) -> sources.Manifest:

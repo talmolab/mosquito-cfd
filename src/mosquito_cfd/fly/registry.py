@@ -14,7 +14,6 @@ page renderer in ``tests/_fly_blocks.py``).
 from __future__ import annotations
 
 import math
-import os
 import re
 import subprocess
 from collections.abc import Iterable, Mapping
@@ -3080,26 +3079,29 @@ def _show(repo: Path, commit: str, path: str) -> list[str] | None:
     # A clone on a lab share belongs to another account, which git refuses as "dubious
     # ownership". The exception names this clone only, for this read only, and git compares it
     # with the resolved path (on Windows the UNC form of a mapped drive). Trusting the clone
-    # means reading its own configuration, which can name commands: fsmonitor and textconv are
-    # turned off, and so is fetching a missing object, which would run the transport or
-    # upload-pack command a promisor remote names (GIT_NO_LAZY_FETCH from git 2.45, and no
-    # transport at all for any version).
+    # means reading its own configuration and refs, which another account can write:
+    # - fetching a missing object would run the transport or upload-pack command a promisor
+    #   remote names (a general protocol.allow does not stop it: the clone's protocol.<name>.allow
+    #   wins), so lazy fetch is off;
+    # - a replace ref would make the pinned commit show other content, so replace refs are off;
+    # - fsmonitor and textconv, which name commands, are off.
+    # The first two are options to git itself: a git too old to know them exits with an error,
+    # and the quote is then reported, not read without the guard.
     done = subprocess.run(
         [
             "git",
+            "--no-lazy-fetch",
+            "--no-replace-objects",
             "--no-optional-locks",
             "-c",
             f"safe.directory={Path(repo).resolve().as_posix()}",
             "-c",
             "core.fsmonitor=false",
-            "-c",
-            "protocol.allow=never",
             "show",
             "--no-textconv",
             f"{commit}:{path}",
         ],
         cwd=repo,
-        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
         capture_output=True,
         check=False,
     )
