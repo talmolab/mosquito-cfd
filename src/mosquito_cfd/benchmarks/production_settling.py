@@ -20,9 +20,12 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
+
+import numpy as np
+import pandas as pd
 
 from mosquito_cfd.benchmarks import boundary_pilot as bp
 from mosquito_cfd.benchmarks.boundary_pilot import BOXES, Box
@@ -38,6 +41,14 @@ from mosquito_cfd.benchmarks.boundary_pilot import TAU_MOMENT as TAU_MOMENT
 from mosquito_cfd.force_surrogate.constants import DT
 from mosquito_cfd.force_surrogate.geometry_guard import read_deck_value
 from mosquito_cfd.force_surrogate.settling import MIN_BEATS as MIN_BEATS
+from mosquito_cfd.force_surrogate.settling import (
+    Decision,
+    RunVerdict,
+    _split_beats,
+    decide_beat_count,
+    drop_clamped_rows,
+    evaluate_run,
+)
 
 # --------------------------------------------------------------------------- constants
 # Spec requirement "Pre-registered study constants"; pinned to the spec's table and to
@@ -522,6 +533,9 @@ def run_table_problems(table: Sequence[RunRow]) -> list[str]:
     for r in rows_of(table, ROLE_REFERENCE_3):
         if not rows_of(table, ROLE_REFERENCE_2, r.kinematics):
             out.append(f"reference_3 kinematics {r.kinematics} has no reference_2 row")
+    for r in rows_of(table, ROLE_REFERENCE_2):
+        if not rows_of(table, ROLE_REFERENCE, r.kinematics):
+            out.append(f"reference_2 kinematics {r.kinematics} has no reference row")
     seen: dict[tuple[str, str], int] = {}
     for r in table:
         seen[(r.role, r.kinematics)] = seen.get((r.role, r.kinematics), 0) + 1
@@ -1178,3 +1192,536 @@ def change_known(repo_root: Path | str) -> bool:
     root = Path(repo_root)
     archived = any(p.is_dir() for p in (root / ARCHIVE_DIR).glob(f"*-{CHANGE_NAME}"))
     return change_active(root) or archived
+
+
+# --------------------------------------------------------------------------- beats and admissibility
+# Spec requirement "Study beats and admissibility".
+
+#: ``decide_beat_count``'s action for a run that has not settled (the others are ``regenerate``
+#: and ``regenerate_needs_cost_approval``).
+STOP = "stop"
+
+
+@dataclass(frozen=True)
+class StudyRun:
+    """One run's first ``STUDY_BEATS`` complete beats and its settle-beats verdict.
+
+    Attributes:
+        run: The run's name (a label for messages only).
+        admissible: Whether every step of :func:`build_run` succeeded.
+        reason: Why it is inadmissible (``"<step>: <exception type>: <message>"``), else
+            ``None``.
+        beats: The first ``STUDY_BEATS`` complete beats; empty when inadmissible.
+        verdict: ``settling.evaluate_run`` over the run's settle beats, else ``None``.
+        f_star: f* read from the run's base deck, once it was read and accepted.
+        record: The run's record, once it was loaded, whatever failed afterwards (the
+            outcome reads its C5 status even for an inadmissible run).
+
+    Raises:
+        ValueError: On an inconsistent state: an admissible run with a reason or without
+            ``STUDY_BEATS`` beats, or an inadmissible run without a reason or with beats.
+    """
+
+    run: str
+    admissible: bool
+    reason: str | None
+    beats: tuple[pd.DataFrame, ...] = ()
+    verdict: RunVerdict | None = None
+    f_star: float | None = None
+    record: object | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse an inconsistent state (see Raises)."""
+        if self.admissible:
+            ok = self.reason is None and len(self.beats) == STUDY_BEATS
+        else:
+            ok = isinstance(self.reason, str) and bool(self.reason) and not self.beats
+        if not ok:
+            raise ValueError(
+                f"StudyRun {self.run}: admissible={self.admissible} with reason "
+                f"{self.reason!r} and {len(self.beats)} beats"
+            )
+
+
+def study_beats(frame: pd.DataFrame, *, f_star: float, name: str) -> list[pd.DataFrame]:
+    """The first ``STUDY_BEATS`` complete beats of a coefficient frame.
+
+    ``drop_clamped_rows`` with ``stop_time = STUDY_BEATS / f*``, then ``_split_beats`` (no beat
+    cap), then the first ``STUDY_BEATS`` beats. As ``boundary_pilot.beats_from_frame`` does with
+    the pilot's 4 beats.
+
+    Every coefficient of the whole frame must be finite, the clamped final row included, before
+    any row is dropped ("every force value is finite"). The coefficients are computed after the
+    extractor's ``iStep`` de-duplication, so a non-finite value only in a discarded ``iStep = 0``
+    placeholder row does not count (the pilot checks the raw CSV before it).
+
+    Raises:
+        ValueError: If a coefficient is not finite, ``_split_beats`` refuses the frame, or it
+            has fewer than ``STUDY_BEATS`` complete beats.
+    """
+    if not np.all(np.isfinite(frame[list(bp.COEFFICIENTS)].to_numpy(dtype=float))):
+        raise ValueError("a force value is not finite")
+    kept = drop_clamped_rows(frame, stop_time=STUDY_BEATS / f_star, dt=DT)
+    beats, _ = _split_beats(kept, name, f_star, DT)
+    if len(beats) < STUDY_BEATS:
+        raise ValueError(f"{len(beats)} complete beats; the study needs {STUDY_BEATS}")
+    return list(beats[:STUDY_BEATS])
+
+
+#: ``settling.evaluate_run``'s signature: ``(run, frame, *, frequency_fstar, dt, stop_time)``.
+Evaluator = Callable[..., RunVerdict]
+
+
+def settle_verdict(
+    run: str,
+    frame: pd.DataFrame,
+    *,
+    f_star: float,
+    beats: int,
+    evaluate: Evaluator = evaluate_run,
+) -> RunVerdict:
+    """``evaluate_run`` on the rows with ``wingbeat < beats`` and ``stop_time = beats / f*``.
+
+    The whole frame when ``beats`` is ``STUDY_BEATS``, as the spec words it (``evaluate_run``
+    drops rows past ``stop_time`` itself). Used with a run's settle beats, and with
+    ``SETTLING_CUT_BEATS`` for the report's 8-beat cut.
+
+    Raises:
+        ValueError: If ``beats`` is not a whole number from 1 to ``STUDY_BEATS``.
+    """
+    if not _whole(beats) or not 1 <= beats <= STUDY_BEATS:
+        raise ValueError(f"beats {beats!r}: not a whole number from 1 to {STUDY_BEATS}")
+    rows = frame if beats == STUDY_BEATS else frame[frame["wingbeat"] < beats]
+    return evaluate(run, rows, frequency_fstar=f_star, dt=DT, stop_time=beats / f_star)
+
+
+def settle_decision(verdict: RunVerdict) -> Decision:
+    """``decide_beat_count([verdict])``: the run's own action and reason."""
+    return decide_beat_count([verdict])
+
+
+def is_settled(verdict: RunVerdict) -> bool:
+    """Whether ``decide_beat_count([verdict])`` does not return ``stop``."""
+    return settle_decision(verdict).action != STOP
+
+
+def _accepted_f_star(value: object) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value <= 0
+    ):
+        raise ValueError(f"f* {value!r} is not a finite positive number")
+    return float(value)
+
+
+def build_run(
+    row: RunRow,
+    *,
+    load_record: Callable[[RunRow], object],
+    check_timing: Callable[[RunRow, object], None],
+    f_star: Callable[[RunRow], float],
+    coefficients: Callable[[RunRow, object], pd.DataFrame],
+    evaluate: Evaluator = evaluate_run,
+) -> StudyRun:
+    """A run's beats and verdict, or why it is inadmissible. Never raises on a bad run.
+
+    Steps, in order: load the record, check its timing, read f*, build the coefficients, keep
+    the study beats (:func:`study_beats`), and evaluate its settle beats
+    (:func:`settle_verdict`). The first step that fails makes the run inadmissible, with the
+    reason ``"<step>: <exception type>: <message>"``.
+
+    Args:
+        row: The run's row of the table.
+        load_record: Returns the run's record; raises when it is missing or refused.
+        check_timing: Raises when the record's dt series fails; must return ``None`` (any other
+            return value is taken as a failure, so a check that returns its problems cannot
+            pass the run).
+        f_star: Returns f* read from the run's base deck; it must be a finite positive number.
+        coefficients: Returns the run's ``boundary_pilot.coefficient_frame``.
+        evaluate: ``settling.evaluate_run`` (injectable for tests).
+
+    Raises:
+        MemoryError: Not a property of the run, so it is not turned into "inadmissible".
+    """
+    step = "record"
+    fs: float | None = None
+    record: object | None = None
+    try:
+        record = load_record(row)
+        step = "timing"
+        returned = check_timing(row, record)
+        if returned is not None:
+            raise ValueError(f"the check returned {returned!r}")
+        step = "f*"
+        fs = _accepted_f_star(f_star(row))
+        step = "coefficients"
+        frame = coefficients(row, record)
+        step = "beats"
+        beats = study_beats(frame, f_star=fs, name=row.run)
+        step = "evaluate_run"
+        verdict = settle_verdict(
+            row.run, frame, f_star=fs, beats=row.settle_beats, evaluate=evaluate
+        )
+    except MemoryError:
+        raise
+    except Exception as exc:  # a bad run is a result (spec), not a crash
+        reason = f"{step}: {type(exc).__name__}: {exc}"
+        return StudyRun(row.run, False, reason, f_star=fs, record=record)
+    return StudyRun(row.run, True, None, tuple(beats), verdict, fs, record)
+
+
+# --------------------------------------------------------------------------- distances
+# Spec requirement "Per-beat error budget": the distances.
+
+#: A cell of the per-beat budget: (beat, coefficient), beats counted from 1.
+Key = tuple[int, str]
+STUDY_KEYS: tuple[Key, ...] = tuple(
+    (b, c) for b in range(1, STUDY_BEATS + 1) for c in bp.COEFFICIENTS
+)
+
+
+@dataclass(frozen=True)
+class Distances:
+    """The study's distances, each ``boundary_pilot.distance(run, reference, b, c)``.
+
+    A distance whose run (or reference, or peak run) is missing or inadmissible is ``+inf`` in
+    every cell, so its cells can only be ``inconclusive``.
+
+    Attributes:
+        d_p: Per kinematics with a ``production`` row: its ``production`` run against its
+            ``reference`` run.
+        d1: Per kinematics with a ``reference_2`` row: that run against its ``reference`` run.
+        d2: The ``reference_3`` run against the ``reference_2`` run of its kinematics, with the
+            peak of that kinematics' ``reference`` run; ``+inf`` in every cell when the table has
+            no ``reference_3`` row.
+        d_noise: The ``noise`` run against the ``production`` run of its kinematics (applied to
+            every kinematics).
+        reference_3_kinematics: The kinematics of the ``reference_3`` row, or ``None``.
+        unusable: Each run a distance needed that was missing or inadmissible, with its reason.
+    """
+
+    d_p: dict[str, dict[Key, float]]
+    d1: dict[str, dict[Key, float]]
+    d2: dict[Key, float]
+    d_noise: dict[Key, float]
+    reference_3_kinematics: str | None
+    unusable: dict[str, str] = field(default_factory=dict)
+
+
+def kinematics_of(table: Sequence[RunRow], role: str) -> list[str]:
+    """The kinematics with a ``role`` row, in table order, each once."""
+    return list(dict.fromkeys(r.kinematics for r in rows_of(table, role)))
+
+
+#: A run's beats, or ``None`` when the run is missing or inadmissible.
+Beats = Sequence[pd.DataFrame] | None
+#: The reason recorded for a run that is not in the ``runs`` mapping.
+MISSING = "missing"
+
+
+def _infinite() -> dict[Key, float]:
+    return {key: math.inf for key in STUDY_KEYS}
+
+
+def _distance_cells(
+    run: Beats, reference: Beats, *, peak: Beats = None
+) -> dict[Key, float]:
+    """``bp.distance`` in every cell; ``+inf`` everywhere when a needed run is unusable."""
+    if run is None or reference is None:
+        return _infinite()
+    run_beats, reference_beats = list(run), list(reference)
+    peak_beats = None if peak is None else list(peak)
+    return {
+        (b, c): bp.distance(run_beats, reference_beats, b, c, peak_beats=peak_beats)
+        for b, c in STUDY_KEYS
+    }
+
+
+def study_distances(table: Sequence[RunRow], runs: Mapping[str, StudyRun]) -> Distances:
+    """Every distance of the per-beat error budget, selected by role and kinematics.
+
+    Args:
+        table: The run table (validated here).
+        runs: Each run's :class:`StudyRun`, keyed by the table's run names. A run that is
+            absent or inadmissible makes each distance that needs it ``+inf`` in every cell, and
+            is listed in :attr:`Distances.unusable`.
+
+    Raises:
+        RunTableError: If the table is refused.
+    """
+    validate_run_table(table)
+    unusable: dict[str, str] = {}
+
+    def beats(role: str, kinematics: str) -> Beats:
+        (row,) = rows_of(table, role, kinematics)
+        run = runs.get(row.run)
+        if run is None or not run.admissible:
+            unusable[row.run] = MISSING if run is None else str(run.reason)
+            return None
+        return run.beats
+
+    d_p = {
+        k: _distance_cells(beats(ROLE_PRODUCTION, k), beats(ROLE_REFERENCE, k))
+        for k in kinematics_of(table, ROLE_PRODUCTION)
+    }
+    d1 = {
+        k: _distance_cells(beats(ROLE_REFERENCE_2, k), beats(ROLE_REFERENCE, k))
+        for k in kinematics_of(table, ROLE_REFERENCE_2)
+    }
+    (k3,) = kinematics_of(table, ROLE_REFERENCE_3) or (None,)
+    if k3 is None:
+        d2 = _infinite()
+    else:
+        # All three looked up first, so each unusable one is listed.
+        run_3 = beats(ROLE_REFERENCE_3, k3)
+        run_2 = beats(ROLE_REFERENCE_2, k3)
+        peak = beats(ROLE_REFERENCE, k3)
+        d2 = _infinite() if peak is None else _distance_cells(run_3, run_2, peak=peak)
+    (noise,) = rows_of(table, ROLE_NOISE)
+    d_noise = _distance_cells(
+        beats(ROLE_NOISE, noise.kinematics), beats(ROLE_PRODUCTION, noise.kinematics)
+    )
+    return Distances(d_p, d1, d2, d_noise, k3, unusable)
+
+
+# --------------------------------------------------------------------------- K and eps*
+# Spec requirement "Per-beat error budget": K, ε* and fallback cells.
+
+REASON_UNMEASURABLE = "unmeasurable"
+REASON_NOT_MONOTONE = "not_monotone"
+REASON_FLOORED = "floored"
+REASON_MEASURED = "measured"
+#: The reason of a kinematics without a reference_2 run: the largest of the others' ε*.
+REASON_LARGEST_OF_OTHERS = "largest_of_others"
+#: The reason of every cell of a table without a reference_3 row (nothing measures K).
+REASON_NO_REFERENCE_3 = "no_reference_3"
+
+
+@dataclass(frozen=True)
+class Cell:
+    """K and ε* at one (beat, coefficient) of one kinematics.
+
+    ``fallback``, not ``k is None``, marks a fallback cell: a kinematics without a reference_2
+    run has no K of its own, and its cell is a fallback cell only when a source cell is one.
+
+    Attributes:
+        k: K (a float), or ``None`` when no K applies.
+        reason: The reason K was chosen (the reference_3 kinematics' reason for a borrowed K).
+        epsilon: ε*, possibly ``+inf``.
+        fallback: ``None``, or the fallback kind (``not_monotone`` or ``unmeasurable``).
+        borrowed: Whether a K was borrowed from the reference_3 kinematics (and raised to at
+            least ``K_FLOOR_BORROWED``); ``False`` when there was no K to borrow.
+    """
+
+    k: float | None
+    reason: str
+    epsilon: float
+    fallback: str | None
+    borrowed: bool = False
+
+
+#: The source cell of every (b, c) when the table has no reference_3 row.
+NO_REFERENCE_3_CELL = Cell(None, REASON_NO_REFERENCE_3, math.inf, REASON_UNMEASURABLE)
+
+
+def _finite(*values: float) -> bool:
+    return all(math.isfinite(v) for v in values)
+
+
+def _inflation(d1: float, d2: float, noise: float) -> tuple[float | None, str]:
+    """K and its reason, the first rule that applies (d1 of the reference_3 kinematics)."""
+    if not _finite(d1, d2, noise) or d2 == 0 or d2 <= 2 * noise:
+        return None, REASON_UNMEASURABLE
+    rho = d1 / d2
+    if rho <= 1:
+        return None, REASON_NOT_MONOTONE
+    k = rho / (rho - 1)
+    if k < K_MIN:
+        return K_MIN, REASON_FLOORED
+    return k, REASON_MEASURED
+
+
+def _epsilon(k: float | None, d1: float, d2: float, noise: float) -> float:
+    """ε* from K (possibly borrowed) and this kinematics' own d1."""
+    if k is None:
+        if not _finite(d1, d2, noise):
+            return math.inf
+        return bp.error_budget(d1, d2, noise, K_MAX, REASON_NOT_MONOTONE)
+    if not _finite(d1, noise):
+        return math.inf
+    return k * d1 + noise
+
+
+def reference_3_cell(d1: float, d2: float, noise: float) -> Cell:
+    """The cell of the kinematics with the reference_3 run."""
+    k, reason = _inflation(d1, d2, noise)
+    return Cell(
+        k, reason, _epsilon(k, d1, d2, noise), None if k is not None else reason
+    )
+
+
+def borrowed_cell(d1: float, d2: float, noise: float, source: Cell) -> Cell:
+    """The cell of a kinematics with a reference_2 run but no reference_3 run.
+
+    K comes from ``source`` (the reference_3 kinematics' cell), raised to at least
+    ``K_FLOOR_BORROWED``; a null K stays null. ``d1`` is this kinematics' own.
+    """
+    k = None if source.k is None else float(max(source.k, K_FLOOR_BORROWED))
+    epsilon = _epsilon(k, d1, d2, noise)
+    return Cell(k, source.reason, epsilon, source.fallback, borrowed=k is not None)
+
+
+def combined_cell(sources: Sequence[Cell]) -> Cell:
+    """The cell of a kinematics without a reference_2 run: the largest of ``sources``' ε*.
+
+    ``+inf`` if any source is not finite, whatever the order. A fallback cell if any source
+    is, of kind ``not_monotone`` if any source is of that kind.
+    """
+    if not sources:
+        return Cell(None, REASON_LARGEST_OF_OTHERS, math.inf, REASON_UNMEASURABLE)
+    values = [s.epsilon for s in sources]
+    epsilon = max(values) if _finite(*values) else math.inf
+    kinds = {s.fallback for s in sources} - {None}
+    if REASON_NOT_MONOTONE in kinds:
+        fallback = REASON_NOT_MONOTONE
+    elif kinds:
+        fallback = REASON_UNMEASURABLE
+    else:
+        fallback = None
+    return Cell(None, REASON_LARGEST_OF_OTHERS, epsilon, fallback)
+
+
+def _check_distances(table: Sequence[RunRow], distances: Distances) -> None:
+    """Refuse distances computed for another table (a bare ``KeyError`` otherwise)."""
+    (k3,) = kinematics_of(table, ROLE_REFERENCE_3) or (None,)
+    expected = (
+        set(kinematics_of(table, ROLE_PRODUCTION)),
+        set(kinematics_of(table, ROLE_REFERENCE_2)),
+        k3,
+    )
+    got = (set(distances.d_p), set(distances.d1), distances.reference_3_kinematics)
+    if got != expected:
+        raise ValueError(
+            f"distances do not match the table: d_p, d1 and reference_3 kinematics are "
+            f"{got}, the table's are {expected}"
+        )
+
+
+def error_cells(
+    table: Sequence[RunRow], distances: Distances
+) -> dict[str, dict[Key, Cell]]:
+    """K and ε* per kinematics (with a production or reference_2 row) and cell.
+
+    Without a ``reference_3`` row nothing bounds the reference's error: every source cell has
+    reason ``no_reference_3``, no K, an ``unmeasurable``-kind fallback and ε* ``+inf``.
+
+    Raises:
+        RunTableError: If the table is refused.
+    """
+    validate_run_table(table)
+    _check_distances(table, distances)
+    k3 = distances.reference_3_kinematics
+    with_reference_2 = kinematics_of(table, ROLE_REFERENCE_2)
+    out: dict[str, dict[Key, Cell]] = {}
+    for key in STUDY_KEYS:
+        d2, noise = distances.d2[key], distances.d_noise[key]
+        if k3 is None:
+            source = NO_REFERENCE_3_CELL
+        else:
+            source = reference_3_cell(distances.d1[k3][key], d2, noise)
+        for k in with_reference_2:
+            d1 = distances.d1[k][key]
+            cell = source if k == k3 else borrowed_cell(d1, d2, noise, source)
+            out.setdefault(k, {})[key] = cell
+    for k in kinematics_of(table, ROLE_PRODUCTION):
+        if k in with_reference_2:
+            continue
+        out[k] = {
+            key: NO_REFERENCE_3_CELL
+            if k3 is None
+            else combined_cell([out[o][key] for o in with_reference_2])
+            for key in STUDY_KEYS
+        }
+    return out
+
+
+# --------------------------------------------------------------------------- box verdict
+# Spec requirement "Study box verdict".
+
+HOLDS = "holds"
+DEPARTS = "departs"
+INCONCLUSIVE = "inconclusive"
+#: The pilot's verdict labels and the study's.
+PILOT_LABELS: dict[str, str] = {
+    bp.DOESNT_MATTER: HOLDS,
+    bp.MATTERS: DEPARTS,
+    bp.INCONCLUSIVE: INCONCLUSIVE,
+}
+
+
+def box_verdict(
+    d_p: Mapping[Key, float],
+    cells: Mapping[Key, Cell],
+    *,
+    through: int,
+    thresholds: bp.Thresholds = bp.DEFAULT_THRESHOLDS,
+) -> str:
+    """One kinematics' box verdict over every (b, c) with b from 1 to ``through``.
+
+    ``departs`` when ``D_P - ε* > τ_c`` at a cell that is not a ``not_monotone`` fallback cell;
+    else ``holds`` when no cell is a fallback cell and ``D_P + ε* <= τ_c`` everywhere; else
+    ``inconclusive``. Only finite values can give ``holds`` or ``departs``.
+
+    Raises:
+        ValueError: If ``through`` is not a whole number from 1 to ``STUDY_BEATS``.
+    """
+    if not _whole(through) or not 1 <= through <= STUDY_BEATS:
+        raise ValueError(
+            f"through {through!r}: not a whole number from 1 to {STUDY_BEATS}"
+        )
+    keys = [(b, c) for b, c in STUDY_KEYS if b <= through]
+    departs, holds = False, True
+    for key in keys:
+        d, cell = d_p[key], cells[key]
+        tau = thresholds.tau(key[1])
+        finite = _finite(d, cell.epsilon)
+        if finite and cell.fallback != REASON_NOT_MONOTONE and d - cell.epsilon > tau:
+            departs = True
+        if not (finite and cell.fallback is None and d + cell.epsilon <= tau):
+            holds = False
+    if departs:
+        return DEPARTS
+    return HOLDS if holds else INCONCLUSIVE
+
+
+def box_verdicts(
+    table: Sequence[RunRow],
+    distances: Distances,
+    cells: Mapping[str, Mapping[Key, Cell]],
+    *,
+    through: int | None,
+    thresholds: bp.Thresholds = bp.DEFAULT_THRESHOLDS,
+) -> dict[str, str | None]:
+    """The box verdict of every kinematics with a production row; ``None`` when N* is null.
+
+    Raises:
+        RunTableError: If the table is refused.
+        ValueError: If ``distances`` or ``cells`` were computed for another table.
+    """
+    validate_run_table(table)
+    _check_distances(table, distances)
+    production = kinematics_of(table, ROLE_PRODUCTION)
+    if not set(production) <= set(cells):
+        raise ValueError(
+            f"cells do not match the table: {sorted(cells)} lacks some of {production}"
+        )
+    return {
+        k: None
+        if through is None
+        else box_verdict(
+            distances.d_p[k], cells[k], through=through, thresholds=thresholds
+        )
+        for k in production
+    }
