@@ -328,3 +328,42 @@ A pre-existing difference (the table test finds decks by `particle_inputs.hinge_
 | S1 | "an A40 GPU" became "one GPU and no node selector". | The node labels cannot be read with the `argo-user` service account; every GPU of the lab's Run:ai cluster is an A40 (user, 2026-12-11); the pilot's R3 ran this way. Made in its own commit before the workflow file. | spec "Cluster workflow for the R3 run"; design D2 "Why no node selector"; task 2.5 |
 | S2 | The retry `maxDuration` is `R3_RETRY_HOURS` = 18 h, no longer equal to the 60 h deadline (PR 1a `/review-pr`, option (a), user decision 2026-12-11). | Argo checks `maxDuration` only before a retry; with no checkpoints a retry started after about hour 19 cannot finish and would hold a non-preemptible A40 to hour 60. | spec "Cluster workflow for the R3 run" and constants table; design D2 "Why an 18 h retry window"; tasks 1.3, 2.5 |
 | S3 | The run-table refusal list names the refusals added after the PR 1a review (run names, case-insensitive duplicates, role boxes, frames, probe rows and overrides) and the one role selector. | The code refused them; the spec, which is the authority, did not say so. | spec "Study run set" |
+
+## PR 1b split (2026-12-11)
+
+| # | change | why | where |
+|---|---|---|---|
+| S4 | PR 1b became PR 1b-i (section 3) and PR 1b-ii (section 4). | Review size: together about 2,400 lines of rule and outcome code and tests (user decision, 2026-12-11). | `proposal.md` PR list; `tasks.md` section headings |
+| S5 | The parts of sections 3–4 that need later PRs are tested on functions: the record loader and timing check are arguments of the run builder (3.1); C5 returns its status for `record` to store in PR 1c (4.2, 5.2); the flag functions are tested in 4.3 and the built report's flags in 6.1. | Records come in PR 1c and the report in PR 1d; no scenario bullet goes untested (user decision, 2026-12-11). | `tasks.md` 3.1, 4.2, 4.3, 6.1 |
+
+## PR 1b-i `/review-pr` (2026-12-11)
+
+Five reviewers, verdict COMMENT, no blocking finding. The user decided items 1–4 below (2026-12-11).
+
+| # | finding | resolution | where |
+|---|---|---|---|
+| S6 | A table with a `reference_2` kinematics but no `reference` row passed the table checks, then crashed the distances (d1 needs R). | Refused: a new entry in the refusal list and in the malformed-table scenario. | spec "Study run set"; `run_table_problems` |
+| S7 | A table without a `reference_3` row had every cell labelled `unmeasurable`, a reason the design defines by the ladder converging below the noise; the choice (d2 = +inf) was recorded only in the PR body. | Such tables are still accepted (run sets are data for later studies). Every cell gets reason `no_reference_3`, K null, ε\* +inf, an `unmeasurable`-kind fallback, so it can only be `inconclusive`. | spec "Per-beat error budget"; `NO_REFERENCE_3_CELL` |
+| S8 | One missing or inadmissible run made the distances raise, so the report (PR 1d) would get no distances, though its spec wants them with R3 attribution `unattributed`. | A distance that needs an unusable run is +inf in every cell, and the run is listed with its reason (`Distances.unusable`). The outcome is unchanged: rule 2 already gives `inadmissible`. | spec "Per-beat error budget"; `study_distances` |
+| S9 | `build_run`'s catch-all (required by the spec) also turned code bugs and `MemoryError` into "inadmissible", and the reason dropped the exception type. | The reason is `<step>: <exception type>: <message>`; `MemoryError` propagates. A timing check that returns a value counts as failed (several project checks return their problems), and f\* must be a finite positive number at its own step. PR 1c adds a test that a real fixture record comes out admissible, so a loader bug cannot pass as "inadmissible". | spec "Study beats and admissibility"; `build_run` |
+| S10 | The API was shaped for section 3 only: the loaded record (and its C5 status) was dropped, `is_settled` lost the `Decision`'s reason, and `StudyRun` accepted inconsistent states. | `StudyRun.record` is kept on every path after loading; `settle_decision` returns the `Decision`; `StudyRun` refuses an admissible run with a reason or without 16 beats, and an inadmissible run without a reason or with beats; `settle_verdict` refuses a beat count outside 1–16. | `production_settling.py` |
+| S11 | `Cell`'s docstring said "`k` None means a fallback cell", but a kinematics without a reference_2 run has no K and is a fallback only when a source is; a borrowed K could be the int 3 and was reported with the source's reason alone; `box_verdicts` dropped `thresholds`; distances or cells from another table gave a bare `KeyError`. | Docstring: `fallback` marks a fallback cell. K is always a float, and `Cell.borrowed` flags a borrowed K. `box_verdicts` passes `thresholds` through. `error_cells` and `box_verdicts` refuse distances or cells that do not match the table. Tests added for `through = 1` and the synthetic table's verdicts. | `production_settling.py` |
+
+Left for later PRs: exception text with absolute paths could reach the report (PR 1c/1d sanitise it or store the step and type apart); N\* must reach `box_verdict` as a Python `int`, since `np.int64` is refused (PR 1b-ii pins this); the mutant that swaps d2's two arguments is equivalent on aligned phase grids.
+
+## Re-review of the PR 1b-i fixes (2026-12-11)
+
+Each fix was reproduced at the pre-fix commit and again after the fix, by an independent reviewer. S6, S9, S10 and S11 are confirmed. The re-review found three gaps in S7, S8 and S11, now fixed and tested.
+
+| # | finding | resolution | where |
+|---|---|---|---|
+| S12 | S8: when the reference_3 kinematics' R run was unusable, its R3 run was never looked up, so it was missing from `Distances.unusable`. | The R3, R2 and R runs are all looked up before d2 is decided. | `study_distances` |
+| S13 | S7: a production kinematics without a reference_2 row got reason `largest_of_others` in a table without a reference_3 row. The spec says every cell of every kinematics gets `no_reference_3`. | That kinematics also gets the `no_reference_3` cell. The test asserts the reason. | `error_cells` |
+| S14 | S11: `borrowed` was set even when there was no K to borrow (a null K, or no reference_3 row). | `borrowed` only when a K was borrowed. | `borrowed_cell` |
+
+Accepted as they are (fail-closed, or for later PRs):
+- f\* given as a numpy scalar other than `float64` is refused. `read_f_star` returns a Python `float`.
+- A timing helper that returns a problem list or a dict fails every run. This is the spec's rule, so PR 1c wraps such helpers, and its fixture test catches a missed wrap.
+- `StudyRun` does not type-check `admissible` or check the verdict against admissibility. Only `build_run` and tests construct it.
+- `_check_distances` compares the kinematics only, so half-filled cell dicts still raise `KeyError`. Distances come only from `study_distances`.
+- An empty exception message leaves a trailing space in the reason.

@@ -44,6 +44,7 @@ kinematics, never by run name. A run table SHALL be refused, naming the problem,
 - more than one `reference_3` row;
 - a `production` kinematics without a `reference` row;
 - a `reference_3` kinematics without a `reference_2` row;
+- a `reference_2` kinematics without a `reference` row (d1 needs it);
 - two rows with the same role and kinematics;
 - a run name that is not letters, digits and `_`, or two run names equal when case is ignored
   (each name becomes a file name, and a Windows checkout ignores case);
@@ -87,7 +88,8 @@ Roles are selected through one function that refuses an unknown role.
 
 - **WHEN** a table has two `reference_3` rows, zero `noise` rows, two `noise` rows, a `noise`
   kinematics without a `production` row, a `production` kinematics without a `reference`, a
-  `reference_3` kinematics without a `reference_2`, two rows of the same role and kinematics,
+  `reference_3` kinematics without a `reference_2`, a `reference_2` kinematics without a
+  `reference`, two rows of the same role and kinematics,
   settle beats of 4 or 17, or settle beats of 13 on a `production` row or on `R2_s55` (not a
   far-field run, since its kinematics has a `reference_3` row)
 - **THEN** each is refused, naming the problem
@@ -249,7 +251,11 @@ For each run the study SHALL do these steps in order:
 A run SHALL be admissible when it has at least `STUDY_BEATS` complete beats and every force value
 is finite. A run SHALL be inadmissible, with the error as its reason, when any of these raises:
 loading its record, building its coefficients, its timing check, or `settling.evaluate_run`. The
-outcome SHALL NOT raise.
+reason SHALL name the step and the exception type. A timing check that returns a value instead of
+`None` SHALL count as failed, and an f\* that is not a finite positive number SHALL make the run
+inadmissible. A `MemoryError` SHALL propagate: it is not a property of the run. Otherwise the
+outcome SHALL NOT raise. A run's loaded record SHALL be kept whatever fails after it, so its C5
+status can be read.
 
 `settling.evaluate_run` SHALL be called with the run's `coefficient_frame` rows with
 `wingbeat < S`, `frequency_fstar` = f\* read from the run's base deck, `dt = 5e-4` and
@@ -298,6 +304,10 @@ unless stated:
 | `d2(b, c)` | the `reference_3` run | the `reference_2` run of its kinematics, with the peak of that kinematics' `reference` run |
 | `D_noise(b, c)` | the `noise` run | the `production` run of its kinematics, applied to every k |
 
+A distance whose run, reference or peak run is missing or inadmissible SHALL be +inf in every
+cell, and the run SHALL be listed with its reason. A table without a `reference_3` row SHALL have
+d2 = +inf in every cell.
+
 ρ(b, c) SHALL be d1 / d2, with d1 of the `reference_3` kinematics. K(b, c) SHALL be the first
 that applies:
 
@@ -322,6 +332,9 @@ For a kinematics without a `reference_3` run, a non-null K SHALL be raised to at
 
 A cell with K null is a **fallback cell**, of kind `not_monotone` or `unmeasurable` after its
 reason.
+
+When the table has no `reference_3` row, nothing measures K: every cell of every kinematics SHALL
+have reason `no_reference_3`, K null, ε\* +inf, and be a fallback cell of kind `unmeasurable`.
 
 For a kinematics without a `reference_2` run, ε\* SHALL be the largest of the others' ε\* at
 (b, c). It SHALL be +inf if any of them is not finite, whatever the order. The cell is a fallback

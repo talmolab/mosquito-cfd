@@ -422,6 +422,18 @@ def test_a_reference_3_kinematics_without_a_reference_2_is_refused():
     )
 
 
+def test_a_reference_2_kinematics_without_a_reference_is_refused():
+    """d1 needs the kinematics' reference run (review of PR 1b-i)."""
+    extra = replace(_row("R2_s35"), run="R2_s65", kinematics="s65_f130_p30")
+    _refused(
+        [*ps.RUN_TABLE, extra],
+        "reference_2 kinematics s65_f130_p30 has no reference row",
+    )
+    _refused(
+        _without("R_s45"), "reference_2 kinematics s45_f100_p30 has no reference row"
+    )
+
+
 def test_two_rows_of_the_same_role_and_kinematics_are_refused():
     extra = replace(_row("R_s45"), run="R_s45_again")
     _refused(
