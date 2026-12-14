@@ -1,1 +1,1193 @@
-{"schema": 1, "findings": []}
+{
+ "schema": 1,
+ "findings": [
+  {
+   "id": "flybody_clips_have_wing_angles",
+   "question": "Does the flybody flight-imitation set hold wing angles for its trajectories?",
+   "answer": "No. Each trajectory holds `/trajectories/<n>/com_qpos` (seven columns: position and orientation quaternion), `/trajectories/<n>/com_qvel` (six columns) and `/trajectories/<n>/trajectory_type`; no field holds a wing angle. The paper's methods agree (`flybody_clip_contents`).",
+   "status": "refuted",
+   "note": "The paper's Results say the datasets captured the CoM and wing kinematics; the file and the Methods sentence say body only (see the statement's note).",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "flybody_2025_figshare",
+      "file": "datasets_flight-imitation.zip",
+      "path": "/trajectories/<n>/com_qpos",
+      "member": "flight-dataset_saccade-evasion_augmented.hdf5"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "flybody_2025_figshare",
+      "file": "datasets_flight-imitation.zip",
+      "path": "/trajectories/<n>/com_qvel",
+      "member": "flight-dataset_saccade-evasion_augmented.hdf5"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "flybody_2025_figshare",
+      "file": "datasets_flight-imitation.zip",
+      "path": "/trajectories/<n>/trajectory_type",
+      "member": "flight-dataset_saccade-evasion_augmented.hdf5"
+     }
+    },
+    {
+     "statement": "flybody_clip_contents"
+    }
+   ]
+  },
+  {
+   "id": "flybody_clip_species",
+   "question": "Which species do the flybody flight trajectories come from?",
+   "answer": "D. hydei: the paper says so for its flight reference data (`flybody_2025_figshare_species`), and the Database S1 sequences it draws on are D. hydei (`muijres_2014_s1_species`). The flybody model and its wingbeat pattern are D. melanogaster, so the clips are replayed by a model of another species.",
+   "status": "confirmed",
+   "note": "",
+   "evidence": [
+    {
+     "statement": "flybody_2025_figshare_species"
+    },
+    {
+     "statement": "muijres_2014_s1_species"
+    }
+   ]
+  },
+  {
+   "id": "flybody_clip_scale",
+   "question": "In what units of time and length are the flybody trajectories stored?",
+   "answer": "Time is settled: `/timestep_seconds` holds a single value, equal to the control time step in the code (`flybody_control_timestep_code`). Length is not: the file states no unit for `/trajectories/<n>/com_qpos`, and no documented unit is recorded for it.",
+   "status": "unresolved",
+   "note": "A stage 0b loader settles the length unit by comparing an evasion trajectory's com_qpos with the matching Database S1 body position (`/body_data/pos`, in metres by the Database S1 settings) once the mapping finding is settled.",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "flybody_2025_figshare",
+      "file": "datasets_flight-imitation.zip",
+      "path": "/timestep_seconds",
+      "member": "flight-dataset_saccade-evasion_augmented.hdf5"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "flybody_2025_figshare",
+      "file": "datasets_flight-imitation.zip",
+      "path": "/trajectories/<n>/com_qpos",
+      "member": "flight-dataset_saccade-evasion_augmented.hdf5"
+     }
+    },
+    {
+     "registry": "flybody_control_timestep_code"
+    }
+   ]
+  },
+  {
+   "id": "flybody_clips_map_to_muijres_sequences",
+   "question": "Does each flybody flight trajectory map to a named Muijres 2014 Database S1 sequence, so that the recorded wing motion of a test clip can be looked up?",
+   "answer": "Not from the records. The paper names only the source studies, not the sequence behind each trajectory (`flybody_clips_muijres_mapping`). The file splits its trajectories into evasion and saccade sets, each with a reflected copy (`/trajectory_type_indices/evasion_original`, `/trajectory_type_indices/saccade_original`); the evasion originals are as many as the Database S1 sequences (`/settings_variables/seq`), which fits a one-to-one mapping but does not show it. Nothing in hand matches the saccade set, and no field names a source sequence.",
+   "status": "unresolved",
+   "note": "A stage 0b loader settles it by matching each evasion_original trajectory's com_qpos against the Database S1 body positions (`/body_data/pos`), allowing for the resampling and frame change. The saccade trajectories need their own source study, which is not in hand.",
+   "evidence": [
+    {
+     "statement": "flybody_clips_muijres_mapping"
+    },
+    {
+     "inventory": {
+      "source_id": "flybody_2025_figshare",
+      "file": "datasets_flight-imitation.zip",
+      "path": "/trajectory_type_indices/evasion_original",
+      "member": "flight-dataset_saccade-evasion_augmented.hdf5"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "flybody_2025_figshare",
+      "file": "datasets_flight-imitation.zip",
+      "path": "/trajectory_type_indices/saccade_original",
+      "member": "flight-dataset_saccade-evasion_augmented.hdf5"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/settings_variables/seq",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "flybody_wingbeat_pattern_source",
+   "question": "Where does flybody's baseline wingbeat pattern come from?",
+   "answer": "From a recorded wing pattern of hovering D. melanogaster (`flybody_wpg_pattern_source`), which the pattern generator plays at a set frequency (`flybody_wingbeat_frequency_paper`).",
+   "status": "confirmed",
+   "note": "The paper does not name the recording's own source study.",
+   "evidence": [
+    {
+     "statement": "flybody_wpg_pattern_source"
+    },
+    {
+     "registry": "flybody_wingbeat_frequency_paper"
+    }
+   ]
+  },
+  {
+   "id": "flybody_wingbeat_pattern_data_in_hand",
+   "question": "Is the baseline wingbeat pattern itself in hand?",
+   "answer": "Yes: the flight-imitation zip holds wing_pattern_fmech.npy, a single float32 array of three columns, beside the trajectory file; the code plays it at `flybody_wingbeat_frequency_code`. The pattern is the one the paper describes (`flybody_wpg_pattern_source`).",
+   "status": "confirmed",
+   "note": "The array is the file's only node, at '/', which a finding may not cite; the member is named in the answer instead.",
+   "evidence": [
+    {
+     "statement": "flybody_wpg_pattern_source"
+    },
+    {
+     "registry": "flybody_wingbeat_frequency_code"
+    }
+   ]
+  },
+  {
+   "id": "muijres_s1_body_kinematics",
+   "question": "Does Database S1 hold body kinematics for each sequence?",
+   "answer": "Yes: position, velocity, acceleration, orientation quaternion and angular velocity, each by frame and sequence (`/body_data/pos`, `/body_data/vel`, `/body_data/accel`, `/body_data/qbody`, `/body_data/omega`), on the time base `/body_data/t`.",
+   "status": "confirmed",
+   "note": "Frames outside each tracked stretch are NaN.",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/body_data/pos",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/body_data/vel",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/body_data/accel",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/body_data/qbody",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/body_data/omega",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/body_data/t",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "muijres_s1_wing_kinematics",
+   "question": "Does Database S1 hold wing kinematics for each sequence?",
+   "answer": "Yes: stroke, deviation and pitch angles of each wing by frame and sequence (`/wing_data/stroke_L`, `/wing_data/stroke_R`, `/wing_data/dev_L`, `/wing_data/dev_R`, `/wing_data/pitch_L`, `/wing_data/pitch_R`), with the hinge positions `/wing_data/joint_pos_L` and `/wing_data/joint_pos_R`.",
+   "status": "confirmed",
+   "note": "Frames outside each tracked stretch are NaN.",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_data/stroke_L",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_data/stroke_R",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_data/dev_L",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_data/dev_R",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_data/pitch_L",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_data/pitch_R",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_data/joint_pos_L",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_data/joint_pos_R",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "muijres_s1_sequence_count",
+   "question": "How many flight sequences does Database S1 hold?",
+   "answer": "92: the sequence list `/settings_variables/seq` has 92 rows, and the sequence axis of `/body_data/pos` and `/wing_data/stroke_L` has 92 entries.",
+   "status": "confirmed",
+   "note": "",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/settings_variables/seq",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/body_data/pos",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_data/stroke_L",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "muijres_s1_force_sets_exist",
+   "question": "Does Database S1 hold robot force and torque traces?",
+   "answer": "Yes. `/robotForcesTorques` holds three sets of robot measurements, `/robotForcesTorques/ForceModulations`, `/robotForcesTorques/PitchModulations` and `/robotForcesTorques/RollModulations`, each with three normalised force and three normalised torque traces per modulated wingbeat (for example `/robotForcesTorques/ForceModulations/Fx_norm_all` and `/robotForcesTorques/ForceModulations/Mx_norm_all`) and the wing kinematics played (`/robotForcesTorques/ForceModulations/stroke`).",
+   "status": "confirmed",
+   "note": "The traces are of modulated model wingbeats, not of the 92 recorded sequences: stage 3 replays these wingbeats, not the free-flight sequences.",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/ForceModulations",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/PitchModulations",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/RollModulations",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/ForceModulations/Fx_norm_all",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/ForceModulations/Mx_norm_all",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/ForceModulations/stroke",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "muijres_s1_force_set_count",
+   "question": "How many wingbeats have robot forces in Database S1?",
+   "answer": "47, as three modulation series: 13 force modulations (`/robotForcesTorques/ForceModulations/force_norm`), 21 pitch modulations (`/robotForcesTorques/PitchModulations/pitch_accel_norm`) and 13 roll modulations (`/robotForcesTorques/RollModulations/roll_accel_norm`). The trace arrays have one column per modulation (`/robotForcesTorques/PitchModulations/Fx_norm_all`).",
+   "status": "confirmed",
+   "note": "",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/ForceModulations/force_norm",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/PitchModulations/pitch_accel_norm",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/RollModulations/roll_accel_norm",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/PitchModulations/Fx_norm_all",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "muijres_s1_force_frame",
+   "question": "In which frame are the Database S1 robot forces and torques given?",
+   "answer": "About the three body axes (`muijres_2014_s1_force_reference_point`), as the component names say (`/robotForcesTorques/ForceModulations/Fx_norm_all`, `/robotForcesTorques/ForceModulations/Mx_norm_all`).",
+   "status": "confirmed",
+   "note": "The axes' directions and signs are drawn in the article's Fig. 1, not written; the origin is a separate finding (muijres_s1_force_reference_point).",
+   "evidence": [
+    {
+     "statement": "muijres_2014_s1_force_reference_point"
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/ForceModulations/Fx_norm_all",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/ForceModulations/Mx_norm_all",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "muijres_s1_force_unit",
+   "question": "In what unit are the Database S1 robot forces and torques given?",
+   "answer": "None: they are normalised, forces by fly weight and torques by fly weight times wing length (`muijres_2014_s1_force_scaling`), as the _norm_ in each name says (`/robotForcesTorques/ForceModulations/Fx_norm_all`, `/robotForcesTorques/ForceModulations/Mx_norm_all`).",
+   "status": "confirmed",
+   "note": "",
+   "evidence": [
+    {
+     "statement": "muijres_2014_s1_force_scaling"
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/ForceModulations/Fx_norm_all",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/ForceModulations/Mx_norm_all",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "muijres_s1_force_reference_point",
+   "question": "About which point are the Database S1 torques taken?",
+   "answer": "Not stated: the torques are about the body axes, with no origin given (`muijres_2014_s1_force_reference_point`). The body model's centre of gravity in body coordinates is the zero vector (`/body_model/cg_b`), which suggests the axes meet at the centre of gravity but does not say the torques are taken there (`/robotForcesTorques/ForceModulations/Mx_norm_all`).",
+   "status": "unresolved",
+   "note": "Refs 25 and 29 of the article (the robot's methods) may state it; otherwise a stage 0b loader that reproduces a published torque from the kinematics settles it.",
+   "evidence": [
+    {
+     "statement": "muijres_2014_s1_force_reference_point"
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/body_model/cg_b",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/ForceModulations/Mx_norm_all",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "muijres_s1_force_inertial_and_gravity_subtraction",
+   "question": "Were the robot wing's inertial and gravitational forces removed from the Database S1 traces?",
+   "answer": "Not stated in the article or the supplement (`muijres_2014_s1_inertial_and_gravity_subtraction`).",
+   "status": "unresolved",
+   "note": "Refs 25 and 29 of the article (the robot's methods) are not in hand and would settle it.",
+   "evidence": [
+    {
+     "statement": "muijres_2014_s1_inertial_and_gravity_subtraction"
+    }
+   ]
+  },
+  {
+   "id": "muijres_s1_force_scaling",
+   "question": "How are the Database S1 robot forces scaled to the fly?",
+   "answer": "Forces are divided by fly weight and torques by fly weight times wing length (`muijres_2014_s1_force_scaling`). The file holds the fly's mass, gravity and wing length the normalisation needs (`/settings_variables/Mfly`, `/settings_variables/g`, `/settings_variables/Lwing`).",
+   "status": "confirmed",
+   "note": "The robot-to-fly dynamic scaling before the normalisation cannot be redone from the article: the robot's wing length, frequency and fluid are printed only in refs 25 and 29 (muijres_2014_robot_wing_length and the other robot entries have no value). Which wing length the torques use, the single setting or the per-sequence lengths, is for the stage 0b loader to confirm.",
+   "evidence": [
+    {
+     "statement": "muijres_2014_s1_force_scaling"
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/settings_variables/Mfly",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/settings_variables/g",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/settings_variables/Lwing",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "muijres_s1_filtering_and_averaging",
+   "question": "Are the Database S1 robot traces filtered or averaged, and how?",
+   "answer": "Both unfiltered and Butterworth-filtered traces are given, with the filter order and cutoff not stated (`muijres_2014_s1_filtering_and_averaging`): each trace has a _butterfilt twin (`/robotForcesTorques/ForceModulations/Fx_norm_all`, `/robotForcesTorques/ForceModulations/Fx_norm_all_butterfilt`).",
+   "status": "confirmed",
+   "note": "The filter's order and cutoff are not stated anywhere in hand.",
+   "evidence": [
+    {
+     "statement": "muijres_2014_s1_filtering_and_averaging"
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/ForceModulations/Fx_norm_all",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/ForceModulations/Fx_norm_all_butterfilt",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "muijres_s1_angle_definitions",
+   "question": "How are the Database S1 wing angles defined (reference, sign, zero)?",
+   "answer": "Partly: the angles are taken relative to a stroke plane through the two hinges at a fixed angle to the body axis (`muijres_2014_s1_angle_definitions`), and the file holds that angle and the stroke-plane rotation (`/settings_variables/strokeplane_angle`, `/body_model/R_strk`). The signs and zero positions are drawn in a figure, not written, and the file does not state the angle unit of `/wing_data/stroke_L`.",
+   "status": "unresolved",
+   "note": "A stage 0b loader settles the signs, zeros and unit by reproducing a published wing-angle trace.",
+   "evidence": [
+    {
+     "statement": "muijres_2014_s1_angle_definitions"
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/settings_variables/strokeplane_angle",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/body_model/R_strk",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_data/stroke_L",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "muijres_s1_wing_side",
+   "question": "Does Database S1 give both wings, and which robot data are per wing?",
+   "answer": "Both wings are given, each with an _L or _R field (`/wing_data/stroke_L`, `/wing_data/stroke_R`, `/wing_model/x_mod_L`, `/wing_model/x_mod_R`). Among the robot sets only the roll modulations play different left and right wings (`/robotForcesTorques/RollModulations/stroke_L`, `/robotForcesTorques/RollModulations/stroke_R`); the force and pitch modulations play one wing motion (`/robotForcesTorques/ForceModulations/stroke`).",
+   "status": "confirmed",
+   "note": "Which body side _L names is taken from the field names; no text states it.",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_data/stroke_L",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_data/stroke_R",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_model/x_mod_L",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_model/x_mod_R",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/RollModulations/stroke_L",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/RollModulations/stroke_R",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/ForceModulations/stroke",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "muijres_s1_time_base",
+   "question": "What time base do the Database S1 kinematics and robot traces use?",
+   "answer": "The kinematics share one time vector, `/body_data/t`, whose step is one frame at the recorded frame rate (`/settings_variables/fps`, `muijres_2014_frame_rate`) and whose zero is the trigger frame (`/settings_variables/trigger_frame`), so it runs from negative to positive. The robot traces use their own time, one wingbeat at fly scale (`/robotForcesTorques/ForceModulations/t_NOfreq`, `/robotForcesTorques/PitchModulations/t`), whose span fits the fly's wingbeat frequency (`muijres_2014_animal_wingbeat_frequency`); the frequency modulations have per-set times padded with NaN (`/robotForcesTorques/ForceModulations/t_INCfreq`).",
+   "status": "confirmed",
+   "note": "",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/body_data/t",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/settings_variables/fps",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "registry": "muijres_2014_frame_rate"
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/settings_variables/trigger_frame",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/ForceModulations/t_NOfreq",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/PitchModulations/t",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "registry": "muijres_2014_animal_wingbeat_frequency"
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/ForceModulations/t_INCfreq",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "muijres_s1_body_mass_per_sequence",
+   "question": "Does Database S1 give a body mass for each sequence?",
+   "answer": "No: one mass serves all sequences (`/settings_variables/Mfly` is a single value). Wing length, by contrast, is given per sequence (`/wing_data/wing_length_LnR`).",
+   "status": "refuted",
+   "note": "",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/settings_variables/Mfly",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_data/wing_length_LnR",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "muijres_robot_wing_outline",
+   "question": "Is the outline of the robot wing used for the Muijres 2014 forces in Database S1, or must it be taken from the papers?",
+   "answer": "Database S1 holds a wing outline at fly scale (`/wing_model/x_mod_L`, `/wing_model/y_mod_L`, `/wing_model/chords_L`, `/wing_model/length`), but nothing says whether it is the robot wing's outline, and the article does not describe the robot wing (`muijres_2014_robot_planform_definition`).",
+   "status": "unresolved",
+   "note": "Refs 25 and 29 of the article describe the robot and are not in hand; comparing their wing outline with the /wing_model outline settles it.",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_model/x_mod_L",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_model/y_mod_L",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_model/chords_L",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_model/length",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "statement": "muijres_2014_robot_planform_definition"
+    }
+   ]
+  },
+  {
+   "id": "muijres_robot_wing_planform",
+   "question": "How is the Muijres 2014 robot wing's planform defined, and at what size?",
+   "answer": "The article does not describe the robot wing and refers to earlier work by citation only (`muijres_2014_robot_planform_definition`); its size is not printed either (`muijres_2014_robot_wing_length`).",
+   "status": "unresolved",
+   "note": "Refs 25 and 29 of the article, not in hand, would settle it.",
+   "evidence": [
+    {
+     "statement": "muijres_2014_robot_planform_definition"
+    },
+    {
+     "registry": "muijres_2014_robot_wing_length"
+    }
+   ]
+  },
+  {
+   "id": "melis_robot_wing_planform",
+   "question": "How is the Melis 2024 robot wing's planform defined?",
+   "answer": "Not stated (`melis_robot_planform_definition`): the supplement describes the wing's panels and hinges but not where its outline comes from. Its size is printed (`melis_robot_wing_length_supplement`).",
+   "status": "unresolved",
+   "note": "The outline's source is not in hand; the authors or the robot's design files would settle it.",
+   "evidence": [
+    {
+     "statement": "melis_robot_planform_definition"
+    },
+    {
+     "registry": "melis_robot_wing_length_supplement"
+    }
+   ]
+  },
+  {
+   "id": "melis_robot_scaling_disagreement",
+   "question": "Do the Melis supplement and analysis code use the same robot scaling constants (wing radius, wingbeat frequency, viscosity)?",
+   "answer": "They use the same method, Reynolds matching (`melis_2024_supplement_robot_scaling`, `melis_2024_code_robot_scaling`), with different constants: the robot wing length (`melis_robot_wing_length_supplement`, `melis_robot_wing_length_code`), the fly's reference frequency (`melis_reference_frequency_supplement`, `melis_reference_frequency_code`) and the air's kinematic viscosity (`melis_animal_air_kinematic_viscosity`, `melis_animal_air_kinematic_viscosity_code`) differ. The oil viscosity agrees once units are converted (`melis_robot_oil_viscosity_supplement`, `melis_robot_oil_viscosity_code`).",
+   "status": "confirmed",
+   "note": "Each differing pair is a conflict group in the registry. Which constants the robot runs used is not stated; the stage 0b loader recomputes the robot frequency from each set and compares it with the printed robot frequency (melis_robot_flapping_frequency_supplement).",
+   "evidence": [
+    {
+     "statement": "melis_2024_supplement_robot_scaling"
+    },
+    {
+     "statement": "melis_2024_code_robot_scaling"
+    },
+    {
+     "registry": "melis_robot_wing_length_supplement"
+    },
+    {
+     "registry": "melis_robot_wing_length_code"
+    },
+    {
+     "registry": "melis_reference_frequency_supplement"
+    },
+    {
+     "registry": "melis_reference_frequency_code"
+    },
+    {
+     "registry": "melis_animal_air_kinematic_viscosity"
+    },
+    {
+     "registry": "melis_animal_air_kinematic_viscosity_code"
+    },
+    {
+     "registry": "melis_robot_oil_viscosity_supplement"
+    },
+    {
+     "registry": "melis_robot_oil_viscosity_code"
+    }
+   ]
+  },
+  {
+   "id": "melis_robot_scaling_in_data_files",
+   "question": "Do the Melis robot data files record the scaling constants of their runs?",
+   "answer": "No field is named for a length, frequency or viscosity: each robot run holds force and torque traces (`/FT_trace_f`, `/FT_out`), raw sensor data (`/FT_raw_f`), the wing kinematics played (`/wingkin_f`), times (`/t_FT_f`) and filter settings (`/filter_gain_f`). Whether a column of an unlabelled array holds one needs the array contents.",
+   "status": "unresolved",
+   "note": "A stage 0b loader, written from the robot code that reads these files, settles what each column holds.",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "melis_2024_caltechdata",
+      "file": "robofly_data.zip",
+      "path": "/FT_trace_f",
+      "member": "robofly_data/b1_plus_wb_1_results.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "melis_2024_caltechdata",
+      "file": "robofly_data.zip",
+      "path": "/FT_out",
+      "member": "robofly_data/b1_plus_wb_1_results.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "melis_2024_caltechdata",
+      "file": "robofly_data.zip",
+      "path": "/FT_raw_f",
+      "member": "robofly_data/b1_plus_wb_1_results.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "melis_2024_caltechdata",
+      "file": "robofly_data.zip",
+      "path": "/wingkin_f",
+      "member": "robofly_data/b1_plus_wb_1_results.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "melis_2024_caltechdata",
+      "file": "robofly_data.zip",
+      "path": "/t_FT_f",
+      "member": "robofly_data/b1_plus_wb_1_results.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "melis_2024_caltechdata",
+      "file": "robofly_data.zip",
+      "path": "/filter_gain_f",
+      "member": "robofly_data/b1_plus_wb_1_results.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "melis_robot_commanded_camber",
+   "question": "Do the Melis robot runs record the commanded wing camber?",
+   "answer": "Each run holds the commanded kinematics as one unlabelled array of 13 columns (`/wingkin_f`, and its slow-rate twin `/wingkin_s`); whether any column is a camber or hinge angle needs the array contents.",
+   "status": "unresolved",
+   "note": "A stage 0b loader, written from the robot code that writes these columns, settles it.",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "melis_2024_caltechdata",
+      "file": "robofly_data.zip",
+      "path": "/wingkin_f",
+      "member": "robofly_data/b1_plus_wb_1_results.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "melis_2024_caltechdata",
+      "file": "robofly_data.zip",
+      "path": "/wingkin_s",
+      "member": "robofly_data/b1_plus_wb_1_results.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "melis_robot_force_frame",
+   "question": "In which frame are the Melis robot forces and torques given?",
+   "answer": "Not stated in the files: each run holds six-row force and torque arrays under several names (`/FT_G`, `/FT_out`, `/FT_trace_f`, `/FT_filt_f`) with no frame recorded.",
+   "status": "unresolved",
+   "note": "A stage 0b loader, written from the robot code that makes each array, settles it.",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "melis_2024_caltechdata",
+      "file": "robofly_data.zip",
+      "path": "/FT_G",
+      "member": "robofly_data/b1_plus_wb_1_results.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "melis_2024_caltechdata",
+      "file": "robofly_data.zip",
+      "path": "/FT_out",
+      "member": "robofly_data/b1_plus_wb_1_results.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "melis_2024_caltechdata",
+      "file": "robofly_data.zip",
+      "path": "/FT_trace_f",
+      "member": "robofly_data/b1_plus_wb_1_results.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "melis_2024_caltechdata",
+      "file": "robofly_data.zip",
+      "path": "/FT_filt_f",
+      "member": "robofly_data/b1_plus_wb_1_results.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "melis_robot_force_unit",
+   "question": "In what unit are the Melis robot forces and torques given?",
+   "answer": "Not stated in the files: the raw sensor counts (`/FT_raw_f`) and the bias (`/bias_wing`) are converted into the traces (`/FT_trace_f`) by code that is not described in the files, and no unit is recorded.",
+   "status": "unresolved",
+   "note": "A stage 0b loader, written from the robot code's calibration step, settles it.",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "melis_2024_caltechdata",
+      "file": "robofly_data.zip",
+      "path": "/FT_raw_f",
+      "member": "robofly_data/b1_plus_wb_1_results.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "melis_2024_caltechdata",
+      "file": "robofly_data.zip",
+      "path": "/bias_wing",
+      "member": "robofly_data/b1_plus_wb_1_results.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "melis_2024_caltechdata",
+      "file": "robofly_data.zip",
+      "path": "/FT_trace_f",
+      "member": "robofly_data/b1_plus_wb_1_results.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "paired_wing_body_free_flight",
+   "question": "Does a source in hand hold wing and body kinematics together, recorded in free flight?",
+   "answer": "Yes, two. Database S1 holds, for each of its sequences, both wings' angles and the body's position and orientation on one time base (`/wing_data/stroke_L`, `/body_data/pos`, `/body_data/qbody`); the body moves through centimetres, so the fly is free. Whitehead et al. 2022 hold four example free-flight movies, each with wing angles, body angles and body position under a magnetic pulse (`/data/wingAngles`, `/data/bodyAngles`, `/data/bodyCM`, `/data/magPulseTiming`). The Maya et al. 2023 sources in hand are the article and supplement PDFs, with no kinematics files.",
+   "status": "confirmed",
+   "note": "For the flybody test clips themselves the pairing holds only if the clips map to Database S1 sequences (flybody_clips_map_to_muijres_sequences, unresolved).",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_data/stroke_L",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/body_data/pos",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/body_data/qbody",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "whitehead_2022",
+      "file": "WhiteheadEtAl_2022.zip",
+      "path": "/data/wingAngles",
+      "member": "dat/controller_fit_data/example_movie_data/Expr_89_mov_017_example_struct.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "whitehead_2022",
+      "file": "WhiteheadEtAl_2022.zip",
+      "path": "/data/bodyAngles",
+      "member": "dat/controller_fit_data/example_movie_data/Expr_89_mov_017_example_struct.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "whitehead_2022",
+      "file": "WhiteheadEtAl_2022.zip",
+      "path": "/data/bodyCM",
+      "member": "dat/controller_fit_data/example_movie_data/Expr_89_mov_017_example_struct.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "whitehead_2022",
+      "file": "WhiteheadEtAl_2022.zip",
+      "path": "/data/magPulseTiming",
+      "member": "dat/controller_fit_data/example_movie_data/Expr_89_mov_017_example_struct.mat"
+     }
+    }
+   ]
+  },
+  {
+   "id": "van_veen_2019_available",
+   "question": "Is the van Veen et al. 2019 data deposit in hand?",
+   "answer": "Yes: its supplementary data file holds the wing geometries and the simulation results, including a fruit fly wing (`/geometry/fruitfly/geometry`) of the species the paper names (`van_veen_2019_species`).",
+   "status": "confirmed",
+   "note": "The data are simulations of model wings, not recordings of animals.",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "van_veen_2019",
+      "file": "rsif20190118_si_003.mat",
+      "path": "/geometry/fruitfly/geometry"
+     }
+    },
+    {
+     "statement": "van_veen_2019_species"
+    }
+   ]
+  },
+  {
+   "id": "van_veen_2019_force_traces",
+   "question": "Does the van Veen et al. 2019 deposit hold force traces for the fruit fly wing?",
+   "answer": "Yes: each fruit fly run holds the total force over time in the wing frame and in the world frame (`/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/f_total`, `/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame/f_total`), with its kinematics (`/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/kinematics/angles`).",
+   "status": "confirmed",
+   "note": "The traces are CFD results, usable as published wing CFD, not as measurements.",
+   "evidence": [
+    {
+     "inventory": {
+      "source_id": "van_veen_2019",
+      "file": "rsif20190118_si_003.mat",
+      "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/wing_reference_frame/f_total"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "van_veen_2019",
+      "file": "rsif20190118_si_003.mat",
+      "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/world_reference_frame/f_total"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "van_veen_2019",
+      "file": "rsif20190118_si_003.mat",
+      "path": "/simulations/fruitfly/pitch_angle_45/stroke_rate_<n>/pitch_rate_<n>/kinematics/angles"
+     }
+    }
+   ]
+  },
+  {
+   "id": "drosophila_body_inertia_source",
+   "question": "Where do Drosophila body inertia values come from in a primary source?",
+   "answer": "Not from the flybody paper: it prints none and computes them in MuJoCo from the mesh and masses (`drosophila_body_inertia_xx`, `drosophila_body_inertia_yy`, `drosophila_body_inertia_zz`). The Whitehead example files carry body moments of inertia among their model parameters (`/data/qs_force_struct/params/Ixx`, `/data/qs_force_struct/params/Iyy`, `/data/qs_force_struct/params/Izz`), with no source named.",
+   "status": "unresolved",
+   "note": "Compiling the flybody model in MuJoCo (stage 1) gives the values flybody uses; a primary measurement, or the source of the Whitehead parameters, is still to be found.",
+   "evidence": [
+    {
+     "registry": "drosophila_body_inertia_xx"
+    },
+    {
+     "registry": "drosophila_body_inertia_yy"
+    },
+    {
+     "registry": "drosophila_body_inertia_zz"
+    },
+    {
+     "inventory": {
+      "source_id": "whitehead_2022",
+      "file": "WhiteheadEtAl_2022.zip",
+      "path": "/data/qs_force_struct/params/Ixx",
+      "member": "dat/controller_fit_data/example_movie_data/Expr_89_mov_017_example_struct.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "whitehead_2022",
+      "file": "WhiteheadEtAl_2022.zip",
+      "path": "/data/qs_force_struct/params/Iyy",
+      "member": "dat/controller_fit_data/example_movie_data/Expr_89_mov_017_example_struct.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "whitehead_2022",
+      "file": "WhiteheadEtAl_2022.zip",
+      "path": "/data/qs_force_struct/params/Izz",
+      "member": "dat/controller_fit_data/example_movie_data/Expr_89_mov_017_example_struct.mat"
+     }
+    }
+   ]
+  }
+ ]
+}
