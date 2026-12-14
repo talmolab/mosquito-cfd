@@ -562,10 +562,14 @@ def test_c5_refuses_a_run_without_a_c5_reference(tmp_path):
 
 
 def _run_log(path, dts):
-    """A ``run.log`` with one ``STEP = .. TIME = .. DT = ..`` line per step."""
+    """A ``run.log`` with one ``STEP = .. TIME = .. DT = ..`` line per step.
+
+    As the solver prints it: TIME is the time after the step, so a non-finite dt makes TIME
+    non-finite on its line and on every later one.
+    """
     lines, time = [], 0.0
     for i, dt in enumerate(dts, start=1):
-        time += dt if math.isfinite(dt) else 0.0
+        time += dt
         lines.append(f"STEP = {i} TIME = {time!r} DT = {dt!r}")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
