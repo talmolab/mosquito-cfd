@@ -1129,16 +1129,27 @@ def _non_numeric(text):
 
 
 def _cut_short(text):
-    lines = text.rstrip("\n").split("\n")
-    lines[-1] = ",".join(lines[-1].split(",")[:-3])
+    """A line with fewer fields than the header, the file still ending in a newline."""
+    lines = text.split("\n")
+    lines[4] = ",".join(lines[4].split(",")[:-3])
     return "\n".join(lines)
 
 
+def _nan_step(text):
+    lines = text.split("\n")
+    fields = lines[4].split(",")
+    fields[0] = "nan"
+    lines[4] = ",".join(fields)
+    return "\n".join(lines)
+
+
+#: Each garbling and the reason the refusal names.
 GARBLED = {
-    "non-numeric": _non_numeric,
-    "cut-short": _cut_short,
-    "no-final-newline": lambda text: text.rstrip("\n"),
-    "header-only": lambda text: text.split("\n", 1)[0] + "\n",
+    "non-numeric": (_non_numeric, "not all numbers"),
+    "cut-short": (_cut_short, "line 5 has another number of fields"),
+    "no-final-newline": (lambda text: text.rstrip("\n"), "no final newline"),
+    "header-only": (lambda text: text.split("\n", 1)[0] + "\n", "no row"),
+    "nan-step": (_nan_step, "iStep or time is not finite"),
 }
 
 
@@ -1150,11 +1161,12 @@ def test_record_refuses_a_garbled_run_csv_before_c5(tmp_path, monkeypatch, run, 
     row = _row(run)
     run_dir = _run_dir(tmp_path, row, steps=50, plotfiles=False)
     csv = run_dir / "IB_Particle_1.csv"
-    csv.write_bytes(GARBLED[garble](csv.read_text(encoding="utf-8")).encode("utf-8"))
+    garbling, reason = GARBLED[garble]
+    csv.write_bytes(garbling(csv.read_text(encoding="utf-8")).encode("utf-8"))
     with pytest.raises(rep.RecordRefused) as refused:
         _build(tmp_path, run, run_dir=run_dir)
     message = str(refused.value)
-    assert run in message and "IB_Particle_1.csv" in message
+    assert run in message and "IB_Particle_1.csv" in message and reason in message
     assert str(tmp_path) not in message
 
 
