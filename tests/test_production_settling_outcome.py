@@ -803,3 +803,72 @@ def test_n_star_run_is_the_verdict_s_n_star_even_when_the_run_stops():
     assert result.n_star_run[R3_55.run] == 6
     assert result.far_field[S55].action == "stop"
     assert result.outcome == "box_assisted"
+
+
+# --------------------------------------------------------------------------- 4.2 C5, re-review of 1b-ii
+
+
+def _prepend_negative_step(path):
+    """A row at ``iStep -1``, ``time -dt`` (forces 2.0) before the CSV's first row."""
+    frame = pd.read_csv(path)
+    row = frame.iloc[[0]].copy()
+    row["iStep"], row["time"] = -1, -DT
+    row[list(FORCES)] = 2.0
+    pd.concat([row, frame]).to_csv(path, index=False)
+    return path
+
+
+def test_c5_numbers_cover_only_the_compared_steps(tmp_path):
+    """Steps below 0 do not widen the range: step 400 is not one of the probe's 400 steps."""
+    ref = _prepend_negative_step(_reference_csv(tmp_path / "ref.csv"))
+    run = _run_csv(
+        tmp_path / "probe.csv", steps=ps.PROBE_STEPS + 1, change=(400, "Fy", 1.0)
+    )
+    _prepend_negative_step(run)
+    result = _c5(PROBE, run, ref)
+    assert result.status == "passed"
+    assert result.max_tolerance_fraction <= 1.0
+    assert result.exact is True
+
+
+def test_the_hashed_reference_bytes_are_the_parsed_bytes(tmp_path, monkeypatch):
+    """The file on disk changes after it was read: C5 judges the bytes it hashed."""
+    ref = _reference_csv(tmp_path / "ref.csv")
+    pinned = ref.read_bytes()
+    sha = _sha(ref)
+    changed = pd.read_csv(ref)
+    changed[list(FORCES)] += 1.0
+    changed.to_csv(ref, index=False)
+    read_bytes = Path.read_bytes
+
+    def pinned_read(self):
+        return pinned if self == ref else read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", pinned_read)
+    result = _c5(P55, _run_csv(tmp_path / "run.csv"), ref, sha=sha)
+    assert result.status == "passed"
+
+
+@pytest.mark.parametrize("spelling", ["str", "posix", "relative"])
+def test_the_detail_names_no_directory_however_the_path_is_given(
+    tmp_path, monkeypatch, spelling
+):
+    ref = _reference_csv(tmp_path / "ref.csv")
+    frame = pd.read_csv(_run_csv(tmp_path / "run.csv"))
+    frame.loc[frame.index[10], "iStep"] = 3
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    frame.to_csv(sub / "backwards.csv", index=False)
+    if spelling == "relative":
+        monkeypatch.chdir(tmp_path)
+        run = "sub/backwards.csv"
+    else:
+        run = (
+            str(sub / "backwards.csv")
+            if spelling == "str"
+            else (sub / "backwards.csv").as_posix()
+        )
+    result = _c5(P55, run, ref)
+    assert result.status == "failed" and "backwards.csv" in result.detail
+    assert "sub/" not in result.detail and "sub\\" not in result.detail
+    assert tmp_path.name not in result.detail
