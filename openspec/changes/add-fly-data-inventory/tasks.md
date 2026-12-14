@@ -534,8 +534,11 @@ failed read gives git's reason.) `SOURCED` and `STATEMENTS` are keyed by `by_nam
   and says the force traces are present and normalised but wait on stage 0b before stage 3 uses
   them, the torques also on their reference point (review item 10, corrected after the fix's
   re-review).
-- [ ] 12.3 A paper or dataset `FlyValue` names its `file`; the check compares it with the
-  manifest and with the second-read prompt, and the page shows it.
+- [x] 12.3 Every `FlyValue` names its `file` (and `member` for an archive), and its `unit_file`
+  (and `unit_member`) when the unit is not printed with it; a git entry's file is the path its
+  locator names, as for statements. The registry check compares them with the manifest and the
+  inventories, the second-read check with each prompt, and the values page shows a File column.
+  The files were filled from the committed second-read prompts.
 - [ ] 12.4 New sources: `muijres_2015_paper`, `fmech_code`, `dickson_2008_paper`,
   `fry_2003_paper`, `fry_2005_paper`, `berman_wang_2007_paper`, `elzinga_2012_paper`,
   `dickson_2010_paper`; and a `not_obtained` record for the Melis 2024 Nature main text.

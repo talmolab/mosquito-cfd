@@ -490,12 +490,16 @@ class FlyValue:
     source_id: str
     locator: str
     quote: str = ""
+    file: str = ""
+    member: str = ""
     value_high: float | None = None
     qualifier: str = "="
     unit_basis: str = "printed"
     unit_source_id: str = ""
     unit_locator: str = ""
     unit_quote: str = ""
+    unit_file: str = ""
+    unit_member: str = ""
     convention: str = ""
     retargeted: bool = False
     side: str = "not applicable"
@@ -556,6 +560,10 @@ class FlyValue:
         problem = _locator_problem(self.locator)
         if problem:
             fail(problem)
+        if not isinstance(self.file, str) or self.file.strip() == "":
+            fail("field 'file' must not be empty")
+        if not isinstance(self.member, str):
+            fail("field 'member' must be text")
         if self.effective not in EFFECTIVE:
             fail(f"field 'effective' must be one of {EFFECTIVE}")
         if (self.effective == "overridden") != (self.override_locator.strip() != ""):
@@ -587,6 +595,15 @@ class FlyValue:
                     "field 'unit_quote' is required when 'unit_basis' is not printed, "
                     f"at most {QUOTE_MAX} characters"
                 )
+            if not isinstance(self.unit_file, str) or self.unit_file.strip() == "":
+                fail("field 'unit_file' is required when 'unit_basis' is not printed")
+            if not isinstance(self.unit_member, str):
+                fail("field 'unit_member' must be text")
+        else:
+            if self.unit_file != "":
+                fail("field 'unit_file' must be empty when 'unit_basis' is printed")
+            if self.unit_member != "":
+                fail("field 'unit_member' must be empty when 'unit_basis' is printed")
         if self.unit == "":
             if self.unit_basis != "printed" or dimension != "dimensionless":
                 fail(
@@ -834,12 +851,14 @@ _CGS = {
     "unit_source_id": "vaxenburg_2025_paper",
     "unit_locator": "page 3, section 1.1, item 3",
     "unit_quote": "Model units were chosen to be CGS, for better numerical precision.",
+    "unit_file": "41586_2025_9029_MOESM1_ESM.pdf",
 }
 _VNL_CM = {
     "unit_basis": "implied by unit system",
     "unit_source_id": "vnl_playground_model",
     "unit_locator": "vnl_playground/tasks/fruitfly/maintain_velocity.py:4",
     "unit_quote": "forward velocity. The fruitfly model is in centimeter scale (gravity=981 cm/s²),",
+    "unit_file": "vnl_playground/tasks/fruitfly/maintain_velocity.py",
 }
 _MUJOCO_SECONDS = {
     "unit_basis": "documented elsewhere",
@@ -847,6 +866,7 @@ _MUJOCO_SECONDS = {
     "unit_locator": "doc/XMLreference.rst:312",
     "unit_quote": "Simulation time step in seconds. This is the single most important parameter "
     "affecting the speed-accuracy trade-off",
+    "unit_file": "doc/XMLreference.rst",
 }
 _MELIS_SCALING = (
     "page 10, paragraph after eq. (11), sentence beginning 'By entering the values for a "
@@ -919,6 +939,7 @@ def _flybody_fluidcoef(coef: str, index: int, number: float) -> FlyValue:
         species="D. melanogaster",
         condition="simulation setting",
         source_id="flybody_code",
+        file="flybody/tasks/constants.py",
         locator="flybody/tasks/constants.py:28",
         quote="'fluidcoef': [1.0, 0.5, 1.5, 1.7, 1.0],",
         effective="in effect",
@@ -945,6 +966,7 @@ def _mujoco_fluidcoef(
         species="not applicable",
         condition="simulation setting",
         source_id="mujoco_code",
+        file="doc/XMLreference.rst",
         locator="doc/XMLreference.rst:2895",
         quote=':at:`fluidcoef`: :at-val:`real(5), "0.5 0.25 1.5 1.0 1.0"`',
         effective="default only",
@@ -973,6 +995,7 @@ def _wing_fluid_size(prefix: str, axis: str, index: int, number: float) -> FlyVa
     if prefix == "flybody":
         where = {
             "source_id": "flybody_code",
+            "file": "flybody/fruitfly/assets/fruitfly.xml",
             "locator": "flybody/fruitfly/assets/fruitfly.xml:388",
             **_CGS,
         }
@@ -984,6 +1007,7 @@ def _wing_fluid_size(prefix: str, axis: str, index: int, number: float) -> FlyVa
     else:
         where = {
             "source_id": "vnl_playground_model",
+            "file": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
             "locator": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:394",
             **_VNL_CM,
         }
@@ -1024,6 +1048,7 @@ def _muijres_not_printed(
         condition="robot experiment",
         side=side,
         source_id="muijres_2014_paper",
+        file="science.1248955.pdf",
         locator=locator,
         note=note,
     )
@@ -1055,6 +1080,7 @@ _SOURCED = (
         species="D. melanogaster",
         condition="simulation setting",
         source_id="flybody_code",
+        file="flybody/tasks/base.py",
         locator="flybody/tasks/base.py:321",
         quote="geom.fluidshape = 'ellipsoid'",
         effective="in effect",
@@ -1074,6 +1100,7 @@ _SOURCED = (
         species="D. melanogaster",
         condition="simulation setting",
         source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
         locator="page 11, Methods, paragraph WPG, second paragraph",
         quote="within a 10% range centred at 218Hz, the D. melanogaster average frequency",
         note=(
@@ -1095,6 +1122,8 @@ _SOURCED = (
         species="D. melanogaster",
         condition="simulation setting",
         source_id="flybody_code",
+        file="flybody/tasks/constants.py",
+        unit_file="41586_2025_9029_MOESM1_ESM.pdf",
         locator="flybody/tasks/constants.py:24",
         quote="'base_freq': 218.,",
         effective="in effect",
@@ -1109,6 +1138,7 @@ _SOURCED = (
         species="D. melanogaster",
         condition="simulation setting",
         source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
         locator="page 12, Methods, paragraph Reference flight data, last sentence",
         quote=_FLYBODY_TIMESTEPS,
     ),
@@ -1125,6 +1155,8 @@ _SOURCED = (
         species="D. melanogaster",
         condition="simulation setting",
         source_id="flybody_code",
+        file="flybody/tasks/constants.py",
+        unit_file="41586_2025_9029_MOESM1_ESM.pdf",
         locator="flybody/tasks/constants.py:17",
         quote="_FLY_PHYSICS_TIMESTEP = 5e-5",
         effective="in effect",
@@ -1139,6 +1171,7 @@ _SOURCED = (
         species="D. melanogaster",
         condition="simulation setting",
         source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
         locator="page 12, Methods, paragraph Reference flight data, last sentence",
         quote=_FLYBODY_TIMESTEPS,
     ),
@@ -1155,6 +1188,8 @@ _SOURCED = (
         species="D. melanogaster",
         condition="simulation setting",
         source_id="flybody_code",
+        file="flybody/tasks/constants.py",
+        unit_file="41586_2025_9029_MOESM1_ESM.pdf",
         locator="flybody/tasks/constants.py:16",
         quote="_FLY_CONTROL_TIMESTEP = 2e-4",
         effective="in effect",
@@ -1169,6 +1204,7 @@ _SOURCED = (
         species="D. hydei",
         condition="dataset description",
         source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
         locator="page 6, section Flight, first paragraph",
         quote="These datasets contained 272 individual flight trajectories",
         note=(
@@ -1185,6 +1221,7 @@ _SOURCED = (
         species="D. hydei",
         condition="dataset description",
         source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
         locator="page 6, section Flight, first paragraph, last sentence",
         quote=(
             "A single controller network was trained to imitate all 216 trajectories from the "
@@ -1200,6 +1237,7 @@ _SOURCED = (
         species="D. hydei",
         condition="dataset description",
         source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
         locator="page 6, section Flight, fourth paragraph, last sentence",
         quote="on a test set of 56 CoM trajectories",
     ),
@@ -1212,6 +1250,7 @@ _SOURCED = (
         species="D. melanogaster",
         condition="simulation result",
         source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
         locator="page 7, section Flight, first sentence of the page",
         quote=_FLYBODY_ERRORS,
         note="On the test set of 56 trajectories (page 6).",
@@ -1227,6 +1266,7 @@ _SOURCED = (
         species="D. melanogaster",
         condition="simulation result",
         source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
         locator="page 7, section Flight, first sentence of the page",
         quote=_FLYBODY_ERRORS,
         note="On the test set of 56 trajectories (page 6). Printed as an upper bound only.",
@@ -1244,6 +1284,8 @@ _SOURCED = (
         species="D. melanogaster",
         condition="morphology",
         source_id="vaxenburg_2025_paper",
+        file="41586_2025_9029_MOESM1_ESM.pdf",
+        unit_file="41586_2025_9029_MOESM1_ESM.pdf",
         locator="page 13, Supplementary Table 1, row fly total",
         quote="fly total 0.983",
         n=52,
@@ -1264,6 +1306,7 @@ _SOURCED = (
             species="D. melanogaster",
             condition="morphology",
             source_id="vaxenburg_2025_paper",
+            file="41586_2025_9029_MOESM1_ESM.pdf",
             locator="page 3, section 1.1, item 4",
             note=_INERTIA_NOTE,
         )
@@ -1282,6 +1325,7 @@ _SOURCED = (
         species="D. hydei",
         condition="free flight, all",
         source_id="muijres_2014_paper",
+        file="Muijres_SM.pdf",
         locator=(
             "page 2, Materials and Methods, Experimental Setup, first paragraph, sentence "
             "beginning 'The video system consisted of three synchronized high-speed cameras'"
@@ -1355,6 +1399,7 @@ _SOURCED = (
         n=1603,
         n_of="wingbeats",
         source_id="muijres_2014_paper",
+        file="Muijres_SM.pdf",
         locator="page 4, Analysis of wingbeat kinematics, third paragraph, first sentence",
         quote=(
             "The average body pitch angle and wingbeat frequency for the 1603 steady "
@@ -1376,6 +1421,7 @@ _SOURCED = (
         species="D. melanogaster",
         condition="dataset description",
         source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
         locator=(
             "page 7, section Convolutional neural network predicting wing motion from muscle "
             "activity, sentence beginning 'After removing all outliers'"
@@ -1395,6 +1441,7 @@ _SOURCED = (
         species="D. melanogaster",
         condition="dataset description",
         source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
         locator=(
             "page 6, section Encoding wing motion with Legendre polynomials, last paragraph, "
             "last sentence"
@@ -1419,6 +1466,7 @@ _SOURCED = (
         condition="robot experiment",
         side="robot",
         source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
         locator=(
             "page 12, section Dynamically-scaled flapping wing experiments, sentence "
             "beginning 'The workflow to obtain the control forces'"
@@ -1445,6 +1493,7 @@ _SOURCED = (
         side="robot",
         conflict_group="melis_robot_wing_length",
         source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
         locator=_MELIS_SCALING + ", the RoboFly parameters in parentheses",
         quote="the RoboFly parameters (Rrobo = 310mm, νrobo = 115 · 10⁻⁶m²s⁻¹ at 22°C)",
         note=(
@@ -1470,6 +1519,8 @@ _SOURCED = (
         side="robot",
         conflict_group="melis_robot_wing_length",
         source_id="melis_2024_robofly_code",
+        file="melis_etal_robofly/robofly_analysis.py",
+        unit_file="41586_2024_7293_MOESM1_ESM.pdf",
         locator="melis_etal_robofly/robofly_analysis.py:25",
         quote="self.R_robo = 250.0",
         effective="in effect",
@@ -1491,6 +1542,7 @@ _SOURCED = (
         side="animal",
         conflict_group="melis_reference_frequency",
         source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
         locator=_MELIS_SCALING + ", the typical fly values in parentheses",
         quote="nfly = 200Hz) and the RoboFly parameters",
         note=(
@@ -1517,6 +1569,8 @@ _SOURCED = (
         side="animal",
         conflict_group="melis_reference_frequency",
         source_id="melis_2024_robofly_code",
+        file="melis_etal_robofly/robofly_analysis.py",
+        unit_file="41586_2024_7293_MOESM1_ESM.pdf",
         locator="melis_etal_robofly/robofly_analysis.py:26",
         quote="self.n_fly = 180.0",
         effective="in effect",
@@ -1536,6 +1590,7 @@ _SOURCED = (
         condition="robot experiment",
         side="robot",
         source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
         locator=_MELIS_SCALING + ", end of the sentence",
         quote="the required flapping frequency for the robot is 0.11Hz",
         note="The output of eq. 11; the supplement does not print the frequency actually run.",
@@ -1550,6 +1605,7 @@ _SOURCED = (
         condition="robot experiment",
         side="robot",
         source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
         locator=_MELIS_SCALING + ", the RoboFly parameters in parentheses",
         quote="νrobo = 115 · 10⁻⁶m²s⁻¹ at 22°C",
         note=(
@@ -1573,6 +1629,8 @@ _SOURCED = (
         condition="robot experiment",
         side="robot",
         source_id="melis_2024_robofly_code",
+        file="melis_etal_robofly/robofly_analysis.py",
+        unit_file="41586_2024_7293_MOESM1_ESM.pdf",
         locator="melis_etal_robofly/robofly_analysis.py:27",
         quote="self.n_robo = self.n_fly*(self.R_fly**2/self.R_robo**2)*(115/15.5)",
         effective="in effect",
@@ -1591,6 +1649,7 @@ _SOURCED = (
         condition="robot experiment",
         side="robot",
         source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
         locator="page 10, sentence after eq. (12) beginning 'with relevant density values of'",
         quote="ρrobo = 880kgm⁻³",
         note="Enters the force and torque scaling (eqs. 12, 13). Page 9 prints the same value.",
@@ -1605,6 +1664,7 @@ _SOURCED = (
         condition="assumption",
         side="animal",
         source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
         locator=_MELIS_SCALING + ", the typical fly values in parentheses",
         quote="By entering the values for a typical fly (Rfly = 2.7mm,",
         note=(
@@ -1622,6 +1682,7 @@ _SOURCED = (
         condition="assumption",
         side="animal",
         source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
         locator="page 10, sentence after eq. (12) beginning 'with relevant density values of'",
         quote="ρair = 1.18kgm⁻³",
         note="Enters the force and torque scaling (eqs. 12, 13), not the Reynolds matching.",
@@ -1637,6 +1698,7 @@ _SOURCED = (
         side="animal",
         conflict_group="melis_air_kinematic_viscosity",
         source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
         locator=_MELIS_SCALING + ", the typical fly values in parentheses",
         quote="νair = 15.7 · 10⁻⁶m²s⁻¹ at 25°C",
         note="nu_air is defined after eq. 10 as the kinematic viscosity of air.",
@@ -1658,6 +1720,8 @@ _SOURCED = (
         side="animal",
         conflict_group="melis_air_kinematic_viscosity",
         source_id="melis_2024_robofly_code",
+        file="melis_etal_robofly/robofly_analysis.py",
+        unit_file="41586_2024_7293_MOESM1_ESM.pdf",
         locator="melis_etal_robofly/robofly_analysis.py:27",
         quote="self.n_robo = self.n_fly*(self.R_fly**2/self.R_robo**2)*(115/15.5)",
         effective="in effect",
@@ -1677,6 +1741,7 @@ _SOURCED = (
         condition="robot experiment",
         side="robot",
         source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
         locator=(
             "page 9, last paragraph, sentence beginning 'Dynamic scaling was ensured', and "
             "eq. (10)"
@@ -1698,6 +1763,7 @@ _SOURCED = (
         species="D. melanogaster",
         condition="simulation setting",
         source_id="vnl_playground_model",
+        file="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
         locator="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:4",
         quote=_VNL_OPTION_LINE,
         effective="overridden",
@@ -1718,6 +1784,7 @@ _SOURCED = (
         species="D. melanogaster",
         condition="simulation setting",
         source_id="vnl_playground_model",
+        file="vnl_playground/tasks/fruitfly/imitation.py",
         locator="vnl_playground/tasks/fruitfly/imitation.py:39",
         quote="sim_dt=0.0002,  # 5000 Hz physics",
         effective="in effect",
@@ -1736,6 +1803,7 @@ _SOURCED = (
         species="D. melanogaster",
         condition="simulation setting",
         source_id="vnl_playground_model",
+        file="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
         locator="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:4",
         quote=_VNL_OPTION_LINE,
         effective="in effect",
@@ -1758,6 +1826,7 @@ _SOURCED = (
         species="D. melanogaster",
         condition="simulation setting",
         source_id="vnl_playground_model",
+        file="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
         locator="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:4",
         quote=_VNL_OPTION_LINE,
         effective="in effect",
@@ -1773,6 +1842,7 @@ _SOURCED = (
         species="D. melanogaster",
         condition="simulation setting",
         source_id="vnl_playground_model",
+        file="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
         locator="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:4",
         quote=_VNL_OPTION_LINE,
         effective="in effect",
@@ -1794,6 +1864,7 @@ _SOURCED = (
         species="D. melanogaster",
         condition="simulation setting",
         source_id="vnl_playground_model",
+        file="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
         locator="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:73",
         quote='<geom type="box" rgba="0 0 0 0" mass="8e-06"/>',
         effective="default only",
@@ -1812,6 +1883,7 @@ _SOURCED = (
         species="D. melanogaster",
         condition="simulation setting",
         source_id="vnl_playground_model",
+        file="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
         locator="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:76",
         quote='<geom type="ellipsoid" group="3" mass="0"/>',
         effective="default only",
@@ -2405,6 +2477,50 @@ def _document_problems(
     return problems
 
 
+def _value_document_problems(
+    label: str,
+    entry: FlyValue,
+    manifest: Mapping[str, Source],
+    inventories: Mapping[str, Mapping],
+) -> list[str]:
+    """Report a value's file, or its unit's file, that is not where its locator points.
+
+    A source missing from the manifest, or a git locator of the wrong form, is reported by
+    ``_sourced_problems`` and not again here.
+    """
+    cited = [(label, entry.source_id, entry.file, entry.member, entry.locator, "file")]
+    if entry.unit_basis != "printed":
+        cited.append(
+            (
+                f"{label}#unit",
+                entry.unit_source_id,
+                entry.unit_file,
+                entry.unit_member,
+                entry.unit_locator,
+                "unit_file",
+            )
+        )
+    problems = []
+    for where, source_id, file, member, locator, field in cited:
+        source = manifest.get(source_id)
+        if source is None or (
+            source.kind == "git" and _CODE_LOCATOR.fullmatch(locator) is None
+        ):
+            continue
+        problems += _document_problems(
+            where,
+            manifest,
+            inventories,
+            source_id,
+            file,
+            member,
+            locator,
+            cites_a_line=True,
+            field=field,
+        )
+    return problems
+
+
 def _sourced_problems(
     sourced: Mapping[str, FlyValue],
     manifest: Mapping[str, Source],
@@ -2521,6 +2637,10 @@ def registry_problems(
     problems += _sourced_problems(
         sourced, manifest, set(names), finding_ids, totals, resolutions
     )
+    for key, entry in sourced.items():
+        problems += _value_document_problems(
+            f"entry {key}", entry, manifest, inventories
+        )
     for key, unit in field_units.items():
         label = f"field unit {key}"
         if key != unit.name:
@@ -2838,7 +2958,7 @@ def _value_read_problems(entry: FlyValue, read: Mapping) -> list[str]:
         label,
         read["prompt"],
         VALUE_PROMPT_KEYS,
-        {"name": entry.name, "locator": entry.locator},
+        {"name": entry.name, "file": entry.file, "locator": entry.locator},
     )
     answer = read["answer"]
     if entry.value is None:
@@ -2902,7 +3022,7 @@ def _unit_read_problems(entry: FlyValue, read: Mapping) -> list[str]:
         label,
         read["prompt"],
         UNIT_PROMPT_KEYS,
-        {"name": entry.name, "locator": entry.unit_locator},
+        {"name": entry.name, "file": entry.unit_file, "locator": entry.unit_locator},
     )
     answer = read["answer"]
     if not isinstance(answer, dict) or set(answer) != set(UNIT_ANSWER_KEYS):

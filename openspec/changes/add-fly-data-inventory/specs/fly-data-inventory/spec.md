@@ -1251,10 +1251,13 @@ its own fields only and SHALL raise `ValueError` for any breach of:
 - `value`, a finite number (not a bool) or `None`; `value_high` for a range; `qualifier` in
   {`=`, `≈`, `<`, `≤`, `>`, `≥`, `range`}, where `range` requires a `value_high` greater than
   `value` and any other qualifier forbids it;
+- `file`, the source's file the value is read from (for a git source, the repository path its
+  `path:line` locator names), never empty, and `member`, the member when that file is an archive;
 - `unit` and `unit_basis` in {`printed`, `implied by unit system`, `documented elsewhere`}. When
-  the basis is not `printed`, `unit_source_id` (fully matching `[a-z0-9_]+`), `unit_locator` and
-  `unit_quote` (verbatim, non-empty, at most 240 characters) SHALL say where the unit or the unit
-  system is stated. An empty unit is allowed only with basis `printed` for a dimensionless
+  the basis is not `printed`, `unit_source_id` (fully matching `[a-z0-9_]+`), `unit_file` (never
+  empty), `unit_member`, `unit_locator` and `unit_quote` (verbatim, non-empty, at most 240
+  characters) SHALL say where the unit or the unit system is stated; with basis `printed`,
+  `unit_file` and `unit_member` SHALL be empty. An empty unit is allowed only with basis `printed` for a dimensionless
   quantity. A non-empty unit SHALL be one the alias table `UNIT_ALIASES` knows, and its
   dimension SHALL be the quantity's. In that comparison of dimensions only, an angle counts as
   dimensionless, so an angular and a cyclic frequency unit have one dimension; an entry whose
@@ -1322,6 +1325,10 @@ For `SOURCED` it SHALL report:
   `FIELD_UNITS` and `STATEMENTS`;
 - a `source_id` or `unit_source_id` that is not a manifest source; `effective` `not applicable`
   for an entry from a git source, or anything else for an entry from another source;
+- a `file` or `unit_file` that is not a file of its source in the manifest; for a git source, one
+  that differs from the path its locator names; an archive with no member, a member that is not
+  in the archive's inventory, or a member given for a file that is not an archive; and, in a text
+  file, a locator not of the form `line <n>`;
 - a conflict group with fewer than two members, or whose members all have equal values and
   units;
 - through `TOTALS`, which maps an entry that is a printed total to the entries that are its
@@ -1490,6 +1497,8 @@ where the unit is printed.
 
 The checks SHALL be functions over an explicit registry and explicit reads, and SHALL report:
 - an entry with no recorded read, a missing `#unit` read, or a read for no entry;
+- a prompt whose `name`, `file` or locator differs from the entry's (for a `#unit` read, its
+  `unit_file` and `unit_locator`);
 - for an entry with a value: a `value_text` that does not hold exactly one number (two for a
   range) equal to the value (and upper bound); for basis `printed`, a unit that differs after
   normalisation by an explicit alias table in which angular and cyclic units never alias; for

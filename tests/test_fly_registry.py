@@ -167,8 +167,25 @@ def _kwargs(**changes) -> dict:
     return base
 
 
+# The file each synthetic source's entries cite unless a test names another.
+_DEMO_FILES = {"demo_paper": "main.pdf", "demo_data": "readme.txt"}
+
+
+def _demo_file(source_id: str, locator: str) -> str:
+    return _DEMO_FILES.get(source_id, locator.rsplit(":", 1)[0])
+
+
 def _value(**changes) -> FlyValue:
-    return FlyValue(**_kwargs(**changes))
+    kwargs = _kwargs(**changes)
+    kwargs.setdefault("file", _demo_file(kwargs["source_id"], kwargs["locator"]))
+    if kwargs.get("unit_basis", "printed") != "printed":
+        kwargs.setdefault(
+            "unit_file",
+            _demo_file(
+                kwargs.get("unit_source_id", ""), kwargs.get("unit_locator", "")
+            ),
+        )
+    return FlyValue(**kwargs)
 
 
 def _rate(**changes) -> FlyValue:
@@ -293,6 +310,11 @@ SINGLE_FIELD = [
     ("unknown side", {"side": "left"}, "side"),
     ("conflict group Bad-Id", {"conflict_group": "Bad-Id"}, "conflict_group"),
     ("retargeted not a bool", {"retargeted": "yes"}, "retargeted"),
+    ("empty file", {"file": ""}, "file"),
+    ("blank file", {"file": "  "}, "file"),
+    ("member not text", {"member": 3}, "member"),
+    ("unit file with a printed unit", {"unit_file": "main.pdf"}, "unit_file"),
+    ("unit member with a printed unit", {"unit_member": "m.txt"}, "unit_member"),
     ("quote without the value", {"quote": "length -0.7526 furlong"}, "quote"),
 ]
 
@@ -809,6 +831,81 @@ def _code(**changes) -> FlyValue:
     return _value(**base)
 
 
+def test_an_implied_unit_names_its_file():
+    for unit_file in ("", "  "):
+        with pytest.raises(ValueError, match="field 'unit_file'"):
+            _implied(unit_file=unit_file)
+    with pytest.raises(ValueError, match="field 'unit_member'"):
+        _implied(unit_member=3)
+
+
+def test_a_value_s_file_must_be_a_file_of_its_source():
+    assert _check([_value(file="main.pdf")]) == []
+    problems = _check([_value(file="other.pdf")])
+    assert problems == [
+        "entry demo_value: file 'other.pdf' is not a file of source 'demo_paper'"
+    ]
+    # A git entry's file is the path its locator names.
+    problems = _check([_code(file="a/other.xml")])
+    assert problems == [
+        "entry demo_code_value: the locator's path 'a/model.xml' is not its file "
+        "'a/other.xml'"
+    ]
+    # An archive needs a member, and the member must be in it.
+    zipped = dict(source_id="demo_data", file="data.zip", locator="the group /g")
+    assert _check([_value(**zipped, member="runs/a.mat")]) == []
+    problems = _check([_value(**zipped)])
+    assert problems == [
+        "entry demo_value: file 'data.zip' is an archive, so a member is needed"
+    ]
+    problems = _check([_value(**zipped, member="nosuch.h5")])
+    assert problems == ["entry demo_value: 'nosuch.h5' is not a member of 'data.zip'"]
+    problems = _check([_value(file="main.pdf", member="runs/a.mat")])
+    assert problems == [
+        "entry demo_value: a member is given but file 'main.pdf' is not an archive"
+    ]
+
+
+def test_a_value_s_unit_file_must_be_a_file_of_its_unit_source():
+    assert _check([_implied(unit_file="main.pdf")]) == []
+    problems = _check([_implied(unit_file="other.pdf")])
+    assert problems == [
+        "entry demo_density#unit: unit_file 'other.pdf' is not a file of source "
+        "'demo_paper'"
+    ]
+    problems = _check(
+        [
+            _implied(
+                unit_source_id="demo_code",
+                unit_locator="a/model.xml:1",
+                unit_quote="<mujoco>",
+                unit_file="a/other.xml",
+            )
+        ]
+    )
+    assert problems == [
+        "entry demo_density#unit: the locator's path 'a/model.xml' is not its unit_file "
+        "'a/other.xml'"
+    ]
+
+
+def test_a_value_s_file_is_checked_against_its_prompt():
+    entry = _value()
+    reads = _reads_for(entry)
+    assert _read_problems(entry, reads) == []
+    reads["demo_paper"]["demo_value"]["prompt"]["file"] = "other.pdf"
+    assert _read_problems(entry, reads) == [
+        "entry demo_value: its prompt's file is not the entry's"
+    ]
+    implied = _implied()
+    reads = _implied_reads(implied, ["widget", "furlong"])
+    assert _read_problems(implied, reads) == []
+    reads["demo_paper"]["demo_density#unit"]["prompt"]["file"] = "other.pdf"
+    assert _read_problems(implied, reads) == [
+        "entry demo_density#unit: its prompt's file is not the entry's"
+    ]
+
+
 def test_a_consistent_registry_reports_nothing():
     assert _check([_value(), _code(), _implied()]) == []
 
@@ -953,7 +1050,7 @@ def _value_prompt(entry: FlyValue, **changes) -> dict:
     prompt = {
         "name": entry.name,
         "description": "the made-up quantity of the synthetic sample",
-        "file": "main.pdf",
+        "file": entry.file,
         "locator": entry.locator,
     }
     prompt.update(changes)
@@ -1145,7 +1242,7 @@ def _unit_read(
     return {
         "prompt": {
             "name": entry.name,
-            "file": "main.pdf",
+            "file": entry.unit_file,
             "locator": entry.unit_locator,
         },
         "answer": {

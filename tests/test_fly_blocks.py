@@ -90,8 +90,11 @@ def _value(name: str = "demo_value", **changes) -> FlyValue:
         "source_id": "demo_paper",
         "locator": "Table 2, row 3, column 4",
         "quote": "length -0.7525 furlong",
+        "file": "main.pdf",
     }
     base.update(changes)
+    if base.get("unit_basis", "printed") != "printed":
+        base.setdefault("unit_file", "main.pdf")
     if "quote" not in changes and base["value"] is not None:
         text = repr(base["value"])
         if base.get("value_high") is not None:
@@ -616,7 +619,8 @@ def test_values_render_as_printed_with_their_qualifier_and_basis():
     header = [cell.strip() for cell in block.splitlines()[0].strip("|").split(" | ")]
     assert header == [
         "Name", "Quantity", "Value", "Convention", "Spread", "n", "Subject", "Species",
-        "Condition", "Side", "Retargeted", "Source", "Locator", "Kind", "Effective", "Note",
+        "Condition", "Side", "Retargeted", "Source", "File", "Locator", "Kind", "Effective",
+        "Note",
     ]  # fmt: skip
     plain = _cells(block, "plain")
     assert plain[6:12] == [
@@ -627,7 +631,19 @@ def test_values_render_as_printed_with_their_qualifier_and_basis():
         "no",
         "`demo_paper`",
     ]
-    assert plain[12:15] == ["Table 2, row 3, column 4", "primary", "not applicable"]
+    assert plain[12:16] == [
+        "main.pdf",
+        "Table 2, row 3, column 4",
+        "primary",
+        "not applicable",
+    ]
+    member = _cells(
+        fb.render(
+            "values", _inputs(sourced=[_value("zipped", file="d.zip", member="m.h5")])
+        ),
+        "zipped",
+    )
+    assert member[12] == "d.zip: m.h5"
 
 
 def test_conflicting_entries_are_shown_together():
@@ -722,13 +738,13 @@ def test_table_cells_cannot_break_the_table():
     citation = "A | B\nC"
     inputs = _inputs(
         manifest=_manifest([_source_record(citation=citation)]),
-        sourced=[_value(locator=locator)],
+        sourced=[_value(locator=locator, file="a | b\n.pdf")],
         statements=[_statement(locator=locator)],
         findings=(_finding(answer=answer),),
     )
     for name, columns in (
         ("sources", 7),
-        ("values", 16),
+        ("values", 17),
         ("statements", 8),
         ("findings", 6),
     ):
@@ -738,6 +754,7 @@ def test_table_cells_cannot_break_the_table():
             unescaped = line.replace("\\|", "")
             assert unescaped.count("|") == columns + 1, name
     assert "Table 2 \\| row 3<br>column 4" in fb.render("values", inputs)
+    assert "a \\| b<br>.pdf" in fb.render("values", inputs)
     assert "Yes \\| no<br>perhaps" in fb.render("findings", inputs)
 
 
