@@ -1,7 +1,7 @@
 {
   "gated_sha256": {
     "examples/production_settling/PREREGISTRATION.md": "d1b45cac58640bb78dcd4dd24d3917eba1d6a0f41017be999dfd22768fce8925",
-    "src/mosquito_cfd/benchmarks/production_settling.py": "e9e7b58f5f5df1219279aa977864e0511240553dd6638b22899dba1a2f13bc52"
+    "src/mosquito_cfd/benchmarks/production_settling.py": "519d07ef92c5f57f6be08a2b999ef64576a8ea6c5a9ee619e25aa7bcb5352a0d"
   },
   "dependency_sha256": {
     "mosquito_cfd._json_loader:load_json_clear_error": "a378f6c5389821a1bf888421204ceeae901de6c6bc503d941931bfd1d8b79408",
@@ -70,7 +70,9 @@
     "mosquito_cfd.force_surrogate.dataset:_verify_deck_sha256": "06f931e83abfd1f2826ffe305ae9865ffe3523cb7680e8ac39e9d755ecbc3f6c",
     "mosquito_cfd.force_surrogate.dataset:deduplicate_init_iter_rows": "58eb8a916fd4e52b889eb37617ae957c5478e8a20fdd66df6ca50f4ea8649648",
     "mosquito_cfd.force_surrogate.geometry_guard:read_deck_value": "a6dfe8741594d6d2cec41b9aeef64c53abc83475caeb3a99f989afaa454237e6",
+    "mosquito_cfd.force_surrogate.metadata_capture:_STEP_DT_RE": "55593c3a81ba642f05bfc8b1cc32c8d175b80de482ac7c28aafb01fade6d27b8",
     "mosquito_cfd.force_surrogate.metadata_capture:compute_dt_observations": "ab61d13bc0f1b30c8f061fad539a090b136d55f63e032638d918af78ccfa7333",
+    "mosquito_cfd.force_surrogate.metadata_capture:read_dt_series_from_run_log": "b426988492024aa9688686bbf3ab16c33f7f7ff716660e419375217c22d9b78b",
     "mosquito_cfd.force_surrogate.normalization:ForceCoefficients": "c15771b0ca94c25d6958641bc25e094b934a02bd07f773634011ba84d551b342",
     "mosquito_cfd.force_surrogate.normalization:ForceReference": "dd69abdc4b2a5887b32285162279cf0d01bb359c269deba25ea06dab791dc768",
     "mosquito_cfd.force_surrogate.normalization:MomentCoefficients": "f5dddd1eec537455c58722e45d040007cd8f2ab642b887d615845626d8f10adc",
