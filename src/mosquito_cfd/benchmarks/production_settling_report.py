@@ -252,6 +252,8 @@ C5_STATUSES: tuple[str, ...] = (
 )
 _PLOTFILE = re.compile(r"plt[0-9]+")
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+#: The CSV tokens read as NaN (``inf`` and ``-inf`` parse as floats without help).
+_NAN_TOKENS: tuple[str, ...] = ("nan", "NaN", "-nan", "-NaN")
 _CSV_COLUMNS: tuple[str, ...] = ("iStep", "time", *FORCE_COLUMNS)
 
 
@@ -408,7 +410,11 @@ def _read_force_csv(run: str, data: bytes) -> pd.DataFrame:
             raise ValueError(
                 f"line {short} has another number of fields than the header"
             )
-        frame = pd.read_csv(io.BytesIO(data))
+        # Only nan and inf tokens are numbers that are not finite; an empty field, NA or null
+        # is not a number (pandas would read them as NaN by default).
+        frame = pd.read_csv(
+            io.BytesIO(data), keep_default_na=False, na_values=_NAN_TOKENS
+        )
         missing = [c for c in _CSV_COLUMNS if c not in frame.columns]
         if missing:
             raise ValueError(f"no column {', '.join(missing)}")
@@ -523,7 +529,7 @@ def _c5_block(
                 reference_sha256=reference_sha256,
                 f_star=f_star,
             )
-        except (IndexError, KeyError) as exc:
+        except (IndexError, KeyError, ValueError) as exc:
             raise RecordRefused(
                 f"run {row.run}: C5 could not compare with {row.c5_reference} "
                 f"({type(exc).__name__}: {exc})"
@@ -534,11 +540,13 @@ def _c5_block(
 
 
 def _command(
-    run_dir: Path, deck_sha256: str, *, cluster: bool
-) -> tuple[list[str] | str, dict]:
-    """The run's command and Argo provenance: ``run_metadata.json``, else ``command.txt``.
+    run_dir: Path, *, cluster: bool
+) -> tuple[list[str] | str, dict, str | None]:
+    """The run's command, Argo provenance and recorded deck sha256.
 
-    A cluster run needs ``run_metadata.json``, holding its deck's sha256 (S30).
+    From ``run_metadata.json``, else ``command.txt`` (no deck sha256). A cluster run needs
+    ``run_metadata.json`` with the sha256 of the deck it ran (S30, S41): ``run_one_config``
+    hashes that deck, and writes null when its path did not exist.
     """
     meta_path = run_dir / RUN_METADATA
     if meta_path.is_file():
@@ -548,17 +556,20 @@ def _command(
             raise RecordRefused(f"{RUN_METADATA} is not JSON ({exc})") from exc
         if not isinstance(meta, dict):
             raise RecordRefused(f"{RUN_METADATA} is not a JSON object")
-        if cluster and "deck_sha256" not in meta:
+        deck_sha256 = meta.get("deck_sha256")
+        if deck_sha256 is not None and not (
+            isinstance(deck_sha256, str) and _SHA256_HEX.fullmatch(deck_sha256)
+        ):
+            raise RecordRefused(f"{RUN_METADATA}'s deck_sha256 is not a sha256")
+        if cluster and deck_sha256 is None:
             raise RecordRefused(f"{RUN_METADATA} has no deck_sha256 (a cluster run)")
-        if meta.get("deck_sha256") not in (None, deck_sha256):
-            raise RecordRefused(f"{RUN_METADATA} records another deck than the run's")
         command = meta.get("command")
         if not (isinstance(command, list) and all(isinstance(c, str) for c in command)):
             raise RecordRefused(f"{RUN_METADATA}'s command is not a list of strings")
         orchestration = meta.get("orchestration") or {}
         if not isinstance(orchestration, dict):
             raise RecordRefused(f"{RUN_METADATA}'s orchestration is not a JSON object")
-        return list(command), dict(orchestration)
+        return list(command), dict(orchestration), deck_sha256
     if cluster:
         raise RecordRefused(
             f"{RUN_METADATA} is not in the run directory (a cluster run)"
@@ -568,7 +579,7 @@ def _command(
         raise RecordRefused(
             f"neither {RUN_METADATA} nor {COMMAND_TXT} is in the run directory"
         )
-    return path.read_text(encoding="utf-8").strip(), {}
+    return path.read_text(encoding="utf-8").strip(), {}, None
 
 
 def workflow_path(row: ps.RunRow) -> str:
@@ -597,8 +608,9 @@ def build_record(
 
     The imported ``mosquito_cfd`` must be the checkout's (S35). The run CSV is read once: its
     bytes are hashed, parsed (a run whose CSV does not parse is refused before C5, which would
-    raise on it), and C5 runs on a private copy of the same bytes. The deck is the copy in the
-    run directory that the command names, and ``wing.vertex`` the run directory's (S30, S33).
+    raise on it), and C5 runs on a private copy of the same bytes. The deck sha256 is the
+    copy's in the run directory that the command names, or for a cluster run the one its
+    ``run_metadata.json`` holds (S30, S41); ``wing.vertex`` is the run directory's (S33).
     The overrides are the command's tokens after the deck. ``run.log`` is read once too (S36)
     and gives the wall time, ``|u|max`` and the dt series; a series ``check_dt_series`` refuses
     gives null timing fields and its reason in ``dt_problem``, and the run still gets a record.
@@ -643,21 +655,28 @@ def build_record(
     if not run_dir.is_dir():
         raise RecordRefused(f"run {run}: the run directory {run_dir.name} is missing")
     deck_rel = f"{ps.STUDY_DIR}/{ps.deck_path(row, table)}"
+    cluster = row.host in CLUSTER_HOSTS
     files = {
-        "deck": run_dir / Path(deck_rel).name,
         "wing": run_dir / WING_VERTEX,
         "csv": run_dir / CSV_NAME,
         "log": run_dir / RUN_LOG,
     }
+    if not cluster:
+        files["deck"] = run_dir / Path(deck_rel).name
     for path in files.values():
         if not path.is_file():
             raise RecordRefused(f"run {run}: {path.name} is missing")
-    deck_sha256 = _sha256(files["deck"].read_bytes())
+    command, argo, recorded_deck = _command(run_dir, cluster=cluster)
+    if cluster:
+        deck_sha256 = recorded_deck
+    else:
+        deck_sha256 = _sha256(files["deck"].read_bytes())
+        if recorded_deck not in (None, deck_sha256):
+            raise RecordRefused(f"{RUN_METADATA} records another deck than the run's")
     wing_sha256 = _sha256(files["wing"].read_bytes())
     headers = _plotfile_headers(run_dir)
     data = files["csv"].read_bytes()
     rows = _read_force_csv(run, data)
-    command, argo = _command(run_dir, deck_sha256, cluster=row.host in CLUSTER_HOSTS)
     overrides = bpr.command_overrides(command, deck_rel)
     if overrides is None:
         raise RecordRefused(f"run {run}: the command does not run its deck {deck_rel}")
@@ -669,7 +688,7 @@ def build_record(
     except ValueError as exc:
         dt_problem = str(exc)
     orchestration = None
-    if row.host in CLUSTER_HOSTS:
+    if cluster:
         if not workflow_name:
             raise RecordRefused(f"run {run} runs on {row.host}: give its workflow name")
         workflow = root / workflow_path(row)
