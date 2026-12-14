@@ -1965,10 +1965,11 @@ def _differences(
 ) -> tuple[float | None, float | None]:
     """The largest difference in print units and as a fraction of the pass rule's tolerance.
 
-    Over the steps below ``n``, compare_force_csv's declared count, which a comparison that
-    reached the values has exactly once on each side. The alignment and the tolerance repeat ``settling.compare_force_csv``'s, which
-    returns neither number (``settling.py`` is gated by #192). ``None`` for a value that is not
-    finite.
+    Over the rows whose step is below ``n``, ``compare_force_csv``'s declared count, so
+    over the rows it judged, a row before step 0 included. Each side is sorted by step and
+    the rows are paired by position, as ``compare_force_csv`` pairs them. The alignment and
+    the tolerance repeat ``settling.compare_force_csv``'s, which returns neither number
+    (``settling.py`` is gated by #192). ``None`` for a value that is not finite.
     """
     run_rows, ref_rows = _stepped(run, n), _stepped(reference, n)
     units, fractions = [], []
@@ -2017,8 +2018,10 @@ def c5_control(
     Raises:
         ValueError: If the row has no C5 reference, f* is not a finite positive number, a
             reference with the pilot's sha256 has a non-monotonic or repeated ``iStep``, or
-            ``compare_force_csv`` cannot align the two sides (for example a row before step 0
-            on one side only).
+            ``compare_force_csv`` cannot align the two sides (the sides differ in length,
+            for example in the number of rows before step 0).
+        IndexError: From ``compare_force_csv``, when the kept reference has one row and
+            the run differs from it.
         KeyError: If a reference with the pilot's sha256 has no ``iStep`` column.
         OSError: If the run CSV cannot be read (``FileNotFoundError`` when it is missing).
         pandas.errors.ParserError: Or another ``pandas`` read error, for an empty or garbled
