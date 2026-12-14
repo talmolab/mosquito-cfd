@@ -243,7 +243,9 @@ PREREGISTRATION.md src/mosquito_cfd/benchmarks/production_settling.py` is empty.
       - the plotfile variables include `avg_pressure` and the velocity components;
       - the measured s/step, plotfile size and final checkpoint size, and the disk estimate
         updated from them.
-- [ ] 7.3 gh-04 runs, one at a time (go-ahead): record each; copy each run directory to `Z:` and
+- [ ] 7.3 gh-04 runs, one at a time (go-ahead): each run directory first gets a copy of its deck
+      (`inputs.3d.<run>`) and `wing.vertex` from the launch checkout, and the solver runs that
+      deck copy, so the record hashes the deck it ran (S30, S41); record each; copy each run directory to `Z:` and
       verify file count and CSV sha256; delete the gh-04 copy only with the user's OK.
 - [ ] 7.4 `R3_s55` through /submit-cluster-sweep's checks and gates (go-ahead), with the committed
       workflow file:

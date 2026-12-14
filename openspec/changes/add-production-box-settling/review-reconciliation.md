@@ -447,3 +447,11 @@ The pre-push review (five reviewers) asked for changes. The user decided S30 to 
 | S40 | `check_dt_series`' docstring said the timing check reads the record's series; under S23 the record holds no series. | Docstring corrected before the freeze. | `production_settling.check_dt_series` |
 
 Also: the closure check parses each module once per call; the deviation-file refusal tests assert their reasons; "unknown run" is tested with a changed role and kinematics. Seven tests first appeared in feat commits (`66af8e0`, `1817bbb`) rather than red test commits; test fixes in this round are `test:` commits. Left as is: the image digest and IAMReX label are given by the operator (the section 7 runbook pastes `docker image inspect`); a run with no `Run time` line still gets a record (a crashed run's record shows it inadmissible).
+
+A re-review of the fix (2026-12-14) reproduced S30 to S39 before and after it, and found:
+
+| # | finding | resolution | where |
+|---|---|---|---|
+| S41 | A cluster `run_metadata.json` with `deck_sha256` null was accepted (`run_one_config` writes null when the deck path did not exist). The R3 workflow runs the repository deck and puts no copy in the run directory, so S30's copy rule would refuse every real cluster run; on gh-04 the command named the repository mount, not a run-directory copy. Also: an empty CSV field read as NaN, and C5 could still raise a `ValueError` (an extra row before step 0). | A cluster record takes the deck sha256 its `run_metadata.json` holds, which must be a sha256; an `a5000` record hashes the deck copy in the run directory, and task 7.3 runs the solver on that copy. Only `nan` tokens are read as NaN. A C5 `ValueError` is refused like its `IndexError` and `KeyError`. | `build_record`, `_command`, `_read_force_csv`, `_c5_block`; spec; tasks 7.3 |
+
+Left as is: a trailing blank line in a run CSV is refused (IAMReX does not write one), and a record missing a pinned key passes once a `None -> X` entry exists for that key (only a hand-edited record could do this).

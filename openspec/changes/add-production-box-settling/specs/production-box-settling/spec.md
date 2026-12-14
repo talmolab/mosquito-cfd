@@ -572,9 +572,11 @@ Otherwise it SHALL write `launch.json` with `start_commit` and the porcelain sta
 
 Every run SHALL have a JSON record, written by `record` outside the repository during the runs and
 committed as `examples/production_settling/records/<run>.json`. A record holds:
-- identity: schema version, run, role, overrides, deck sha256 (of the deck the command names: it
-  SHALL be in the run directory under its file name, and the record hashes that copy), and the
-  sha256 of the run directory's `wing.vertex`;
+- identity: schema version, run, role, overrides, deck sha256 (of the deck the command names:
+  on an `a5000` host it SHALL be in the run directory under its file name, and the record hashes
+  that copy; on a cluster host the record takes the sha256 that `run_metadata.json` holds, which
+  the workflow computes from the deck it runs), and the sha256 of the run directory's
+  `wing.vertex`;
 - image: the image digest and the image's IAMReX label;
 - execution: the exact command, GPU model, host, `launched_at` and `recorded_at`, wall time,
   steps, seconds per step, dt observations, `u_abs_max`;
@@ -594,10 +596,11 @@ committed as `examples/production_settling/records/<run>.json`. A record holds:
 
 `record` SHALL read the run CSV and `run.log` once each, hash those bytes and parse the same bytes.
 It SHALL write no record, naming the run and the file, when: the run CSV does not parse, has no
-row, has a field that is not a number (a token such as `nan` is a number), or has a line with
-another number of fields than its header or no final newline (a file cut short); the deck the
-command names or `wing.vertex` is not in the run directory; a cluster run's `run_metadata.json`
-does not hold the deck's sha256; or the imported `mosquito_cfd` is not the launch checkout's
+row, has a field that is not a number (a token such as `nan` is a number; an empty field is
+not), or has a line with another number of fields than its header or no final newline (a file cut
+short); an `a5000` run's deck copy or `wing.vertex` is not in the run directory; a cluster run's
+`run_metadata.json` does not hold a sha256 for the deck; C5 cannot compare the two CSVs; or the
+imported `mosquito_cfd` is not the launch checkout's
 `src`, since the pins, C5 and the dt summary would then describe other code than the
 `gated_sha256`.
 
@@ -680,7 +683,7 @@ SHALL refuse a file in another layout.
   `protected_deviations.json` is refused
 - **AND** `record` writes no record for a run CSV with a non-numeric field, a line cut short, or
   no row, for a missing deck copy or `wing.vertex`, for a cluster run whose `run_metadata.json`
-  has no deck sha256, or when `mosquito_cfd` is imported from another checkout, and C5 does not
+  has no deck sha256 or a null one, or when `mosquito_cfd` is imported from another checkout, and C5 does not
   run on any of these; a deck copy or `wing.vertex` that differs from the manifest is refused as
   "wrong deck" or "geometry"
 - **AND** a copy of `settling.py` with a pinned definition changed, with a

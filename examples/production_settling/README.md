@@ -58,7 +58,11 @@ uv run python scripts/production_settling.py record --run <run> --run-dir <run d
 
 `launch` refuses a dirty tree or a HEAD not on `origin/main` and writes `launch.json`. `record`
 never overwrites a record, and writes nothing when the new record is refused (the reasons are
-printed). An `a40` run also needs `--workflow-name`.
+printed). Run it with `uv run` in the launch checkout: it refuses a `mosquito_cfd` imported from
+another checkout. The run directory must hold `wing.vertex` and, on gh-04, the deck the
+command names (`inputs.3d.<run>`, the copy the solver runs); the record hashes those copies and
+refuses them unless they are the manifest's. An `a40` run also needs `--workflow-name`, and its
+`run_metadata.json` must hold the `deck_sha256` the workflow computed from the deck it ran.
 
 Check the pins against the tree (`--write` rewrites `pins.json`; after the freeze, record a change
 in `deviations.json` instead):
