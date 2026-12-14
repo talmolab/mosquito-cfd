@@ -1949,7 +1949,7 @@ class C5Result:
 def _stepped(frame: pd.DataFrame, n: int) -> pd.DataFrame:
     steps = np.rint(frame["time"].to_numpy(dtype=float) / DT).astype(np.int64)
     out = frame.assign(_step=steps)
-    return out[(out["_step"] >= 0) & (out["_step"] < n)].set_index("_step").sort_index()
+    return out[out["_step"] < n].set_index("_step").sort_index()
 
 
 def _ratio(diff: np.ndarray, scale: np.ndarray) -> np.ndarray:
@@ -1965,8 +1965,8 @@ def _differences(
 ) -> tuple[float | None, float | None]:
     """The largest difference in print units and as a fraction of the pass rule's tolerance.
 
-    Over steps ``0 .. n - 1``, which a comparison that reached the values has exactly once on
-    each side. The alignment and the tolerance repeat ``settling.compare_force_csv``'s, which
+    Over the steps below ``n``, compare_force_csv's declared count, which a comparison that
+    reached the values has exactly once on each side. The alignment and the tolerance repeat ``settling.compare_force_csv``'s, which
     returns neither number (``settling.py`` is gated by #192). ``None`` for a value that is not
     finite.
     """
@@ -2075,7 +2075,7 @@ def c5_control(
         max_units, max_fraction = _differences(
             drop_clamped_rows(run, stop_time=run_stop, dt=DT),
             kept_ref,
-            # compare_force_csv's declared count: the steps 0 .. n - 1 it judged.
+            # compare_force_csv's declared count: it judges the steps below it.
             PROBE_STEPS if probe else len(kept_ref),
         )
     exact = None
