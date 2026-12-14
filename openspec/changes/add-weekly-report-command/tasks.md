@@ -850,6 +850,24 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
   - **8f, command.** On a copy of the command file, deleting each new anchor ("each click add one
     line", "figure's labels", "`no_figure` entry", "Step 3's file list", `**Terms:**`, "result
     PRs") and reintroducing `**Symbols:**` each fail `tests/test_weekly_report_command.py`.
+- [ ] 8.11 Round-13 fixes (review-reconciliation.md, Round 13). Each commit writes its tests
+  first and watches them fail, updates the spec in the same commit, and records its mutation
+  list in the PR description.
+  - [x] 8.11a Identities read at run time (`968ce0a`).
+  - [ ] 8.11b Lint: empty labels, bullets and Also parts; control characters; a link in the
+    claim or with empty text; `## Next` with no bullets; the claim traced; digit groups,
+    dashes before a digit and leading-dot decimals in `slide_numbers`.
+  - [ ] 8.11c Math images: wrap width less the pads; over-wide lines refused; render inside
+    `rcParamsDefault`; checks before any write, images swapped in from a temporary folder.
+  - [ ] 8.11d Plan `layout` block; helper: layout check, `extraSlides`, plan shape check,
+    `image-size` dropped, comments (vault commit, after the user approves its diff).
+  - [ ] 8.11e Build: `jszip` and Node 22 in the preflight; `_node_error`; `make_deck.js` helper
+    check; helper temp cleanup; timeout message.
+  - [ ] 8.11f Compare: slide body text and media hashes; `entrance` type test; recapture
+    `observed.json`.
+  - [ ] 8.11g Metadata: build stamp; `jszip` version; `not installed` refused when a deck
+    exists.
+  - [ ] 8.11h Opt-in end-to-end test and a Calibri math test.
 - [ ] 8.10 Review. Run `/review-pr` rounds on #257 as before, and give the reviewers the vault
   helper's path and commit to review with the repo code. Blocking findings in the helper block
   marking #257 ready, like the repo code.

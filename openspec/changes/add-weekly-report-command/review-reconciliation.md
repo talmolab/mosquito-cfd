@@ -1082,3 +1082,43 @@ measured for wrapping in `write_math_images`.
 
 `openspec validate add-weekly-report-command --strict` passes. The revision goes to the user for
 approval.
+
+## Round 13: PR review of section 8 and the helper (2026-12-14)
+
+`/review-pr` on #257 at `d64259d`, with the vault helper `deck-style/` at `be04f03`: five
+reviewers (code quality, testing, scientific rigour, build and infrastructure, behaviour).
+Posted as pullrequestreview-6337890447. Every blocking item and most important items were
+reproduced against `d64259d` before posting. The user chose (2026-12-14) to fix the blocking
+and important items in this round, and to fix the identity strings forward, not by rewriting
+the branch.
+
+- **Verdict: REQUEST_CHANGES**, 4 blocking, 15 important.
+
+### BLOCKING
+
+| ID | Finding | Where addressed |
+|---|---|---|
+| R13-B1 | Inputs that pass the lint break the build: an empty Next bullet or Also part crashes the helper; a C0 control character gives a pptx that is not well formed. | 8.11b: lint problems for each; `## Next` with no bullets is a grammar problem. |
+| R13-B2 | Math images are shrunk on the slide: one math span wider than its box cannot wrap, and the wrap width ignores the 0.04 in save pad. | 8.11c: wrap at the box less both pads; a line still wider than its box is refused. |
+| R13-B3 | `slide_numbers` gaps: the claim is never traced; `1,101` splits; an en dash as a minus loses the sign; `.7` is dropped. | 8.11b: the claim is traced and triggers the Scope rule; digit groups join; such dashes before a digit are a problem; `.7` reads as `0.7`. |
+| R13-B4 | A test listed personal identifiers in a public repo. | `968ce0a`: read at run time. |
+
+### IMPORTANT
+
+| ID | Finding | Where addressed |
+|---|---|---|
+| R13-I1 | `metadata` can certify a deck built from other text or tools. | 8.11g: `deck` writes a build stamp; `metadata` checks it. |
+| R13-I2 | A `matplotlibrc` changes the math images. | 8.11c: render inside `rcParamsDefault`. |
+| R13-I3 | `compare_deck` does not read the slide body. | 8.11f: the check script reads each named shape's text; the deck's media are hashed against the plan images. |
+| R13-I4 | Preflight checks `image-size`, not `jszip`; any Node major passes. | 8.11e; helper `package.json` drops `image-size`. |
+| R13-I5 | `_node_error` reports a stack frame for a `TypeError`. | 8.11e. |
+| R13-I6 | `make_deck.js` pins the first helper path. | 8.11e: refused when it requires another helper. |
+| R13-I7 | No way to add a one-off slide from `make_deck.js`. | 8.11d: helper `extraSlides` option. |
+| R13-I8 | Layout constants duplicated across Python and the helper. | 8.11d: plan `layout` block; the helper refuses a plan whose layout differs from its own. |
+| R13-I9 | An empty label counts as present. | 8.11b. |
+| R13-I10 | A link in the claim, or with empty text, is lost. | 8.11b. |
+| R13-I11 | A PowerPoint timeout leaves a hidden presentation; the advice risks the user's open decks. | 8.11e: message reworded. |
+| R13-I12 | A refused `deck` leaves the plan and images out of step. | 8.11c: every check runs before anything is written; images render to a temporary folder and are swapped in. |
+| R13-I13 | The helper's own temp file is left on a Node timeout. | 8.11e. |
+| R13-I14 | `entrance` type check had no killing test. | 8.11f. |
+| R13-I15 | Nothing runs the real helper, the check script or Calibri math. | 8.11h: opt-in end-to-end test; skip-if-absent Calibri test. |
