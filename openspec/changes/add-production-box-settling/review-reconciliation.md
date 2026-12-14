@@ -370,7 +370,7 @@ Accepted as they are (fail-closed, or for later PRs):
 
 ## PR 1b-ii implementation notes (2026-12-14)
 
-Choices the spec leaves open, made conservatively; no spec text changes.
+Choices the spec leaves open, made conservatively. These notes change no spec text; the review below changed "C5 control" (S16).
 - **Per-run state:** `RunState` holds the run's `StudyRun` (admissible or not with the reason, beats, settle-beats `RunVerdict` from `build_run`'s evaluator, the loaded record) and the C5 status stored in its record. A run absent from the mapping is missing. The stored status is read only when the record loaded (`StudyRun.record` is not `None`), so a refused record that stores `passed` cannot pass row 1.
 - **What the outcome carries for a missing run:** the decision is `None` when a production run has no verdict. `N*_run` is `None` for a run without a verdict, and otherwise the verdict's `n_star`, as the spec defines it, even for a run whose own decision is `stop` (S17). A far-field run without a verdict counts as not settled (row 5).
 - **N\* as an int:** `outcome` converts N\* with `int()` before `box_verdict`, which refuses numpy integers (from the PR 1b-i notes).
@@ -393,3 +393,9 @@ Left for later PRs:
 - `outcome` recomputes the distances that PR 1d's report also needs (about 0.5 s). PR 1d may pass them in.
 - `C5Result.detail` quotes `compare_force_csv`'s numbers with numpy's repr (`np.float64(...)`). PR 1c stores the structured fields, which do not depend on it.
 - PR 1c's loader takes each `RunState.c5_status` from the record it loaded and nowhere else.
+
+Re-review of the S15–S19 fixes (2026-12-14): an independent reviewer reproduced each problem at the pre-fix head and confirmed every fix. It found one gap in S16 and some missing documentation, fixed and tested:
+
+| # | finding | resolution | where |
+|---|---|---|---|
+| S20 | C5's numbers were taken over `n_compared` steps, which counts a row before step 0. A probe with such a row on both sides was judged on steps 0–399 but measured on 0–400, so it passed with a tolerance fraction above 1. Also: `outcome`'s Raises omitted the mislabelled-state `ValueError`, and `c5_control`'s omitted `compare_force_csv`'s alignment error. Two survivors had no test: the hashed bytes are the parsed bytes, and the path spellings. | The numbers cover exactly the steps the comparison judged: 0 to the declared count. Both Raises sections are completed, and tests pin the hashed bytes and the str, posix and relative path spellings. | `c5_control`, `_stepped`; `outcome` |

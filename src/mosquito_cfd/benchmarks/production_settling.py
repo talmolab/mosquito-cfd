@@ -1847,6 +1847,7 @@ def outcome(
 
     Raises:
         RunTableError: If the table is refused.
+        ValueError: If a state is filed under another run's name.
     """
     validate_run_table(table)
     for name, s in states.items():
@@ -1948,7 +1949,7 @@ class C5Result:
 def _stepped(frame: pd.DataFrame, n: int) -> pd.DataFrame:
     steps = np.rint(frame["time"].to_numpy(dtype=float) / DT).astype(np.int64)
     out = frame.assign(_step=steps)
-    return out[out["_step"] < n].set_index("_step").sort_index()
+    return out[(out["_step"] >= 0) & (out["_step"] < n)].set_index("_step").sort_index()
 
 
 def _ratio(diff: np.ndarray, scale: np.ndarray) -> np.ndarray:
@@ -2014,8 +2015,10 @@ def c5_control(
         f_star: The run's f*.
 
     Raises:
-        ValueError: If the row has no C5 reference, f* is not a finite positive number, or a
-            reference with the pilot's sha256 has a non-monotonic or repeated ``iStep``.
+        ValueError: If the row has no C5 reference, f* is not a finite positive number, a
+            reference with the pilot's sha256 has a non-monotonic or repeated ``iStep``, or
+            ``compare_force_csv`` cannot align the two sides (for example a row before step 0
+            on one side only).
         KeyError: If a reference with the pilot's sha256 has no ``iStep`` column.
         OSError: If the run CSV cannot be read (``FileNotFoundError`` when it is missing).
         pandas.errors.ParserError: Or another ``pandas`` read error, for an empty or garbled
@@ -2061,6 +2064,9 @@ def c5_control(
         declared_steps=PROBE_STEPS if probe else None,
     )
     max_units = max_fraction = None
+    kept_ref = drop_clamped_rows(
+        reference.sort_values("time", kind="stable"), stop_time=reference_stop, dt=DT
+    )
     if comparison.n_compared > 0:
         # The comparison reached the values, so the run CSV de-duplicates without error.
         run = deduplicate_init_iter_rows(
@@ -2068,12 +2074,9 @@ def c5_control(
         )
         max_units, max_fraction = _differences(
             drop_clamped_rows(run, stop_time=run_stop, dt=DT),
-            drop_clamped_rows(
-                reference.sort_values("time", kind="stable"),
-                stop_time=reference_stop,
-                dt=DT,
-            ),
-            comparison.n_compared,
+            kept_ref,
+            # compare_force_csv's declared count: the steps 0 .. n - 1 it judged.
+            PROBE_STEPS if probe else len(kept_ref),
         )
     exact = None
     if probe:
