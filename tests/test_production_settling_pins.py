@@ -88,3 +88,28 @@ def test_a_definition_used_only_through_a_pinned_one_is_not_used_directly():
         "function",
         "mosquito_cfd.force_surrogate.normalization:force_on_wing",
     ) not in (direct)
+
+
+def test_a_changed_field_of_a_pinned_dataclass_constant_changes_its_hash(monkeypatch):
+    """``BOXES`` and ``DEFAULT_THRESHOLDS`` hold dataclasses; each field is hashed."""
+    import dataclasses
+
+    from mosquito_cfd.benchmarks import boundary_pilot as bp
+
+    key = "mosquito_cfd.benchmarks.boundary_pilot:BOXES"
+    before = rep.constant_hash(key)
+    name, box = next(iter(bp.BOXES.items()))
+    changed = dataclasses.replace(box, n_cell=tuple(n + 1 for n in box.n_cell))
+    monkeypatch.setattr(bp, "BOXES", {**bp.BOXES, name: changed})
+    assert rep.constant_hash(key) != before
+    thresholds = "mosquito_cfd.benchmarks.boundary_pilot:DEFAULT_THRESHOLDS"
+    before = rep.constant_hash(thresholds)
+    first = dataclasses.fields(bp.DEFAULT_THRESHOLDS)[0].name
+    monkeypatch.setattr(
+        bp,
+        "DEFAULT_THRESHOLDS",
+        dataclasses.replace(
+            bp.DEFAULT_THRESHOLDS, **{first: getattr(bp.DEFAULT_THRESHOLDS, first) * 2}
+        ),
+    )
+    assert rep.constant_hash(thresholds) != before
