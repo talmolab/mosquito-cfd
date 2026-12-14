@@ -8,6 +8,10 @@ source text reaches the hashes through an injected provider.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -113,3 +117,269 @@ def test_a_changed_field_of_a_pinned_dataclass_constant_changes_its_hash(monkeyp
         ),
     )
     assert rep.constant_hash(thresholds) != before
+
+
+# ------------------------------------------------------------------ pins (task 5.4)
+
+ACTIVE = ps.change_active(REPO)
+SKIP_ARCHIVED = pytest.mark.skipif(
+    not ACTIVE,
+    reason=(
+        f"openspec/changes/{ps.CHANGE_NAME}/ is gone (archived): pins.json is compared "
+        "with the tree only while the change is active"
+    ),
+)
+PREREG = f"{ps.STUDY_DIR}/PREREGISTRATION.md"
+DIST = "mosquito_cfd.force_surrogate.settling:_dist"
+SETTLING = "src/mosquito_cfd/force_surrogate/settling.py"
+MINOR = f"{sys.version_info.major}.{sys.version_info.minor}"
+
+
+@SKIP_ARCHIVED
+def test_pins_json_matches_the_tree():
+    """Scenario: Pin closure and frozen files -- the pins test reports no problem."""
+    assert rep.pins_problems(REPO) == []
+
+
+@SKIP_ARCHIVED
+def test_pins_json_and_deviations_json_are_committed_in_their_layout():
+    pins = json.loads((REPO / ps.STUDY_DIR / rep.PINS).read_text(encoding="utf-8"))
+    assert set(pins) == {"gated_sha256", "dependency_sha256", "python_minor"}
+    assert set(pins["gated_sha256"]) == set(ps.GATED_FILES)
+    text = (REPO / ps.STUDY_DIR / rep.DEVIATIONS).read_text(encoding="utf-8")
+    ps.parse_deviations(text, rep.DEVIATIONS)
+    for name in (rep.PINS, rep.DEVIATIONS):
+        assert b"\r" not in (REPO / ps.STUDY_DIR / name).read_bytes()
+
+
+def _code_pins():
+    return {**rep.current_pins(REPO), "python_minor": MINOR}
+
+
+def _entry(path, old, new, reason="a fix", pr=280):
+    return {
+        "path": path,
+        "old_sha256": old,
+        "new_sha256": new,
+        "reason": reason,
+        "pr": pr,
+    }
+
+
+def _deviations(*entries):
+    return ps.format_deviations(sorted(entries, key=lambda e: e["path"]))
+
+
+def _problems(pins, current, deviations_text="[]\n", python_minor=MINOR):
+    return rep.pins_problems(
+        REPO,
+        pins=pins,
+        current=current,
+        deviations_text=deviations_text,
+        python_minor=python_minor,
+    )
+
+
+@pytest.fixture(scope="module")
+def code_pins():
+    return _code_pins()
+
+
+def _moved(pins, field, item, value):
+    out = {k: dict(v) if isinstance(v, dict) else v for k, v in pins.items()}
+    out[field][item] = value
+    return out
+
+
+def test_pins_equal_to_the_tree_pass(code_pins):
+    assert _problems(code_pins, code_pins) == []
+
+
+def test_another_python_minor_fails_naming_the_minor(code_pins):
+    """``dependency_hashes`` hashes ``ast.dump``, which can change between minors."""
+    pins = dict(code_pins, python_minor="3.99")
+    problems = _problems(pins, code_pins)
+    assert len(problems) == 1
+    assert "3.99" in problems[0] and MINOR in problems[0]
+
+
+def test_a_changed_pin_fails_naming_both_remedies(code_pins):
+    current = _moved(code_pins, "dependency_sha256", DIST, "f" * 64)
+    (problem,) = _problems(code_pins, current)
+    assert DIST in problem
+    assert "pins --write" in problem and "deviations.json" in problem
+
+
+def test_the_deviation_chain_is_anchored_linked_and_ends_at_the_tree(code_pins):
+    """Scenario: Record refusals -- the chain's anchor, links and end, here for the pins."""
+    anchor = code_pins["dependency_sha256"][DIST]
+    current = _moved(code_pins, "dependency_sha256", DIST, "c" * 64)
+    good = _deviations(_entry(DIST, anchor, "b" * 64), _entry(DIST, "b" * 64, "c" * 64))
+    assert _problems(code_pins, current, good) == []
+    # a first entry whose old sha256 is not the anchor (the next entry starts at it)
+    unanchored = _deviations(
+        _entry(DIST, "a" * 64, anchor), _entry(DIST, anchor, "c" * 64)
+    )
+    assert _problems(code_pins, current, unanchored)
+    # a second entry whose old sha256 is not the first entry's new one
+    unlinked = _deviations(
+        _entry(DIST, anchor, "b" * 64), _entry(DIST, "d" * 64, "c" * 64)
+    )
+    assert _problems(code_pins, current, unlinked)
+    # a chain that does not end exactly at the tree's value
+    short = _deviations(_entry(DIST, anchor, "b" * 64))
+    assert _problems(code_pins, current, short)
+    wrong_new = _deviations(_entry(DIST, anchor, "e" * 64))
+    assert _problems(code_pins, current, wrong_new)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{"reason": ""}, {"pr": None}, {"old_sha256": None}],
+    ids=["no-reason", "no-pr", "no-old"],
+)
+def test_an_incomplete_entry_is_refused(code_pins, fields):
+    anchor = code_pins["dependency_sha256"][DIST]
+    current = _moved(code_pins, "dependency_sha256", DIST, "c" * 64)
+    entry = {**_entry(DIST, anchor, "c" * 64), **fields}
+    problems = _problems(code_pins, current, "[\n" + json.dumps(entry) + "\n]\n")
+    assert any("deviations.json" in p for p in problems)
+
+
+def test_a_deviation_file_in_another_layout_is_refused(code_pins):
+    anchor = code_pins["gated_sha256"][PREREG]
+    current = _moved(code_pins, "gated_sha256", PREREG, "c" * 64)
+    entry = _entry(PREREG, anchor, "c" * 64)
+    assert _problems(code_pins, current, _deviations(entry)) == []
+    one_line = "[" + json.dumps(entry) + "]\n"
+    assert any(
+        "one entry per line" in p for p in _problems(code_pins, current, one_line)
+    )
+    other = _entry(DIST, "0" * 64, "1" * 64)
+    unsorted = "[\n" + json.dumps(entry) + ",\n" + json.dumps(other) + "\n]\n"
+    assert any("sorted" in p for p in _problems(code_pins, current, unsorted))
+
+
+def test_an_entry_for_an_unpinned_path_is_refused(code_pins):
+    text = _deviations(_entry("README.md", "0" * 64, "1" * 64))
+    problems = _problems(code_pins, code_pins, text)
+    assert any("README.md" in p and "not pinned" in p for p in problems)
+
+
+# ------------------------------------------------------------------ frozen files, on a copy
+
+COPIED = (
+    "examples/production_settling",
+    "src",
+)
+
+
+@pytest.fixture
+def tree(tmp_path):
+    """A copy of what the pins and protected-files checks read, with fresh pins."""
+    for rel in COPIED:
+        shutil.copytree(
+            REPO / rel, tmp_path / rel, ignore=shutil.ignore_patterns("__pycache__")
+        )
+    for rel in ps.protected_paths(ps.RUN_TABLE):
+        target = tmp_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists():
+            shutil.copyfile(REPO / rel, target)
+    rep.write_pins(tmp_path, source=rep.tree_source(tmp_path))
+    (tmp_path / ps.STUDY_DIR / rep.DEVIATIONS).write_text("[]\n", encoding="utf-8")
+    return tmp_path
+
+
+def _frozen(tree):
+    return rep.frozen_problems(tree, source=rep.tree_source(tree))
+
+
+def _sha_of(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def test_a_fresh_copy_has_no_frozen_problem(tree):
+    assert _frozen(tree) == []
+
+
+def test_a_one_byte_change_to_the_preregistration_fails(tree):
+    """Scenario: Pin closure and frozen files -- the message names both remedies."""
+    path = tree / PREREG
+    path.write_bytes(path.read_bytes() + b" ")
+    problems = _frozen(tree)
+    assert any(
+        PREREG in p and "pins --write" in p and "deviations.json" in p for p in problems
+    )
+
+
+def _set_deviations(tree, name, *entries):
+    (tree / ps.STUDY_DIR / name).write_text(_deviations(*entries), encoding="utf-8")
+
+
+def _change_dist(tree):
+    """A change to a pinned definition in a protected file."""
+    path = tree / SETTLING
+    old_file = _sha_of(path)
+    old_pin = rep.dependency_hashes(source=rep.tree_source(tree))[DIST]
+    text = path.read_text(encoding="utf-8")
+    assert text.count("def _dist(") == 1
+    path.write_bytes(text.replace("def _dist(", "def _dist(_probe=None, ").encode())
+    new_pin = rep.dependency_hashes(source=rep.tree_source(tree))[DIST]
+    assert new_pin != old_pin
+    return (old_file, _sha_of(path)), (old_pin, new_pin)
+
+
+def test_a_changed_pinned_definition_needs_both_deviation_files(tree):
+    """Scenario: Record refusals -- the both-files rule."""
+    (old_file, new_file), (old_pin, new_pin) = _change_dist(tree)
+    protected_entry = _entry(SETTLING, old_file, new_file)
+    pinned_entry = _entry(DIST, old_pin, new_pin)
+    # only protected_deviations.json: fails naming deviations.json
+    _set_deviations(tree, ps.PROTECTED_DEVIATIONS, protected_entry)
+    problems = _frozen(tree)
+    assert problems and all(DIST in p for p in problems)
+    assert all(
+        rep.DEVIATIONS in p and ps.PROTECTED_DEVIATIONS not in p for p in problems
+    )
+    # only deviations.json: fails naming protected_deviations.json
+    _set_deviations(tree, ps.PROTECTED_DEVIATIONS)
+    _set_deviations(tree, rep.DEVIATIONS, pinned_entry)
+    problems = _frozen(tree)
+    assert problems and all(ps.PROTECTED_DEVIATIONS in p for p in problems)
+    # both: accepted
+    _set_deviations(tree, ps.PROTECTED_DEVIATIONS, protected_entry)
+    assert _frozen(tree) == []
+
+
+def test_a_comment_only_change_needs_only_the_protected_entry(tree):
+    path = tree / SETTLING
+    old_file = _sha_of(path)
+    path.write_bytes(path.read_bytes() + b"# a comment\n")
+    assert _frozen(tree)
+    _set_deviations(
+        tree, ps.PROTECTED_DEVIATIONS, _entry(SETTLING, old_file, _sha_of(path))
+    )
+    assert _frozen(tree) == []
+
+
+def test_the_pins_cli_checks_and_writes(tree, capsys):
+    from importlib.util import module_from_spec, spec_from_file_location
+
+    spec = spec_from_file_location(
+        "production_settling_cli", REPO / "scripts" / "production_settling.py"
+    )
+    cli = module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    args = ["pins", "--repo-root", str(tree)]
+    path = tree / PREREG
+    path.write_bytes(path.read_bytes() + b" ")
+    # The CLI hashes the installed modules (not the copy's src/); the gated files are the copy's.
+    assert cli.main(args) == 1
+    assert "pins --write" in capsys.readouterr().err
+    assert cli.main([*args, "--write"]) == 0
+    assert cli.main(args) == 0
+    pins = json.loads((tree / ps.STUDY_DIR / rep.PINS).read_text(encoding="utf-8"))
+    assert pins["gated_sha256"][PREREG] == _sha_of(path)
+    assert pins["python_minor"] == MINOR
+    assert b"\r" not in (tree / ps.STUDY_DIR / rep.PINS).read_bytes()
