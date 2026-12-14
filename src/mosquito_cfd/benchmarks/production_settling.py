@@ -41,6 +41,7 @@ from mosquito_cfd.benchmarks.boundary_pilot import TAU_MOMENT as TAU_MOMENT
 from mosquito_cfd.force_surrogate.constants import DT
 from mosquito_cfd.force_surrogate.dataset import deduplicate_init_iter_rows
 from mosquito_cfd.force_surrogate.geometry_guard import read_deck_value
+from mosquito_cfd.force_surrogate.metadata_capture import compute_dt_observations
 from mosquito_cfd.force_surrogate.settling import (
     FORCE_COLUMNS,
     Decision,
@@ -2048,3 +2049,58 @@ def c5_control(
         exact,
         detail,
     )
+
+
+# --------------------------------------------------------------------------- flags
+# Spec requirement "Study noise and timestep flags". Flags are reported; none changes the
+# outcome.
+
+#: A cell's D_noise is flagged above this fraction of τ_c (the spec's ``0.1 · τ_c``).
+NOISE_FLAG_FRACTION = 0.1
+
+
+def check_dt_series(dt_series: Sequence[float]) -> None:
+    """Refuse a ``run.log`` dt series the study cannot observe.
+
+    The whole series, the final (possibly clamped) step included, must be finite, and it must
+    have at least two steps (``compute_dt_observations`` excludes the last one). Pass this as
+    ``build_run``'s timing check (it returns ``None``).
+
+    Raises:
+        ValueError: If the series is too short, or a dt is not finite.
+    """
+    if len(dt_series) < 2:
+        raise ValueError(f"{len(dt_series)} dt value(s); at least 2 are needed")
+    values = np.asarray(dt_series, dtype=float)
+    if not np.all(np.isfinite(values)):
+        raise ValueError(
+            f"a dt is not finite (step {int(np.argmin(np.isfinite(values))) + 1})"
+        )
+
+
+def timing_fields(dt_series: Sequence[float]) -> dict | None:
+    """The record's timing fields (``compute_dt_observations`` at ``DT``), or ``None``.
+
+    ``None`` when :func:`check_dt_series` refuses the series.
+    """
+    try:
+        check_dt_series(dt_series)
+    except ValueError:
+        return None
+    return compute_dt_observations(list(dt_series), fixed_dt=DT)
+
+
+def dt_flag(fields: Mapping | None) -> bool:
+    """C4: whether an interior step fell below ``DT`` (the clamped final step is excluded)."""
+    return bool(fields is not None and fields["interior_dt_below_nominal"])
+
+
+def noise_flags(
+    d_noise: Mapping[Key, float], *, thresholds: bp.Thresholds = bp.DEFAULT_THRESHOLDS
+) -> list[Key]:
+    """The cells whose D_noise is above ``NOISE_FLAG_FRACTION · τ_c`` (or not finite)."""
+    return [
+        key
+        for key in STUDY_KEYS
+        if not d_noise[key] <= NOISE_FLAG_FRACTION * thresholds.tau(key[1])
+    ]
