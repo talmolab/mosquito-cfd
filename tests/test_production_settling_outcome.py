@@ -872,3 +872,17 @@ def test_the_detail_names_no_directory_however_the_path_is_given(
     assert result.status == "failed" and "backwards.csv" in result.detail
     assert "sub/" not in result.detail and "sub\\" not in result.detail
     assert tmp_path.name not in result.detail
+
+
+def test_a_row_before_step_0_is_judged_and_measured(tmp_path):
+    """compare_force_csv judges it, so the numbers include it: failed, fraction above 1."""
+    ref = _prepend_negative_step(_reference_csv(tmp_path / "ref.csv"))
+    run = _prepend_negative_step(
+        _run_csv(tmp_path / "probe.csv", steps=ps.PROBE_STEPS + 1)
+    )
+    frame = pd.read_csv(run)
+    frame.loc[frame["iStep"] == -1, "Fy"] += 1.0
+    frame.to_csv(run, index=False)
+    result = _c5(PROBE, run, ref)
+    assert result.status == "failed"
+    assert result.max_tolerance_fraction > 1.0
