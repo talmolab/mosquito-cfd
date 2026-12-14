@@ -1725,3 +1725,178 @@ def box_verdicts(
         )
         for k in production
     }
+
+
+# --------------------------------------------------------------------------- outcome
+# Spec requirement "Pre-registered study outcome".
+
+CONTROL_FAILED = "control_failed"
+INADMISSIBLE = "inadmissible"
+STOP_NOT_SETTLED = "stop_not_settled"
+BOX_DEPARTS = "box_departs"
+BOX_ASSISTED = "box_assisted"
+BOX_INCONCLUSIVE = "box_inconclusive"
+SETTLED = "settled"
+#: C5's statuses (requirement "C5 control"); only ``passed`` lets the outcome go past row 1.
+C5_PASSED = "passed"
+C5_FAILED = "failed"
+C5_REFERENCE_MISSING = "reference_missing"
+C5_REFERENCE_REFUSED = "reference_refused"
+#: The roles whose ``N*_run`` the outcome carries.
+VERDICT_ROLES: tuple[str, ...] = (
+    ROLE_PRODUCTION,
+    ROLE_REFERENCE,
+    ROLE_REFERENCE_2,
+    ROLE_REFERENCE_3,
+)
+
+
+@dataclass(frozen=True)
+class RunState:
+    """One run's state as the outcome reads it; the report's record loader builds it.
+
+    A run absent from the outcome's mapping is missing. A refused record leaves
+    ``study.record`` ``None`` (``build_run`` stops at its first step); its stored C5 status is
+    then not read, so a refused record cannot pass C5.
+
+    Attributes:
+        study: The run's :class:`StudyRun`: admissible or not (with the reason), its beats and
+            its settle-beats ``RunVerdict`` (from ``build_run``'s evaluator).
+        c5_status: The C5 status stored in its record, for a run with a C5 reference.
+    """
+
+    study: StudyRun
+    c5_status: str | None = None
+
+
+@dataclass(frozen=True)
+class StudyOutcome:
+    """The study's outcome and what it carries.
+
+    Attributes:
+        outcome: One of the seven outcomes, the first that applies.
+        decision: ``decide_beat_count`` over the production runs, or ``None`` when a production
+            run has no verdict (missing or inadmissible).
+        n: N when the outcome is ``settled``, else ``None``.
+        verdicts: The box verdict per kinematics through N*; each ``None`` when N* is null.
+        n_star_run: ``N*_run`` of every production, reference, reference_2 and reference_3 run
+            (``None`` when the run has no verdict or did not settle).
+        far_field: Per kinematics, ``decide_beat_count([verdict])`` of its far-field run, or
+            ``None`` when that run has no verdict.
+    """
+
+    outcome: str
+    decision: Decision | None
+    n: int | None
+    verdicts: dict[str, str | None]
+    n_star_run: dict[str, int | None]
+    far_field: dict[str, Decision | None]
+
+
+def _c5_passed(state: RunState | None) -> bool:
+    """Whether a run's record was loaded and stores ``passed``."""
+    return (
+        state is not None
+        and state.study.record is not None
+        and state.c5_status == C5_PASSED
+    )
+
+
+def _admissible(state: RunState | None) -> bool:
+    return state is not None and state.study.admissible
+
+
+def _verdict_of(state: RunState | None) -> RunVerdict | None:
+    return state.study.verdict if _admissible(state) else None
+
+
+def _n_star_run(verdict: RunVerdict | None) -> int | None:
+    if verdict is None or verdict.n_star is None:
+        return None
+    return int(verdict.n_star)
+
+
+def outcome(
+    table: Sequence[RunRow],
+    states: Mapping[str, RunState],
+    *,
+    thresholds: bp.Thresholds = bp.DEFAULT_THRESHOLDS,
+) -> StudyOutcome:
+    """The pre-registered outcome, from the runs' states alone (no raw CSV is read).
+
+    Rows, the first that applies: 1 ``control_failed`` (a run with a C5 reference whose loaded
+    record does not store ``passed``), 2 ``inadmissible`` (a run other than the probe missing,
+    refused or inadmissible), 3 ``stop_not_settled``, 4 ``box_departs``, 5 ``box_assisted`` (a
+    kinematics' far-field run not settled, or with ``N*_run`` above N*), 6
+    ``box_inconclusive``, 7 ``settled``. The box verdicts are computed here, through N*.
+
+    Args:
+        table: The run table (validated here).
+        states: Each run's :class:`RunState`, keyed by the table's run names.
+        thresholds: τ per coefficient.
+
+    Raises:
+        RunTableError: If the table is refused.
+    """
+    validate_run_table(table)
+
+    def state(row: RunRow) -> RunState | None:
+        return states.get(row.run)
+
+    production = rows_of(table, ROLE_PRODUCTION)
+    production_verdicts = [_verdict_of(state(r)) for r in production]
+    decision = (
+        decide_beat_count(production_verdicts)
+        if all(v is not None for v in production_verdicts)
+        else None
+    )
+    n_star = (
+        int(decision.n_star)
+        if decision is not None and decision.action != STOP
+        else None
+    )
+    study = {name: s.study for name, s in states.items()}
+    distances = study_distances(table, study)
+    cells = error_cells(table, distances)
+    verdicts = box_verdicts(
+        table, distances, cells, through=n_star, thresholds=thresholds
+    )
+    n_star_run = {
+        r.run: _n_star_run(_verdict_of(state(r)))
+        for r in table
+        if r.role in VERDICT_ROLES
+    }
+    far_rows = {
+        k: far_field_row(table, k) for k in kinematics_of(table, ROLE_PRODUCTION)
+    }
+    far_verdicts = {k: _verdict_of(state(r)) for k, r in far_rows.items()}
+    far_field = {
+        k: None if v is None else settle_decision(v) for k, v in far_verdicts.items()
+    }
+
+    def assisted(k: str) -> bool:
+        d, n_run = far_field[k], _n_star_run(far_verdicts[k])
+        return d is None or d.action == STOP or n_run is None or n_run > n_star
+
+    if not all(_c5_passed(state(r)) for r in table if r.c5_reference is not None):
+        label = CONTROL_FAILED
+    elif not all(_admissible(state(r)) for r in table if r.role != ROLE_PROBE):
+        label = INADMISSIBLE
+    elif n_star is None:
+        label = STOP_NOT_SETTLED
+    elif DEPARTS in verdicts.values():
+        label = BOX_DEPARTS
+    elif any(assisted(k) for k in far_rows):
+        label = BOX_ASSISTED
+    elif INCONCLUSIVE in verdicts.values():
+        label = BOX_INCONCLUSIVE
+    else:
+        label = SETTLED
+    return StudyOutcome(
+        label,
+        decision,
+        n_star if label == SETTLED else None,
+        verdicts,
+        n_star_run,
+        far_field,
+    )
