@@ -139,6 +139,8 @@ Record the choice in the dataset metadata either way.
 > Rationale: the (φ₀, f\*, α₀)→force map stays well-posed (Re is a function of the inputs, no hidden
 > confounder), and every deck differs from the
 > validated base in only the swept/derived keys. See the change `design.md` D1.
+> Since `add-mosquito-reference-point`, `generate_sweep` writes its ν\* into every deck as
+> `ns.vel_visc_coef`, so the value the manifest records is the value the solver reads.
 
 ---
 
@@ -174,7 +176,8 @@ chord), ν is the fluid's kinematic viscosity and ν\* is the deck's dimensionle
 (`ns.vel_visc_coef`). So once ℓ and the fluid are chosen, ν\* fixes the time unit. ν\* = 0.115
 was set from Re ≈ 100 at φ₀ = 70°, not from a frequency in hertz, so nothing in the decks fixes a
 physical frequency. The flight-scale page makes the comparison that does not depend on that
-choice, in Reynolds number and reduced frequency.
+choice, in Reynolds number and reduced frequency. For values under one stated choice of ℓ and
+fluid, see its [equivalent-frequency table](../mosquito-flight-scale.md#equivalent-frequencies).
 
 > **Provenance note.** The validated demo run uses φ₀ = 70° (140° peak-to-peak), a generic
 > large-amplitude case, not a mosquito value.

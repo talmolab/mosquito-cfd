@@ -7,6 +7,7 @@ requirements.
 
 import ast
 import dataclasses
+import json
 import re
 import shutil
 import subprocess
@@ -24,7 +25,7 @@ _REPO = Path(__file__).resolve().parents[1]
 _FS_SRC = _REPO / "src" / "mosquito_cfd" / "flight_scale.py"
 _BLOCKS_SRC = Path(fb.__file__)
 
-ALL = {"inputs", "comparison", "matched", "reversal", "notes", "headline"}
+ALL = {"inputs", "comparison", "matched", "frequency", "reversal", "notes", "headline"}
 
 # ---------------------------------------------------------------------------
 # Block structure and equality
@@ -154,7 +155,274 @@ def test_matched_block_carries_its_caveat():
     assert f"{mp['nu_factor']:.2f}× lower than the validated" in block
     assert "matches the mosquito's k and Re_L only" in block
     assert "outside the corpus range" in block
-    assert "#204" in block
+    assert _PROPOSED in block
+    assert "#204" not in block
+    assert "not a recommendation for a corpus" in block
+
+
+_DECK_VALUES = "φ₀ = 21.33°, α₀ = 30°, f* = 1.0 and ν* = 0.02774"
+_PROPOSED = (
+    "Grid resolution there has not been checked; a pre-registered pilot is proposed in "
+    "OpenSpec change `add-mosquito-reference-point` (#201)."
+)
+
+
+def test_matched_block_gives_the_reference_deck_values():
+    """Spec: the matched block gives the reference point's deck values."""
+    block = fb.render("matched")
+    assert f"The reference point's deck values are {_DECK_VALUES}" in block
+    assert "`MOSQUITO_REF_*`" in block
+
+
+def test_matched_block_names_the_proposal_without_a_link():
+    """At ``proposed`` the sentence names the change and links nothing."""
+    assert fb.PILOT_STAGE == "proposed"
+    block = fb.render("matched")
+    assert _PROPOSED in block
+    assert "](" not in block
+    assert "PREREGISTRATION" not in block
+
+
+def test_the_committed_pilot_stage_is_consistent():
+    assert fb.PILOT_DIR == _REPO / "examples" / "mosquito_reference"
+    assert fb.stage_problems() == []
+
+
+_P_ = "PREREGISTRATION.md"
+_R_ = "mref_report.json"
+_D_ = "DECISION.md"
+
+
+@pytest.mark.parametrize(
+    ("stage", "files", "expected"),
+    [
+        ("proposed", (), []),
+        ("proposed", (_P_,), ["pilot stage 'proposed' forbids PREREGISTRATION.md"]),
+        ("proposed", (_R_,), ["pilot stage 'proposed' forbids mref_report.json"]),
+        ("proposed", (_D_,), ["pilot stage 'proposed' forbids DECISION.md"]),
+        ("registered", (_P_,), []),
+        ("registered", (), ["pilot stage 'registered' requires PREREGISTRATION.md"]),
+        (
+            "registered",
+            (_P_, _R_),
+            ["pilot stage 'registered' forbids mref_report.json"],
+        ),
+        ("registered", (_P_, _D_), ["pilot stage 'registered' forbids DECISION.md"]),
+        ("decided", (_P_, _R_, _D_), []),
+        ("decided", (_P_, _R_), ["pilot stage 'decided' requires DECISION.md"]),
+        ("decided", (_P_, _D_), ["pilot stage 'decided' requires mref_report.json"]),
+        ("decided", (_R_, _D_), ["pilot stage 'decided' requires PREREGISTRATION.md"]),
+        (
+            "decided",
+            (),
+            [
+                "pilot stage 'decided' requires PREREGISTRATION.md",
+                "pilot stage 'decided' requires mref_report.json",
+                "pilot stage 'decided' requires DECISION.md",
+            ],
+        ),
+        (
+            "planned",
+            (),
+            [
+                "pilot stage 'planned' is not one of "
+                "['decided', 'proposed', 'registered']"
+            ],
+        ),
+    ],
+)
+def test_stage_check_pairs_each_stage_with_its_files(tmp_path, stage, files, expected):
+    """Spec "The pilot sentence follows the pilot's stage": the exact problems."""
+    for name in files:
+        (tmp_path / name).write_text("x", encoding="utf-8")
+    assert fb.stage_problems(stage=stage, pilot_dir=tmp_path) == expected
+
+
+def test_stage_check_does_not_count_a_directory_as_a_file(tmp_path):
+    (tmp_path / _P_).mkdir()
+    assert fb.stage_problems(stage="registered", pilot_dir=tmp_path) == [
+        "pilot stage 'registered' requires PREREGISTRATION.md"
+    ]
+    assert fb.stage_problems(stage="proposed", pilot_dir=tmp_path) == [
+        "pilot stage 'proposed' forbids PREREGISTRATION.md"
+    ]
+
+
+def _pilot(tmp_path, monkeypatch, stage, outcome=None):
+    """Point the renderer at a temporary pilot directory at ``stage``."""
+    pilot = tmp_path / "examples" / "mosquito_reference"
+    pilot.mkdir(parents=True)
+    if stage in ("registered", "decided"):
+        (pilot / "PREREGISTRATION.md").write_text(
+            "# Pre-registration\n", encoding="utf-8"
+        )
+    if stage == "decided":
+        (pilot / "mref_report.json").write_text(
+            json.dumps({"outcome": outcome}), encoding="utf-8"
+        )
+        (pilot / "DECISION.md").write_text("# Decision\n", encoding="utf-8")
+    monkeypatch.setattr(fb, "PILOT_STAGE", stage)
+    monkeypatch.setattr(fb, "PILOT_DIR", pilot)
+    assert fb.stage_problems() == []
+    return pilot
+
+
+def test_matched_block_links_the_preregistration_once_registered(tmp_path, monkeypatch):
+    _pilot(tmp_path, monkeypatch, "registered")
+    block = fb.render("matched")
+    assert (
+        "Grid resolution there has not been checked; the pilot that checks it is "
+        "pre-registered in "
+        "[PREREGISTRATION.md](../examples/mosquito_reference/PREREGISTRATION.md)."
+    ) in block
+    assert "proposed in OpenSpec" not in block
+
+
+@pytest.mark.parametrize("outcome", ["AS_RESOLVED_AS_VAL", "LESS_RESOLVED_THAN_VAL"])
+def test_matched_block_states_the_decided_outcome(tmp_path, monkeypatch, outcome):
+    _pilot(tmp_path, monkeypatch, "decided", outcome)
+    block = fb.render("matched")
+    assert (
+        f"The pre-registered grid-resolution pilot's outcome is `{outcome}` "
+        "([DECISION.md](../examples/mosquito_reference/DECISION.md))."
+    ) in block
+    assert "has not been checked" not in block
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        "{}",
+        '{"outcome": 3}',
+        '{"outcome": ""}',
+        "not json",
+        "[]",
+        "null",
+        '{"outcome": "PASSED"}',
+        '{"outcome": ["INCONCLUSIVE"]}',
+        '{"outcome": {"INCONCLUSIVE": 1}}',
+        pytest.param("[" * 100000, id="deeply-nested"),
+        '{"outcome": "AS_RESOLVED_AS_VAL` and\\n\\n# Injected"}',
+    ],
+)
+def test_decided_stage_refuses_a_report_without_an_outcome(
+    tmp_path, monkeypatch, report
+):
+    pilot = _pilot(tmp_path, monkeypatch, "decided", "AS_RESOLVED_AS_VAL")
+    (pilot / "mref_report.json").write_text(report, encoding="utf-8")
+    with pytest.raises(ValueError, match="outcome"):
+        fb.render("matched")
+
+
+def test_another_outcome_breaks_exactly_the_matched_block(tmp_path, monkeypatch):
+    """Spec: at ``decided``, a report with another outcome makes ``check`` name ``matched``."""
+    pilot = _pilot(tmp_path, monkeypatch, "decided", "AS_RESOLVED_AS_VAL")
+    paths = _copies(tmp_path)
+    fb.rewrite(paths)
+    fb.check(paths)
+    (pilot / "mref_report.json").write_text(
+        json.dumps({"outcome": "INCONCLUSIVE"}), encoding="utf-8"
+    )
+    with pytest.raises(AssertionError):
+        fb.check(paths)
+    assert fb.mismatched(paths) == ["matched"]
+
+
+def test_an_unknown_stage_has_no_sentence(monkeypatch):
+    monkeypatch.setattr(fb, "PILOT_STAGE", "planned")
+    with pytest.raises(ValueError, match="planned"):
+        fb.render("matched")
+
+
+# --- the equivalent-frequency table (design D3) ---------------------------------------------
+
+# Parsed rows: label, f*, ν*, Hz (cell labels and unit stripped by _frequency_rows, so this
+# file, which the grid-anchor scan reads, holds no deck-frequency-to-hertz literal).
+_FREQUENCY_ROWS = [
+    ["Matched point (exact ν*)", "1.0", "0.027743", "579.00"],
+    ["Reference point (deck values)", "1.0", "0.02774", "579.06"],
+    ["Validated point", "1.0", "0.115", "139.68"],
+    ["Corpus level", "0.85", "0.115", "118.73"],
+    ["Corpus level", "1.0", "0.115", "139.68"],
+    ["Corpus level", "1.15", "0.115", "160.63"],
+]
+
+
+def test_frequency_block_rows_in_order():
+    """Spec "The block states its rows and assumptions": six rows, in order."""
+    block = fb.render("frequency")
+    header = next(line for line in block.splitlines() if line.startswith("| "))
+    assert [cell.strip() for cell in header.strip("|").split("|")] == [
+        "Configuration",
+        "Deck frequency",
+        "Deck viscosity",
+        "Equivalent frequency",
+    ]
+    assert _frequency_rows(block) == _FREQUENCY_ROWS
+
+
+def test_frequency_block_states_its_assumptions():
+    block = " ".join(fb.render("frequency").split())
+    for phrase in (
+        "ℓ = 0.99309 mm",
+        "The mosquito's maximum chord is 0.92969 mm, so under this choice our maximum "
+        "chord is the longer",
+        "The first row returns the measured frequency because the matched point "
+        "reproduces the mosquito's k and Re_L in the same air, and ℓ makes the two "
+        "mean chords equal; it checks the algebra, not the physics",
+        "28.5 °C",
+        "ν = 1.5842e-05 m²/s",
+        "USSA 1976",
+        "multiplies every row by 1.1411",
+        "Only the ratio of the deck frequency to ν*, together with φ₀, sets the Reynolds "
+        "number (Re_L ∝ φ₀·f*/ν*)",
+        "k does not depend on frequency",
+        "the corpus's frequency axis is a Reynolds-number axis",
+        "the decks hold `ns.fixed_dt` fixed, so the steps per wingbeat vary along it",
+        "so the reference point can keep f* = 1.0, the validated time scale, and lower ν* "
+        "instead",
+    ):
+        assert phrase in block, phrase
+    # ν in e-notation, read as one token (× 10⁻⁵ would leave a bare "1.5842").
+    assert "× 10" not in block
+
+
+def test_frequency_block_is_its_own_section_after_the_matched_section():
+    text = fb.PAGE.read_text(encoding="utf-8")
+    headings = [(m.start(), m.group(0)) for m in re.finditer(r"(?m)^#{2,3} .+$", text)]
+    names = [h for _, h in headings]
+    i = names.index("### A matched configuration")
+    assert names[i + 1] == "### Equivalent frequencies"
+    start = headings[i + 1][0]
+    stop = headings[i + 2][0]
+    assert text.index(fb.begin("frequency")) > start
+    assert text.index(fb.end("frequency")) < stop
+    assert text.index(fb.end("matched")) < start
+
+
+def test_comparison_text_points_to_the_frequency_section():
+    outside = fb.strip_blocks(fb.PAGE.read_text(encoding="utf-8"))
+    what_it_shows = outside[outside.index("**What it shows.**") :]
+    what_it_shows = what_it_shows[: what_it_shows.index("\n\n")]
+    assert "[equivalent frequencies](#equivalent-frequencies)" in what_it_shows
+
+
+def test_derived_values_include_the_frequency_block_outputs():
+    values = fb.derived_values()
+    mp = fs.matched_point()
+    expected = [
+        fs.equivalent_frequency(mp["f_star"], mp["nu_star"]),
+        fs.equivalent_frequency(c.MOSQUITO_REF_F_STAR, c.MOSQUITO_REF_NU_STAR),
+        *(
+            fs.equivalent_frequency(f, c.VALIDATED_NU_STAR)
+            for f in c.PRELIM_GRID_FREQUENCY_FSTAR
+        ),
+        1e3 * fs.deck_unit_length_m(),
+        1e3 * fs.deck_unit_length_m(match="max"),
+        (fs.deck_unit_length_m() / fs.deck_unit_length_m(match="max")) ** 2,
+    ]
+    for v in expected:
+        assert any(v == pytest.approx(d, rel=1e-12) for d in values), v
 
 
 def test_matched_caveat_renders_the_other_branches(monkeypatch):
@@ -343,40 +611,46 @@ def test_prose_guard_catches_renderer_computed_numbers(text):
 # ---------------------------------------------------------------------------
 
 _P = {"comparison", "matched", "headline"}
-_USSA = _P
+_PF = {*_P, "frequency"}  # also moves the equivalent-frequency table
+_USSA = _PF
 
 SOURCED_DRIFTS: dict[str, set[str]] = {
-    "frequency": {"inputs", *_P},
+    "frequency": {"inputs", *_PF},
     "stroke_amplitude": {"inputs", *_P},
     "pitch_amplitude": {"inputs", "comparison"},
     "frequency_steady": {"inputs"},
     "frequency_van_veen": {"inputs"},
     "body_mass": {"inputs"},
     "wing_length_measured": {"inputs", "notes"},
-    "arena_temperature": {"inputs", *_P},
-    "wing_length_R": {"inputs", *_P, "notes"},
-    "wing_area_S": {"inputs", *_P},
+    "arena_temperature": {"inputs", *_PF},
+    "wing_length_R": {"inputs", *_PF, "notes"},
+    "wing_area_S": {"inputs", *_PF},
     "S_yy": {"inputs", *_P, "notes"},
-    "c_max": {"inputs", *_P},  # the matched caveat quotes the mosquito Re_P
+    "c_max": {"inputs", *_PF},  # matched quotes the mosquito Re_P; frequency its c_max
 }
 
 # A tuple constant maps to one block set per element (spec: "A tuple SHALL be perturbed
 # element by element"). A middle grid level moves no range, so it reaches only the
 # comparison block's level list.
 _LEVEL = {"comparison"}
+_FLEVEL = {"comparison", "frequency"}  # every f* level is a frequency row
 
 MODULE_DRIFTS: dict[tuple[str, str], set[str] | tuple[set[str], ...]] = {
-    ("constants", "CHORD"): _P,
+    ("constants", "CHORD"): _PF,
     ("constants", "SPAN"): {*_P, "notes"},
     ("constants", "R_TIP"): {*_P, "notes"},
     ("constants", "R_GYRATION"): {"notes"},
-    ("constants", "VALIDATED_NU_STAR"): _P,
-    ("constants", "VALIDATED_F_STAR"): _P,
+    ("constants", "VALIDATED_NU_STAR"): _PF,
+    ("constants", "VALIDATED_F_STAR"): _PF,
     ("constants", "VALIDATED_PHI_AMP_DEG"): {*_P, "reversal"},
     ("constants", "VALIDATED_PITCH_AMP_DEG"): {"comparison", "reversal"},
     ("constants", "PRELIM_GRID_STROKE_AMP_DEG"): (_P, _LEVEL, _P),
-    ("constants", "PRELIM_GRID_FREQUENCY_FSTAR"): (_P, _LEVEL, _P),
+    ("constants", "PRELIM_GRID_FREQUENCY_FSTAR"): (_PF, _FLEVEL, _PF),
     ("constants", "PRELIM_GRID_PITCH_AMP_DEG"): (_LEVEL, _LEVEL, _LEVEL),
+    ("constants", "MOSQUITO_REF_PHI_AMP_DEG"): {"matched"},
+    ("constants", "MOSQUITO_REF_PITCH_AMP_DEG"): {"matched"},
+    ("constants", "MOSQUITO_REF_F_STAR"): {"matched", "frequency"},
+    ("constants", "MOSQUITO_REF_NU_STAR"): {"matched", "frequency"},
     ("flight_scale", "USSA_BETA"): _USSA,
     ("flight_scale", "USSA_SUTHERLAND_S_K"): _USSA,
     ("flight_scale", "USSA_R_STAR"): _USSA,
@@ -442,13 +716,13 @@ def test_module_drift(monkeypatch, key, index):
     assert set(fb.mismatched()) == expected
 
 
-def test_chord_drift_names_exactly_three_blocks(monkeypatch):
+def test_chord_drift_names_exactly_four_blocks(monkeypatch):
     """Spec "A changed constant breaks exactly the named blocks"."""
     monkeypatch.setattr(c, "CHORD", 1.1 * c.CHORD)
     with pytest.raises(AssertionError) as err:
         fb.check()
-    assert set(fb.mismatched()) == {"comparison", "matched", "headline"}
-    for name in ("comparison", "matched", "headline"):
+    assert set(fb.mismatched()) == {"comparison", "matched", "frequency", "headline"}
+    for name in ("comparison", "matched", "frequency", "headline"):
         assert name in str(err.value)
 
 
@@ -508,6 +782,12 @@ EXEMPT = {
     "_LENGTH_TO_M",  # exact SI prefixes for registry length units
     "_UNIT",  # unit suffix strings
     "_LABELS",  # row labels
+    "PILOT_STAGE",  # a stage name, not a number
+    "PILOT_DIR",  # path
+    "_PILOT_LINK",  # relative link prefix
+    "_STAGE_FILES",  # stage -> which pilot files must exist (booleans)
+    "_PILOT_FILES",  # file names
+    "_OUTCOMES",  # outcome names
 }
 
 # Modules whose UPPER_CASE attributes are inputs, by the last part of their import path.
@@ -1059,3 +1339,157 @@ def test_inputs_row_keeps_spread_and_n_after_a_unit_change(monkeypatch):
     row = _row(fb.render("inputs", reg), "Wing length, measured")
     assert "±" in row and f"(n = {e.n})" in row
     assert "3.0247 ± 0.13 mm" in row
+
+
+def test_frequency_block_says_which_maximum_chord_is_longer(monkeypatch):
+    entry = fs.SOURCED["c_max"]
+    monkeypatch.setitem(
+        fs.SOURCED, "c_max", dataclasses.replace(entry, value=1.2 * entry.value)
+    )
+    block = " ".join(fb.render("frequency").split())
+    assert "our maximum chord is the shorter" in block
+
+
+def _frequency_rows(block: str) -> list[list[str]]:
+    """Body rows as [label, f*, ν*, Hz] with the cell labels and unit removed."""
+    rows = []
+    for line in block.splitlines():
+        if not line.startswith("| ") or line.startswith(("| ---", "| Configuration")):
+            continue
+        label, f_star, nu_star, hz = (
+            cell.strip() for cell in line.strip("|").split("|")
+        )
+        assert f_star.startswith("f* = ") and nu_star.startswith("ν* = ")
+        assert hz.endswith(" Hz")
+        rows.append([label, f_star[5:], nu_star[5:], hz[:-3]])
+    return rows
+
+
+def test_every_frequency_row_is_computed_from_its_own_cells(monkeypatch):
+    """Each row's Hz is equivalent_frequency(f*, ν*) of the values it shows, read at call time."""
+    monkeypatch.setattr(c, "MOSQUITO_REF_NU_STAR", 0.03)
+    monkeypatch.setattr(c, "VALIDATED_NU_STAR", 0.2)
+    rows = _frequency_rows(fb.render("frequency"))
+    assert [r[2] for r in rows[1:]] == ["0.03", "0.2", "0.2", "0.2", "0.2"]
+    for label, f_star, nu_star, hz in rows:
+        assert hz == f"{fs.equivalent_frequency(float(f_star), float(nu_star)):.2f}", (
+            label
+        )
+
+
+def test_frequency_block_uses_the_registry_it_is_given():
+    reg = dict(fs.SOURCED)
+    entry = reg["arena_temperature"]
+    reg["arena_temperature"] = dataclasses.replace(entry, value=entry.value + 10.0)
+    rows = _frequency_rows(fb.render("frequency", reg))
+    validated = rows[2]
+    assert validated[0] == "Validated point"
+    assert validated[3] == f"{fs.equivalent_frequency(1.0, 0.115, registry=reg):.2f}"
+    assert validated[3] != _frequency_rows(fb.render("frequency"))[2][3]
+
+
+def test_frequency_block_quotes_the_mosquito_maximum_chord_whatever_our_chord(
+    monkeypatch,
+):
+    monkeypatch.setattr(c, "CHORD", 1.1 * c.CHORD)
+    block = " ".join(fb.render("frequency").split())
+    mm = 1e3 * fs.mosquito_planform().max_chord
+    assert f"The mosquito's maximum chord is {mm:.5f} mm" in block
+
+
+def test_frequency_rows_label_their_own_cells_so_the_guard_sees_them():
+    """Each row names f* and Hz itself, so the frequency rule fires on it outside the block."""
+    from test_grid_anchor_claims import frequency, units
+
+    rows = [u for u in units(fb.render("frequency")) if u.startswith("| ")]
+    body = [u for u in rows if not u.startswith(("| ---", "| Configuration"))]
+    assert len(body) == 6
+    assert all(frequency(u) for u in body)
+
+
+def test_the_matched_row_uses_the_matched_points_own_frequency(monkeypatch):
+    mp = dict(fs.matched_point())
+    mp["f_star"] = 1.2
+    monkeypatch.setattr(fs, "matched_point", lambda registry=None: mp)
+    label, f_star, nu_star, hz = _frequency_rows(fb.render("frequency"))[0]
+    assert label == "Matched point (exact ν*)"
+    assert f_star == "1.2"
+    assert hz == f"{fs.equivalent_frequency(1.2, mp['nu_star']):.2f}"
+
+
+def test_frequency_block_says_when_the_maximum_chords_are_equal(monkeypatch):
+    ell = fs.deck_unit_length_m()
+    planform = fs.mosquito_planform
+    monkeypatch.setattr(
+        fs,
+        "mosquito_planform",
+        lambda registry=None: dataclasses.replace(planform(registry), max_chord=ell),
+    )
+    block = " ".join(fb.render("frequency").split())
+    assert "our maximum chord is the same length" in block
+
+
+# The spec lists, verbatim ("Every drift that changes a value the frequency block renders").
+_SHALL_NAME_FREQUENCY = {
+    ("SOURCED", "frequency"),
+    ("SOURCED", "arena_temperature"),
+    ("SOURCED", "wing_length_R"),
+    ("SOURCED", "wing_area_S"),
+    ("SOURCED", "c_max"),
+    ("constants", "CHORD"),
+    ("constants", "VALIDATED_NU_STAR"),
+    ("constants", "VALIDATED_F_STAR"),
+    ("constants", "MOSQUITO_REF_F_STAR"),
+    ("constants", "MOSQUITO_REF_NU_STAR"),
+    ("constants", "PRELIM_GRID_FREQUENCY_FSTAR"),
+    ("flight_scale", "USSA_BETA"),
+    ("flight_scale", "USSA_SUTHERLAND_S_K"),
+    ("flight_scale", "USSA_R_STAR"),
+    ("flight_scale", "USSA_P0_PA"),
+    ("flight_scale", "USSA_M0"),
+    ("flight_scale", "_ABSOLUTE_ZERO_C"),
+}
+_SHALL_NOT_NAME_FREQUENCY = {
+    ("SOURCED", "stroke_amplitude"),
+    ("SOURCED", "S_yy"),
+    ("constants", "SPAN"),
+    ("constants", "R_TIP"),
+    ("constants", "R_GYRATION"),
+    ("constants", "VALIDATED_PHI_AMP_DEG"),
+    ("constants", "VALIDATED_PITCH_AMP_DEG"),
+    ("constants", "PRELIM_GRID_STROKE_AMP_DEG"),
+    ("constants", "PRELIM_GRID_PITCH_AMP_DEG"),
+    ("constants", "MOSQUITO_REF_PHI_AMP_DEG"),
+    ("constants", "MOSQUITO_REF_PITCH_AMP_DEG"),
+}
+
+
+def _drift_sets(key) -> list[set[str]]:
+    if key[0] == "SOURCED":
+        return [SOURCED_DRIFTS[key[1]]]
+    blocks = MODULE_DRIFTS[key]
+    return list(blocks) if isinstance(blocks, tuple) else [blocks]
+
+
+def test_drift_sets_follow_the_spec_lists():
+    for key in _SHALL_NAME_FREQUENCY:
+        assert all("frequency" in s for s in _drift_sets(key)), key
+    for key in _SHALL_NOT_NAME_FREQUENCY:
+        assert all("frequency" not in s for s in _drift_sets(key)), key
+    for name in ("MOSQUITO_REF_PHI_AMP_DEG", "MOSQUITO_REF_PITCH_AMP_DEG"):
+        assert MODULE_DRIFTS[("constants", name)] == {"matched"}
+    for name in ("MOSQUITO_REF_F_STAR", "MOSQUITO_REF_NU_STAR"):
+        assert MODULE_DRIFTS[("constants", name)] == {"matched", "frequency"}
+
+
+def test_future_work_states_the_pilot_as_proposed():
+    text = " ".join(fb.FUTURE_WORK.read_text(encoding="utf-8").split())
+    assert "is being checked" not in text
+    assert "a pre-registered pilot is to check" not in text
+    assert "whether the grid resolves it is proposed for a pilot (#201)" in text
+
+
+def test_frequency_prose_quotes_the_reference_frequency(monkeypatch):
+    monkeypatch.setattr(c, "MOSQUITO_REF_F_STAR", 1.2)
+    block = " ".join(fb.render("frequency").split())
+    assert "so the reference point can keep f* = 1.2, the validated time scale" in block

@@ -57,6 +57,13 @@ README text eol=lf
 # text file there is LF. Placed after the binary rules: parquet and png keep `text` unset, and
 # eol has no effect on a path whose text attribute is unset.
 examples/boundary_pilot/** eol=lf
+# Production settling study (add-production-box-settling): same reasoning as the pilot rule above.
+# Its test fixtures are hash-compared byte for byte, so they are never normalized at all.
+examples/production_settling/** eol=lf
+tests/fixtures/production_settling/** -text
+# The study's protected files include this one; a CRLF Windows checkout would hash differently
+# from Linux. It has no extension, so no rule above pins it.
+docker/build-args.env text eol=lf
 
 # T3b synthetic boxlib plotfile fixture (extension-less AMReX files). The Cell_D FAB is raw binary
 # float64 — autocrlf / `* text=auto` would corrupt it and desync the Cell_H byte-offsets, so treat the

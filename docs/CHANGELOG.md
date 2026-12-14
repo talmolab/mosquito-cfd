@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- The mosquito reference point (`add-mosquito-reference-point`, PR 2a-ii, design D2–D4; advances #201, #237, #79):
+  - `constants.py` gains `MOSQUITO_REF_PHI_AMP_DEG = 21.33`, `MOSQUITO_REF_NU_STAR = 0.02774`, `MOSQUITO_REF_F_STAR = 1.0` and `MOSQUITO_REF_PITCH_AMP_DEG = 30.0`, literals with source comments; a test rounds the matched point to four significant figures and names any constant that no longer matches;
+  - change 1's rule against species words in constant names now exempts exactly these four names, which state a true source;
+  - `flight_scale.equivalent_frequency` and `deck_unit_length_m` convert a deck frequency to hertz under one stated choice of length and fluid;
+  - `docs/mosquito-flight-scale.md` gains the generated `frequency` block ("Equivalent frequencies"), and the `matched` block gives the reference deck values and the pilot's stage (`PILOT_STAGE`, checked against `examples/mosquito_reference/`);
+  - the grid-anchor guard's frequency rule has one exemption: the lines strictly between the `frequency` block's whole-line markers on that page. Every other rule still applies there, and any malformed marker layout fails the guard instead of widening the exemption;
+  - the roadmap's "Sweep design" section and `docs/future-work.md` §1 link to the table and the reference point.
 - Tooling for a fruit fly data inventory (`add-fly-data-inventory`, tooling pull request). The new package `mosquito_cfd.fly` and the optional `fly` dependency group (`h5py`, `scipy`) provide:
   - a data root outside every git work tree, named by `FLY_DATA_ROOT`;
   - a sources manifest (`examples/fly_data/sources.json`) with checksum verification;
@@ -127,6 +134,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - T3c local run script `t3c_run_local.sh` for reproducible A5000 re-runs with D6 dt/step overrides (#52)
 
 ### Changed
+- `generate_sweep` requires `ns.vel_visc_coef` in its base deck, because it now always writes its ν\* there (`add-mosquito-reference-point` PR 2a-i; advances #201, #237, #79). A custom base without the key is refused before anything is written.
 - One canonical description of the flapping-wing boundaries (`decide-boundary-model` PR 1b; advances #247, #248). `docs/coordinate-convention.md`'s "Simulation deck mapping" section becomes `## Boundary model`:
   - a table of every hand-maintained flapping-wing deck family, with its domain, `geometry.is_periodic`, `ns.lo_bc`/`ns.hi_bc` and declared pivot. The fine-grid pilot's run decks and the two older decks keep the pre-T2a pivot and are marked;
   - y periodic with period 4, so each tip is 1.05 L_ref (about one chord) from the next copy's root at mid-stroke;
@@ -191,6 +199,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - T4 per-component force-decomposition (`make_force_decomposition_figure.py`, `fig_force_decomposition`) now compares the van Veen quasi-steady model against the fine 256³ grid (`forces_fine.csv`, T3c) instead of the coarse 64³ grid. `decompose_wing_force` is no longer called with `medium_csv` here — pairing the finest grid as the 2-grid GCI function's "coarse" role inverted the convergence-direction semantics; RESULTS.md's T4 section and Validation Status row now cite the T3c 3-grid Richardson/GCI numbers instead
 
 ### Fixed
+- ν\* now reaches the deck (`add-mosquito-reference-point` PR 2a-i, design D1; advances #201, #237, #79). `sweep.render_inputs` gains an optional `nu_star` that rewrites the value token of `ns.vel_visc_coef` in place, like `cfl`, and passes the line through when it is not given. `generate_sweep` always passes its `nu_star`, so the ν\* the manifest records is the value the solver reads; before, every deck kept the base deck's 0.115 whatever `nu_star` was. `generate_sweep` now rejects a `nu_star` that is a `bool`, not a real number, not finite and positive, or that makes a Reynolds number infinite, and converts any other value to `float` once, so the manifest records exactly the deck's value (before, inf and nan were accepted, 0 or −1 raised only after the stale decks were pruned, and a numpy `float32` left decks without a complete manifest). It also renders and checks every deck, and serialises and encodes the manifest and provenance, before it creates or prunes the output directory, so a base deck missing a targeted key, a deck failing the deck-safety check, or any argument JSON cannot write (such as a numpy `float32` `cfl`) or UTF-8 cannot encode leaves a stale corpus as it was instead of rewritten decks beside an emptied manifest. At the default ν\* the committed corpora regenerate byte-identically, and `test_default_nu_star_is_byte_neutral` checks the three named base decks.
 - The 27-configuration sweep grid is no longer described as *Aedes aegypti*-anchored or as bracketing Bomphrey's 39°. Bomphrey et al. 2017 measured male *Culex quinquefasciatus*, and its 39° stroke is peak-to-peak, below every grid level's peak-to-peak stroke. The levels are described as the project's own choices and half-amplitudes. The f\*-to-Hz equivalents and the "pre-APEX" ranges are removed, and the roadmap section "Verified source numbers" is renamed "Validated-baseline provenance (this repo's values)" (`fix-mosquito-anchor-claims`, advances #201, #237, #79). Corrected:
   - `docs/force_surrogate/roadmap.md` ("Sweep design" now states the facts once), `docs/field_surrogate/roadmap.md` and `docs/future-work.md` §1;
   - `examples/prelim_sweep/README.md` and `examples/prelim_sweep_fine/README.md`;

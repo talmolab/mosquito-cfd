@@ -101,10 +101,18 @@ deadline-kill partway through** (this is exactly what happened to
        --parallelism 1"   # deadline auto-scales; or add --active-deadline-seconds N to override it explicitly
   ```
 - **`retryStrategy.backoff.maxDuration`** (in `force-surrogate-single-config.yaml`, shared by
-  `full` and `smoke`) is `4h` — enough for all `limit: 5` configured retries
-  (`2m→4m→8m→16m→32m = 62m`) to actually run under talmo-lab's persistent GPU-quota-overrun
-  preemption, not just the first 3 (the old `30m` cap exhausted after 3 of 5 retries, which is
-  what lost `force-surrogate-sweep-vb8t5`'s 3 longest-running configs to preemption).
+  `full` and `smoke`) is `20h`. It is measured from the first attempt's start and includes each
+  attempt's own runtime, so it covers all `limit: 5` configured retries (6 attempts at the
+  measured worst case of 2.86h, 17.16h, plus the `2m→4m→8m→16m→32m = 62m` backoff) under
+  talmo-lab's persistent GPU-quota-overrun preemption. (The old `30m` cap exhausted after 3 of
+  5 retries, which is what lost `force-surrogate-sweep-vb8t5`'s 3 longest-running configs to
+  preemption; a later `4h` cap allowed only about 1.5 attempts.)
+- **Single long runs outside the sweep.** The production settling study's R3 run (about 41 h)
+  has its own complete workflow, `examples/production_settling/cluster/R3_s55.yaml`, with the
+  run step inlined, `priorityClassName: high`, `activeDeadlineSeconds` of 60 h and a
+  retry `maxDuration` of 18 h (a retry that starts later cannot finish inside the
+  deadline). It does not use this template's preemptible class or its 20h window. Submit it
+  only through `/submit-cluster-sweep`'s checks and gates.
 
 ## Monitor
 
