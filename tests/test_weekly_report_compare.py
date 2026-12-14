@@ -468,6 +468,29 @@ def test_observed_holds_no_absolute_path_or_user_name():
     assert not re.search(r"\b[A-Za-z]:[\\/]", text)
     assert not re.search(r"(?<![\w.])/(?:home|Users|mnt|tmp|c)/", text)
     lowered = text.lower()
-    for name in {getpass.getuser().lower(), "elizabeth", "berrigan", "eberrigan"}:
-        if len(name) > 3:
-            assert name not in lowered, name
+    for name in _local_identities():
+        assert name not in lowered, name
+
+
+def _local_identities() -> set[str]:
+    """This machine's user name and git identity, as lower-case words of 4+ letters.
+
+    Read at run time so the test names no one: the login name, each word of
+    ``git config user.name`` and the local part of ``git config user.email``.
+    """
+    words = {getpass.getuser()}
+    for key in ("user.name", "user.email"):
+        proc = subprocess.run(
+            ["git", "config", "--get", key], capture_output=True, text=True
+        )
+        value = proc.stdout.strip() if proc.returncode == 0 else ""
+        if key == "user.email":
+            value = value.split("@", 1)[0]
+        words.update(re.split(r"[\s._-]+", value))
+    return {w.lower() for w in words if len(w) > 3}
+
+
+def test_local_identities_are_read_at_run_time(monkeypatch):
+    """The identities come from the login name and git config, not from the test file."""
+    monkeypatch.setattr(getpass, "getuser", lambda: "Probe-Login")
+    assert "probe-login" in _local_identities()
