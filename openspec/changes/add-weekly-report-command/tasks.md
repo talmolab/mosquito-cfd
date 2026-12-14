@@ -854,7 +854,7 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
   first and watches them fail, updates the spec in the same commit, and records its mutation
   list in the PR description.
   - [x] 8.11a Identities read at run time (`968ce0a`).
-  - [ ] 8.11b Lint: empty labels, bullets and Also parts; control characters; a link in the
+  - [x] 8.11b Lint: empty labels, bullets and Also parts; control characters; a link in the
     claim or with empty text; `## Next` with no bullets; the claim traced; digit groups,
     dashes before a digit and leading-dot decimals in `slide_numbers`.
   - [ ] 8.11c Math images: wrap width less the pads; over-wide lines refused; render inside

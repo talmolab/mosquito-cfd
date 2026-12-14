@@ -1260,7 +1260,15 @@ _BARE_POWER = re.compile(_POWER)
 _E_NOTATION = re.compile(r"(\d)[eE]([-+]?\d+)")
 _SCRIPT_GROUP = re.compile(r"[_^]\{[^}]*\}")
 _SCRIPT_ONE = re.compile(rf"[_^](?:{_SIGNED_RUN}|[A-Za-z])")
-_NUMBER = re.compile(r"(?<![A-Za-z0-9.])([-+]?)(\d+(?:\.\d+)?(?:e-?\d+)?)")
+_NUMBER = re.compile(
+    r"(?<![A-Za-z0-9.])([-+]?)(\d+(?:\.\d+)?(?:e-?\d+)?|\.\d+(?:e-?\d+)?)"
+)
+# A digit group: 1-3 digits, then one or more ',' / thin-space groups of exactly 3 digits.
+_DIGIT_GROUPS = re.compile(r"(?<![\d.,])\d{1,3}(?:[,\u2009\u202f]\d{3})+(?![\d,])")
+# Dashes that read as a minus before a digit but are not '-' or U+2212.
+_AMBIGUOUS_DASH = re.compile(r"(?<!\d)[\u2012\u2013\ufe63\uff0d](?=\.?\d)")
+# Control and line-separator characters a report line may not hold (tab is allowed).
+_CONTROL_CHAR = re.compile("[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029]")
 
 
 def _exponent(value: str) -> str:
@@ -1282,6 +1290,7 @@ def slide_numbers(text: str) -> list[str]:
         text.replace("\u2212", "-")
         .replace("\u00d7", r"\times")
         .replace("\u00b7", r"\cdot")
+        .replace("{,}", ",")
     )
     t = re.sub(_LINK_MD, " ", t)
     t = re.sub(r"<https?://[^>]*>", " ", t)
@@ -1295,9 +1304,12 @@ def slide_numbers(text: str) -> list[str]:
     t = _SCRIPT_ONE.sub(" ", t)
     t = re.sub(r"\\[A-Za-z]+", " ", t)
     t = re.sub(r"[{}$]", " ", t)
+    t = _DIGIT_GROUPS.sub(lambda m: re.sub(r"[,\u2009\u202f]", "", m.group(0)), t)
     numbers: list[str] = []
     for match in _NUMBER.finditer(t):
         sign, number = match.group(1), match.group(2)
+        if number.startswith("."):
+            number = "0" + number
         start = match.start(1)
         before = t[start - 1] if start > 0 else " "
         numbers.append(f"-{number}" if sign == "-" and not before.isalnum() else number)
@@ -2037,6 +2049,11 @@ def _item_grammar(item: ReportItem, name: str) -> list[str]:
     for required in _REQUIRED:
         if required not in item.labels:
             problems.append(f"grammar: {name} is missing '**{required}:**'")
+    for label in item.order:
+        if count_words(item.labels.get(label, "")) == 0:
+            problems.append(
+                f"grammar: {name} '**{label}:**' is empty; write it or drop it"
+            )
     positions = [_LABELS.index(label) for label in item.order]
     if positions != sorted(positions):
         problems.append(
@@ -2178,13 +2195,59 @@ def _item_math(item: ReportItem, name: str, claim: str) -> list[str]:
     return problems
 
 
-def _item_numbers(item: ReportItem, name: str) -> list[str]:
+def _sign_problems(where: str, text: str) -> list[str]:
+    """A dash other than '-' or U+2212 before a digit, or a lone sign in math before one.
+
+    Such a dash reads as a minus to a person but not to ``slide_numbers``, so a slide could
+    show a sign the notes do not. A dash between two numbers is a range and is fine.
+    """
+    problems: list[str] = []
+    runs = inline_runs(text)
+    for index, run in enumerate(runs):
+        if run.code:
+            continue
+        for match in _AMBIGUOUS_DASH.finditer(run.text):
+            problems.append(
+                f"numbers: {where} has {match.group(0)!r} before a digit; write '-' or "
+                "'\u2212' for a minus sign (a dash between two numbers is a range)"
+            )
+        after = runs[index + 1].text if index + 1 < len(runs) else ""
+        if run.math and run.text in ("$-$", "$+$") and re.match(r"\.?\d", after):
+            problems.append(
+                f"numbers: {where} has a lone sign in math before a digit; put the "
+                "number inside the math span"
+            )
+    return problems
+
+
+def _empty_link_problems(where: str, text: str) -> list[str]:
+    """A Markdown link whose text is empty would vanish from the slide with its URL."""
+    return [
+        f"grammar: {where} has a link with empty text; give it words"
+        for match in _INLINE.finditer(text)
+        if match.group("ltext") is not None and not match.group("ltext").strip()
+    ]
+
+
+def _link_problems(name: str, title: str, claim: str) -> list[str]:
+    """A link in the claim is dropped from the slide; links go in the title's link group."""
+    problems = _empty_link_problems(f"{name} title", title)
+    if any(run.url for run in inline_runs(claim)):
+        problems.append(
+            f"grammar: {name} has a link in its claim; put it in the link group at the "
+            "end of the title"
+        )
+    return problems
+
+
+def _item_numbers(item: ReportItem, name: str, claim: str) -> list[str]:
     problems: list[str] = []
     labels = item.labels
     notes = set(slide_numbers(labels.get("Result", ""))) | set(
         slide_numbers(labels.get("Conclusion", ""))
     )
-    traced = [(label, labels.get(label, "")) for label in ("Key", "Panel", "Scope")]
+    traced = [("title", claim)]
+    traced += [(label, labels.get(label, "")) for label in ("Key", "Panel", "Scope")]
     traced.append(("Terms", _MATH_SPAN_RE.sub(" ", labels.get("Terms", ""))))
     for label, text in traced:
         for number in slide_numbers(_without_citation_years(text)):
@@ -2194,7 +2257,9 @@ def _item_numbers(item: ReportItem, name: str) -> list[str]:
                     "Conclusion do not state it"
                 )
     if (
-        slide_numbers(labels.get("Key", "")) or slide_numbers(labels.get("Panel", ""))
+        slide_numbers(_without_citation_years(claim))
+        or slide_numbers(labels.get("Key", ""))
+        or slide_numbers(labels.get("Panel", ""))
     ) and "Scope" not in labels:
         problems.append(
             f"content: {name} shows a number on the slide without a '**Scope:**' line"
@@ -2274,7 +2339,19 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
         problems.append(
             f"limit: {len(report.bullets)} '## Next' bullets; at most {_MAX_NEXT}"
         )
+    if not report.bullets and any(line.strip() == "## Next" for line in lines):
+        problems.append("grammar: '## Next' has no bullets; add at least one")
+    for row, line in enumerate(lines, start=1):
+        for char in sorted(set(_CONTROL_CHAR.findall(line))):
+            problems.append(
+                f"grammar: line {row} holds the control character U+{ord(char):04X}; "
+                "remove it"
+            )
     for index, bullet in enumerate(report.bullets, start=1):
+        if count_words(bullet) == 0:
+            problems.append(f"grammar: Next bullet {index} is empty")
+        problems += _sign_problems(f"Next bullet {index}", bullet)
+        problems += _empty_link_problems(f"Next bullet {index}", bullet)
         _cap(problems, f"Next bullet {index}", count_words(bullet), _MAX_NEXT_WORDS)
         if _unescaped_dollars(bullet):
             problems.append(f"math: Next bullet {index} holds '$'; write words")
@@ -2292,6 +2369,10 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
                     f"at most {_MAX_ALSO_PARTS}"
                 )
             for index, part in enumerate(parts, start=1):
+                if count_words(part) == 0:
+                    problems.append(f"length: Also part {index} is empty")
+                problems += _sign_problems(f"Also part {index}", part)
+                problems += _empty_link_problems(f"Also part {index}", part)
                 _cap(problems, f"Also part {index}", count_words(part), _MAX_ALSO_WORDS)
                 if _unescaped_dollars(part):
                     problems.append(f"math: Also part {index} holds '$'; write words")
@@ -2306,7 +2387,12 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
         problems += _item_grammar(item, name)
         problems += _item_lengths(item, name, claim)
         problems += _item_math(item, name, claim)
-        problems += _item_numbers(item, name)
+        problems += _item_numbers(item, name, claim)
+        problems += _link_problems(name, item.title, claim)
+        for label, value in item.labels.items():
+            problems += _sign_problems(f"{name} {label}", value)
+            problems += _empty_link_problems(f"{name} {label}", value)
+        problems += _sign_problems(f"{name} title", claim)
         problems += _item_content(item, name)
         problems += _item_terms(item, name)
         problems += _plain_symbols(f"{name} title", claim)

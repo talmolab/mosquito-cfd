@@ -150,7 +150,7 @@ def test_item_limits():
 
 def test_item_limits_at_the_boundary():
     """Scenario: Item limits at the boundary (exactly 5 items and 3 bullets)."""
-    five = [_item(f"Item {i}") for i in range(5)]
+    five = [_item(f"Item {letter}") for letter in "ABCDE"]
     assert _lint(_report(five, bullets=("a.", "b.", "c."))) == []
 
 
@@ -669,7 +669,8 @@ def test_title_link_group():
     assert claim == f"Claim words [#231]({URL_231})" and links == []
     ref = {"kind": "merged_pr", "item_title": f"Claim words [#231]({URL_231})"}
     md = _report([_item(f"Claim words [#231]({URL_231})")])
-    assert _lint(md, references=[{**ref, "url": URL_231}]) == []
+    problems = _lint(md, references=[{**ref, "url": URL_231}])
+    assert len(problems) == 1 and "link in its claim" in problems[0], problems
 
 
 @pytest.mark.parametrize(
@@ -836,10 +837,202 @@ def test_slide_numbers_known_answers():
         (["3-4 seeds"], ["3", "4"]),
         ([f"[#231]({URL_231})", f"<{URL_231}>"], []),
         (["118.60"], ["118.60"]),
+        (["1,101", "1\u2009101", "1\u202f101", r"$1{,}101$", "1101"], ["1101"]),
+        (["12,345,678"], ["12345678"]),
+        (["1,2", "1, 101", "1,1010"], None),
+        ([".7", "$C_L = .7$", "0.7"], ["0.7"]),
+        (["−.5", "-.5"], ["-0.5"]),
+        (["v1.2.3"], []),
     ]
+    split = {"1,2": ["1", "2"], "1, 101": ["1", "101"], "1,1010": ["1", "1010"]}
     for texts, expected in table:
         for text in texts:
-            assert wr.slide_numbers(text) == expected, text
+            want = split[text] if expected is None else expected
+            assert wr.slide_numbers(text) == want, text
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Lift falls to \u20131.2 here.",
+        "Lift falls to \u20121.2 here.",
+        "Lift falls to \ufe631.2 here.",
+        "Lift falls to \uff0d1.2 here.",
+        "Lift falls to $-$1.2 here.",
+        "Lift falls to $+$1.2 here.",
+        "Lift falls to \u2013.5 here.",
+    ],
+)
+def test_ambiguous_sign_before_a_digit(line):
+    """A dash other than '-' or U+2212, or a lone sign in math, before a digit is a problem."""
+    problems = _lint_item(
+        key=line, scope="One scope line.", result="1.2 and .5 and -1.2."
+    )
+    assert _has(problems, "'Item' Key", "sign"), problems
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Range 42.6\u201390.5 here.",
+        "Lift falls to \u22121.2 here.",
+        "Wait \u2013 then.",
+    ],
+)
+def test_range_dash_and_true_minus_accepted(line):
+    """A dash between two numbers is a range; U+2212 is a minus; a dash before a space is prose."""
+    problems = _lint_item(
+        key=line, scope="One scope line.", result="42.6 to 90.5, and -1.2."
+    )
+    assert not _has(problems, "sign"), problems
+
+
+def test_ambiguous_sign_in_claim_also_and_next():
+    """The sign rule covers the claim, Also parts and Next bullets, not only label lines."""
+    problems = _lint(
+        _report(
+            [
+                _item(
+                    "Lift falls to \u20131.2",
+                    scope="One scope line.",
+                    result="To -1.2.",
+                )
+            ],
+            bullets=("Rerun at \u20132 deg next.",),
+            also="Moved the offset to \u20133 here",
+        )
+    )
+    assert _has(problems, "title", "minus sign"), problems
+    assert _has(problems, "Also part 1", "minus sign"), problems
+    assert _has(problems, "Next bullet 1", "minus sign"), problems
+
+
+def test_ambiguous_sign_in_code_span_accepted():
+    """A dash inside a code span is code, not a number on the slide."""
+    problems = _lint_item(why="Ran `sweep --offset \u20131` again.")
+    assert not _has(problems, "minus sign"), problems
+
+
+def test_link_with_blank_text_is_a_problem():
+    """A link whose text is only spaces counts as empty."""
+    problems = _lint_item(key="See [ ](https://x.org/a) now.")
+    assert _has(problems, "link with empty text"), problems
+
+
+def test_claim_numbers_are_traced():
+    """A number in the claim (the slide headline) must be in the Result or Conclusion."""
+    problems = _lint(_report([_item("Lift peaks at 9.9", scope="Scope line.")]))
+    assert _has(problems, "numbers:", "title", "9.9"), problems
+
+
+def test_claim_number_needs_a_scope():
+    """A number in the claim needs a Scope line, as one in the Key or Panel does."""
+    problems = _lint(_report([_item("Lift peaks at 9.9", result="It peaks at 9.9.")]))
+    assert _has(problems, "without a '**Scope:**' line"), problems
+
+
+def test_claim_citation_year_is_not_traced():
+    """A citation year in the claim is not traced and does not ask for a Scope."""
+    problems = _lint(_report([_item("Matches Bomphrey et al. 2017")]))
+    assert not _has(problems, "numbers:"), problems
+    assert not _has(problems, "Scope"), problems
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "label"),
+    [
+        ({"key": ""}, "Key"),
+        ({"panel": ""}, "Panel"),
+        ({"scope": ""}, "Scope"),
+        ({"why": ""}, "Why"),
+        ({"result": ""}, "Result"),
+        ({"conclusion": ""}, "Conclusion"),
+        ({"plain": " "}, "In plain terms"),
+        ({"defined": ""}, "Defined"),
+    ],
+)
+def test_empty_label_is_a_problem(kwargs, label):
+    """A label with no words counts as a problem, not as present."""
+    problems = _lint_item(**kwargs)
+    assert _has(problems, "Item", f"'**{label}:**' is empty"), problems
+
+
+def test_empty_next_bullet_is_a_problem():
+    """An empty '- ' bullet is a problem (the deck helper cannot draw it)."""
+    problems = _lint(_report([_item("Item")], bullets=("", "Next step.")))
+    assert _has(problems, "Next bullet 1", "empty"), problems
+
+
+def test_next_without_bullets_is_a_problem():
+    """'## Next' with no bullets is a grammar problem."""
+    problems = _lint(_report([_item("Item")], bullets=()))
+    assert _has(problems, "grammar:", "'## Next' has no bullets"), problems
+
+
+def test_empty_also_part_is_a_problem():
+    """An empty Also part (from '; ; ') is a problem, not only an empty Also line."""
+    problems = _lint(_report([_item("Item")], also="One part here; ; another part"))
+    assert _has(problems, "Also part 2", "empty"), problems
+
+
+@pytest.mark.parametrize(
+    "char",
+    [
+        "\x00",
+        "\x01",
+        "\x07",
+        "\x0b",
+        "\x0c",
+        "\x1f",
+        "\x7f",
+        "\x85",
+        "\u2028",
+        "\u2029",
+    ],
+)
+def test_control_character_is_a_problem(char):
+    """A control or line-separator character anywhere is a problem naming its code point."""
+    problems = _lint_item(why=f"A{char}reason.")
+    assert _has(problems, "grammar:", f"U+{ord(char):04X}"), problems
+
+
+def test_tab_is_not_a_control_character_problem():
+    """A tab is allowed."""
+    problems = _lint_item(why="A\treason.")
+    assert not _has(problems, "U+0009"), problems
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["Lift [peaks](https://x.org/g) twice", "Lift peaks <https://x.org/g> twice"],
+)
+def test_link_in_the_claim_is_a_problem(title):
+    """A link in the claim would be lost; it goes in the link group."""
+    problems = _lint(_report([_item(title)]))
+    assert _has(problems, "link in its claim"), problems
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"key": "See [](https://x.org/a) now."}, {"why": "See [](https://x.org/a) now."}],
+)
+def test_link_with_empty_text_is_a_problem(kwargs):
+    """A link with empty text would vanish with its URL."""
+    problems = _lint_item(**kwargs)
+    assert _has(problems, "link with empty text"), problems
+
+
+def test_empty_link_text_in_also_and_next():
+    """Also parts and Next bullets are checked for empty link text too."""
+    problems = _lint(
+        _report(
+            [_item("Item")],
+            bullets=("Read [](https://x.org/b) next.",),
+            also="See [](https://x.org/a) here",
+        )
+    )
+    assert _has(problems, "Also part 1", "empty text"), problems
+    assert _has(problems, "Next bullet 1", "empty text"), problems
 
 
 @pytest.mark.parametrize(

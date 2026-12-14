@@ -494,7 +494,11 @@ The grammar, in order:
    image, `![alt](path)` or `![alt](<path>)`; the path is percent-decoded. Any other non-blank
    line is a problem.
 3. Optionally, one `**Also:**` line after the last item.
-4. Last, a `## Next` heading followed by `- ` bullets.
+4. Last, a `## Next` heading followed by one or more `- ` bullets.
+
+No line may hold a control or line-separator character: U+0000–U+0008, U+000B–U+001F,
+U+007F, U+0085, U+2028 or U+2029 (a tab is allowed). Such a character would make the deck's
+XML not well formed.
 
 **Rendered text and words.** The rendered text of a line is what the slide plan carries (Slide
 Plan):
@@ -513,8 +517,8 @@ problem.
 **Slide numbers.** `slide_numbers(text) -> list[str]` returns the numbers of the rendered text,
 with sign and exponent, as normalised strings that are compared exactly. In order:
 
-1. U+2212 becomes `-`, `×` becomes `\times`, `·` becomes `\cdot`; link text and autolinks are
-   removed (so `[#231](url)` and `<https://…/pull/231>` give no number); `\,`, `\;`, `\!` and
+1. U+2212 becomes `-`, `×` becomes `\times`, `·` becomes `\cdot`, `{,}` becomes `,`; link
+   text and autolinks are removed (so `[#231](url)` and `<https://…/pull/231>` give no number); `\,`, `\;`, `\!` and
    `\ ` become a space.
 2. Powers of ten become e-notation, the exponent written without `+`, spaces or leading zeros:
    a number followed by `\times` or `\cdot` and `10^{n}` or `10^n` becomes `<number>e<n>`; a bare
@@ -524,7 +528,11 @@ with sign and exponent, as normalised strings that are compared exactly. In orde
    optionally signed digit run or by one letter.
 4. Every LaTeX command name (`\[A-Za-z]+`), brace and `$` becomes a space, so `\mathbf{0.91}`,
    `{0.988}` and `\approx118.6` expose their numbers.
-5. A number is `\d+(?:\.\d+)?(?:e-?\d+)?` not preceded by a letter, digit or `.`, with a leading
+5. A digit group, 1–3 digits followed by one or more groups of `,`, U+2009 or U+202F and
+   exactly 3 digits, not preceded by a digit, `.` or `,` and not followed by a digit or `,`, is
+   joined into one number: `1,101` and `1 101` (thin space) become `1101`.
+6. A number is `\d+(?:\.\d+)?(?:e-?\d+)?` or `\.\d+(?:e-?\d+)?` (written with a leading
+   `0`, so `.7` gives `0.7`) not preceded by a letter, digit or `.`, with a leading
    `-` kept when the `-` is not preceded by a letter or digit (so `3-4` gives `3` and `4`, and
    `= -0.5` gives `-0.5`); a leading `+` is dropped.
 
@@ -543,6 +551,10 @@ Known answers:
 | `3-4 seeds` | `["3", "4"]` |
 | `[#231](https://github.com/x/y/pull/231)`, `<https://github.com/x/y/pull/231>` | `[]` |
 | `118.60` | `["118.60"]` (which does not match `118.6`) |
+| `1,101`, `1 101` (U+2009), `$1{,}101$`, `1101` | `["1101"]` |
+| `1,2`, `1, 101`, `1,1010` | `["1", "2"]`, `["1", "101"]`, `["1", "1010"]` |
+| `.7`, `$C_L = .7$`; `−.5`, `-.5` | `["0.7"]`; `["-0.5"]` |
+| `v1.2.3` | `[]` |
 
 **Terms entries.** The Terms line is split into entries at each `; ` outside a math span or a
 code span. An empty entry (for example from a trailing `; `) is a problem. An entry is either:
@@ -682,7 +694,10 @@ N ≥ 5, or `(N seed)` or `(N seeds)` in parentheses for any N.
 
 Items are named in problems by their `###` text. `lint_report` SHALL report each of these:
 
-- any grammar violation (wrong title count, no items, missing `## Next`, a missing, duplicate,
+- any grammar violation (wrong title count, no items, missing `## Next`, a `## Next` with no
+  bullets, an empty Next bullet, a control character (naming the line and the code point), a
+  label with no words (named as empty), a link in a title's claim (it would be dropped from the
+  slide; links go in the link group), a link with empty text anywhere, a missing, duplicate,
   out-of-order or unknown label, `**Equation:**` without `**Terms:**`, a missing `**Terms:**`
   when a slide label holds math, a second image line in an item, a retired `**Symbols:**`
   label);
@@ -704,7 +719,7 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
 - a title, label, panel part, Terms entry, bullet or Also part over its Slide length cap
   (Report Content Rules), and a panel part under 6 words, naming the item (or the bullet) and the
   count. The Terms line as a whole has no cap; each entry has. Also parts are split at each `; `
-  outside a Markdown link or autolink, and an empty Also line is a problem. In plain terms and
+  outside a Markdown link or autolink, and an empty Also line or Also part is a problem. In plain terms and
   `**Defined:**` have no cap;
 - **math placement:**
   - a `$` in a title, in a Why, Result, Conclusion, In plain terms or Defined line, in an Also
@@ -720,14 +735,20 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
     become a prime, a minus or a parse error);
 - a math span that `check_math` (Math Lines) reports, naming the item and the span. This
   includes any non-ASCII character inside the span;
-- a number from `slide_numbers` of Key, Panel or Scope, or of the Terms text outside its math
-  spans, that is not in `slide_numbers` of the Result or the Conclusion, naming the item and the
+- a number from `slide_numbers` of the title's claim, Key, Panel or Scope, or of the Terms text
+  outside its math spans, that is not in `slide_numbers` of the Result or the Conclusion, naming the item and the
   number. The math spans of Equation and Terms are not traced: their numbers are constants of a
   definition, such as the `2` of `2\Phi`. A citation year is not traced: four digits matching
   `et al\.,? \(?(\d{4})\)?`, as in `Bomphrey et al. 2017`, `et al., 2017` and
   `et al. (2017)`. A single-author citation is not exempt; its year goes in the Result too.
   A code span's numbers are traced (`` `ns.cfl: 0.6` `` gives `0.6`);
-- an item whose Key or Panel holds a number and that has no Scope;
+- an item whose claim (without its citation years), Key or Panel holds a number and that has no
+  Scope;
+- **signs:** a U+2012, U+2013, U+FE63 or U+FF0D dash directly before a digit (or before `.` and a
+  digit) and not directly after a digit, outside code spans, in a claim, a label line, an Also
+  part or a Next bullet: it reads as a minus but `slide_numbers` does not read it as one. A dash
+  between two numbers (`42.6–90.5`) is a range. Also a math span that is only `$-$` or `$+$`,
+  directly followed by a digit. Problems in this group start with `numbers:`;
 - an item whose Key, Panel, Scope, Equation or Terms holds a seed metric while none of Key,
   Panel and Scope holds a seed count. The item slide must state the seed count itself, because
   it is shown without its notes;
@@ -842,7 +863,28 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
 - **WHEN** a title reads `Claim words ([#231](https://github.com/x/y/pull/231), [#242](https://github.com/x/y/pull/242))`,
   and another reads `Claim words [#231](https://github.com/x/y/pull/231)` (no parentheses)
 - **THEN** the first title's claim is `Claim words` with two links; the second title's claim is
-  the whole rendered text, and its link still counts toward the references check
+  the whole title, and the lint returns one problem: a link in its claim
+
+#### Scenario: Claim numbers traced
+
+- **WHEN** a title's claim reads `Lift peaks at 9.9` and neither the Result nor the Conclusion
+  states 9.9, or the claim holds 9.9 and the item has no Scope
+- **THEN** a `numbers:` problem naming the item's title and 9.9 is returned, or a problem that
+  the item shows a number without a `**Scope:**` line; a citation year in the claim
+  (`Bomphrey et al. 2017`) gives neither
+
+#### Scenario: Dash read as a minus
+
+- **WHEN** a Key reads `falls to –1.2` (U+2013), or `falls to $-$1.2`
+- **THEN** a `numbers:` problem naming the item and the Key is returned; `42.6–90.5`, `−1.2`
+  (U+2212) and `wait – then` give none
+
+#### Scenario: Empty parts that the deck cannot draw
+
+- **WHEN** a label line has no words, a Next bullet is `- ` alone, `## Next` has no bullets, an
+  Also part is empty (`a; ; b`), a line holds U+0007, or a link has empty text (`[](url)`)
+- **THEN** a problem naming the place is returned for each, so no such report reaches the deck
+  helper
 
 #### Scenario: Slide labels in order
 
