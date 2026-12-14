@@ -8,20 +8,23 @@ Advances #201, #237, #79.
     and exits 1, naming each differing, missing or orphan file, on any drift from the committed
     files.
 
-``launch --run NAME --run-dir DIR``
+``launch --run NAME --run-dir DIR [--records-dir OUT --raw-dir RAW]``
     From a clean checkout of a commit on ``origin/main``: refuses (exit 1, nothing written) when
-    DIR is inside the checkout, ``git fetch origin main`` fails, the tree is dirty, or HEAD is
-    not on ``origin/main``. Otherwise copies the deck and ``wing.vertex`` into DIR and writes
-    ``DIR/launch.json`` with the start commit.
+    DIR is inside the checkout or not empty, ``git fetch origin main`` fails, the tree is dirty,
+    HEAD is not on ``origin/main``, or the deck differs from the manifest. A full run also needs
+    ``--records-dir`` and ``--raw-dir`` holding the gate probes (``VAL_F_PROBE``,
+    ``MREF_F_PROBE``) and is refused unless both are admissible. Otherwise copies the deck and
+    ``wing.vertex`` into DIR and writes ``DIR/launch.json`` with the start commit.
 
 ``record --run-dir DIR --records-dir OUT --gpu-model M --host H --image-digest sha256:...``
-    After a run or probe: writes ``OUT/<name>.json``. Refuses to overwrite a record, and reports
-    (exit 1) when the record would be refused.
+    After a run or probe: writes ``OUT/<name>.json``. Refuses to overwrite a record, and writes
+    nothing (exit 1, naming each field) when the record would be refused.
 
 ``report [--records-dir DIR] [--raw-dir RAW]``
     Refuses records (naming the record and field) whose pins differ from the current tree
     unless ``deviations.json`` lists the change; with ``--raw-dir``, writes the reduced force
-    table ``mref_forces.csv`` from ``RAW/<name>/IB_Particle_1.csv``; writes ``mref_report.json``.
+    table ``mref_forces.csv`` from each ``RAW/<name>/IB_Particle_1.csv`` whose sha256 is its
+    record's; writes ``mref_report.json``. Exits 1 when any record is refused.
 
 ``decision [--check]``
     Rewrites the generated block of ``DECISION.md`` from ``mref_report.json``. ``--check``
@@ -88,20 +91,18 @@ def cmd_launch(args: argparse.Namespace) -> int:
     """Check the checkout and prepare one run directory (writes ``launch.json``)."""
     try:
         state = rep.launch(
-            args.repo_root, args.run_dir, args.run, pilot_dir=_pilot_dir(args)
+            args.repo_root,
+            args.run_dir,
+            args.run,
+            pilot_dir=_pilot_dir(args),
+            records_dir=args.records_dir,
+            raw_dir=args.raw_dir,
         )
-    except rep.LaunchRefused as exc:
+    except (ValueError, OSError) as exc:  # LaunchRefused is a ValueError
         print(f"refused: {exc}", file=sys.stderr)
         return 1
     print(f"launch.json written for {state['name']} at {state['start_commit'][:12]}")
     return 0
-
-
-def _load_records(folder: Path) -> dict[str, dict]:
-    return {
-        p.stem: json.loads(p.read_text(encoding="utf-8"))
-        for p in sorted(Path(folder).glob("*.json"))
-    }
 
 
 def cmd_record(args: argparse.Namespace) -> int:
@@ -117,7 +118,8 @@ def cmd_record(args: argparse.Namespace) -> int:
             host=args.host,
             image_digest=args.image_digest,
         )
-    except ValueError as exc:
+        deviations = rep.load_deviations(pilot / rep.DEVIATIONS_NAME)
+    except (ValueError, OSError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 1
     path = out_dir / f"{record['name']}.json"
@@ -129,24 +131,30 @@ def cmd_record(args: argparse.Namespace) -> int:
         repo_root=root,
         manifest=rep.load_manifest(pilot),
         current=rep.current_pins(root),
-        deviations=rep.load_deviations(pilot / rep.DEVIATIONS_NAME),
+        deviations=deviations,
     )[record["name"]]
+    if refusals:
+        for problem in refusals:
+            print(f"refused: {record['name']}: {problem}", file=sys.stderr)
+        print(f"nothing written; {path} would be refused", file=sys.stderr)
+        return 1
     out_dir.mkdir(parents=True, exist_ok=True)
-    rep.write_report(path, record)
-    for problem in refusals:
-        print(f"{record['name']}: {problem}", file=sys.stderr)
+    rep.write_record(path, record)
     print(f"wrote {path}")
-    return 1 if refusals else 0
+    return 0
 
 
 def cmd_report(args: argparse.Namespace) -> int:
     """Check the records, optionally rebuild the force table, and write the report."""
     root, pilot = Path(args.repo_root), _pilot_dir(args)
     records_dir = Path(args.records_dir) if args.records_dir else pilot / "records"
-    records = _load_records(records_dir)
+    table_path = pilot / rep.TABLE_NAME
     try:
+        records = rep.load_records(records_dir)
         deviations = rep.load_deviations(pilot / rep.DEVIATIONS_NAME)
-    except ValueError as exc:
+        if not args.raw_dir and not table_path.is_file():
+            raise ValueError(f"{table_path} is missing; give --raw-dir to build it")
+    except (ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     refusals = rep.record_refusals(
@@ -156,29 +164,30 @@ def cmd_report(args: argparse.Namespace) -> int:
         deviations=deviations,
         current=rep.current_pins(root),
     )
+    if args.raw_dir:
+        csvs, raw_problems = rep.raw_force_csvs(records, refusals, args.raw_dir)
+        refusals = rep.merge_refusals(refusals, raw_problems)
+        rep.write_table(table_path, rep.force_table(csvs))
     for name, problems in refusals.items():
         for problem in problems:
             print(f"refused: {name}: {problem}", file=sys.stderr)
-    table_path = pilot / rep.TABLE_NAME
-    if args.raw_dir:
-        csvs = {
-            name: Path(args.raw_dir) / name / "IB_Particle_1.csv"
-            for name in records
-            if not refusals.get(name)
-            and (Path(args.raw_dir) / name / "IB_Particle_1.csv").is_file()
-        }
-        rep.write_table(table_path, rep.force_table(csvs))
     report = rep.build_report(records, rep.read_table(table_path), refusals=refusals)
     rep.write_report(pilot / rep.REPORT_NAME, report)
     print(f"outcome: {report['outcome']['outcome']}")
-    return 0
+    return 1 if any(refusals.values()) else 0
 
 
 def cmd_decision(args: argparse.Namespace) -> int:
     """Render the decision block, or with ``--check`` compare it with the report."""
     pilot = _pilot_dir(args)
-    report = json.loads((pilot / rep.REPORT_NAME).read_text(encoding="utf-8"))
     path = pilot / rep.DECISION_NAME
+    try:
+        report = json.loads((pilot / rep.REPORT_NAME).read_text(encoding="utf-8"))
+        if not path.is_file():
+            raise ValueError(f"{path} is missing")
+    except (ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     if args.check:
         problems = rep.decision_problems(path, report)
         for problem in problems:
@@ -217,6 +226,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--run", required=True, help="a run or probe name, e.g. VAL_F_PROBE"
     )
     launch.add_argument("--run-dir", required=True, help="outside the checkout")
+    launch.add_argument(
+        "--records-dir", default=None, help="a full run: the gate probes' records"
+    )
+    launch.add_argument(
+        "--raw-dir", default=None, help="a full run: RAW/<probe>/IB_Particle_1.csv"
+    )
     launch.add_argument("--pilot-dir", default=None, help=argparse.SUPPRESS)
     launch.set_defaults(func=cmd_launch)
 

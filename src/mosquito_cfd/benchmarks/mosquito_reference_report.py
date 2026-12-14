@@ -149,8 +149,9 @@ def load_deviations(path: Path | str) -> list[dict]:
 class LaunchRefused(ValueError):
     """``launch`` refuses.
 
-    A run directory inside the checkout, a failed fetch, a dirty tree, HEAD off
-    ``origin/main``, an unknown deck, or a run directory already launched.
+    A run directory inside the checkout or not empty, a failed fetch, a dirty tree, HEAD off
+    ``origin/main``, an unknown deck, a deck that differs from its manifest sha256, or a full
+    run whose gate probes are not admissible.
     """
 
 
@@ -192,11 +193,16 @@ def launch(
     is_ancestor: Callable[[str, str], bool] | None = None,
     pilot_dir: Path | str | None = None,
     now: str | None = None,
+    records_dir: Path | str | None = None,
+    raw_dir: Path | str | None = None,
 ) -> dict:
     """Check the checkout, then prepare ``run_dir`` for the run or probe ``name``.
 
     Copies the deck and ``wing.vertex`` into ``run_dir`` and writes ``launch.json`` holding the
-    start commit. ``is_ancestor(a, b)`` answers ``git merge-base --is-ancestor a b``.
+    start commit. ``is_ancestor(a, b)`` answers ``git merge-base --is-ancestor a b``. A full
+    run (kind ``run``) also needs ``records_dir`` and ``raw_dir``: it starts only when every
+    probe of :func:`mosquito_reference.launch_gate_probes` is admissible there
+    (:func:`probe_gate_problems`).
 
     Raises:
         LaunchRefused: Naming the reason; nothing is written.
@@ -227,9 +233,29 @@ def launch(
         raise LaunchRefused(f"HEAD {head[:12]} is not on {UPSTREAM}")
     if (run_dir / "launch.json").exists():
         raise LaunchRefused(f"{run_dir} was launched already")
+    if run_dir.exists() and any(run_dir.iterdir()):
+        raise LaunchRefused(f"{run_dir} is not empty; a run starts in a new directory")
     deck = pilot / entry["path"]
     if _sha256_file(deck) != entry["sha256"]:
         raise LaunchRefused(f"{entry['path']} differs from its manifest sha256")
+    if entry["kind"] == "run":
+        if records_dir is None or raw_dir is None:
+            raise LaunchRefused(
+                f"{name} is a full run: give the records and raw directories of the gate "
+                f"probes {', '.join(mr.launch_gate_probes())}"
+            )
+        gate = probe_gate_problems(
+            root,
+            records_dir=records_dir,
+            raw_dir=raw_dir,
+            pilot_dir=pilot,
+            runner=runner,
+            is_ancestor=is_ancestor,
+        )
+        if gate:
+            raise LaunchRefused(
+                "the gate probes are not admissible: " + "; ".join(gate)
+            )
     vertex = root / mr.WING_VERTEX
     run_dir.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(deck, run_dir / deck.name)
@@ -253,38 +279,99 @@ def launch(
 
 RECORD_SCHEMA_VERSION = 1
 KINDS: tuple[str, ...] = ("run", "probe")
-_NUMBER = (int, float)
-# Measured from run.log; null when the run diverged (NaN) or aborted before "Run time".
-_NUMBER_OR_NULL = (int, float, type(None))
-RECORD_FIELDS: dict[str, tuple[type, ...]] = {
-    "schema_version": (int,),
-    "name": (str,),
-    "kind": (str,),
-    "kinematics": (str,),
-    "dx": _NUMBER,
-    "deck_path": (str,),
-    "deck_sha256": (str,),
-    "image_digest": (str,),
-    "iamrex_label": (str,),
-    "command": (list, str),
-    "gpu_model": (str,),
-    "host": (str,),
-    "wall_time_s": _NUMBER_OR_NULL,
-    "steps": (int,),
-    "seconds_per_step": _NUMBER_OR_NULL,
-    "dt_min": _NUMBER_OR_NULL,
-    "dt_min_interior": _NUMBER_OR_NULL,
-    "arena_failures": (list,),
-    "force_csv_sha256": (str,),
-    "run_log_sha256": (str,),
-    "start_commit": (str,),
-    "launched_at": (str,),
-    "recorded_at": (str,),
-    "python_minor": (str,),
-    "gated_sha256": (dict,),
-    "dependency_sha256": (dict,),
+# Each field's allowed JSON types, by name (see _has_type): "number" is an int or a float, and a
+# null "number" is measured from run.log as null when the run diverged (NaN) or aborted before
+# "Run time". Names, not Python types, so the pinned table hashes as JSON.
+RECORD_FIELDS: dict[str, tuple[str, ...]] = {
+    "schema_version": ("int",),
+    "name": ("str",),
+    "kind": ("str",),
+    "kinematics": ("str",),
+    "dx": ("number",),
+    "deck_path": ("str",),
+    "deck_sha256": ("str",),
+    "image_digest": ("str",),
+    "iamrex_label": ("str",),
+    "command": ("list", "str"),
+    "gpu_model": ("str",),
+    "host": ("str",),
+    "wall_time_s": ("number", "null"),
+    "steps": ("int",),
+    "seconds_per_step": ("number", "null"),
+    "dt_min": ("number", "null"),
+    "dt_min_interior": ("number", "null"),
+    "arena_failures": ("list",),
+    "wing_vertex_sha256": ("str",),
+    # What run_one_config observed on the cluster (its run_metadata.json); null on gh-04.
+    "run_metadata": ("dict", "null"),
+    # The Argo provenance of run_metadata.json's ``orchestration``; null on gh-04.
+    "orchestration": ("dict", "null"),
+    "force_csv_sha256": ("str",),
+    "run_log_sha256": ("str",),
+    "start_commit": ("str",),
+    "launched_at": ("str",),
+    "recorded_at": ("str",),
+    "python_minor": ("str",),
+    "gated_sha256": ("dict",),
+    "dependency_sha256": ("dict",),
 }
+
+
+def _has_type(value: object, name: str) -> bool:
+    """Whether ``value`` is of the JSON type ``name`` (a bool is never a number)."""
+    if isinstance(value, bool):
+        return False
+    if name == "int":
+        return isinstance(value, int)
+    if name == "number":
+        return isinstance(value, int | float)
+    if name == "str":
+        return isinstance(value, str)
+    if name == "list":
+        return isinstance(value, list)
+    if name == "dict":
+        return isinstance(value, dict)
+    if name == "null":
+        return value is None
+    raise ValueError(f"unknown record type {name!r}")
+
+
 GPU_LABELS: dict[str, str] = {"a5000": "A5000", "a40": "A40"}
+CLUSTER_HOST_CLASS = "a40"  # runs and probes on this host class run on the cluster
+
+
+def gpu_matches(label: str, model: str) -> bool:
+    """Whether ``model`` names the GPU ``label`` as a whole word ("A40" is not "A4000")."""
+    return (
+        re.search(rf"(?<![A-Za-z0-9]){re.escape(label)}(?![A-Za-z0-9])", model)
+        is not None
+    )
+
+
+def _read_json(path: Path, what: str) -> object:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{what} is not JSON: {exc}") from exc
+
+
+def _command(value: object, where: str) -> list[str] | str:
+    if isinstance(value, list) and value and all(isinstance(v, str) for v in value):
+        return list(value)
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    raise ValueError(f"{where}: the command is not a list of strings or a string")
+
+
+def _observed(meta: Mapping) -> dict:
+    """The fields of ``run_metadata.json`` that a record checks."""
+    gpus = (meta.get("hardware") or {}).get("gpus") or []
+    return {
+        "deck_sha256": meta.get("deck_sha256"),
+        "docker_image": meta.get("docker_image"),
+        "status": meta.get("status"),
+        "gpu_models": [str(g.get("model")) for g in gpus if isinstance(g, Mapping)],
+    }
 
 
 def arena_failures(log_text: str) -> list[str]:
@@ -314,35 +401,56 @@ def build_record(
 ) -> dict:
     """One run or probe record, observed from its run directory and the current tree.
 
-    ``run_dir`` holds ``launch.json`` (written by :func:`launch`), the deck,
-    ``IB_Particle_1.csv``, ``run.log``, and ``command.txt`` or a ``run_metadata.json`` with a
-    ``command``.
+    ``run_dir`` holds ``launch.json`` (written by :func:`launch`), the deck, ``wing.vertex``,
+    ``IB_Particle_1.csv``, ``run.log``, and ``command.txt`` (gh-04) or the ``run_metadata.json``
+    that ``run_one_config`` writes on the cluster. ``wing.vertex`` is hashed after the run, so
+    the record holds the geometry the solver read (``run_one_config`` stages its own copy).
+    A log that ``parse_run_log`` cannot read (a run that aborted at start) gives null timing
+    and dt fields; its arena-failure lines are still kept.
 
     Raises:
-        ValueError: On a missing file, or a name that is not a deck of the manifest.
+        ValueError: On a missing or unreadable file, a ``launch.json`` without a name, a
+            command that is neither a list of strings nor a string, or a name that is not a
+            deck of the manifest.
     """
     root, run_dir = Path(repo_root), Path(run_dir)
     pilot = Path(pilot_dir) if pilot_dir else root / mr.PILOT_DIR
-    launch_state = json.loads((run_dir / "launch.json").read_text(encoding="utf-8"))
-    name = launch_state["name"]
+    launch_path = run_dir / "launch.json"
+    if not launch_path.is_file():
+        raise ValueError(f"launch.json is missing from {run_dir}; launch the run first")
+    launch_state = _read_json(launch_path, "launch.json")
+    name = launch_state.get("name") if isinstance(launch_state, Mapping) else None
+    if not isinstance(name, str):
+        raise ValueError("launch.json has no name")
     entry = manifest_entry(load_manifest(pilot), name=name)
     if entry is None:
         raise ValueError(f"{name} is not a deck of {mr.MANIFEST_NAME}")
     deck = run_dir / Path(entry["path"]).name
     csv, log = run_dir / "IB_Particle_1.csv", run_dir / "run.log"
-    for path in (deck, csv, log):
+    vertex = run_dir / Path(mr.WING_VERTEX).name
+    for path in (deck, vertex, csv, log):
         if not path.is_file():
             raise ValueError(f"{path.name} is missing from {run_dir}")
-    meta_path = run_dir / "run_metadata.json"
+    meta_path, command_path = run_dir / "run_metadata.json", run_dir / "command.txt"
+    meta = None
     if meta_path.is_file():
-        command: list | str = list(
-            json.loads(meta_path.read_text(encoding="utf-8"))["command"]
-        )
+        meta = _read_json(meta_path, "run_metadata.json")
+        if not isinstance(meta, Mapping):
+            raise ValueError("run_metadata.json is not an object")
+        command = _command(meta.get("command"), "run_metadata.json")
+    elif command_path.is_file():
+        command = _command(command_path.read_text(encoding="utf-8"), "command.txt")
     else:
-        command = (run_dir / "command.txt").read_text(encoding="utf-8").strip()
-    log_info = bpr.parse_run_log(log)
-    rows = deduplicate_init_iter_rows(pd.read_csv(csv), name=name, csv_path=csv)
-    steps = len(rows)
+        raise ValueError(f"neither command.txt nor run_metadata.json is in {run_dir}")
+    try:
+        log_info = bpr.parse_run_log(log)
+    except ValueError:
+        log_info = {"wall_time_s": None, "dt_min": None, "dt_min_interior": None}
+    raw = pd.read_csv(csv)
+    try:
+        steps = len(deduplicate_init_iter_rows(raw, name=name, csv_path=csv))
+    except ValueError:  # a repeated step: the report names it and refuses the run
+        steps = len(raw)
     wall = log_info["wall_time_s"]
     return {
         "schema_version": RECORD_SCHEMA_VERSION,
@@ -365,6 +473,13 @@ def build_record(
         "arena_failures": arena_failures(
             log.read_text(encoding="utf-8", errors="replace")
         ),
+        "wing_vertex_sha256": _sha256_file(vertex),
+        "run_metadata": None if meta is None else _observed(meta),
+        "orchestration": (
+            dict(meta["orchestration"])
+            if meta is not None and isinstance(meta.get("orchestration"), Mapping)
+            else None
+        ),
         "force_csv_sha256": _sha256_file(csv),
         "run_log_sha256": _sha256_file(log),
         "start_commit": str(launch_state["start_commit"]),
@@ -384,12 +499,17 @@ def record_field_problems(record: Mapping) -> list[str]:
             out.append(f"field {field} is missing")
             continue
         value = record[field]
-        if isinstance(value, bool) or not isinstance(value, types):
+        if not any(_has_type(value, t) for t in types):
             out.append(f"field {field} has type {type(value).__name__}")
         elif isinstance(value, float) and not math.isfinite(value):
             out.append(f"field {field} is not finite (write null)")
     if not out and record["kind"] not in KINDS:
         out.append(f"field kind {record['kind']!r} is not one of {KINDS}")
+    if not out and record["schema_version"] != RECORD_SCHEMA_VERSION:
+        out.append(
+            f"field schema_version {record['schema_version']!r} is not "
+            f"{RECORD_SCHEMA_VERSION}"
+        )
     return out
 
 
@@ -415,6 +535,7 @@ def record_refusals(
     label = bpr.build_args_iamrex(root)
     is_ancestor = is_ancestor or bpr._git_is_ancestor(root, runner)
     image_digest = str(manifest.get("image", "")).rpartition("@")[2]
+    vertex_sha = (manifest.get("wing_vertex") or {}).get("sha256")
     out: dict[str, list[str]] = {}
     for stem, rec in records.items():
         problems = record_field_problems(rec)
@@ -439,10 +560,36 @@ def record_refusals(
                         f"field {field} {rec[field]!r}; its deck has {value!r}"
                     )
             gpu = GPU_LABELS[entry["host_class"]]
-            if gpu not in rec["gpu_model"]:
+            if not gpu_matches(gpu, rec["gpu_model"]):
                 problems.append(
                     f"field gpu_model {rec['gpu_model']!r}; expected an {gpu}"
                 )
+            observed = rec["run_metadata"]
+            if entry["host_class"] == CLUSTER_HOST_CLASS and observed is None:
+                problems.append(
+                    "field run_metadata is null; a cluster run's run_metadata.json is needed"
+                )
+            if observed is not None:
+                if observed.get("deck_sha256") != rec["deck_sha256"]:
+                    problems.append(
+                        "field run_metadata: the solver's deck sha256 "
+                        f"{str(observed.get('deck_sha256'))[:12]} is not deck_sha256"
+                    )
+                ran = str(observed.get("docker_image") or "").rpartition("@")[2]
+                if ran != image_digest:
+                    problems.append(
+                        f"field run_metadata: the run's image {ran[:19]!r} is not the "
+                        f"manifest's {image_digest[:19]}"
+                    )
+                models = observed.get("gpu_models") or []
+                if not models or not all(gpu_matches(gpu, m) for m in models):
+                    problems.append(
+                        f"field run_metadata: the run's GPUs {models!r} are not all {gpu}"
+                    )
+        if rec["wing_vertex_sha256"] != vertex_sha:
+            problems.append(
+                "field wing_vertex_sha256 is not the manifest's wing.vertex"
+            )
         if rec["image_digest"] != image_digest:
             problems.append(f"field image_digest is not the manifest's {image_digest}")
         if rec["iamrex_label"] != label:
@@ -474,13 +621,56 @@ TABLE_COLUMNS: tuple[str, ...] = ("run", "iStep", "time", "Fx", "Fy", "Fz")
 
 
 def force_table(csvs: Mapping[str, Path | str]) -> pd.DataFrame:
-    """The reduced force table: each run's raw force rows, ``init_iter`` duplicates dropped."""
-    frames = []
+    """The reduced force table: each run's raw force rows, ``init_iter`` duplicates dropped.
+
+    A run whose rows repeat a step other than 0 keeps every raw row, so the report refuses it
+    by name from the table as from the raw CSV. No CSVs give an empty table.
+    """
+    frames = [pd.DataFrame(columns=list(TABLE_COLUMNS))]
     for name, path in csvs.items():
-        rows = deduplicate_init_iter_rows(pd.read_csv(path), name=name, csv_path=path)
+        raw = pd.read_csv(path)
+        try:
+            rows = deduplicate_init_iter_rows(raw, name=name, csv_path=path)
+        except ValueError:
+            rows = raw
         frames.append(rows[list(TABLE_COLUMNS[1:])].assign(run=name))
-    table = pd.concat(frames, ignore_index=True)
+    table = pd.concat([f for f in frames if not f.empty] or frames, ignore_index=True)
     return table[list(TABLE_COLUMNS)]
+
+
+def raw_force_csvs(
+    records: Mapping[str, Mapping],
+    refusals: Mapping[str, Sequence[str]],
+    raw_dir: Path | str,
+) -> tuple[dict[str, Path], dict[str, list[str]]]:
+    """Each accepted record's ``RAW/<name>/IB_Particle_1.csv``, checked against its record.
+
+    Returns:
+        The CSVs whose sha256 is the record's ``force_csv_sha256``, and for every other CSV
+        found, the refusal naming it (its rows are not used).
+    """
+    csvs: dict[str, Path] = {}
+    problems: dict[str, list[str]] = {}
+    for name, rec in records.items():
+        if refusals.get(name):
+            continue
+        path = Path(raw_dir) / name / "IB_Particle_1.csv"
+        if not path.is_file():
+            continue
+        if _sha256_file(path) != rec.get("force_csv_sha256"):
+            problems[name] = [f"{path} differs from field force_csv_sha256"]
+            continue
+        csvs[name] = path
+    return csvs, problems
+
+
+def merge_refusals(*parts: Mapping[str, Sequence[str]]) -> dict[str, list[str]]:
+    """The refusals of every part, by name, in order."""
+    out: dict[str, list[str]] = {}
+    for part in parts:
+        for name, problems in part.items():
+            out.setdefault(name, []).extend(problems)
+    return out
 
 
 def write_table(path: Path | str, table: pd.DataFrame) -> None:
@@ -503,8 +693,7 @@ def _body(rows: pd.DataFrame, kin: mr.KinematicsPoint, name: str) -> pd.DataFram
     values = rows[list(TABLE_COLUMNS[2:])].to_numpy(dtype=float)
     if not np.all(np.isfinite(values)):
         time = rows["time"].to_numpy(dtype=float)
-        with np.errstate(invalid="ignore"):
-            steps = np.rint(time / mr.FIXED_DT)
+        steps = np.rint(time / mr.FIXED_DT)
         nan = np.full(len(rows), np.nan)
         return pd.DataFrame({"n": steps, "time": time, "normal": nan, "chord": nan})
     with tempfile.TemporaryDirectory() as tmp:
@@ -653,9 +842,7 @@ def _pair_diagnostics(pairs: Mapping | None, keys: Sequence[str]) -> dict:
         g_ctrl = gci.get(mr.CONTROL_KINEMATICS, NAN)
         out[key] = {
             "gci_fine": gci,
-            "ratio": g_ref / max(g_ctrl, mr.GCI_FLOOR)
-            if math.isfinite(g_ctrl)
-            else NAN,
+            "ratio": g_ref / mr.gci_threshold(g_ctrl) if math.isfinite(g_ctrl) else NAN,
             "p_obs": {k: _grader_value(e, "observed_order") for k, e in per.items()},
             "phases": {k: e["phases"] for k, e in per.items()},
         }
@@ -701,9 +888,12 @@ def window_diagnostics(
         w = _phased(frame, f_star, (tau >= lo) & (tau < hi))
         windows[row.name] = w
         values = {c: np.asarray(w[c], dtype=float) for c in mr.COMPONENTS}
-        mean_abs[row.name] = {c: float(np.mean(np.abs(v))) for c, v in values.items()}
+        mean_abs[row.name] = {
+            c: float(np.mean(np.abs(v))) if v.size else NAN for c, v in values.items()
+        }
         rms_abs[row.name] = {
-            c: float(np.sqrt(np.mean(v**2))) for c, v in values.items()
+            c: float(np.sqrt(np.mean(v**2))) if v.size else NAN
+            for c, v in values.items()
         }
     distance: dict = {}
     for k in kin:
@@ -727,8 +917,16 @@ def window_diagnostics(
     }
 
 
+def _last_step(frame: pd.DataFrame) -> int | None:
+    steps = frame["n"].to_numpy(dtype=float)
+    steps = steps[np.isfinite(steps)]
+    return int(steps.max()) if steps.size else None
+
+
 def _late_centre(frame: pd.DataFrame, centre: float, f_star: float) -> float | None:
-    last = int(np.nanmax(frame["n"].to_numpy(dtype=float)))
+    last = _last_step(frame)
+    if last is None:
+        return None
     late = None
     c = centre + 1
     while mr.half_stroke_window(c, f_star)[1] - 1 <= last:
@@ -804,12 +1002,14 @@ def beat_to_beat(
         if frame is None:
             continue
         f_star = kin[row.kinematics].f_star
-        steps = frame["n"].to_numpy(dtype=float)
-        complete = int((np.nanmax(steps) + 1) // mr.steps_per_beat(f_star))
+        last = _last_step(frame)
+        complete = 0 if last is None else (last + 1) // mr.steps_per_beat(f_star)
         tau = _tau(frame, f_star)
         beats = [
             _phased(frame, f_star, (tau >= b) & (tau < b + 1)) for b in range(complete)
         ]
+        # beats[i] is beat i + 1 (τ in [i, i + 1)); every beat counts ("over the run's
+        # beats"), so beat 2 is paired with beat 1, start-up included.
         out[row.name] = {
             c: [
                 bp.distance([beats[b], beats[b]], [beats[b - 1], beats[b - 1]], 2, c)
@@ -830,7 +1030,8 @@ def t3c_diagnostics(
     """For ``val``: T3c's window values (series cut to t < 1/f*) and its τ = 0.5 half-stroke."""
     k = _kin(kinematics)[mr.CONTROL_KINEMATICS]
     triple = mr.grid_triple(runs, k.name)
-    window = {c: {"gci_fine": NAN, "observed_order": NAN} for c in mr.COMPONENTS}
+    window: dict = {c: {"gci_fine": NAN, "observed_order": NAN} for c in mr.COMPONENTS}
+    error = None
     if all((table["run"] == r.name).any() for r in triple):
         with tempfile.TemporaryDirectory() as tmp:
             paths = []
@@ -847,8 +1048,8 @@ def t3c_diagnostics(
                     phi_amp_deg=k.phi_amp_deg,
                     pitch_amp_deg=k.pitch_amp_deg,
                 )
-            except ValueError:
-                result = None
+            except ValueError as exc:
+                result, error = None, str(exc)
         if result is not None:
             window = {
                 c: {
@@ -867,6 +1068,7 @@ def t3c_diagnostics(
     return {
         "window": window,
         "half_stroke_0.5": half,
+        "window_error": error,
         "published_gci_fine": dict(T3C_PUBLISHED_GCI),
         "source": T3C_SOURCE,
     }
@@ -899,20 +1101,34 @@ def layer_cells(
     return out
 
 
+def hardware_probe(
+    runs: Sequence[mr.RunRow] = mr.RUN_TABLE,
+    probes: Sequence[mr.ProbeRow] = mr.PROBE_TABLE,
+) -> mr.ProbeRow | None:
+    """The probe on another host class than its run (``VAL_C_PROBE``: A40 against gh-04)."""
+    by_run = {r.name: r for r in runs}
+    hardware = [p for p in probes if p.host != by_run[p.run].host]
+    return hardware[0] if hardware else None
+
+
 def hardware_distance(
     frames: Mapping[str, pd.DataFrame],
     *,
-    probe: str = "VAL_C_PROBE",
-    run: str = "VAL_C",
-    f_star: float = 1.0,
+    runs: Sequence[mr.RunRow] = mr.RUN_TABLE,
+    probes: Sequence[mr.ProbeRow] = mr.PROBE_TABLE,
+    kinematics: Sequence[mr.KinematicsPoint] = mr.KINEMATICS,
 ) -> dict:
-    """D between the A40 probe and the gh-04 run over t < HARDWARE_WINDOW_END.
+    """D between the hardware probe and its run over t < HARDWARE_WINDOW_END.
 
     ``boundary_pilot.distance`` with those rows as the single frame and ``beat`` = 1, which
     drops phase < ``boundary_pilot.PHASE_START``.
     """
-    if probe not in frames or run not in frames:
+    p = hardware_probe(runs, probes)
+    if p is None or p.name not in frames or p.run not in frames:
         return {c: NAN for c in mr.COMPONENTS}
+    probe, run = p.name, p.run
+    by_run = {r.name: r for r in runs}
+    f_star = _kin(kinematics)[by_run[run].kinematics].f_star
     cut = [
         _phased(f, f_star, f["time"].to_numpy(dtype=float) < mr.HARDWARE_WINDOW_END)
         for f in (frames[probe], frames[run])
@@ -931,8 +1147,9 @@ def outcome_mapping(
 ) -> dict:
     """The outcome rule's one mapping: per run its admissibility and peaks, and the diagnostics.
 
-    The graded pairs (computed once) are under ``_pairs`` and the body frames under
-    ``_frames``; :func:`build_report` takes both out before grading.
+    The graded pairs (computed once) are under ``_pairs``, the body frames under ``_frames``
+    and the reconstruction errors under ``_errors``; :func:`build_report` takes them out before
+    grading.
     """
     errors: dict[str, str] = {}
     frames = run_frames(
@@ -980,10 +1197,13 @@ def outcome_mapping(
             for name in names
             if name in records
         },
-        "hardware": hardware_distance(frames),
+        "hardware": hardware_distance(
+            frames, runs=runs, probes=probes, kinematics=kinematics
+        ),
     }
     mapping["_pairs"] = graded
     mapping["_frames"] = frames
+    mapping["_errors"] = errors
     return mapping
 
 
@@ -992,8 +1212,12 @@ def probe_admissibility(
     frames: Mapping[str, pd.DataFrame],
     refusals: Mapping[str, Sequence[str]],
     probes: Sequence[mr.ProbeRow] = mr.PROBE_TABLE,
+    errors: Mapping[str, str] | None = None,
 ) -> dict:
-    """Each probe's admissibility (a launch gate, never read by the outcome)."""
+    """Each probe's admissibility (a launch gate, never read by the outcome).
+
+    ``errors`` holds the reconstruction error of a probe whose rows gave no frame.
+    """
     out: dict = {}
     for p in probes:
         rec = records.get(p.name)
@@ -1002,6 +1226,8 @@ def probe_admissibility(
             continue
         if refusals.get(p.name):
             reasons = ["record refused: " + "; ".join(refusals[p.name])]
+        elif errors and p.name in errors:
+            reasons = [errors[p.name]]
         else:
             reasons = mr.probe_problems(
                 frames.get(p.name),
@@ -1033,6 +1259,7 @@ def build_report(
     )
     graded = mapping.pop("_pairs")
     frames = mapping.pop("_frames")
+    errors = mapping.pop("_errors")
     result = mr.outcome(mapping, runs=runs, kinematics=kinematics, pairs=graded)
     graded_view = (
         _graded_view(graded)
@@ -1050,10 +1277,70 @@ def build_report(
             n: {"admissible": e["admissible"], "reasons": e["reasons"]}
             for n, e in mapping["runs"].items()
         },
-        "probes": probe_admissibility(records, frames, refusals, probes),
+        "probes": probe_admissibility(records, frames, refusals, probes, errors),
+        "table_sha256": table_hashes(table),
         "graded": graded_view,
         "diagnostics": mapping["diagnostics"],
     }
+
+
+def table_hashes(table: pd.DataFrame) -> dict[str, str]:
+    """SHA-256 of each run's rows of the force table, as :func:`write_table` writes them."""
+    out = {}
+    for name in sorted(table["run"].unique()):
+        rows = table[table["run"] == name][list(TABLE_COLUMNS)]
+        text = rows.to_csv(index=False, lineterminator="\n")
+        out[str(name)] = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return out
+
+
+def load_records(folder: Path | str) -> dict[str, dict]:
+    """Every ``*.json`` record in ``folder``, by file stem (an absent folder has none).
+
+    Raises:
+        ValueError: Naming a file that is not JSON.
+    """
+    return {p.stem: _read_json(p, p.name) for p in sorted(Path(folder).glob("*.json"))}
+
+
+def probe_gate_problems(
+    repo_root: Path | str,
+    *,
+    records_dir: Path | str,
+    raw_dir: Path | str,
+    pilot_dir: Path | str | None = None,
+    runner: Runner = subprocess.run,
+    is_ancestor: Callable[[str, str], bool] | None = None,
+) -> list[str]:
+    """Why the full runs may not start: each gate probe that is not admissible.
+
+    The gate probes are :func:`mosquito_reference.launch_gate_probes`; each needs an accepted
+    record in ``records_dir`` and its force CSV, matching the record, in ``raw_dir``.
+    """
+    root = Path(repo_root)
+    pilot = Path(pilot_dir) if pilot_dir else root / mr.PILOT_DIR
+    gate = mr.launch_gate_probes()
+    records = {n: r for n, r in load_records(records_dir).items() if n in gate}
+    refusals = record_refusals(
+        records,
+        repo_root=root,
+        manifest=load_manifest(pilot),
+        deviations=load_deviations(pilot / DEVIATIONS_NAME),
+        current=current_pins(root),
+        is_ancestor=is_ancestor,
+        runner=runner,
+    )
+    csvs, raw_problems = raw_force_csvs(records, refusals, raw_dir)
+    refusals = merge_refusals(refusals, raw_problems)
+    errors: dict[str, str] = {}
+    frames = run_frames(records, force_table(csvs), refusals=refusals, errors=errors)
+    probes = [p for p in mr.PROBE_TABLE if p.name in gate]
+    admissibility = probe_admissibility(records, frames, refusals, probes, errors)
+    return [
+        f"{name}: {'; '.join(a['reasons'])}"
+        for name, a in admissibility.items()
+        if not a["admissible"]
+    ]
 
 
 def jsonable(value: object) -> object:
@@ -1072,6 +1359,11 @@ def jsonable(value: object) -> object:
 def write_report(path: Path | str, report: Mapping) -> None:
     """Write the report through ``boundary_pilot_report.write_json``, NaN written as null."""
     bpr.write_json(path, jsonable(report))
+
+
+def write_record(path: Path | str, record: Mapping) -> None:
+    """Write one run record through ``boundary_pilot_report.write_json``."""
+    bpr.write_json(path, jsonable(record))
 
 
 # --------------------------------------------------------------------------- decision block
@@ -1109,7 +1401,7 @@ def decision_block(report: Mapping) -> str:
         ctrl = per.get(mr.CONTROL_KINEMATICS, {})
         g_ctrl = ctrl.get("gci_fine")
         threshold = (
-            max(g_ctrl, mr.GCI_FLOOR) if isinstance(g_ctrl, int | float) else None
+            mr.gci_threshold(g_ctrl) if isinstance(g_ctrl, int | float) else None
         )
         verdict = out.get("pairs", {}).get(key, {})
         lines.append(

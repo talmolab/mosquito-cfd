@@ -116,6 +116,21 @@ def test_the_grader_is_called_as_registered(table, monkeypatch):
             {}, {"VAL_F": "nan"}, "VAL_F: a force value is not finite", id="nan"
         ),
         pytest.param(
+            {}, {"VAL_F": "inf"}, "VAL_F: a force value is not finite", id="inf"
+        ),
+        pytest.param(
+            {},
+            {"VAL_C": "nan-time"},
+            "VAL_C: a force value is not finite",
+            id="nan-time",
+        ),
+        pytest.param(
+            {},
+            {"MREF_M": "istep"},
+            "MREF_M: the row at time 0.025 gives step 100, but its iStep is 101",
+            id="istep",
+        ),
+        pytest.param(
             {"VAL_F": {"dt_min_interior": 0.000125}},
             {},
             "VAL_F: dt_min_interior 0.000125 is not ns.fixed_dt 0.00025",
@@ -149,6 +164,16 @@ def test_an_inadmissible_or_missing_run_blocks_grading(table, records, cut, reas
         if how == "nan":
             rows = rows.copy()
             rows.loc[rows.index[mine][100], "Fx"] = np.nan
+        elif how == "inf":
+            rows = rows.copy()
+            rows.loc[rows.index[mine][100], "Fz"] = np.inf
+        elif how == "nan-time":
+            rows = rows.copy()
+            rows.loc[mine, "time"] = np.nan
+        elif how == "istep":
+            rows = rows.copy()
+            shifted = rows.index[mine][100:]  # unique and increasing, so dedup keeps it
+            rows.loc[shifted, "iStep"] += 1
         else:
             rows = rows[~mine | (rows["iStep"] < how)]
     out = rep.build_report(recs, rows, refusals=refusals)
@@ -318,6 +343,46 @@ def test_the_beat_to_beat_distance(report):
     assert max(b2b["MREF_C"]["normal"]) == pytest.approx(0.0, abs=1e-9)
 
 
+def _drifting(table: pd.DataFrame, run: str, per_beat: float) -> pd.DataFrame:
+    """``table`` with ``run``'s forces scaled by 1 + per_beat · (whole beats elapsed)."""
+    rows = table.copy()
+    mine = rows["run"] == run
+    factor = 1.0 + per_beat * np.floor(rows.loc[mine, "time"].to_numpy(dtype=float))
+    for column in ("Fx", "Fy", "Fz"):
+        rows.loc[mine, column] = rows.loc[mine, column].to_numpy(dtype=float) * factor
+    return rows
+
+
+def test_beat_to_beat_compares_successive_beats(table):
+    """A run whose amplitude grows each beat has a non-zero D for every pair of beats."""
+    frames = rep.run_frames(_records(), _drifting(table, "VAL_C", 0.1), refusals={})
+    b2b = rep.beat_to_beat(frames)
+    assert len(b2b["VAL_C"]["normal"]) == 7
+    assert min(b2b["VAL_C"]["normal"]) > 0.01
+    assert max(b2b["VAL_M"]["normal"]) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_a_late_half_stroke_beyond_the_gci_is_flagged(table):
+    frames = rep.run_frames(_records(), _drifting(table, "VAL_C", 0.1), refusals={})
+    gci = {"1.5/normal": {"val": 0.01}, "2.0/normal": {"val": 10.0}}
+    late = rep.late_half_strokes(frames, gci=gci)
+    # Peak 1.1 (τ = 1.5) against 1.7 (τ = 7.5): |1.7 − 1.1| / 1.7 > 0.01.
+    assert late["VAL_C"]["1.5/normal"]["value"] == pytest.approx(0.6 / 1.7, rel=1e-6)
+    assert late["VAL_C"]["1.5/normal"]["flagged"] is True
+    assert late["VAL_C"]["2.0/normal"]["flagged"] is False
+    assert late["VAL_C"]["2.0/chord"]["flagged"] is None  # no GCI given for the pair
+
+
+def test_the_t3c_window_names_a_grader_error(table, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise ValueError("the triple is degenerate")
+
+    monkeypatch.setattr(rep, "wing_grid_convergence_from_body_forces", refuse)
+    t3c = rep.build_report(_records(), table, refusals={})["diagnostics"]["t3c"]
+    assert t3c["window_error"] == "the triple is degenerate"
+    assert math.isnan(t3c["window"]["normal"]["gci_fine"])
+
+
 def test_the_t3c_window_truncates_before_the_grader(table, monkeypatch):
     seen = []
 
@@ -338,6 +403,7 @@ def test_the_t3c_window_truncates_before_the_grader(table, monkeypatch):
     assert kwargs == {"f_star": 1.0, "phi_amp_deg": 70.0, "pitch_amp_deg": 45.0}
     t3c = out["diagnostics"]["t3c"]
     assert t3c["window"]["normal"]["gci_fine"] == 0.1
+    assert t3c["window_error"] is None
     assert t3c["published_gci_fine"] == {"normal": 0.037, "chord": 0.276}
     # T3c's own half-stroke (τ = 0.5) graded by this pilot's rule.
     half = out["diagnostics"]["beat1_pairs"]["0.5/chord"]
@@ -397,6 +463,113 @@ def test_the_hardware_check_uses_the_first_tenth_of_a_beat(table):
         f.loc[f["n"] == step, "normal"] += 5.0
         d = rep.hardware_distance(changed)["normal"]
         assert (d > 0) is counted, (step, "long probe")
+
+
+# --------------------------------------------------------------------------- probes
+
+OOM = "amrex::Abort::0::Out of memory, see message above !!!"
+
+
+@pytest.mark.parametrize(
+    ("records", "refusals", "probe", "reason"),
+    [
+        pytest.param(
+            {"VAL_F_PROBE": {"arena_failures": [OOM]}},
+            {},
+            "VAL_F_PROBE",
+            f"the log shows an arena allocation failure: {OOM!r}",
+            id="arena",
+        ),
+        pytest.param(
+            {"MREF_F_PROBE": None}, {}, "MREF_F_PROBE", "missing", id="absent"
+        ),
+        pytest.param(
+            {},
+            {"VAL_C_PROBE": ["field host is missing"]},
+            "VAL_C_PROBE",
+            "record refused: field host is missing",
+            id="refused",
+        ),
+        pytest.param(
+            {"MREF_F_PROBE": {"dt_min_interior": None}},
+            {},
+            "MREF_F_PROBE",
+            "dt_min_interior None is not ns.fixed_dt 0.00025",
+            id="dt",
+        ),
+    ],
+)
+def test_an_inadmissible_probe_is_named_and_the_outcome_ignores_it(
+    table, records, refusals, probe, reason
+):
+    """Scenario: Probe admissibility (through the report, from the records)."""
+    recs = _records(**{k: v for k, v in records.items() if isinstance(v, dict)})
+    for name, v in records.items():
+        if v is None:
+            del recs[name]
+    out = rep.build_report(recs, table, refusals=refusals)
+    assert out["probes"][probe] == {"admissible": False, "reasons": [reason]}
+    others = {n: p for n, p in out["probes"].items() if n != probe}
+    assert all(p["admissible"] for p in others.values()), others
+    assert out["outcome"]["outcome"] == mr.AS_RESOLVED_AS_VAL
+
+
+def test_a_probe_whose_rows_repeat_a_step_names_the_step(table):
+    mine = table[table["run"] == "MREF_F_PROBE"]
+    rows = pd.concat([table, mine[mine["iStep"] == 200]]).sort_values(
+        ["run", "iStep"], kind="stable"
+    )
+    out = rep.build_report(_records(), rows, refusals={})
+    [reason] = out["probes"]["MREF_F_PROBE"]["reasons"]
+    assert "[200]" in reason
+
+
+def test_the_hardware_probe_is_found_from_the_tables():
+    assert rep.hardware_probe().name == "VAL_C_PROBE"
+    same_host = tuple(
+        mr.ProbeRow(p.name, p.run, p.stop_time, "a5000", p.checks)
+        if p.name == "VAL_C_PROBE"
+        else p
+        for p in mr.PROBE_TABLE
+    )
+    assert rep.hardware_probe(probes=same_host) is None
+    assert all(
+        math.isnan(v) for v in rep.hardware_distance({}, probes=same_host).values()
+    )
+
+
+# --------------------------------------------------------------------------- force table
+
+
+def test_a_raw_csv_with_a_repeated_step_is_refused_by_name(table, tmp_path):
+    """The raw path keeps a repeated step, so the report names it as from the table."""
+    mine = table[table["run"] == "VAL_M"]
+    repeated = pd.concat([mine, mine[mine["iStep"] == 5500]]).sort_values(
+        "iStep", kind="stable"
+    )
+    path = fx.write_csv(
+        tmp_path / "VAL_M" / "IB_Particle_1.csv", repeated.drop(columns="run")
+    )
+    rebuilt = rep.force_table({"VAL_M": path})
+    assert len(rebuilt) == len(mine) + 1
+    rows = pd.concat([table[table["run"] != "VAL_M"], rebuilt], ignore_index=True)
+    out = rep.build_report(_records(), rows, refusals={})
+    [reason] = out["outcome"]["reasons"]
+    assert reason.startswith("VAL_M: ") and "[5500]" in reason
+
+
+def test_no_csvs_give_an_empty_table():
+    empty = rep.force_table({})
+    assert list(empty.columns) == list(rep.TABLE_COLUMNS) and empty.empty
+
+
+def test_the_report_holds_each_runs_table_hash(report, table, tmp_path):
+    assert set(report["table_sha256"]) == set(NAMES)
+    path = tmp_path / rep.TABLE_NAME
+    rep.write_table(path, table[table["run"] == "VAL_C"])
+    assert report["table_sha256"]["VAL_C"] == (
+        __import__("hashlib").sha256(path.read_bytes()).hexdigest()
+    )
 
 
 # --------------------------------------------------------------------------- JSON and block

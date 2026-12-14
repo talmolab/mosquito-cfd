@@ -311,6 +311,28 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       hardware window at t < 1 instead of t < 0.1 (a probe as long as VAL_C, changed at
       t = 0.125). The rerun killed all 50. The inside-checkout launch test now removes any run
       directory a broken refusal leaves behind.
+- [ ] 3.10a Review fixes (/review-pr branch mode, 2026-12-11: REQUEST_CHANGES). Tests first,
+      then: records hold the run's `wing.vertex` sha256 (after the run), `run_metadata` (the deck
+      sha256 the solver read, the image, status and GPUs) and `orchestration`, and are refused
+      when these are not the manifest's, when a cluster record has no `run_metadata`, or when the
+      GPU model does not name the GPU as a whole word ("RTX A4000" passed as an A40); `launch`
+      refuses a full run unless both gate probes (`launch_gate_probes`) are admissible from
+      `--records-dir` and `--raw-dir` (the spec's "SHALL start only if"), a run directory that is
+      not empty, and an edited deck; `report --raw-dir` reads a CSV only when it matches its
+      record's `force_csv_sha256`; `record` writes nothing when the record would be refused; CLI
+      errors are `refused:`/`error:` lines, not tracebacks; a repeated step on the raw path is
+      named by the report, as on the table path; `n` is checked against `iStep`. User decision
+      (2026-12-14): the report's selection functions are pinned (`PINNED_FUNCTIONS`, 14 of the
+      report module and 3 of `boundary_pilot_report`; 8 constants), so an edit needs a
+      `deviations.json` entry; `RECORD_FIELDS` names its types so the pin hashes as JSON. Gated
+      cleanups before the freeze: `gci_threshold` (the report no longer re-implements it),
+      `check_step_index`, the dead `GPU_MODELS` and the no-op `np.errstate` removed. Kept as the
+      spec says: beat-to-beat D pairs beat 2 with beat 1 ("over the run's beats"). Not changed:
+      the IAMReX label comes from the recording checkout's `build-args.env` (README says so).
+      Mutation: 35 mutants of the fixes (each new refusal and launch check, the raw-CSV binding,
+      the CLI exits, the probe gate in the report, the review's seven surviving report mutants,
+      `check_step_index`, `launch_gate_probes`, `gci_threshold`); 34 killed at first, and the
+      survivor (a bool counted as a number) got a test.
 - [ ] 3.10 Full suite, ruff, `openspec validate --strict`; /review-pr, focused re-reviews,
       /pre-merge-check (which also runs `git diff --name-only origin/main...HEAD` against the
       protected paths and checks the freeze). The PR description states the freeze that starts at

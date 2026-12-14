@@ -212,6 +212,28 @@ def _launch(pilot, run_dir, name="VAL_C_PROBE", **kwargs):
     )
 
 
+def _on_cluster(name: str) -> bool:
+    host = {r.name: r.host for r in mr.RUN_TABLE} | {
+        p.name: p.host for p in mr.PROBE_TABLE
+    }
+    return host[name] == rep.CLUSTER_HOST_CLASS
+
+
+def _metadata(run_dir: Path, name: str, **changes) -> dict:
+    """A run_metadata.json as run_one_config writes it on the cluster."""
+    meta = {
+        "docker_image": mr.IMAGE,
+        "hardware": {"gpus": [{"model": "NVIDIA A40", "memory_mb": 46068}]},
+        "config": name,
+        "deck_sha256": rep._sha256_file(run_dir / f"inputs.3d.{name}"),
+        "command": ["mpirun", "-np", "1", "amr3d", f"inputs.3d.{name}"],
+        "status": "completed",
+        "orchestration": {"workflow_uid": "uid-1", "pod": "pod-1", "retry": "0"},
+    }
+    meta.update(changes)
+    return meta
+
+
 def _finish_run(run_dir: Path, name: str, n_steps: int, *, last_dt="0.00025") -> None:
     kin = mr.KINEMATICS[1] if name.startswith("VAL") else mr.KINEMATICS[0]
     rows = fx.with_init_iter(fx.cos_rows(kin, n_steps, 1.0, 0.5), 3)
@@ -226,7 +248,12 @@ def _finish_run(run_dir: Path, name: str, n_steps: int, *, last_dt="0.00025") ->
     (run_dir / "run.log").write_text(
         "\n".join([*lines, "Run time = 40.0"]) + "\n", encoding="utf-8"
     )
-    (run_dir / "command.txt").write_text(f"amr3d inputs.3d.{name}\n", encoding="utf-8")
+    if _on_cluster(name):
+        bpr.write_json(run_dir / "run_metadata.json", _metadata(run_dir, name))
+    else:
+        (run_dir / "command.txt").write_text(
+            f"amr3d inputs.3d.{name}\n", encoding="utf-8"
+        )
 
 
 def _record(pilot, run_dir, **kwargs) -> dict:
@@ -240,6 +267,29 @@ def _record(pilot, run_dir, **kwargs) -> dict:
         recorded_at="2026-12-11T01:00:00+00:00",
         **kwargs,
     )
+
+
+@pytest.fixture(scope="module")
+def gate(pilot, tmp_path_factory) -> tuple[Path, Path]:
+    """Records and raw CSVs of the two gate probes, both admissible."""
+    base = tmp_path_factory.mktemp("gate")
+    records, raw = base / "records", base / "raw"
+    records.mkdir()
+    for name, steps in (("VAL_F_PROBE", 4000), ("MREF_F_PROBE", 400)):
+        run_dir = base / "runs" / name
+        _launch(pilot, run_dir, name)
+        _finish_run(run_dir, name, steps)
+        rep.write_record(records / f"{name}.json", _record(pilot, run_dir))
+        (raw / name).mkdir(parents=True)
+        shutil.copyfile(run_dir / "IB_Particle_1.csv", raw / name / "IB_Particle_1.csv")
+    return records, raw
+
+
+def _gate_copy(gate, tmp_path) -> tuple[Path, Path]:
+    records, raw = tmp_path / "records", tmp_path / "raw"
+    shutil.copytree(gate[0], records)
+    shutil.copytree(gate[1], raw)
+    return records, raw
 
 
 @pytest.fixture(scope="module")
@@ -264,10 +314,10 @@ def _refusals(pilot, records, **kwargs) -> dict[str, list[str]]:
 # --------------------------------------------------------------------------- launch
 
 
-def test_launch_accepts_a_safe_start(pilot, tmp_path):
+def test_launch_accepts_a_safe_start(pilot, gate, tmp_path):
     """Scenario: Launch refuses an unsafe start and accepts a safe one (the safe start)."""
     run_dir = tmp_path / "MREF_F"
-    state = _launch(pilot, run_dir, "MREF_F")
+    state = _launch(pilot, run_dir, "MREF_F", records_dir=gate[0], raw_dir=gate[1])
     written = json.loads((run_dir / "launch.json").read_text(encoding="utf-8"))
     assert written == state
     assert written["start_commit"] == COMMIT
@@ -326,9 +376,111 @@ def test_launch_refuses_an_unsafe_start(pilot, tmp_path, kwargs, where, reason):
 def test_launch_refuses_an_unknown_name_and_a_second_launch(pilot, tmp_path):
     with pytest.raises(rep.LaunchRefused, match="NOPE is not a deck"):
         _launch(pilot, tmp_path / "x", "NOPE")
-    _launch(pilot, tmp_path / "y", "VAL_C")
+    _launch(pilot, tmp_path / "y", "VAL_C_PROBE")
     with pytest.raises(rep.LaunchRefused, match="launched already"):
-        _launch(pilot, tmp_path / "y", "VAL_C")
+        _launch(pilot, tmp_path / "y", "VAL_C_PROBE")
+
+
+def test_launch_refuses_a_run_directory_that_is_not_empty(pilot, tmp_path):
+    run_dir = tmp_path / "VAL_C_PROBE"
+    run_dir.mkdir()
+    (run_dir / "IB_Particle_1.csv").write_text("stale\n", encoding="utf-8")
+    with pytest.raises(rep.LaunchRefused, match="is not empty"):
+        _launch(pilot, run_dir, "VAL_C_PROBE")
+    assert sorted(p.name for p in run_dir.iterdir()) == ["IB_Particle_1.csv"]
+
+
+def test_launch_refuses_a_deck_edited_after_the_manifest(pilot, tmp_path):
+    edited = tmp_path / "pilot"
+    shutil.copytree(pilot, edited)
+    deck = edited / "decks" / "inputs.3d.VAL_C_PROBE"
+    deck.write_bytes(deck.read_bytes() + b"# edited\n")
+    with pytest.raises(rep.LaunchRefused, match="differs from its manifest sha256"):
+        rep.launch(
+            REPO_ROOT,
+            tmp_path / "run",
+            "VAL_C_PROBE",
+            runner=_runner(),
+            is_ancestor=lambda a, b: True,
+            pilot_dir=edited,
+        )
+    assert not (tmp_path / "run").exists()
+
+
+def test_a_full_run_needs_the_gate_probes(pilot, tmp_path):
+    with pytest.raises(rep.LaunchRefused, match="VAL_F_PROBE, MREF_F_PROBE"):
+        _launch(pilot, tmp_path / "VAL_C", "VAL_C")
+    assert not (tmp_path / "VAL_C").exists()
+
+
+def _without(records: Path, name: str) -> None:
+    (records / f"{name}.json").unlink()
+
+
+def _with_arena_failure(records: Path, name: str) -> None:
+    path = records / f"{name}.json"
+    rec = json.loads(path.read_text(encoding="utf-8"))
+    rec["arena_failures"] = ["amrex::Abort::0::Out of memory, see message above !!!"]
+    rep.write_record(path, rec)
+
+
+@pytest.mark.parametrize(
+    ("spoil", "reason"),
+    [
+        pytest.param(
+            lambda records, raw: _without(records, "MREF_F_PROBE"),
+            "MREF_F_PROBE: missing",
+            id="absent",
+        ),
+        pytest.param(
+            lambda records, raw: _with_arena_failure(records, "VAL_F_PROBE"),
+            "VAL_F_PROBE: the log shows an arena allocation failure",
+            id="arena",
+        ),
+        pytest.param(
+            lambda records, raw: (
+                raw / "VAL_F_PROBE" / "IB_Particle_1.csv"
+            ).write_bytes((raw / "MREF_F_PROBE" / "IB_Particle_1.csv").read_bytes()),
+            "VAL_F_PROBE: record refused: ",
+            id="swapped-csv",
+        ),
+        pytest.param(
+            lambda records, raw: (raw / "MREF_F_PROBE" / "IB_Particle_1.csv").unlink(),
+            "MREF_F_PROBE: no force CSV",
+            id="no-csv",
+        ),
+    ],
+)
+def test_a_full_run_is_refused_unless_both_gate_probes_are_admissible(
+    pilot, gate, tmp_path, spoil, reason
+):
+    """Spec: the full runs SHALL start only if VAL_F_PROBE and MREF_F_PROBE are admissible."""
+    records, raw = _gate_copy(gate, tmp_path)
+    spoil(records, raw)
+    run_dir = tmp_path / "VAL_C"
+    with pytest.raises(
+        rep.LaunchRefused, match="the gate probes are not admissible"
+    ) as e:
+        _launch(pilot, run_dir, "VAL_C", records_dir=records, raw_dir=raw)
+    assert reason in str(e.value)
+    assert not run_dir.exists()
+
+
+def test_a_swapped_raw_csv_is_named(gate, tmp_path):
+    records, raw = _gate_copy(gate, tmp_path)
+    loaded = rep.load_records(records)
+    csvs, problems = rep.raw_force_csvs(loaded, {}, raw)
+    assert set(csvs) == {"VAL_F_PROBE", "MREF_F_PROBE"} and problems == {}
+    swapped = raw / "VAL_F_PROBE" / "IB_Particle_1.csv"
+    swapped.write_bytes((raw / "MREF_F_PROBE" / "IB_Particle_1.csv").read_bytes())
+    csvs, problems = rep.raw_force_csvs(loaded, {}, raw)
+    assert set(csvs) == {"MREF_F_PROBE"}
+    assert problems == {
+        "VAL_F_PROBE": [f"{swapped} differs from field force_csv_sha256"]
+    }
+    # A refused record's CSV is not read at all.
+    csvs, problems = rep.raw_force_csvs(loaded, {"VAL_F_PROBE": ["x"]}, raw)
+    assert set(csvs) == {"MREF_F_PROBE"} and problems == {}
 
 
 # --------------------------------------------------------------------------- records
@@ -355,19 +507,34 @@ def test_a_probe_record(probe_record):
         *mr.PINNED_CONSTANTS,
     }
     assert rec["arena_failures"] == []
+    assert rec["wing_vertex_sha256"] == rep._sha256_file(REPO_ROOT / mr.WING_VERTEX)
+    assert rec["run_metadata"] == {
+        "deck_sha256": rec["deck_sha256"],
+        "docker_image": mr.IMAGE,
+        "status": "completed",
+        "gpu_models": ["NVIDIA A40"],
+    }
+    assert rec["orchestration"] == {
+        "workflow_uid": "uid-1",
+        "pod": "pod-1",
+        "retry": "0",
+    }
+    assert rec["command"] == ["mpirun", "-np", "1", "amr3d", "inputs.3d.VAL_C_PROBE"]
 
 
 def test_the_fixture_record_is_accepted(pilot, probe_record):
     assert _refusals(pilot, {"VAL_C_PROBE": probe_record}) == {"VAL_C_PROBE": []}
 
 
-def test_a_run_record_and_the_clamped_final_step(pilot, tmp_path):
+def test_a_run_record_and_the_clamped_final_step(pilot, gate, tmp_path):
     run_dir = tmp_path / "VAL_C"
-    _launch(pilot, run_dir, "VAL_C")
+    _launch(pilot, run_dir, "VAL_C", records_dir=gate[0], raw_dir=gate[1])
     _finish_run(run_dir, "VAL_C", 500, last_dt="0.0002499999990")
     rec = _record(pilot, run_dir, gpu_model="NVIDIA RTX A5000", host="gh-04")
     assert rec["kind"] == "run"
     assert rec["dt_min"] == 0.0002499999990 and rec["dt_min_interior"] == 0.00025
+    assert rec["run_metadata"] is None and rec["orchestration"] is None  # gh-04
+    assert rec["command"] == "amr3d inputs.3d.VAL_C"
     assert _refusals(pilot, {"VAL_C": rec}) == {"VAL_C": []}
 
 
@@ -381,6 +548,264 @@ def test_an_arena_failure_is_recorded(pilot, tmp_path):
     assert rec["arena_failures"] == [
         "amrex::Abort::0::Out of memory, see message above !!!"
     ]
+
+
+def _probe_dir(pilot, tmp_path, name="VAL_C_PROBE") -> Path:
+    run_dir = tmp_path / name
+    _launch(pilot, run_dir, name)
+    _finish_run(run_dir, name, 400)
+    return run_dir
+
+
+def test_an_aborted_log_gives_null_timing_and_keeps_the_arena_failure(pilot, tmp_path):
+    run_dir = _probe_dir(pilot, tmp_path)
+    (run_dir / "run.log").write_text(
+        "STEP = 1 TIME = 0.00025 DT = 0.00025\n"
+        "amrex::Abort::0::Out of memory, see message above !!!\n",
+        encoding="utf-8",
+    )
+    rec = _record(pilot, run_dir)
+    assert rec["wall_time_s"] is None and rec["seconds_per_step"] is None
+    assert rec["dt_min"] is None and rec["dt_min_interior"] is None
+    assert rec["arena_failures"] == [
+        "amrex::Abort::0::Out of memory, see message above !!!"
+    ]
+    assert rep.record_field_problems(rec) == []
+
+
+def test_a_string_command_is_kept_whole(pilot, tmp_path):
+    run_dir = _probe_dir(pilot, tmp_path)
+    meta = _metadata(run_dir, "VAL_C_PROBE", command="mpirun amr3d inputs")
+    bpr.write_json(run_dir / "run_metadata.json", meta)
+    assert _record(pilot, run_dir)["command"] == "mpirun amr3d inputs"
+
+
+@pytest.mark.parametrize(
+    ("spoil", "message"),
+    [
+        pytest.param(
+            lambda d: (d / "launch.json").unlink(),
+            "launch.json is missing",
+            id="launch",
+        ),
+        pytest.param(
+            lambda d: bpr.write_json(d / "launch.json", {"kind": "probe"}),
+            "launch.json has no name",
+            id="no-name",
+        ),
+        pytest.param(
+            lambda d: (d / "launch.json").write_text("{", encoding="utf-8"),
+            "launch.json is not JSON",
+            id="not-json",
+        ),
+        pytest.param(
+            lambda d: (d / "run_metadata.json").unlink(),
+            "neither command.txt nor run_metadata.json",
+            id="no-command",
+        ),
+        pytest.param(
+            lambda d: bpr.write_json(
+                d / "run_metadata.json", _metadata(d, "VAL_C_PROBE", command=[1, 2])
+            ),
+            "the command is not a list of strings or a string",
+            id="bad-command",
+        ),
+        pytest.param(
+            lambda d: (d / "wing.vertex").unlink(),
+            "wing.vertex is missing",
+            id="no-vertex",
+        ),
+    ],
+)
+def test_a_malformed_run_directory_is_refused_by_name(pilot, tmp_path, spoil, message):
+    run_dir = _probe_dir(pilot, tmp_path)
+    spoil(run_dir)
+    with pytest.raises(ValueError, match=message):
+        _record(pilot, run_dir)
+
+
+def test_the_geometry_the_solver_read_is_checked(pilot, tmp_path):
+    """run_one_config stages its own wing.vertex; the record hashes what is there after."""
+    run_dir = _probe_dir(pilot, tmp_path)
+    (run_dir / "wing.vertex").write_text("stale geometry\n", encoding="utf-8")
+    rec = _record(pilot, run_dir)
+    assert _refusals(pilot, {"VAL_C_PROBE": rec}) == {
+        "VAL_C_PROBE": ["field wing_vertex_sha256 is not the manifest's wing.vertex"]
+    }
+
+
+def _observed(**changes):
+    def change(rec):
+        return {**rec, "run_metadata": {**rec["run_metadata"], **changes}}
+
+    return change
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [
+        pytest.param(
+            lambda rec: {**rec, "run_metadata": None},
+            "field run_metadata is null; a cluster run's run_metadata.json is needed",
+            id="cluster-no-metadata",
+        ),
+        pytest.param(
+            _observed(deck_sha256="0" * 64),
+            "field run_metadata: the solver's deck sha256 000000000000 is not deck_sha256",
+            id="solver-deck",
+        ),
+        pytest.param(
+            _observed(docker_image="ghcr.io/x@sha256:" + "1" * 64),
+            "field run_metadata: the run's image",
+            id="run-image",
+        ),
+        pytest.param(
+            _observed(gpu_models=["NVIDIA RTX A4000"]),
+            "field run_metadata: the run's GPUs",
+            id="run-device",
+        ),
+        pytest.param(
+            _observed(gpu_models=[]),
+            "field run_metadata: the run's GPUs",
+            id="run-device-none",
+        ),
+        pytest.param(
+            lambda rec: {**rec, "gpu_model": "NVIDIA RTX A4000"},
+            "field gpu_model 'NVIDIA RTX A4000'; expected an A40",
+            id="device-substring",
+        ),
+        pytest.param(
+            lambda rec: {**rec, "schema_version": 99},
+            "field schema_version 99 is not 1",
+            id="schema",
+        ),
+        pytest.param(
+            lambda rec: {**rec, "kind": "run"},
+            "field kind 'run'; its deck has 'probe'",
+            id="kind-vs-deck",
+        ),
+        pytest.param(
+            lambda rec: {**rec, "kinematics": "mref"},
+            "field kinematics 'mref'; its deck has 'val'",
+            id="kinematics-vs-deck",
+        ),
+        pytest.param(
+            lambda rec: {**rec, "dx": 0.0625},
+            "field dx 0.0625; its deck has 0.125",
+            id="dx-vs-deck",
+        ),
+    ],
+)
+def test_each_provenance_refusal_names_its_cause(pilot, probe_record, change, named):
+    refused = _refusals(pilot, {"VAL_C_PROBE": change(dict(probe_record))})
+    assert named in refused["VAL_C_PROBE"] or any(
+        p.startswith(named) for p in refused["VAL_C_PROBE"]
+    ), refused
+
+
+def test_the_device_check_matches_whole_words():
+    assert rep.gpu_matches("A40", "NVIDIA A40")
+    assert rep.gpu_matches("A40", "A40-48Q")
+    assert not rep.gpu_matches("A40", "NVIDIA RTX A4000")
+    assert not rep.gpu_matches("A40", "NVIDIA A400")
+    assert rep.gpu_matches("A5000", "NVIDIA RTX A5000")
+
+
+# --------------------------------------------------------------------------- the command line
+
+
+def _cli():
+    import importlib.util
+
+    script = REPO_ROOT / "scripts" / "mosquito_reference.py"
+    spec = importlib.util.spec_from_file_location("mosquito_reference_cli", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def on_main(monkeypatch):
+    """Every start commit is on origin/main (the CLI cannot inject ``is_ancestor``)."""
+    monkeypatch.setattr(bpr, "_git_is_ancestor", lambda root, runner: lambda a, b: True)
+
+
+def test_record_writes_nothing_when_the_record_would_be_refused(
+    pilot, tmp_path, capsys, on_main
+):
+    run_dir = _probe_dir(pilot, tmp_path)
+    out = tmp_path / "records"
+    argv = [
+        "record",
+        "--run-dir",
+        str(run_dir),
+        "--records-dir",
+        str(out),
+        "--host",
+        "cluster",
+        "--image-digest",
+        mr.IMAGE.rpartition("@")[2],
+        "--pilot-dir",
+        str(pilot),
+    ]
+    cli = _cli()
+    assert cli.main([*argv, "--gpu-model", "NVIDIA RTX A4000"]) == 1
+    err = capsys.readouterr().err
+    assert "refused: VAL_C_PROBE: field gpu_model" in err and "nothing written" in err
+    assert not (out / "VAL_C_PROBE.json").exists()
+    assert cli.main([*argv, "--gpu-model", "NVIDIA A40"]) == 0
+    assert rep.load_records(out)["VAL_C_PROBE"]["gpu_model"] == "NVIDIA A40"
+    assert cli.main([*argv, "--gpu-model", "NVIDIA A40"]) == 1
+    assert "records are never overwritten" in capsys.readouterr().err
+
+
+def test_record_refuses_a_run_directory_without_launch_json(pilot, tmp_path, capsys):
+    argv = ["record", "--run-dir", str(tmp_path), "--records-dir", str(tmp_path / "o")]
+    argv += ["--gpu-model", "A40", "--host", "h", "--image-digest", "x"]
+    assert _cli().main([*argv, "--pilot-dir", str(pilot)]) == 1
+    assert "refused: launch.json is missing" in capsys.readouterr().err
+
+
+def test_report_without_a_table_or_raw_data_is_an_error(pilot, tmp_path, capsys):
+    mine = tmp_path / "pilot"
+    shutil.copytree(pilot, mine)
+    argv = ["report", "--records-dir", str(tmp_path / "none"), "--pilot-dir", str(mine)]
+    assert _cli().main(argv) == 1
+    assert "mref_forces.csv is missing; give --raw-dir" in capsys.readouterr().err
+    assert not (mine / rep.REPORT_NAME).exists()
+
+
+def test_report_refuses_a_raw_csv_that_is_not_the_recorded_one(
+    pilot, gate, tmp_path, capsys, on_main
+):
+    mine = tmp_path / "pilot"
+    shutil.copytree(pilot, mine)
+    records, raw = _gate_copy(gate, tmp_path)
+    cli = _cli()
+    argv = ["report", "--records-dir", str(records), "--raw-dir", str(raw)]
+    argv += ["--pilot-dir", str(mine)]
+    assert cli.main(argv) == 0
+    report = json.loads((mine / rep.REPORT_NAME).read_text(encoding="utf-8"))
+    assert report["probes"]["VAL_F_PROBE"]["admissible"]
+    swapped = raw / "VAL_F_PROBE" / "IB_Particle_1.csv"
+    swapped.write_bytes((raw / "MREF_F_PROBE" / "IB_Particle_1.csv").read_bytes())
+    capsys.readouterr()
+    assert cli.main(argv) == 1
+    assert "differs from field force_csv_sha256" in capsys.readouterr().err
+    report = json.loads((mine / rep.REPORT_NAME).read_text(encoding="utf-8"))
+    assert not report["probes"]["VAL_F_PROBE"]["admissible"]
+    assert set(report["table_sha256"]) == {"MREF_F_PROBE"}
+
+
+def test_launch_from_the_command_line_refuses_a_run_directory_inside(pilot, capsys):
+    run_dir = REPO_ROOT / ".mref_cli_launch_test"
+    try:
+        argv = ["launch", "--run", "VAL_C_PROBE", "--run-dir", str(run_dir)]
+        assert _cli().main([*argv, "--pilot-dir", str(pilot)]) == 1
+        assert "is inside the checkout" in capsys.readouterr().err
+        assert not run_dir.exists()
+    finally:
+        shutil.rmtree(run_dir, ignore_errors=True)
 
 
 def _wing_convergence_changed(module: str) -> str:
@@ -446,6 +871,7 @@ def test_each_missing_field_is_named(pilot, probe_record, field):
         ),
         pytest.param({"iamrex_label": "0" * 40}, "field iamrex_label", id="label"),
         pytest.param({"steps": 1.5}, "field steps has type float", id="type"),
+        pytest.param({"steps": True}, "field steps has type bool", id="bool"),
         pytest.param({"dt_min": float("nan")}, "field dt_min is not finite", id="nan"),
         pytest.param({"kind": "full"}, "field kind 'full' is not one of", id="kind"),
         pytest.param(

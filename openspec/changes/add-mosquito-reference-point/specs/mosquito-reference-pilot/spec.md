@@ -336,10 +336,16 @@ The outcome rule SHALL NOT read any of these values.
 
 Each run and probe SHALL be launched by `scripts/mosquito_reference.py launch` from a clean checkout
 of one commit on `origin/main`, writing its run directory outside the checkout; `launch` SHALL
-record that commit in `launch.json`. Its record, `examples/mosquito_reference/records/<name>.json`,
+record that commit in `launch.json`. `launch` SHALL refuse a run directory that is not empty, a
+deck whose sha256 differs from the manifest's, and a full run unless every probe of
+`launch_gate_probes()` (the probes of each kinematics' finest run: `VAL_F_PROBE`, `MREF_F_PROBE`)
+has an accepted record and a force CSV matching it, and is admissible. Its record, `examples/mosquito_reference/records/<name>.json`,
 SHALL hold: the name, kind (`run` or `probe`), kinematics, grid spacing, deck path and sha256, image
 digest, IAMReX label, command, GPU model, host, wall time, steps, seconds per step, `dt_min` and
-`dt_min_interior`, the force CSV's and run log's sha256, the start commit, launch and record times,
+`dt_min_interior`, the arena-failure log lines, the sha256 of the run directory's `wing.vertex`
+after the run, what `run_one_config` observed on the cluster (`run_metadata`: the solver's deck
+sha256, the image, the status and the GPUs; null on gh-04) and its `orchestration`, the force
+CSV's and run log's sha256, the start commit, launch and record times,
 `python_minor`, `gated_sha256` (of `PREREGISTRATION.md` and `mosquito_reference.py`), and
 `dependency_sha256`, computed by `boundary_pilot_report.dependency_hashes` with the module's own
 `PINNED_FUNCTIONS`, `PINNED_CLASSES` and `PINNED_CONSTANTS`. Records SHALL be made under CI's Python
@@ -352,11 +358,18 @@ definition uses and that is neither pinned nor in the gated module, reusing
 nothing for this module.
 
 The report SHALL refuse a record, naming the record and the field or definition, when its deck
-sha256 is not in the manifest, a required field is missing, its `python_minor` differs from the
-running interpreter's, or its gated or dependency hashes differ from the current tree's, unless
+sha256 is not in the manifest, a required field is missing, its name, kind, kinematics, grid
+spacing or deck path is not its deck's, its GPU model does not name its host class's GPU as a
+whole word, its `wing.vertex` is not the manifest's, a cluster record has no `run_metadata` or one
+whose deck sha256, image or GPUs are not the record's and the manifest's, its `python_minor`
+differs from the running interpreter's, or its gated or dependency hashes differ from the current
+tree's, unless
 `examples/mosquito_reference/deviations.json` lists that change with its old and new sha256, a
 reason and a PR. A malformed `deviations.json` SHALL be an error naming the entry. A refused record
-makes its run missing for the outcome.
+makes its run missing for the outcome. With `--raw-dir`, the report SHALL read a run's force CSV
+only when its sha256 is the record's `force_csv_sha256`, refusing the record otherwise. The
+functions that decide which records, rows and runs reach the outcome rule (the record checks,
+the force table and the frame and entry composition) SHALL be among the module's pins.
 
 #### Scenario: The closure check matches the boundary pilot's
 
@@ -390,6 +403,15 @@ makes its run missing for the outcome.
   inside the checkout, and with a clean tree on `origin/main` and a run directory outside it
 - **THEN** the first three are refused with their reason and nothing is written, and the last writes
   `launch.json` holding the injected commit
+
+#### Scenario: The full runs wait for the gate probes
+
+- **GIVEN** records and force CSVs of `VAL_F_PROBE` and `MREF_F_PROBE`, both admissible
+- **WHEN** a full run is launched without them, with `MREF_F_PROBE`'s record removed, with an arena
+  failure in `VAL_F_PROBE`'s record, with `VAL_F_PROBE`'s CSV replaced by another, and with them
+  unchanged
+- **THEN** the first four are refused naming the probe and nothing is written, and the last writes
+  `launch.json`
 
 ### Requirement: The pilot is isolated and frozen
 

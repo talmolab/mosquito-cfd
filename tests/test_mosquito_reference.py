@@ -580,3 +580,29 @@ def test_the_outcome_names_every_outcome():
         "INCONCLUSIVE",
         "NOT_GRADED",
     }
+
+
+# --------------------------------------------------------------------------- review fixes
+
+
+def test_the_launch_gate_probes_are_those_of_the_finest_runs():
+    """The full runs start only if VAL_F_PROBE and MREF_F_PROBE are admissible."""
+    assert mr.launch_gate_probes() == ("VAL_F_PROBE", "MREF_F_PROBE")
+    coarse_only = (mr.ProbeRow("P", "VAL_C", 0.1, "a40", "x"),)
+    assert mr.launch_gate_probes(probes=coarse_only) == ()
+
+
+def test_the_threshold_is_the_control_gci_with_the_floor():
+    assert mr.gci_threshold(0.01) == mr.GCI_FLOOR == 0.05
+    assert mr.gci_threshold(0.05) == 0.05
+    assert mr.gci_threshold(0.2) == 0.2
+
+
+def test_a_time_that_does_not_give_its_istep_is_refused():
+    rows = pd.DataFrame({"iStep": [0, 1, 2], "time": [0.0, 0.00025, 0.0005]})
+    mr.check_step_index(rows)
+    rows.loc[2, "iStep"] = 3
+    with pytest.raises(ValueError, match="gives step 2, but its iStep is 3"):
+        mr.check_step_index(rows)
+    rows.loc[2, ["iStep", "time"]] = [2, float("nan")]  # left to the finite check
+    mr.check_step_index(rows)

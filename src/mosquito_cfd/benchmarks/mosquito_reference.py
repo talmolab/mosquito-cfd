@@ -63,7 +63,7 @@ P_OBS_MIN = 0.5
 P_OBS_MAX = 3.0
 MAX_PHASE_SHIFT = 0.05  # beats, medium to fine
 DT_REL_TOL = 1e-9  # dt_min_interior against FIXED_DT
-DIAGNOSTIC_WINDOW: tuple[float, ...] = (
+DIAGNOSTIC_WINDOW: tuple[float, float] = (
     1.25,
     2.25,
 )  # mean, RMS and D window (report only)
@@ -96,10 +96,10 @@ _MODULE = "mosquito_reference.py"
 _PREREG = "PREREGISTRATION.md"
 
 
-def _as_tuple(value: object) -> tuple[float, ...]:
+def _as_tuple(value: float | tuple[float, ...]) -> tuple[float, ...]:
     if isinstance(value, tuple):
         return tuple(float(v) for v in value)
-    return (float(value),)  # type: ignore[arg-type]
+    return (float(value),)
 
 
 def preregistered_values() -> dict[str, tuple[float, ...]]:
@@ -243,7 +243,6 @@ PROBE_TABLE: tuple[ProbeRow, ...] = (
     ProbeRow("VAL_C_PROBE", "VAL_C", 0.1, "a40", "hardware: A40 against gh-04"),
 )
 HOST_LABELS: dict[str, str] = {"a5000": "gh-04 RTX A5000", "a40": "cluster A40"}
-GPU_MODELS: dict[str, str] = {"a5000": "A5000", "a40": "A40"}
 #: The decided box's extents (coordinate-convention "Decided boundary model"); n_cell = extent/dx.
 BOX_EXTENT: tuple[float, float, float] = (8.0, 12.0, 8.0)
 
@@ -761,6 +760,29 @@ def edge_steps(f_star: float) -> int:
     return math.ceil(round(EDGE_MARGIN * steps_per_beat(f_star), 9))
 
 
+def check_step_index(rows: pd.DataFrame) -> None:
+    """Refuse rows whose finite time does not give their ``iStep`` (n = round(t / FIXED_DT)).
+
+    The writer prints time to six significant digits, so n comes from time only while it
+    agrees with the exact ``iStep`` column; rows with a non-finite time are left to the
+    finite-value check.
+
+    Raises:
+        ValueError: Naming the first row whose n differs from its ``iStep``.
+    """
+    time = rows["time"].to_numpy(dtype=float)
+    istep = rows["iStep"].to_numpy(dtype=float)
+    finite = np.isfinite(time)
+    n = np.rint(time[finite] / FIXED_DT)
+    bad = np.flatnonzero(n != istep[finite])
+    if bad.size:
+        i = bad[0]
+        raise ValueError(
+            f"the row at time {float(time[finite][i])!r} gives step {int(n[i])}, but its "
+            f"iStep is {istep[finite][i]:g}"
+        )
+
+
 def body_frame(
     csv_path: Path | str, kin: KinematicsPoint, *, name: str
 ) -> pd.DataFrame:
@@ -768,14 +790,15 @@ def body_frame(
 
     The duplicate t = 0 rows of ``ns.init_iter`` are dropped by ``deduplicate_init_iter_rows``,
     and the remaining rows are written to a temporary CSV for ``reconstruct_wing_body_forces``,
-    which reads a path. ``n`` is round(t / FIXED_DT).
+    which reads a path. ``n`` is round(t / FIXED_DT), and must equal the CSV's ``iStep``.
 
     Raises:
-        ValueError: From ``deduplicate_init_iter_rows`` (a repeated step other than 0) or from
-            the reconstruction.
+        ValueError: From ``deduplicate_init_iter_rows`` (a repeated step other than 0), when a
+            row's ``n`` differs from its ``iStep``, or from the reconstruction.
     """
     raw = pd.read_csv(csv_path)
     rows = deduplicate_init_iter_rows(raw, name=name, csv_path=csv_path)
+    check_step_index(rows)
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "rows.csv"
         rows.to_csv(path, index=False)
@@ -786,8 +809,7 @@ def body_frame(
             pitch_amp_deg=kin.pitch_amp_deg,
         )
     time = np.asarray(decomp.time, dtype=float)
-    with np.errstate(invalid="ignore"):
-        steps = np.rint(time / FIXED_DT)
+    steps = np.rint(time / FIXED_DT)
     return pd.DataFrame(
         {
             "n": steps,
@@ -942,6 +964,18 @@ OUTCOMES: tuple[str, ...] = (
 )
 
 
+def launch_gate_probes(
+    runs: Sequence[RunRow] = RUN_TABLE, probes: Sequence[ProbeRow] = PROBE_TABLE
+) -> tuple[str, ...]:
+    """The probes that gate the full runs: each probe of a kinematics' finest run.
+
+    The full runs start only if every one of these is admissible (``VAL_F_PROBE`` and
+    ``MREF_F_PROBE`` in the committed tables).
+    """
+    finest = {grid_triple(runs, r.kinematics)[-1].name for r in runs}
+    return tuple(p.name for p in probes if p.run in finest)
+
+
 def grid_triple(runs: Sequence[RunRow], kinematics: str) -> list[RunRow]:
     """The three finest runs of ``kinematics``, coarse to fine.
 
@@ -1051,6 +1085,11 @@ def not_graded_reasons(mapping: Mapping, runs: Sequence[RunRow]) -> list[str]:
     return out
 
 
+def gci_threshold(gci_control: float) -> float:
+    """The pass threshold of a pair: max(gci_fine of the control, GCI_FLOOR)."""
+    return max(gci_control, GCI_FLOOR)
+
+
 def decide(pairs: Mapping[str, Mapping[str, Mapping]]) -> dict:
     """The outcome of graded pairs: failing pairs first, then non-comparable ones."""
     failing: list[str] = []
@@ -1068,7 +1107,7 @@ def decide(pairs: Mapping[str, Mapping[str, Mapping]]) -> dict:
             summary[key] = {"comparable": False, "passes": None}
             continue
         g_ref, g_ctrl = ref["grader"]["gci_fine"], ctrl["grader"]["gci_fine"]
-        threshold = max(g_ctrl, GCI_FLOOR)
+        threshold = gci_threshold(g_ctrl)
         passes = g_ref <= threshold
         summary[key] = {"comparable": True, "passes": passes}
         if not passes:
@@ -1113,6 +1152,9 @@ GATED_FILES: tuple[str, ...] = (
 )
 PINNED_FUNCTIONS: tuple[str, ...] = (
     "mosquito_cfd.benchmarks.boundary_pilot:_deck_items",
+    "mosquito_cfd.benchmarks.boundary_pilot_report:_deviation_ok",
+    "mosquito_cfd.benchmarks.boundary_pilot_report:_git_is_ancestor",
+    "mosquito_cfd.benchmarks.boundary_pilot_report:build_args_iamrex",
     "mosquito_cfd.benchmarks.flapping_wing:_validate_rotation",
     "mosquito_cfd.benchmarks.flapping_wing:body_frame_coefficients",
     "mosquito_cfd.benchmarks.flapping_wing:reconstruct_wing_body_forces",
@@ -1126,6 +1168,22 @@ PINNED_FUNCTIONS: tuple[str, ...] = (
     "mosquito_cfd.force_surrogate.dataset:deduplicate_init_iter_rows",
     "mosquito_cfd.force_surrogate.normalization:compute_force_reference",
     "mosquito_cfd.force_surrogate.normalization:force_on_wing",
+    # The report's record checks and row selection: which records, rows and runs reach the
+    # rule above (user decision 2026-12-14: pinned, so an edit needs a deviations.json entry).
+    "mosquito_cfd.benchmarks.mosquito_reference_report:_body",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:_has_type",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:_kin",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:_run_entries",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:_sha256_file",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:force_table",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:gpu_matches",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:manifest_entry",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:merge_refusals",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:probe_admissibility",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:raw_force_csvs",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:record_field_problems",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:record_refusals",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:run_frames",
 )
 PINNED_CLASSES: tuple[str, ...] = (
     "mosquito_cfd.benchmarks.flapping_wing:WingBodyFrameDecomposition",
@@ -1151,4 +1209,12 @@ PINNED_CONSTANTS: tuple[str, ...] = (
     "mosquito_cfd.force_surrogate.constants:VALIDATED_NU_STAR",
     "mosquito_cfd.force_surrogate.constants:VALIDATED_PHI_AMP_DEG",
     "mosquito_cfd.force_surrogate.constants:VALIDATED_PITCH_AMP_DEG",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:CLUSTER_HOST_CLASS",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:DEVIATIONS_NAME",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:GPU_LABELS",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:KINDS",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:RECORD_FIELDS",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:RECORD_SCHEMA_VERSION",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:TABLE_COLUMNS",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:UPSTREAM",
 )

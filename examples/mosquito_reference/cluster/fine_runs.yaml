@@ -19,11 +19,14 @@ spec:
   # template's preemptible class and 20h retry window do not apply.
   #
   # Before submitting, from the launch checkout: run
-  #   scripts/mosquito_reference.py launch --run MREF_F --run-dir <workspace>/runs/MREF_F
-  # and the same for VAL_F (each writes launch.json with the start commit), and copy
-  # decks/inputs.3d.MREF_F and decks/inputs.3d.VAL_F to the NFS directory below (their sha256
-  # are in mref_manifest.json). wing.vertex is staged from the image; outputs go to
-  # runs/<run>/ there.
+  #   scripts/mosquito_reference.py launch --run MREF_F --run-dir <workspace>/runs/MREF_F \
+  #       --records-dir <RECORDS> --raw-dir <RAW>
+  # and the same for VAL_F (each refuses unless both gate probes are admissible, and writes
+  # launch.json with the start commit). Copy decks/inputs.3d.MREF_F and decks/inputs.3d.VAL_F
+  # to decks/ in the NFS directory below, and examples/flapping_wing/wing.vertex to its root,
+  # and check all three sha256 against mref_manifest.json: run_one_config stages
+  # <workspace>/wing.vertex into each run directory (its default --wing-vertex), and the record
+  # refuses a deck or wing.vertex that is not the manifest's. Outputs go to runs/<run>/ there.
   # ===========================================================================
   entrypoint: fine
   serviceAccountName: default  # mandatory for workflowtaskresults permission
@@ -166,6 +169,6 @@ spec:
         # 8 h, measured from the first attempt's start. Argo checks it only before starting a
         # retry; a retry started by hour 8 still finishes inside the 36 h deadline at design D6's
         # estimate (17.7 h at the step cap) and on its slowest fine-corpus node (27.2 h at the
-        # cap). A retry restarts from step 0: clear the earlier attempt's plotfiles before the
-        # record.
+        # cap). A retry restarts from step 0; run_one_config replaces the force CSV, and the
+        # record reads only the CSV, run.log and run_metadata.json.
         maxDuration: "8h"
