@@ -10,6 +10,7 @@ inventory and stand-in entries; the last test runs it on the committed files.
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from types import SimpleNamespace
@@ -329,14 +330,23 @@ def gate_problems(findings: Iterable[Mapping], design: str) -> list[str]:
         elif status != "confirmed" and HELD_OPEN not in str(finding.get("note")):
             problems.append(f"gate {name}: the note does not say {HELD_OPEN!r}")
     parts = design.split("**Stage 0 is a gate", 1)
-    gate = parts[1].split("\n- **", 1)[0] if len(parts) == 2 else ""
+    gate = parts[1] if len(parts) == 2 else ""
+    gate = re.split(r"\n- \*\*|\n#", gate, maxsplit=1)[0]
     problems += [
         f"gate {name}: the design's gate section does not name it"
         for name in GATE_STATUSES
         if f"`{name}`" not in gate
     ]
-    if "held open, not failed" not in " ".join(gate.split()):
-        problems.append("gate: the design's gate section does not say it is held open")
+    # The held-open wording must sit in the list item that names the open finding.
+    items = [" ".join(item.split()) for item in re.split(r"\n\s*- ", gate)]
+    for name, status in GATE_STATUSES.items():
+        if status == "confirmed":
+            continue
+        naming = [item for item in items if f"`{name}`" in item]
+        if naming and not any("held open, not failed" in item for item in naming):
+            problems.append(
+                "gate: the design's gate section does not say it is held open"
+            )
     return problems
 
 
@@ -383,6 +393,29 @@ def test_a_gate_finding_off_its_reported_status_is_caught():
     assert gate_problems(_gate_findings(), plain) == [
         "gate: the design's gate section does not say it is held open"
     ]
+    # The section ends at a heading as well as at the next rule.
+    after_heading = (
+        unnamed.replace("\n- **Next rule.**", "\n### Next heading\n")
+        + " `paired_wing_body_free_flight`"
+    )
+    assert len(gate_problems(_gate_findings(), after_heading)) == 1
+    # The wording must be in the item that names the open finding, and may wrap.
+    open_id = "flybody_clips_map_to_muijres_sequences"
+    items = (
+        "- **Stage 0 is a gate, with fallbacks.**\n"
+        "  - First fallback: "
+        + " ".join(f"`{n}`" for n in GATE_STATUSES if n != open_id)
+        + " held open, not failed.\n"
+        + f"  - Second fallback: `{open_id}` is open.\n"
+        + "- **Next rule.**"
+    )
+    assert gate_problems(_gate_findings(), items) == [
+        "gate: the design's gate section does not say it is held open"
+    ]
+    wrapped = items.replace(" held open, not failed.", ".").replace(
+        "is open.", "is held open,\n    not failed."
+    )
+    assert gate_problems(_gate_findings(), wrapped) == []
 
 
 def test_the_gate_findings_have_the_reported_statuses():
@@ -457,13 +490,19 @@ def test_evidence_points_at_something_that_exists():
             answer="`demo_unread`",
             evidence=[{"statement": "demo_unread"}],
         )
-        assert "reads not stated" in " ".join(_problems(unread)), status
+        problems = _problems(unread)
+        assert len(problems) == 1, (status, problems)
+        assert problems[0].startswith("finding demo_finding evidence 0: ")
+        assert "reads not stated" in problems[0], status
         unprinted = _finding(
             status=status,
             answer="`demo_unprinted`",
             evidence=[{"registry": "demo_unprinted"}],
         )
-        assert "has no value" in " ".join(_problems(unprinted)), status
+        problems = _problems(unprinted)
+        assert len(problems) == 1, (status, problems)
+        assert problems[0].startswith("finding demo_finding evidence 0: ")
+        assert "has no value" in problems[0], status
     # Both are allowed as evidence on an unresolved finding.
     unresolved = _finding(
         status="unresolved",

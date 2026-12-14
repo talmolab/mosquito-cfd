@@ -473,7 +473,8 @@ Units the files do not state but their documentation does go in `FIELD_UNITS`.
   inventories, the registry and the statements, naming each cited field, entry or statement in
   backticks in the answer. An answer that needs array contents is `unresolved` with a note naming
   what will settle it (a stage 0b loader). Do not open the data by hand. These five are the stage
-  0 gate and may not be left `unresolved` without the handover reporting a gate failure:
+  0 gate; one left `unresolved` is reported in the handover, and the user decides whether it
+  fails the gate or is held open:
   `muijres_s1_force_sets_exist`, `muijres_s1_force_scaling`, `paired_wing_body_free_flight`,
   `flybody_clips_map_to_muijres_sequences`, `melis_robot_scaling_disagreement`. The user held
   `flybody_clips_map_to_muijres_sequences` open, not failed (2026-12-14): stage 0b matches each
@@ -493,8 +494,10 @@ Units the files do not state but their documentation does go in `FIELD_UNITS`.
 - [x] 11.7 With `FLY_DATA_ROOT` set, the fly tests pass once under Linux (WSL) and once on Windows.
   `openspec validate add-fly-data-inventory --strict`. Tick the PR 3 groups here; the ticks go in
   this commit. Gate. Commit `docs(fly): correct the design from verified values`.
-- [ ] 11.8 Hand over to the user, in this order: the stage 0 gate (the five findings above; if one
-  is refuted or unresolved, name the design's fallback and ask whether to take it); every value
+- [ ] 11.8 Hand over to the user, in this order: the stage 0 gate (the five findings above, with
+  the statuses the user accepted on 2026-12-14: `flybody_clips_map_to_muijres_sequences` held
+  open, not failed, so no fallback is taken now, and the Database S1 forces present but waiting
+  on stage 0b before stage 3 uses them); every value
   that differed from the design; every unresolved finding and every source not obtained; every
   item left in the `review` block; a
   proposed loader list for `add-fly-data-loaders`, each naming the inventory fields it reads and

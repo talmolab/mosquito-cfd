@@ -2288,12 +2288,12 @@ is reported, as is a `schema` that is not the integer 1 (a bool is not).
 
 Five findings are the stage 0 gate: `muijres_s1_force_sets_exist`, `muijres_s1_force_scaling`,
 `paired_wing_body_free_flight`, `flybody_clips_map_to_muijres_sequences` and
-`melis_robot_scaling_disagreement`. Their statuses SHALL be the ones the handover reported, pinned
+`melis_robot_scaling_disagreement`. Their statuses SHALL be the ones the user accepted on 2026-12-14, pinned
 in `tests/test_fly_findings.py`: the first, second, third and fifth `confirmed`, and
 `flybody_clips_map_to_muijres_sequences` `unresolved`, held open, not failed, by the user
 (2026-12-14); a gate finding that is not `confirmed` SHALL say so in its note. The design's gate
-section SHALL name each gate finding in backticks and say that the open one is held open, not
-failed.
+section, which ends at the next rule or heading, SHALL name each gate finding in backticks, and
+the list item that names the open one SHALL say that it is held open, not failed.
 
 #### Scenario: The findings cover exactly the required questions
 

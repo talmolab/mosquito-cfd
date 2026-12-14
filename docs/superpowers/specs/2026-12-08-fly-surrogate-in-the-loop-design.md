@@ -244,7 +244,8 @@ example, evaluating at the control rate, or predicting a stretch of the force tr
 kinematics with all three angles; the fly wing from the mesh; the domain and boundary choice;
 the mapping between the fly's physical units and the solver's dimensionless ones through the
 Reynolds number and reduced frequency. Replay the Muijres 2014 steady and manoeuvre wingbeats and
-compare forces and moments with the robot measurements. Thresholds, the components graded and the
+compare forces with the robot measurements, and moments too if stage 0b resolves the point the
+torques are taken about (see the stage 0 gate below). Thresholds, the components graded and the
 beats compared are fixed before the runs. How time-series kinematics reaches the solver (the
 upstream route chosen for #142, or a narrower change in our fork) is decided in this stage's
 proposal.
@@ -281,12 +282,15 @@ All of these are my calls, for the user to correct.
     2019, doi:10.1098/rsif.2019.0118), and says plainly that the measured comparison is weaker.
     **Outcome:** Database S1 holds robot force and torque traces (`muijres_s1_force_sets_exist`),
     divided by fly weight and by fly weight times wing length (`muijres_s1_force_scaling`). The
-    forces are usable now, so this fallback is not taken for them. Whether the torques are usable
-    is open until stage 0b: the point they are taken about, whether the robot wing's own inertial
-    and gravitational forces were removed, and the wing-angle definitions are unresolved
-    (`muijres_s1_force_reference_point`, `muijres_s1_force_inertial_and_gravity_subtraction`,
-    `muijres_s1_angle_definitions`). If they stay unresolved, stage 3 compares forces only and
-    says so. The van Veen data are in hand with force traces (`van_veen_2019_available`,
+    traces are present and normalised, so this fallback is not taken now, but they are not yet
+    usable in stage 3. Using the forces waits on stage 0b: whether the robot wing's own inertial
+    and gravitational forces were removed, the wing-angle definitions, and the robot's wing
+    outline are unresolved (`muijres_s1_force_inertial_and_gravity_subtraction`,
+    `muijres_s1_angle_definitions`, `muijres_robot_wing_outline`), and the robot's operating
+    point is still to be recomputed from the robot papers. The torques also wait on the point
+    they are taken about (`muijres_s1_force_reference_point`). If the torque reference point
+    stays unresolved, stage 3 compares forces only and says so; if the subtraction or the angle
+    definitions stay unresolved, this fallback is taken after all. The van Veen data are in hand with force traces (`van_veen_2019_available`,
     `van_veen_2019_force_traces`) if a second comparison is wanted. The Melis supplement and code
     scale the robot with different constants (`melis_robot_scaling_disagreement`), so no Melis
     run is used until stage 0b has recomputed the robot frequency from each set.
