@@ -311,6 +311,17 @@ and enter what it shows.
 | `maya_2023` | dataset | candidate paired wing and body kinematics | the paper's supplement |
 | `melis_2024_preprint` | paper | bioRxiv v3, for the species statement until the Nature main text is obtained (added 2026-12-11, task 9.4i) | doi:10.1101/2023.06.29.547116 |
 | `van_veen_2019_paper` | paper | the main article, for the species statement (added 2026-12-11, task 9.4i) | doi:10.1098/rsif.2019.0118 |
+| `muijres_2015_paper` | paper | the saccade study the flybody clips cite (added 2026-12-14, task 12.4) | doi:10.1242/jeb.114280 |
+| `fmech_code` | git | `willdickson/fmech`, the source of flybody's baseline wing pattern (added 2026-12-14, task 12.4) | GitHub |
+| `dickson_2008_paper` | paper | the paper of `fmech_code` (added 2026-12-14, task 12.4) | doi:10.2514/1.29862 |
+| `fry_2003_paper` | paper | the source `dickson_2008_paper` gives for its baseline kinematics (added 2026-12-14, task 12.4) | doi:10.1126/science.1081944 |
+| `fry_2005_paper` | paper | hovering kinematics replayed on a robot (added at the user's request 2026-12-14, task 12.4) | doi:10.1242/jeb.01612 |
+| `berman_wang_2007_paper` | paper | energy-minimising hovering kinematics (added at the user's request 2026-12-14, task 12.4) | doi:10.1017/S0022112007006209 |
+| `elzinga_2012_paper` | paper | the Muijres 2014 robot's methods, its reference 25 (added 2026-12-14, task 12.4) | doi:10.1098/rsif.2011.0699 |
+| `dickson_2010_paper` | paper | the Muijres 2014 robot's methods, its reference 29 (added 2026-12-14, task 12.4) | doi:10.1242/jeb.042978 |
+
+The Melis 2024 Nature main text is recorded as `melis_2024_nature_main_text` in `not_obtained`
+(task 12.4): it is behind the publisher's login, and the user has only the bioRxiv version.
 
 - [x] 8.1 Confirm the lab share is mounted and has space; if not, stop and tell the user (no silent
   local fallback). Open each landing page and list its files with sizes. If the total exceeds
@@ -545,9 +556,12 @@ by reproduction.
   script; those built by helpers or sharing a unit dict were filled by hand, and the reads
   confirm them. Its re-review added: a member on a file of a git source is reported (for
   statements too), and tests for a unit's archive member and a value's text-file locator.
-- [ ] 12.4 New sources: `muijres_2015_paper`, `fmech_code`, `dickson_2008_paper`,
+- [x] 12.4 New sources: `muijres_2015_paper`, `fmech_code`, `dickson_2008_paper`,
   `fry_2003_paper`, `fry_2005_paper`, `berman_wang_2007_paper`, `elzinga_2012_paper`,
-  `dickson_2010_paper`; and a `not_obtained` record for the Melis 2024 Nature main text.
+  `dickson_2010_paper`; and a `not_obtained` record for the Melis 2024 Nature main text. Each
+  file's size and SHA-256 were recomputed on the share before entry; their inventories were
+  written with `python -I -m mosquito_cfd.fly.inventory <ids>`. `EXPECTED_SOURCE_IDS` names all
+  nine.
 - [ ] 12.5 Statements, with second reads: the flybody evaluation sentences (review item 8); the
   saccade study's data; the robot methods from `elzinga_2012_paper` and `dickson_2010_paper`
   for the unresolved Database S1 robot findings; the baseline wing pattern's provenance. Notes:

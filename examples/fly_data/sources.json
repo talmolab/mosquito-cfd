@@ -387,7 +387,187 @@
       ],
       "commit": "",
       "note": "The article states it is distributed under the Creative Commons Attribution License (CC BY 4.0). Downloaded by hand in a browser: the journal answered scripts with 403, PubMed Central served a browser check page and Europe PMC answered 520. jeb245853_article_and_supplement.pdf is the journal's combined article and supplement download, renamed from DownloadCombinedArticleAndSupplmentPdf.pdf. The supplementary movies were not taken. The article cites code on a university GitHub server that was not fetched."
+    },
+    {
+      "id": "muijres_2015_paper",
+      "kind": "paper",
+      "citation": "Muijres, F. T., Elzinga, M. J., Iwasaki, N. A., & Dickinson, M. H. (2015). Body saccades of Drosophila consist of stereotyped banked turns. Journal of Experimental Biology, 218(6), 864-875. https://doi.org/10.1242/jeb.114280",
+      "doi": "10.1242/jeb.114280",
+      "licence": "none stated",
+      "landing_url": "https://authors.library.caltech.edu/records/ak1q1-8gd75",
+      "retrieved": "2026-12-14",
+      "files": [
+        {
+          "name": "864.full.pdf",
+          "bytes": 2334122,
+          "sha256": "9749a4607089bd22fd71fd27543f46211c856e7116190cdc507fcf11d6c514ba",
+          "publisher_checksum": "md5:2bf3bb3cca61bd88a70a94576f4d2fcf",
+          "checksum_note": "",
+          "url": "https://authors.library.caltech.edu/api/records/ak1q1-8gd75/files/864.full.pdf/content"
+        },
+        {
+          "name": "JEB114280.pdf",
+          "bytes": 1028937,
+          "sha256": "85c84528f9c8948ad4137b60be24994c2b4bb51c5e7ad820006521a9feacca49",
+          "publisher_checksum": "md5:07f338b05e0a77e2b837abf17753ddce",
+          "checksum_note": "",
+          "url": "https://authors.library.caltech.edu/api/records/ak1q1-8gd75/files/JEB114280.pdf/content"
+        }
+      ],
+      "commit": "",
+      "note": "CaltechAUTHORS states the rights as 'Other': 'No commercial reproduction, distribution, display or performance rights in this work are provided.' The saccade study the flybody flight clips cite (vaxenburg_2025_paper, reference 6). The record and the journal page list only the article and its supplementary PDF: no data deposit is named."
+    },
+    {
+      "id": "fmech_code",
+      "kind": "git",
+      "citation": "willdickson/fmech (GitHub repository), the flight mechanics simulator vaxenburg_2025_paper names as the source of its baseline wing trajectory",
+      "doi": "",
+      "licence": "LGPL-3.0",
+      "landing_url": "https://github.com/willdickson/fmech",
+      "retrieved": "2026-12-14",
+      "files": [],
+      "commit": "1fedded724094075d222c618f2e6e744a091a34b",
+      "note": "The default branch's head, fetched shallowly over HTTPS. GitHub reports the licence from COPYING.LESSER. Holds the wing kinematics file its default configuration names (fmech/data/yan_1.txt); nothing in it is run."
+    },
+    {
+      "id": "dickson_2008_paper",
+      "kind": "paper",
+      "citation": "Dickson, W. B., Straw, A. D., & Dickinson, M. H. (2008). Integrative model of Drosophila flight. AIAA Journal, 46(9), 2150-2164. https://doi.org/10.2514/1.29862",
+      "doi": "10.2514/1.29862",
+      "licence": "none stated",
+      "landing_url": "https://authors.library.caltech.edu/records/nv9b6-71075",
+      "retrieved": "2026-12-14",
+      "files": [
+        {
+          "name": "Dickson2008p8677Aiaa_J.pdf",
+          "bytes": 14839244,
+          "sha256": "b2ad80e4fe4720945119f19ae408190db8598976ff069bcb647bedfced8b028f",
+          "publisher_checksum": "md5:dc00b608cc7ad07fc5a4786785e43441",
+          "checksum_note": "",
+          "url": "https://authors.library.caltech.edu/api/records/nv9b6-71075/files/Dickson2008p8677Aiaa_J.pdf/content"
+        }
+      ],
+      "commit": "",
+      "note": "CaltechAUTHORS states the rights as 'Other': 'No commercial reproduction, distribution, display or performance rights in this work are provided.' The paper of fmech_code (vaxenburg_2025_paper, reference 13)."
+    },
+    {
+      "id": "fry_2003_paper",
+      "kind": "paper",
+      "citation": "Fry, S. N., Sayaman, R., & Dickinson, M. H. (2003). The aerodynamics of free-flight maneuvers in Drosophila. Science, 300(5618), 495-498. https://doi.org/10.1126/science.1081944",
+      "doi": "10.1126/science.1081944",
+      "licence": "none stated",
+      "landing_url": "https://authors.library.caltech.edu/records/g2eeh-xb759",
+      "retrieved": "2026-12-14",
+      "files": [
+        {
+          "name": "Fry.SOM.pdf",
+          "bytes": 103905,
+          "sha256": "f64669298b9fa118c22156c6cfded624dbd351b3ce8cd7df3e6c59ac89333e18",
+          "publisher_checksum": "md5:ae49301835d78c262cf641c7938bd5e1",
+          "checksum_note": "",
+          "url": "https://authors.library.caltech.edu/api/records/g2eeh-xb759/files/Fry.SOM.pdf/content"
+        },
+        {
+          "name": "science.1081944.pdf",
+          "bytes": 324103,
+          "sha256": "ec2f84d95b683f85c61c6380aabcdc1b55aa2534df4a48e56623eee7d5928070",
+          "publisher_checksum": "",
+          "checksum_note": "the publisher prints no checksum for this file",
+          "url": "https://www.science.org/doi/pdf/10.1126/science.1081944"
+        }
+      ],
+      "commit": "",
+      "note": "CaltechAUTHORS states the rights as 'Other': 'No commercial reproduction, distribution, display or performance rights in this work are provided.' The source dickson_2008_paper gives for its baseline wing kinematics (its reference 23). CaltechAUTHORS holds the supporting material and a movie (not taken); the main text is behind the journal's paywall, and science.1081944.pdf is the journal's article PDF, obtained by the user through their own access on 2026-12-14."
+    },
+    {
+      "id": "fry_2005_paper",
+      "kind": "paper",
+      "citation": "Fry, S. N., Sayaman, R., & Dickinson, M. H. (2005). The aerodynamics of hovering flight in Drosophila. Journal of Experimental Biology, 208(12), 2303-2318. https://doi.org/10.1242/jeb.01612",
+      "doi": "10.1242/jeb.01612",
+      "licence": "none stated",
+      "landing_url": "https://authors.library.caltech.edu/records/1t77q-80135",
+      "retrieved": "2026-12-14",
+      "files": [
+        {
+          "name": "FRYjeb05.pdf",
+          "bytes": 513816,
+          "sha256": "9ebb0346685e5cf85e48e6cbc5b566bd9fb2d9ad3fd6f1d26ca2bc09e4c6faaa",
+          "publisher_checksum": "md5:b072d384c49829cd4841ed27e1893af6",
+          "checksum_note": "",
+          "url": "https://authors.library.caltech.edu/api/records/1t77q-80135/files/FRYjeb05.pdf/content"
+        }
+      ],
+      "commit": "",
+      "note": "CaltechAUTHORS states the rights as 'Other': 'No commercial reproduction, distribution, display or performance rights in this work are provided.' Hovering D. melanogaster wing and body kinematics replayed on a dynamically scaled robot (added at the user's request, 2026-12-14)."
+    },
+    {
+      "id": "berman_wang_2007_paper",
+      "kind": "paper",
+      "citation": "Berman, G. J., & Wang, Z. J. (2007). Energy-minimizing kinematics in hovering insect flight. Journal of Fluid Mechanics, 582, 153-168. https://doi.org/10.1017/S0022112007006209",
+      "doi": "10.1017/S0022112007006209",
+      "licence": "none stated",
+      "landing_url": "https://dragonfly.tam.cornell.edu/publications/2007_JFM_Berman_Wang.pdf",
+      "retrieved": "2026-12-14",
+      "files": [
+        {
+          "name": "2007_JFM_Berman_Wang.pdf",
+          "bytes": 452108,
+          "sha256": "92cdb139f3ac49897eb690c0eb66f89dfb6000c072d93d782ae871ea2267456b",
+          "publisher_checksum": "",
+          "checksum_note": "the publisher prints no checksum for this file",
+          "url": "https://dragonfly.tam.cornell.edu/publications/2007_JFM_Berman_Wang.pdf"
+        }
+      ],
+      "commit": "",
+      "note": "The authors' group's copy of the journal article (added at the user's request, 2026-12-14). The page states no licence."
+    },
+    {
+      "id": "elzinga_2012_paper",
+      "kind": "paper",
+      "citation": "Elzinga, M. J., Dickson, W. B., & Dickinson, M. H. (2012). The influence of sensory delay on the yaw dynamics of a flapping insect. Journal of the Royal Society Interface, 9(72), 1685-1696. https://doi.org/10.1098/rsif.2011.0699",
+      "doi": "10.1098/rsif.2011.0699",
+      "licence": "none stated",
+      "landing_url": "https://europepmc.org/article/PMC/PMC3367806",
+      "retrieved": "2026-12-14",
+      "files": [
+        {
+          "name": "PMC3367806.pdf",
+          "bytes": 1143646,
+          "sha256": "25616ada2d050dd3546ff5944276985bee6b4f5af0187f6d0f6e5d0822419458",
+          "publisher_checksum": "",
+          "checksum_note": "Europe PMC prints no checksum for this file",
+          "url": "https://europepmc.org/articles/PMC3367806?pdf=render"
+        }
+      ],
+      "commit": "",
+      "note": "Reference 25 of muijres_2014_paper, the robot's methods. CaltechAUTHORS lists the record with no file; Europe PMC holds the free full text (not under an open licence)."
+    },
+    {
+      "id": "dickson_2010_paper",
+      "kind": "paper",
+      "citation": "Dickson, W. B., Polidoro, P., Tanner, M. M., & Dickinson, M. H. (2010). A linear systems analysis of the yaw dynamics of a dynamically scaled insect model. Journal of Experimental Biology, 213(17), 3047-3061. https://doi.org/10.1242/jeb.042978",
+      "doi": "10.1242/jeb.042978",
+      "licence": "none stated",
+      "landing_url": "https://authors.library.caltech.edu/records/0yy1q-79g75",
+      "retrieved": "2026-12-14",
+      "files": [
+        {
+          "name": "Dickson2010p11194J_Exp_Biol.pdf",
+          "bytes": 2428728,
+          "sha256": "d0f2fa2cf1369b1824514ec2ef58c86e55478889e089c9c7466da0ffd2c725d5",
+          "publisher_checksum": "md5:6b785f99f2eb834a2564e55ab2689857",
+          "checksum_note": "",
+          "url": "https://authors.library.caltech.edu/api/records/0yy1q-79g75/files/Dickson2010p11194J_Exp_Biol.pdf/content"
+        }
+      ],
+      "commit": "",
+      "note": "CaltechAUTHORS states the rights as 'Other': 'No commercial reproduction, distribution, display or performance rights in this work are provided.' Reference 29 of muijres_2014_paper, the robot's methods."
     }
   ],
-  "not_obtained": []
+  "not_obtained": [
+    {
+      "id": "melis_2024_nature_main_text",
+      "reason": "The Nature article's main text (doi:10.1038/s41586-024-07293-4): the article PDF link returns the publisher's login page and Europe PMC lists it as not open access; the user has only the bioRxiv version, registered as melis_2024_preprint (2026-12-14)."
+    }
+  ]
 }
