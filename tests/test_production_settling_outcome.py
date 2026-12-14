@@ -1,0 +1,400 @@
+"""Outcome, C5 control and flags of the production-box settling study.
+
+OpenSpec change ``add-production-box-settling`` (advances #204, #192), capability
+``production-box-settling``:
+- "Pre-registered study outcome" / "Every outcome and the precedence" (task 4.1);
+- "C5 control" / "C5 passes and fails" (task 4.2);
+- "Study noise and timestep flags" / "Flags and failed runs" (task 4.3).
+
+The outcome cases run on the study's own run table. Each run's coefficients are synthetic: a
+sinusoid scaled per role, so that d1 = 0.003, d2 = 0.001 and D_noise = 0 in every cell (K 1.5
+measured for the reference_3 kinematics, 3 borrowed for the others), and a production run can be
+given an offset in one beat to set D_P there. The settle-beats verdicts come from an injected
+evaluator; one case runs the default ``settling.evaluate_run`` end to end.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import functools
+import math
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from mosquito_cfd.benchmarks import production_settling as ps
+from mosquito_cfd.force_surrogate import settling
+
+DT = 5e-4
+F_STAR = 1.0
+ROOT2 = math.sqrt(2)
+#: Role scales: d1 = |R2 - R| = 0.003, d2 = |R3 - R2| = 0.001 (RMS of sin is 1 / sqrt 2).
+SCALE = {
+    ps.ROLE_PRODUCTION: 1.0,
+    ps.ROLE_REFERENCE: 1.0,
+    ps.ROLE_REFERENCE_2: 1.0 + 0.003 * ROOT2,
+    ps.ROLE_REFERENCE_3: 1.0 + 0.004 * ROOT2,
+    ps.ROLE_NOISE: 1.0,
+    ps.ROLE_PROBE: 1.0,
+}
+TABLE = ps.RUN_TABLE
+KINEMATICS = ps.kinematics_of(TABLE, ps.ROLE_PRODUCTION)
+VERDICT_ROLES = (
+    ps.ROLE_PRODUCTION,
+    ps.ROLE_REFERENCE,
+    ps.ROLE_REFERENCE_2,
+    ps.ROLE_REFERENCE_3,
+)
+
+
+def _one(role, kinematics):
+    (row,) = ps.rows_of(TABLE, role, kinematics)
+    return row
+
+
+S35, S45, S55 = KINEMATICS
+P55 = _one(ps.ROLE_PRODUCTION, S55)
+R55 = _one(ps.ROLE_REFERENCE, S55)
+R3_55 = _one(ps.ROLE_REFERENCE_3, S55)
+(PROBE,) = ps.rows_of(TABLE, ps.ROLE_PROBE)
+(NOISE,) = ps.rows_of(TABLE, ps.ROLE_NOISE)
+
+
+# --------------------------------------------------------------------------- helpers
+
+
+def _frame(signal) -> pd.DataFrame:
+    """16 beats at f* = 1 on the solver's grid; every coefficient is ``signal``."""
+    time = np.arange(round(ps.STUDY_BEATS / F_STAR / DT)) * DT
+    cycles = time * F_STAR
+    phase = np.mod(cycles, 1.0)
+    wingbeat = np.floor(cycles).astype(np.int64)
+    data = {"time": time, "phase": phase, "wingbeat": wingbeat}
+    values = signal(wingbeat, phase)
+    for c in ps.bp.COEFFICIENTS:
+        data[c] = values
+    return pd.DataFrame(data)
+
+
+def _scaled(scale, offset=0.0, beat=None):
+    """``(scale + offset in beat) * sin``: D_P = offset / sqrt 2 in that beat against R."""
+
+    def signal(wingbeat, phase):
+        extra = 0.0 if beat is None else np.where(wingbeat == beat - 1, offset, 0.0)
+        return (scale + extra) * np.sin(2 * np.pi * phase)
+
+    return signal
+
+
+def _verdict(run, n_star, *, contracting=True):
+    return settling.RunVerdict(
+        run,
+        n_star,
+        contracting,
+        0.0,
+        "CF_z",
+        binding_beat=n_star,
+        binding_target="CF_z",
+    )
+
+
+@functools.cache
+def _study(run, offset, beat, n_star):
+    """``build_run`` with stand-ins; the evaluator is injected and returns ``N*_run``."""
+    (row,) = (r for r in TABLE if r.run == run)
+    frame = _frame(_scaled(SCALE[row.role], offset, beat))
+    return ps.build_run(
+        row,
+        load_record=lambda r: {"run": r.run},
+        check_timing=lambda r, record: None,
+        f_star=lambda r: F_STAR,
+        coefficients=lambda r, record: frame,
+        evaluate=lambda name, rows, **kwargs: _verdict(name, n_star),
+    )
+
+
+def _states(
+    *,
+    n_star=6,
+    n_run=None,
+    d_p=None,
+    c5=None,
+    inadmissible=(),
+    missing=(),
+    refused=None,
+):
+    """One :class:`ps.RunState` per run of the study's table.
+
+    Args:
+        n_star: Every run's ``N*_run`` unless ``n_run`` names it (``None``: not settled).
+        n_run: ``{run: N*_run}``.
+        d_p: ``{kinematics: (offset, beat)}``: the production run's offset (and the noise run's,
+            which copies its kinematics' production run).
+        c5: ``{run: status}``; a run with a C5 reference otherwise has ``passed``.
+        inadmissible: Runs whose record loaded but which failed a later step.
+        missing: Runs with no state.
+        refused: ``{run: stored status}``: runs whose record was refused.
+    """
+    n_run, d_p, c5, refused = n_run or {}, d_p or {}, c5 or {}, refused or {}
+    out = {}
+    for row in TABLE:
+        if row.run in missing:
+            continue
+        status = c5.get(row.run, "passed") if row.c5_reference else None
+        if row.run in refused:
+            study = ps.StudyRun(row.run, False, "record: ValueError: refused")
+            out[row.run] = ps.RunState(study, refused[row.run])
+            continue
+        if row.run in inadmissible:
+            study = ps.StudyRun(
+                row.run, False, "beats: ValueError: short", record={"run": row.run}
+            )
+            out[row.run] = ps.RunState(study, status)
+            continue
+        offset, beat = (0.0, None)
+        if row.role in (ps.ROLE_PRODUCTION, ps.ROLE_NOISE, ps.ROLE_PROBE):
+            offset, beat = d_p.get(row.kinematics, (0.0, None))
+        study = _study(row.run, offset, beat, n_run.get(row.run, n_star))
+        out[row.run] = ps.RunState(study, status)
+    return out
+
+
+def _outcome(**kwargs):
+    return ps.outcome(TABLE, _states(**kwargs))
+
+
+DEPARTS = (0.04 * ROOT2, 3)  # D_P 0.04: departs whatever ε* (0.0045 or 0.009)
+INCONCLUSIVE = (0.018 * ROOT2, 3)  # D_P 0.018: neither holds nor departs
+
+
+# --------------------------------------------------------------------------- 4.1 outcome
+
+
+def test_the_synthetic_runs_hold_everywhere():
+    """The helper's premise: with no offset every kinematics holds, K as designed."""
+    states = _states()
+    study = {name: s.study for name, s in states.items()}
+    cells = ps.error_cells(TABLE, ps.study_distances(TABLE, study))
+    cell = cells[S55][(5, "CF_x")]
+    assert cell.reason == ps.REASON_MEASURED and cell.k == pytest.approx(1.5, rel=1e-6)
+    assert cells[S35][(5, "CF_x")].k == ps.K_FLOOR_BORROWED
+
+
+def test_settled_carries_every_field():
+    result = _outcome()
+    assert result.outcome == "settled" == ps.SETTLED
+    assert result.n == 6 and type(result.n) is int
+    assert result.decision.action == "regenerate" and result.decision.n_star == 6
+    assert result.decision.reason
+    assert result.verdicts == {k: "holds" for k in KINEMATICS}
+    expected_runs = {r.run for r in TABLE if r.role in VERDICT_ROLES}
+    assert set(result.n_star_run) == expected_runs
+    assert all(v == 6 for v in result.n_star_run.values())
+    assert set(result.far_field) == set(KINEMATICS)
+    assert result.far_field[S55].run == R3_55.run
+    assert result.far_field[S35].run == _one(ps.ROLE_REFERENCE_2, S35).run
+    assert all(d.action == "regenerate" and d.reason for d in result.far_field.values())
+
+
+@pytest.mark.parametrize(
+    "kwargs, expected",
+    [
+        ({"c5": {P55.run: "failed"}}, "control_failed"),
+        ({"inadmissible": {_one(ps.ROLE_REFERENCE, S35).run}}, "inadmissible"),
+        ({"missing": {_one(ps.ROLE_REFERENCE_2, S45).run}}, "inadmissible"),
+        ({"inadmissible": {NOISE.run}}, "inadmissible"),
+        ({"n_run": {_one(ps.ROLE_PRODUCTION, S35).run: None}}, "stop_not_settled"),
+        ({"d_p": {S45: DEPARTS}}, "box_departs"),
+        ({"n_run": {_one(ps.ROLE_REFERENCE_2, S35).run: 8}}, "box_assisted"),
+        ({"n_run": {_one(ps.ROLE_REFERENCE_2, S35).run: None}}, "box_assisted"),
+        ({"d_p": {S45: INCONCLUSIVE}}, "box_inconclusive"),
+    ],
+    ids=[
+        "1-c5-failed",
+        "2-inadmissible",
+        "2-missing",
+        "2-noise-inadmissible",
+        "3-stop",
+        "4-departs",
+        "5-far-field-late",
+        "5-far-field-unsettled",
+        "6-inconclusive",
+    ],
+)
+def test_each_condition_alone(kwargs, expected):
+    assert _outcome(**kwargs).outcome == expected
+
+
+@pytest.mark.parametrize(
+    "kwargs, expected",
+    [
+        (
+            {
+                "c5": {P55.run: "failed"},
+                "inadmissible": {_one(ps.ROLE_REFERENCE, S35).run},
+            },
+            "control_failed",
+        ),
+        ({"c5": {R55.run: "reference_missing"}}, "control_failed"),
+        ({"inadmissible": {PROBE.run}}, "settled"),
+        ({"c5": {PROBE.run: "failed"}}, "control_failed"),
+        ({"missing": {PROBE.run}}, "control_failed"),
+        ({"refused": {PROBE.run: "passed"}}, "control_failed"),
+        ({"refused": {P55.run: "failed"}}, "control_failed"),
+        (
+            {
+                "inadmissible": {_one(ps.ROLE_REFERENCE, S35).run},
+                "n_run": {_one(ps.ROLE_PRODUCTION, S45).run: None},
+            },
+            "inadmissible",
+        ),
+        (
+            {"n_run": {_one(ps.ROLE_PRODUCTION, S35).run: None}, "d_p": {S45: DEPARTS}},
+            "stop_not_settled",
+        ),
+        (
+            {
+                "d_p": {S45: DEPARTS},
+                "n_run": {_one(ps.ROLE_REFERENCE_2, S35).run: None},
+            },
+            "box_departs",
+        ),
+        (
+            {
+                "n_run": {_one(ps.ROLE_REFERENCE_2, S35).run: None},
+                "d_p": {S45: INCONCLUSIVE},
+            },
+            "box_assisted",
+        ),
+    ],
+    ids=[
+        "c5-and-inadmissible",
+        "c5-reference-missing",
+        "probe-inadmissible-alone",
+        "probe-c5-failed",
+        "no-probe-record",
+        "refused-probe-stores-passed",
+        "refused-p55-stores-failed",
+        "inadmissible-and-stop",
+        "stop-and-departs",
+        "departs-and-unsettled-far-field",
+        "unsettled-far-field-and-inconclusive",
+    ],
+)
+def test_the_precedence(kwargs, expected):
+    assert _outcome(**kwargs).outcome == expected
+
+
+def test_far_field_is_compared_with_n_star_not_its_own_production_run():
+    """N* = 10; s35's production settled at 7 and its far-field run (R2) at 8: not assisted."""
+    p35 = _one(ps.ROLE_PRODUCTION, S35).run
+    r2_35 = _one(ps.ROLE_REFERENCE_2, S35).run
+    result = _outcome(n_star=10, n_run={p35: 7, r2_35: 8})
+    assert result.n == 10
+    assert result.outcome == "settled"
+
+
+@pytest.mark.parametrize(("far", "expected"), [(11, "box_assisted"), (10, "settled")])
+def test_far_field_after_n_star_is_assisted_and_at_n_star_is_not(far, expected):
+    r2_35 = _one(ps.ROLE_REFERENCE_2, S35).run
+    assert _outcome(n_star=10, n_run={r2_35: far}).outcome == expected
+
+
+def test_the_far_field_run_is_r2_when_there_is_no_r3():
+    """R2 unsettled and R settled at 6, N* = 10: R2 is s35's far-field run, so assisted."""
+    r_35 = _one(ps.ROLE_REFERENCE, S35).run
+    r2_35 = _one(ps.ROLE_REFERENCE_2, S35).run
+    result = _outcome(n_star=10, n_run={r2_35: None, r_35: 6})
+    assert result.outcome == "box_assisted"
+    assert result.far_field[S35].action == "stop"
+
+
+def test_the_far_field_run_is_r3_when_there_is_one():
+    """R_s55 unsettled, R3_s55 settled at N*: not assisted."""
+    result = _outcome(n_star=10, n_run={R55.run: None, R3_55.run: 10})
+    assert result.outcome == "settled"
+    assert result.n_star_run[R55.run] is None
+    assert result.far_field[S55].run == R3_55.run
+
+
+@pytest.mark.parametrize(("beat", "expected"), [(16, "settled"), (9, "box_departs")])
+def test_a_departure_counts_only_through_n_star(beat, expected):
+    result = _outcome(n_star=9, d_p={S45: (0.04 * ROOT2, beat)})
+    assert result.outcome == expected
+
+
+@pytest.mark.parametrize(
+    ("n_star", "action"),
+    [(5, "regenerate"), (7, "regenerate_needs_cost_approval")],
+)
+def test_both_regenerate_actions_give_settled_with_n(n_star, action):
+    result = _outcome(n_star=n_star)
+    assert result.outcome == "settled" and result.n == n_star
+    assert result.decision.action == action
+
+
+def test_stop_not_settled_has_no_n_and_no_verdicts():
+    p35 = _one(ps.ROLE_PRODUCTION, S35).run
+    result = _outcome(n_run={p35: None})
+    assert result.outcome == "stop_not_settled"
+    assert result.n is None
+    assert result.verdicts == {k: None for k in KINEMATICS}
+    assert result.decision.action == "stop" and p35 in result.decision.reason
+    assert result.n_star_run[p35] is None
+
+
+def test_an_unsettled_outcome_carries_its_verdicts_but_no_n():
+    result = _outcome(d_p={S45: DEPARTS})
+    assert result.outcome == "box_departs" and result.n is None
+    assert result.verdicts == {S35: "holds", S45: "departs", S55: "holds"}
+
+
+def test_a_numpy_n_star_reaches_the_verdict_as_an_int():
+    """``evaluate_run`` may give numpy integers; ``box_verdict`` takes only an int."""
+    states = _states()
+    for name, state in states.items():
+        verdict = state.study.verdict
+        if verdict is not None:
+            v = dataclasses.replace(verdict, n_star=np.int64(verdict.n_star))
+            states[name] = ps.RunState(
+                dataclasses.replace(state.study, verdict=v), state.c5_status
+            )
+    result = ps.outcome(TABLE, states)
+    assert result.outcome == "settled"
+    assert result.n == 6 and type(result.n) is int
+
+
+def test_the_outcome_reads_no_reference_csv(tmp_path, monkeypatch):
+    """Built from stored statuses alone, in a folder with no CSV at all."""
+    monkeypatch.chdir(tmp_path)
+    assert _outcome().outcome == "settled"
+    assert _outcome(c5={R3_55.run: "reference_refused"}).outcome == "control_failed"
+
+
+def test_the_default_evaluator_end_to_end():
+    """``settling.evaluate_run`` itself on periodic synthetic frames."""
+    states = {}
+    for row in TABLE:
+        frame = _frame(_scaled(SCALE[row.role]))
+        study = ps.build_run(
+            row,
+            load_record=lambda r: {"run": r.run},
+            check_timing=lambda r, record: None,
+            f_star=lambda r: F_STAR,
+            coefficients=lambda r, record, frame=frame: frame,
+        )
+        assert study.admissible, study.reason
+        states[row.run] = ps.RunState(study, "passed" if row.c5_reference else None)
+    result = ps.outcome(TABLE, states)
+    production = [
+        states[r.run].study.verdict for r in ps.rows_of(TABLE, ps.ROLE_PRODUCTION)
+    ]
+    expected = settling.decide_beat_count(production)
+    assert result.decision == expected
+    assert result.outcome == "settled" and result.n == expected.n_star
+
+
+def test_outcome_refuses_a_bad_table():
+    with pytest.raises(ps.RunTableError):
+        ps.outcome(tuple(r for r in TABLE if r.role != ps.ROLE_NOISE), _states())
