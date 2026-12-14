@@ -398,3 +398,11 @@ def test_the_default_evaluator_end_to_end():
 def test_outcome_refuses_a_bad_table():
     with pytest.raises(ps.RunTableError):
         ps.outcome(tuple(r for r in TABLE if r.role != ps.ROLE_NOISE), _states())
+
+
+def test_outcome_passes_the_thresholds_through():
+    """D_P 0.018 is inconclusive at τ 0.02 and holds at τ 0.05."""
+    states = _states(d_p={S45: INCONCLUSIVE})
+    assert ps.outcome(TABLE, states).outcome == "box_inconclusive"
+    loose = ps.bp.Thresholds(force=0.05, moment=0.05)
+    assert ps.outcome(TABLE, states, thresholds=loose).outcome == "settled"
