@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- The mosquito reference pilot's pre-registration, tooling and decks (`add-mosquito-reference-point`, PR 2b, design D5–D8; advances #201, #237, #79). No runs yet; from this merge the pre-registration, the gated module and the definitions it pins are frozen until the results PR, except through `examples/mosquito_reference/deviations.json`.
+  - `examples/mosquito_reference/PREREGISTRATION.md`: the question, the six runs (two kinematics × three grids on the decided box) and three probes, the half-strokes graded, the outcome rule and its constants, and the assumptions. Tests check its tables and constants against the module both ways. The flight-scale page now says the pilot is registered.
+  - `mosquito_cfd.benchmarks.mosquito_reference` (gated): the run table as data, the deck generator (declared keys only), half-stroke peaks, run and probe admissibility, and the rule `AS_RESOLVED_AS_VAL` / `LESS_RESOLVED_THAN_VAL` / `INCONCLUSIVE` / `NOT_GRADED`, with its pins.
+  - `mosquito_reference_report.py`: `closure_problems_for` (matches the boundary pilot's check), launch, records and the reasons each is refused, the reduced force table, the report and its diagnostics (never read by the outcome), the `DECISION.md` block, and the protected-file check; `scripts/mosquito_reference.py` drives them.
+  - The nine decks and `mref_manifest.json`, `protected.json`, `deviations.json`, and `cluster/fine_runs.yaml` (the two fine runs in parallel, priority `high`, 36 h window). `.gitattributes` keeps the directory LF.
+  - `docs/coordinate-convention.md` lists the decks as "Mosquito reference pilot (decided box)", and a test requires every row added after the boundary decision to end in "(decided box)" and no older row to.
 - The mosquito reference point (`add-mosquito-reference-point`, PR 2a-ii, design D2–D4; advances #201, #237, #79):
   - `constants.py` gains `MOSQUITO_REF_PHI_AMP_DEG = 21.33`, `MOSQUITO_REF_NU_STAR = 0.02774`, `MOSQUITO_REF_F_STAR = 1.0` and `MOSQUITO_REF_PITCH_AMP_DEG = 30.0`, literals with source comments; a test rounds the matched point to four significant figures and names any constant that no longer matches;
   - change 1's rule against species words in constant names now exempts exactly these four names, which state a true source;

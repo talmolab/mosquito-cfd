@@ -2108,3 +2108,62 @@ def test_the_listed_paths_are_closed_and_counted():
         "examples/prelim_sweep/inputs/: 28 decks, listed 27",
         "listed decks: the paths differ from the pinned set",
     ]
+
+
+# --------------------------------------------------------------------------- "(decided box)" rows
+# OpenSpec change add-mosquito-reference-point (advances #201, #237, #79), task 3.8: a table row
+# for decks made after the boundary decision names itself "(decided box)", and a predating row
+# does not. #204's deck rule checks the decks' values; no other test checks the family cell.
+
+DECIDED_SUFFIX = "(decided box)"
+
+
+def decided_family_failures(
+    rows: list[dict],
+    predating: dict[str, int] | None = None,
+    study: tuple[str, ...] | None = None,
+) -> list[str]:
+    """Rows whose family cell breaks the rule (predating rows: every deck path is listed)."""
+    predating = PRE_DECISION if predating is None else predating
+    study = STUDY_PATHS if study is None else study
+    out = []
+    for row in rows:
+        decks = row["decks"]
+        if decks and all(any(_under(d, s) for s in study) for d in decks):
+            continue
+        old = bool(decks) and all(d in predating for d in decks)
+        decided = row["family"].endswith(DECIDED_SUFFIX)
+        if old and decided:
+            out.append(f"{row['family']}: a predating row ends in {DECIDED_SUFFIX!r}")
+        elif not old and not decided:
+            out.append(f"{row['family']}: a new row does not end in {DECIDED_SUFFIX!r}")
+    return out
+
+
+def test_new_rows_and_only_new_rows_say_decided_box():
+    rows = boundary_table(section(_read(CONVENTION), "## Boundary model"))
+    assert decided_family_failures(rows) == []
+    families = [r["family"] for r in rows]
+    assert "Mosquito reference pilot (decided box)" in families
+    assert "Production settling study (decided box)" in families
+
+
+def test_the_decided_box_family_rule_has_teeth():
+    new = {
+        "family": "Mosquito reference pilot",
+        "decks": ["examples/mosquito_reference/decks/"],
+    }
+    old = {
+        "family": "Fine corpus (decided box)",
+        "decks": ["examples/prelim_sweep_fine/inputs/"],
+    }
+    mixed = {
+        "family": "Mixed",
+        "decks": ["examples/prelim_sweep_fine/inputs/", "examples/new/inputs.3d.x"],
+    }
+    study = {"family": "Pilot", "decks": ["examples/boundary_pilot/decks/"]}
+    assert decided_family_failures([new, old, mixed, study]) == [
+        "Mosquito reference pilot: a new row does not end in '(decided box)'",
+        "Fine corpus (decided box): a predating row ends in '(decided box)'",
+        "Mixed: a new row does not end in '(decided box)'",
+    ]

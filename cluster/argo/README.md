@@ -113,6 +113,12 @@ deadline-kill partway through** (this is exactly what happened to
   retry `maxDuration` of 18 h (a retry that starts later cannot finish inside the
   deadline). It does not use this template's preemptible class or its 20h window. Submit it
   only through `/submit-cluster-sweep`'s checks and gates.
+- **The mosquito reference pilot's two fine runs** (`MREF_F` and `VAL_F`, about 13-18 h each)
+  have their own complete workflow, `examples/mosquito_reference/cluster/fine_runs.yaml`, with
+  the two runs as parallel tasks, the run step inlined, `priorityClassName: high`,
+  `activeDeadlineSeconds` of 36 h and a retry `maxDuration` of 8 h. Its three probes are not in
+  it: they go through this template first. Submit it only through `/submit-cluster-sweep`'s
+  checks and gates, with the user's go-ahead.
 
 ## Monitor
 

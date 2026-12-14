@@ -171,17 +171,26 @@ Three commits, each green: (A) 2.1–2.2; (B) 2.3–2.4; (C) 2.5–2.7.
 
 Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
 
-- [ ] 3.1 Commit (A). **Tests first**: the `PREREGISTRATION.md` constants block and the module agree
+- [x] 3.1 Commit (A). **Tests first**: the `PREREGISTRATION.md` constants block and the module agree
       both ways (add, remove, change on either side fail, naming the constant); the run and probe
       tables between the `mref-runs` markers equal the module's rendering (a one-digit edit fails);
       the stage check at `registered`. Red. Write the pre-registration (runs, probes, rule, constants, assumptions of
       D5; no deck frequency converted to hertz), the module's constants, and set
       `PILOT_STAGE = "registered"` with `rewrite`, in the same commit. Green.
-- [ ] 3.2 **Tests first**: the synthetic run table of the scenario "The run table is data"
+      Notes: the run, probe and kinematics tables and `max_step_for` land here, because the
+      pre-registration renders them; 3.2's committed `max_step` test lands with them, and its
+      synthetic-table test in commit (B). A test also requires every rendered table row to be a
+      row of the spec's "Pilot run matrix" tables. Red: `mosquito_reference` did not exist.
+      `test_matched_block_names_the_proposal_without_a_link` now sets `proposed` itself, and
+      `test_matched_block_carries_its_caveat` asserts the `registered` sentence.
+- [x] 3.2 **Tests first**: the synthetic run table of the scenario "The run table is data"
       (f\* ≠ 1, a fourth grid, `max_step` 30800 and 11000, which three grids form the triple); the
       committed `max_step` values 35200, 9900, 4400, 440. Red. Implement the run and probe tables as
       data. Green.
-- [ ] 3.3 **Tests first** for decks, generated into temporary directories: declared keys (subset
+      Notes: in `tests/test_mosquito_reference.py`. Red: commit (A)'s module had no deck,
+      peak or outcome code (collection stopped at the first missing name). The bad-table cases
+      found `n_cell(0.0)` raising `ZeroDivisionError` instead of naming the spacing; fixed.
+- [x] 3.3 **Tests first** for decks, generated into temporary directories: declared keys (subset
       and presence); every value of the run and probe tables and each kinematics key (known answers,
       not recomputed by the module); probe decks differ from their run's deck only in `stop_time`
       and `max_step`; `UndeclaredKeyError`; `is_flapping_wing_deck` is True for all nine; the
@@ -191,7 +200,13 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       `decks --check --pilot-dir` on the six stale copies of the spec, writing nothing. Red.
       Implement rendering, the manifest and `decks`. Green. (The boundary-table assertion on the
       committed decks is in 3.8.)
-- [ ] 3.4 **Tests first** for grading:
+      Notes: in `tests/test_mosquito_reference_decks.py`, with `deck_rule_failures` and
+      `is_flapping_wing_deck` imported from #204's `test_boundary_docs.py` (not copied) and a
+      negative control (one box key moved is named). Red: no `decks` and no
+      `scripts/mosquito_reference.py`. The manifest test found a probe's `host_class` written as
+      its run's (`VAL_C_PROBE` as `a5000`); it is now the host the probe runs on, and the deck
+      keeps its run's arena, as the spec says.
+- [x] 3.4 **Tests first** for grading:
   - half-stroke windows and peaks: every case of "Half-stroke windows and peaks" (steps 5000–6999
     and 7000–8999; sign removed; near-equal peaks in each window; 79 versus 80 steps from each edge;
     the dedup spy; a repeated step 5500 and a missing step 6000 each inadmissible);
@@ -207,7 +222,12 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
     holding AMReX's out-of-memory abort text.
 
   Red. Implement. Green.
-- [ ] 3.5 **Tests first**: the diagnostics list is written in the test from the spec requirement;
+  Notes: the outcome-only spy counts 8 calls (4 pairs × 2 kinematics); the 16 calls of the
+  scenario (graded plus beat-1 pairs) are counted on the report, in
+  `tests/test_mosquito_reference_report.py`. A window missing a step is named once per window,
+  not once per component. The decks, peaks and outcome code was drafted before these tests;
+  they were then run red against commit (A)'s module before going green.
+- [x] 3.5 **Tests first**: the diagnostics list is written in the test from the spec requirement;
       each diagnostic field of the outcome mapping replaced by NaN, 0, 1e9 and −1 leaves the
       outcome unchanged; the layer known answers (Stokes 0.75/1.50/3.01 and 1.53/3.06/6.12;
       convective 0.75/1.49/2.99 and 0.84/1.68/3.36); the T3c-window diagnostic truncates at
@@ -217,7 +237,15 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       the synthetic table); the hardware D uses the gh-04 rows with t < 0.1 and drops
       phase < `PHASE_START`; a NaN report writes `null` and renders "n/a". Red. Implement the
       report. Green.
-- [ ] 3.6 **Tests first** for records and pins: `closure_problems_for` parity with
+      Notes: `boundary_pilot.distance` indexes `beats[beat - 1]`, so "the window's rows as the
+      single frame of each list and `beat` = 2" is passed as `[rows, rows]` (beat 2's slot; no
+      start-up rows dropped); the coarser grid is the box and the finer the reference. The
+      run log's peak GPU memory is not parsed (no log line for it is established), so it is
+      `null` ("n/a"). A NaN force makes every coefficient NaN without calling
+      `reconstruct_wing_body_forces` (which refuses it), so the run is inadmissible as "a force
+      value is not finite"; a frame error (a repeated step) is the run's reason. The table is
+      read back with `float_precision="round_trip"` so the report regenerates byte for byte.
+- [x] 3.6 **Tests first** for records and pins: `closure_problems_for` parity with
       `closure_problems()` on the boundary pilot, for the committed pins and each single pin
       removed in turn; the positive control (removing `wing_convergence:wing_grid_convergence_3grid`
       from this module's pins names it); empty on this module; fixture records accepted; a changed
@@ -225,7 +253,13 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       refusal names its cause", including `python_minor`; `launch` refusals and the accepted safe
       start, with injected `runner`/`is_ancestor`; a `probe` record kind. Red. Implement
       `mosquito_reference_report.py` and `launch`/`record`. Green.
-- [ ] 3.7 **Tests first**: `protected.json` against an injected `git ls-files -s` listing (match;
+      Notes: `record_refusals` returns the reasons per record (each naming the field or pinned
+      definition); a refused record's run is inadmissible with "record refused: ...". A probe
+      record keeps the log's out-of-memory lines (`arena_failures`), which probe admissibility
+      reads. The pins are the closure's fixed point (14 functions, 2 classes, 19 constants).
+      Red: the report module did not exist (import error). Its pin section was drafted first;
+      the rest after its tests.
+- [x] 3.7 **Tests first**: `protected.json` against an injected `git ls-files -s` listing (match;
       a changed blob named; an added file under a protected glob named), and against the real tree
       while the change directory exists; `decision --check` on a fixture report passes, then fails
       after a one-character edit; `git check-attr eol` gives `lf` for
@@ -235,7 +269,13 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       hand from `git ls-files -s` of the globs the test holds (spec; design D7); add the `.gitattributes` line and the
       cluster workflow manifest `examples/mosquito_reference/cluster/fine_runs.yaml`
       (non-preemptible, 36 h window). Green. Commit (B).
-- [ ] 3.8 Commit (C), `git add`-ed before running `test_boundary_table_matches_every_flapping_wing_deck`:
+      Notes: the globs are matched with `:(glob)` pathspecs, so `*` does not cross `/` (79
+      files). `fine_runs.yaml` holds both fine runs as parallel tasks, `high`, 36 h, retry limit
+      5 with `maxDuration` 8 h; the probes go through the standard single-config template
+      (user, 2026-12-11). `cluster/argo/README.md` names it beside #204's R3 workflow;
+      `deviations.json` is `[]`. Red: no `.gitattributes` rule (`unspecified`), no
+      `deviations.json`, the README did not name the file.
+- [x] 3.8 Commit (C), `git add`-ed before running `test_boundary_table_matches_every_flapping_wing_deck`:
       the nine decks and the manifest; the `docs/coordinate-convention.md` row (family "Mosquito
       reference pilot (decided box)") and the five sentences of design D8 (unless #204 has made
       them; if #204 merged first with its own wording, replace its sentences with the five and add
@@ -247,16 +287,87 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       (mirrors `examples/boundary_pilot/README.md`: Files table, freeze, a `deviations.json`
       example, the launch rule, the reused code, hosts and the cost of design D6, raw data on `Z:`;
       links to the flight-scale page and converts no deck frequency to hertz); CHANGELOG.
-- [ ] 3.9 Mutation testing on `mosquito_reference.py` and `mosquito_reference_report.py`: the
+      Notes: #204 merged first (PR 1a #271) and wrote the five D8 sentences and its row
+      "Production settling study (decided box)"; checked against origin/main, its wording is kept
+      unchanged and only this change's row is added. The "(decided box)" test is not a
+      duplicate: #204's `test_every_deck_is_listed_a_study_deck_or_uses_the_decided_box` checks
+      the decks' values, and no test checked the family cell, so the test is kept whole
+      (`decided_family_failures`, with a negative control and the converse). The pilot is not in
+      `STUDY_PATHS`; its nine decks pass #204's rule as decided-box decks. Red: the table test
+      failed once the decks were staged (no row named them), and the family test failed until
+      the row was added. A test runs `decks --check` on the committed directory.
+- [x] 3.9 Mutation testing on `mosquito_reference.py` and `mosquito_reference_report.py`: the
       floor; `≤` versus `<`; the monotone (strict), p_obs-band (inclusive) and phase-shift
       conditions; the interior-peak margin; the outcome precedence; `abs` in the peak; the window
       bounds; `round` in N; `max_step` rounding; the admissibility checks (`dt_min_interior`, stop
       time, finite CSV) and probe admissibility; the declared-key set; ν\* per kinematics; the
       manifest sha256; each refusal; the closure walk.
-- [ ] 3.10 Full suite, ruff, `openspec validate --strict`; /review-pr, focused re-reviews,
+      Notes: 50 mutants over the two modules (all the items above, plus the CSV round-trip, the
+      window-diagnostic beat, the T3c cut and the hardware window). The first run killed 46. Four
+      survived and each got a test: `round` → `int` in N (a test with f* = 1.3, where
+      1/(f*·dt) = 3076.92 gives N = 3077); the closure walk skipping pinned classes (no committed
+      pin is reachable only through a class, so two throwaway modules stand in); a key pinned
+      under the wrong kind (a function listed with the constants does not cover it); and the
+      hardware window at t < 1 instead of t < 0.1 (a probe as long as VAL_C, changed at
+      t = 0.125). The rerun killed all 50. The inside-checkout launch test now removes any run
+      directory a broken refusal leaves behind.
+- [ ] 3.10a Review fixes (/review-pr branch mode, 2026-12-11: REQUEST_CHANGES). Tests first,
+      then: records hold the run's `wing.vertex` sha256 (after the run), `run_metadata` (the deck
+      sha256 the solver read, the image, status and GPUs) and `orchestration`, and are refused
+      when these are not the manifest's, when a cluster record has no `run_metadata`, or when the
+      GPU model does not name the GPU as a whole word ("RTX A4000" passed as an A40); `launch`
+      refuses a full run unless both gate probes (`launch_gate_probes`) are admissible from
+      `--records-dir` and `--raw-dir` (the spec's "SHALL start only if"), a run directory that is
+      not empty, and an edited deck; `report --raw-dir` reads a CSV only when it matches its
+      record's `force_csv_sha256`; `record` writes nothing when the record would be refused; CLI
+      errors are `refused:`/`error:` lines, not tracebacks; a repeated step on the raw path is
+      named by the report, as on the table path; `n` is checked against `iStep`. User decision
+      (2026-12-14): the report's selection functions are pinned (`PINNED_FUNCTIONS`, 14 of the
+      report module and 3 of `boundary_pilot_report`; 8 constants), so an edit needs a
+      `deviations.json` entry; `RECORD_FIELDS` names its types so the pin hashes as JSON. Gated
+      cleanups before the freeze: `gci_threshold` (the report no longer re-implements it),
+      `check_step_index`, the dead `GPU_MODELS` and the no-op `np.errstate` removed. Kept as the
+      spec says: beat-to-beat D pairs beat 2 with beat 1 ("over the run's beats"). Not changed:
+      the IAMReX label comes from the recording checkout's `build-args.env` (README says so).
+      Mutation: 35 mutants of the fixes (each new refusal and launch check, the raw-CSV binding,
+      the CLI exits, the probe gate in the report, the review's seven surviving report mutants,
+      `check_step_index`, `launch_gate_probes`, `gci_threshold`); 34 killed at first, and the
+      survivor (a bool counted as a number) got a test.
+      Re-review of the fix commit (by reproduction): a cluster record with status `failed`
+      passed the record check and the launch gate (now refused); the composition that passes
+      refusals and rows to the pinned functions was unpinned (now `select_runs`, pinned with
+      `read_table` and `observed_problems`; the CLI and `build_report` stay unpinned and the
+      spec says so); malformed `run_metadata`, `launch.json`, records and CSVs raised instead of
+      being refused; a gh-04 record could carry cluster fields; a reconstruction error hid a
+      run's or probe's other reasons. All fixed with tests. Not changed: a bare image digest
+      equal to the manifest's is accepted (the digest names the content).
+      Mutation of these fixes: 15 mutants; 14 killed at first, and the survivor (a GPU entry
+      that is not a name) got a test.
+      Second re-review (by reproduction, all fail-closed): a record that is not an object, a
+      raw CSV with a ragged row or text in `iStep`, list fields holding non-strings, and a bad
+      `mref_forces.csv` still raised from the CLI; a cluster record could have an empty
+      `orchestration`. All now refused by name, with tests; the spec names
+      `probe_gate_problems` among the unpinned glue and says the GPUs must be a non-empty list.
+      Mutation of these fixes: 10 mutants, all killed.
+      Third re-review (by reproduction): no blocking. Fixed with tests: a header-only force CSV
+      (a run stopped before its first force row) was refused as "not numeric" and is read
+      again as a run with no steps; a bool force column, a blank `command` element, and a
+      library `build_report` listing a non-object record as accepted; an empty
+      `mref_forces.csv` now names the file; a full run's non-object record has a test; the
+      spec lists the new refusal causes. Not changed (fail-closed, named later): a short CSV
+      row, padded with NaN, is refused as a non-finite force; `read_table` checks columns, not
+      types.
+      Mutation of these fixes: 7 mutants, all killed.
+      Fourth re-review (by reproduction): no blocking or important. A header-only probe was
+      reported as "no force CSV"; it now says "the force CSV has no rows" (test; the mutant
+      is killed). Not changed: `str.strip` keeps a zero-width space as a command word.
+- [x] 3.10 Full suite, ruff, `openspec validate --strict`; /review-pr, focused re-reviews,
       /pre-merge-check (which also runs `git diff --name-only origin/main...HEAD` against the
       protected paths and checks the freeze). The PR description states the freeze that starts at
       its merge.
+      Done 2026-12-14 on the tree with main (`33e7796`, #274) merged in: full suite 7109 passed,
+      55 skipped; ruff clean on the CI paths; strict validation passes; no protected path in the
+      diff; coverage 99% (gated module) and 97% (report module).
 
 ## 4. PR 3: runs and decision (only after #204 frees gh-04 and the maintainer's GPU go-ahead)
 
