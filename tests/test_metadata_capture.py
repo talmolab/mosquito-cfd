@@ -1371,3 +1371,24 @@ def test_extract_docker_image_rejects_non_reference(docker_image):
         mc.extract_docker_image, pod_metadata, value=value
     )
     assert "content-addressable" in message
+
+
+@pytest.mark.parametrize("token", ["nan", "-nan", "inf", "-inf"])
+def test_read_dt_series_keeps_lines_whose_time_is_not_finite(tmp_path, token):
+    """A diverged step makes the accumulated TIME non-finite on its line and every later one
+    (the solver adds dt to the time before printing). Those lines must still be read, or a
+    NaN dt would vanish with them and the run would look stable (add-production-box-settling
+    PR 1b-ii review)."""
+    log_path = tmp_path / "run.log"
+    log_path.write_text(
+        "STEP = 1 TIME = 0.0005 DT = 0.0005\n"
+        "STEP = 2 TIME = 0.001 DT = 0.0005\n"
+        f"STEP = 3 TIME = {token} DT = {token}\n"
+        f"STEP = 4 TIME = {token} DT = 0.0005\n",
+        encoding="utf-8",
+    )
+    series = mc.read_dt_series_from_run_log(log_path)
+    assert len(series) == 4
+    assert not math.isfinite(series[2])
+    with pytest.raises(ValueError, match="NaN|non-finite"):
+        mc.compute_dt_observations(series, fixed_dt=5e-4)

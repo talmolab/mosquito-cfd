@@ -367,3 +367,43 @@ Accepted as they are (fail-closed, or for later PRs):
 - `StudyRun` does not type-check `admissible` or check the verdict against admissibility. Only `build_run` and tests construct it.
 - `_check_distances` compares the kinematics only, so half-filled cell dicts still raise `KeyError`. Distances come only from `study_distances`.
 - An empty exception message leaves a trailing space in the reason.
+
+## PR 1b-ii implementation notes (2026-12-14)
+
+Choices the spec leaves open, made conservatively. These notes change no spec text; the review below changed "C5 control" (S16).
+- **Per-run state:** `RunState` holds the run's `StudyRun` (admissible or not with the reason, beats, settle-beats `RunVerdict` from `build_run`'s evaluator, the loaded record) and the C5 status stored in its record. A run absent from the mapping is missing. The stored status is read only when the record loaded (`StudyRun.record` is not `None`), so a refused record that stores `passed` cannot pass row 1.
+- **What the outcome carries for a missing run:** the decision is `None` when a production run has no verdict. `N*_run` is `None` for a run without a verdict, and otherwise the verdict's `n_star`, as the spec defines it, even for a run whose own decision is `stop` (S17). A far-field run without a verdict counts as not settled (row 5).
+- **N\* as an int:** `outcome` converts N\* with `int()` before `box_verdict`, which refuses numpy integers (from the PR 1b-i notes).
+- **Noise flag constant:** the spec's `0.1 · τ_c` is the named constant `NOISE_FLAG_FRACTION`. It is not pre-registered, because a flag never changes the outcome. A non-finite D_noise is flagged.
+- **C5 detail:** the detail names the run and file names, never a directory (S16).
+
+## PR 1b-ii `/review-pr` (2026-12-14)
+
+Five reviewers, verdict COMMENT. One finding was raised as blocking (S15). The user decided S15–S17 and the C5 exceptions (2026-12-14).
+
+| # | finding | resolution | where |
+|---|---|---|---|
+| S15 | `run.log` parsing dropped any line whose TIME is not finite. The solver adds dt to the time before printing, so a diverged step prints a non-finite TIME on its line and every later one. A NaN dt then vanished and the run passed the dt check. The study's fixtures, like the existing ones, printed a finite TIME on the NaN step. | The shared `metadata_capture._STEP_DT_RE` reads nan/inf in TIME too (user decision: widen the shared regex). Its own test-first commit, with tests in `test_metadata_capture.py`. The study's fixture prints TIME as the solver does. The change only adds lines that used to be dropped, so it can only make a run fail that used to pass. | `metadata_capture.py`; `tests/test_metadata_capture.py` |
+| S16 | `C5Result.max_print_units` could be inf or NaN (refused by the JSON writers), could be non-zero with `n_compared = 0`, and could read 1e5 on a passed C5 near a zero reference (where the pass rule's 1e-9 column floor sets the tolerance). The detail could carry the run CSV's absolute path. The reference was hashed and parsed from two reads. | Both maxima are computed only when the comparison reached the values, and are null when not finite. A new `max_tolerance_fraction` (the pass rule's own measure, at most 1 exactly on a pass) is stored with them (user decision). The detail names files only. The hashed bytes are the parsed bytes. | spec "C5 control"; `c5_control` |
+| S17 | `StudyOutcome.n_star_run`'s docstring and the implementation note said null for a run that did not settle, but the code stores the verdict's `n_star` (the spec's definition). | Follow the spec (user decision). The docstring and the note now say so, and a test pins it with a noisy far-field run. | `StudyOutcome`; implementation notes |
+| S18 | A missing, empty or garbled run CSV makes `c5_control` raise, and `FileNotFoundError` carries the path. The docstring listed only `ValueError`. | Documented in Raises (user decision). Without a readable run CSV there is no record, so `record` (PR 1c) refuses the run before C5. | `c5_control` |
+| S19 | The noise flag was not tested through `outcome`, the swapped-stop test bypassed `c5_control`, the "records alone" test could not detect a read, a mis-keyed `states` mapping silently swapped runs, and the test cache held about 170 MB for the session. | The tests assert the outcome is unchanged when every flag function raises, inject the swap into `c5_control`, and refuse every CSV read. `outcome` refuses a state filed under another run's name. The cache is cleared at module end. | tests; `outcome` |
+
+Left for later PRs:
+- `outcome` recomputes the distances that PR 1d's report also needs (about 0.5 s). PR 1d may pass them in.
+- `C5Result.detail` quotes `compare_force_csv`'s numbers with numpy's repr (`np.float64(...)`). PR 1c stores the structured fields, which do not depend on it.
+- PR 1c's loader takes each `RunState.c5_status` from the record it loaded and nowhere else.
+
+Re-review of the S15–S19 fixes (2026-12-14): an independent reviewer reproduced each problem at the pre-fix head and confirmed every fix. It found one gap in S16 and some missing documentation, fixed and tested:
+
+| # | finding | resolution | where |
+|---|---|---|---|
+| S20 | C5's numbers were taken over `n_compared` steps, which counts a row before step 0. A probe with such a row on both sides was judged on steps −1–399 but measured on −1–400, so it passed with a tolerance fraction above 1. Also: `outcome`'s Raises omitted the mislabelled-state `ValueError`, and `c5_control`'s omitted `compare_force_csv`'s alignment error. Two survivors had no test: the hashed bytes are the parsed bytes, and the path spellings. | The numbers cover exactly the steps the comparison judged: those below its declared count (`PROBE_STEPS`, or the kept reference rows). Both Raises sections are completed, and tests pin the hashed bytes and the str, posix and relative path spellings. | `c5_control`, `_differences`; `outcome` |
+
+A second re-review (2026-12-14) reproduced S20 at the pre-fix code and at the first fix, which had also dropped rows before step 0 and so let a probe whose row −1 differs fail with a tolerance fraction of 0. It confirmed both fixes and found nothing blocking. Its findings, fixed in documentation only:
+
+| # | finding | resolution | where |
+|---|---|---|---|
+| S21 | S20's text named the wrong steps and the wrong function. `_differences`' docstring said each side holds every step below `n` exactly once, which a row before step 0 contradicts: a run's step −1 can pair with the reference's step −2. `c5_control`'s Raises gave the rarer cause of the alignment error and left out `compare_force_csv`'s `IndexError` for a one-row reference. | S20 corrected. The docstring says the rows are paired by position after sorting by step, as in `compare_force_csv`. The Raises section names the length mismatch and the `IndexError`. | `_differences`, `c5_control` |
+
+Left for later: `compare_force_csv` reads the run CSV and `c5_control` reads it again for the numbers, so a file changed between the reads would be judged and measured on different bytes. The reference avoids this by parsing the bytes it hashed; `compare_force_csv` takes only a path and `settling.py` is gated by #192. PR 1c's record hashes the run CSV; it should check that hash against the bytes C5 read.

@@ -175,16 +175,16 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
 
 ## 4. Outcome and controls (PR 1b-ii)
 
-- [ ] 4.1 **Tests first**, scenario "Every outcome and the precedence", with the per-run state of
+- [x] 4.1 **Tests first**, scenario "Every outcome and the precedence", with the per-run state of
       the requirement defined here as a typed structure and the evaluator injected; one case runs
       the default `evaluate_run` end to end. Mutate: compare with the kinematics' own production
       `N*_run`; take `reference` as the far-field run; `>=` for `>` in row 5; swap rows 4 and 5,
       and rows 2 and 3. Then `outcome`.
-- [ ] 4.2 **Tests first**, scenario "C5 passes and fails". Mutate: skip the reference's
+- [x] 4.2 **Tests first**, scenario "C5 passes and fails". Mutate: skip the reference's
       de-duplication; swap the two stop times; set exact equality from the pass status. Then C5,
       as a function that returns the status, `n_compared`, the largest difference in print units
       and (probe) exact equality; `record` calls it and stores the result in PR 1c (task 5.2).
-- [ ] 4.3 **Tests first**, scenario "Flags and failed runs", on the dt check and the flag
+- [x] 4.3 **Tests first**, scenario "Flags and failed runs", on the dt check and the flag
       functions directly, with the scenario's inputs; "without changing the outcome" through
       `outcome`. That the built report shows the flags is tested in PR 1d (task 6.1). Mutate:
       drop the last step before the finiteness check. Then the whole-series dt check and the
