@@ -192,18 +192,18 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
 
 ## 5. Launch, records, pins (PR 1c)
 
-- [ ] 5.1 **Tests first** (`tests/test_production_settling_records.py`), scenario "Launch
+- [x] 5.1 **Tests first** (`tests/test_production_settling_records.py`), scenario "Launch
       refusals". A test that makes a temporary repository passes its own git identity and never
       calls git on the real repository. Then `launch`.
-- [ ] 5.2 **Tests first**, scenario "Record refusals", one fixture per refusal, with the ancestry
+- [x] 5.2 **Tests first**, scenario "Record refusals", one fixture per refusal, with the ancestry
       check injected by a stub that is not symmetric (so swapped arguments fail). Field
       completeness, including the C5 status, the orchestration block of the `a40` record and
       `field_change` for a `production` record (built with `field_change_for_run`'s injected
       reader). A record fixture fed through the record loader into 1b-ii's `outcome`, so the two
       schemas cannot drift. Then `record` and the loader.
-- [ ] 5.3 **Tests first**, scenario "Pin closure and frozen files" (closure part). Then the pin
+- [x] 5.3 **Tests first**, scenario "Pin closure and frozen files" (closure part). Then the pin
       tuples and the check.
-- [ ] 5.4 **Tests first**, scenario "Pin closure and frozen files" (pins part), including the
+- [x] 5.4 **Tests first**, scenario "Pin closure and frozen files" (pins part), including the
       `python_minor` message, and from "Record refusals" the deviation chain (anchor, links,
       end), the file layout, mixed pins along a chain, and the both-files rule. Mutate: no anchor
       check; layout not checked.

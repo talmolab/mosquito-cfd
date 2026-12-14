@@ -581,7 +581,11 @@ committed as `examples/production_settling/records/<run>.json`. A record holds:
   file's sha256;
 - provenance: git provenance and `python_minor`;
 - pins: `gated_sha256` (`PREREGISTRATION.md`, `production_settling.py`) and `dependency_sha256`
-  (`boundary_pilot_report.dependency_hashes` with this module's pin tuples);
+  (`boundary_pilot_report.dependency_hashes` with this module's pin functions and classes; a
+  pinned constant is hashed as canonical JSON, with a dataclass written as its qualified name and
+  its fields, so a changed field changes the hash). The pins also cover
+  `boundary_pilot:coefficient_frame` and its dependencies, which turn a force CSV into
+  coefficients for C5 and the loader;
 - results: the C5 status and values where it applies (requirement "C5 control"), and
   `field_change` for a `production` run.
 
@@ -590,17 +594,19 @@ The report SHALL refuse a record, naming the reason, when any of these holds:
 | refusal | condition |
 |---|---|
 | missing field | a required field is missing |
-| unknown run | its run is not in the run table |
+| name | its file name is not its own run |
+| unknown run | its run, with its role and kinematics, is not a row of the run table |
 | duplicate | another record has the same run |
 | mixed pins | its pins differ from another record's, other than along a `deviations.json` chain linking the two |
 | changed code | its pins differ from the current code without a matching `deviations.json` entry |
 | interpreter | its `python_minor` differs from the interpreter's |
 | dirty tree | its provenance is dirty |
+| provenance | its HEAD is not its `start_commit`, or not on `origin/main` |
 | wrong deck | its deck sha256 is not the manifest's sha256 for its own run |
 | overrides | its overrides differ from its row's declared overrides (`max_step=400` for the probe, none otherwise) |
 | image | its image digest is not the study image |
-| IAMReX | its IAMReX label differs from `docker/build-args.env` |
-| GPU | its GPU model does not match its host (RTX A5000 for `a5000`, A40 for `a40`) |
+| IAMReX | its IAMReX label, given to `record` and never read from the tree, differs from `docker/build-args.env` |
+| GPU | its host is not its row's host, or its GPU model does not match that host (RTX A5000 for `a5000`, A40 for `a40`) |
 | workflow | the `a40` record's workflow sha256 differs from the committed file |
 | history | its `start_commit` does not descend from the earliest `start_commit` among the records |
 
@@ -625,7 +631,9 @@ previous entry's new one, and the chain SHALL end exactly at the current value; 
 difference is not accepted. A record made after an earlier fix has a pin partway along that
 chain. For the "changed code" and "mixed pins" refusals, a record's chain is therefore the part
 that starts at the entry whose old sha256 is the record's own pin. A record whose pin is no
-entry's old sha256 is accepted only when its pin equals the value it is compared with. A change to a pinned definition in a
+entry's old sha256 is accepted only when its pin equals the value it is compared with. When the
+checks refuse `deviations.json`, no difference is accepted, and each "changed code" and "mixed
+pins" reason names why the file was refused. A change to a pinned definition in a
 file that is also protected (the reused modules) SHALL need an entry in both `deviations.json`
 and `protected_deviations.json`; a change to such a file that alters no pinned definition needs
 only the latter. The "history" refusal SHALL take its ancestry

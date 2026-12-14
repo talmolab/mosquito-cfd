@@ -44,6 +44,29 @@ uv run python scripts/production_settling.py decks --check
 `decks` removes a deck that is no longer generated and names it. It writes nothing while a file
 that is not a deck (its name does not start with `inputs.3d.`) is under `decks/` or `reference/`.
 
+## Launch, record and pins
+
+Every launch needs an explicit go-ahead. From a clean checkout of `origin/main`, with a records
+directory outside the repository:
+
+```
+uv run python scripts/production_settling.py launch --records-dir <dir>
+uv run python scripts/production_settling.py record --run <run> --run-dir <run dir> \
+    --records-dir <dir> --gpu-model "<nvidia-smi name>" --image-digest <sha256:...> \
+    --iamrex-label <the image's IAMReX label>
+```
+
+`launch` refuses a dirty tree or a HEAD not on `origin/main` and writes `launch.json`. `record`
+never overwrites a record, and writes nothing when the new record is refused (the reasons are
+printed). An `a40` run also needs `--workflow-name`.
+
+Check the pins against the tree (`--write` rewrites `pins.json`; after the freeze, record a change
+in `deviations.json` instead):
+
+```
+uv run python scripts/production_settling.py pins
+```
+
 ## Plotfile times
 
 The solver writes a plotfile on the first step that reaches each multiple of `amr.plot_per`; it
