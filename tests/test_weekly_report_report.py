@@ -1562,6 +1562,7 @@ TOOL_KEYS = {
     "text_font",
     "node",
     "pptxgenjs",
+    "jszip",
 }
 FIGURE_TOOL_KEYS = ("python", "matplotlib", "freetype", "pillow", "zlib", "platform")
 DECK_STYLE = {
@@ -1734,12 +1735,14 @@ def _fake_node(tmp_path: Path, monkeypatch, version: str = "v22.17.1") -> None:
 
 
 def _helper_with_pptxgenjs(root: Path, version: str = "4.0.1") -> Path:
+    """A helper whose node_modules holds pptxgenjs ``version`` and jszip 3.10.2."""
     helper = root / "deck-style"
-    write_file(
-        helper,
-        "node_modules/pptxgenjs/package.json",
-        json.dumps({"name": "pptxgenjs", "version": version}).encode(),
-    )
+    for name, number in (("pptxgenjs", version), ("jszip", "3.10.2")):
+        write_file(
+            helper,
+            f"node_modules/{name}/package.json",
+            json.dumps({"name": name, "version": number}).encode(),
+        )
     return helper
 
 
@@ -1753,8 +1756,10 @@ def test_tool_versions_without_the_deck_tools(folder, monkeypatch, tmp_path):
     assert versions["text_font"] == "not installed"
     assert versions["node"] == "not installed"
     assert versions["pptxgenjs"] == "not installed"
+    assert versions["jszip"] == "not installed"
     assert re.fullmatch(r"\d+(\.\d+)+", versions["zlib"]), versions["zlib"]
-    assert _build(folder)["tool_versions"]["pptxgenjs"] == "not installed"  # no helper
+    bare = _build(folder)["tool_versions"]  # no helper
+    assert bare["pptxgenjs"] == bare["jszip"] == "not installed"
 
 
 def _stand_in_version() -> str:
@@ -1778,14 +1783,20 @@ def test_tool_versions_with_the_deck_tools(folder, monkeypatch, tmp_path, stand_
     assert versions["text_font"].startswith("Version")
     assert versions["node"] == "v22.17.1"
     assert versions["pptxgenjs"] == "4.0.1"
+    assert versions["jszip"] == "3.10.2"
 
 
+@pytest.mark.parametrize("package", ["pptxgenjs", "jszip"])
 @pytest.mark.parametrize("content", ["", "{", "[]", '{"version": 4}'])
-def test_unreadable_pptxgenjs_package_is_not_installed(folder, tmp_path, content):
-    helper = tmp_path / "deck-style"
-    write_file(helper, "node_modules/pptxgenjs/package.json", content.encode())
+def test_unreadable_pptxgenjs_package_is_not_installed(
+    folder, tmp_path, content, package
+):
+    helper = _helper_with_pptxgenjs(tmp_path)
+    write_file(helper, f"node_modules/{package}/package.json", content.encode())
     versions = _build(folder, helper_dir=helper)["tool_versions"]
-    assert versions["pptxgenjs"] == "not installed"
+    assert versions[package] == "not installed"
+    other = "jszip" if package == "pptxgenjs" else "pptxgenjs"
+    assert versions[other] != "not installed"
 
 
 def test_node_that_fails_is_not_installed(folder, monkeypatch, tmp_path):

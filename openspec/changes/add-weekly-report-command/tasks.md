@@ -861,8 +861,9 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     `rcParamsDefault`; checks before any write, images swapped in from a temporary folder.
   - [x] 8.11d (`e9c2602`; helper vault `cf0130f`) Plan `layout` block; helper: layout check, `extraSlides`, plan shape check,
     `image-size` dropped, comments (vault commit, after the user approves its diff).
-  - [ ] 8.11e Build: `jszip` and Node 22 in the preflight; `_node_error`; `make_deck.js` helper
-    check; helper temp cleanup; timeout message.
+  - [x] 8.11e Build: `jszip` and Node 22 in the preflight; `_node_error`; `make_deck.js` helper
+    check; helper temp cleanup; timeout message. `tool_versions` also records `jszip` (listed
+    under 8.11g, done here with the preflight).
   - [ ] 8.11f Compare: slide body text and media hashes; `entrance` type test; recapture
     `observed.json`.
   - [ ] 8.11g Metadata: build stamp; `jszip` version; `not installed` refused when a deck

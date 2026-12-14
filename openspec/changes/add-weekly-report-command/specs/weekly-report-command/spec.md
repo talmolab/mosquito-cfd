@@ -2192,7 +2192,10 @@ problem naming the slide and the key, never raising. It returns a problem, namin
 - **THEN** the first file is ASCII, requires the helper through `__dirname` with a `/` path that
   `json.loads` reads back, and holds no absolute path; the second is byte-unchanged. With
   `os.path.relpath` monkeypatched to raise `ValueError` (another drive), the file holds the
-  helper's absolute path through `json.dumps`
+  helper's absolute path through `json.dumps`. `week_script_helper(text, folder)` reads either
+  form back to the resolved `house_style.js`, also after the `extraSlides` body is edited, and
+  gives `None` for no require, a bare relative path, a variable, a require that does not bind
+  `buildWeeklyDeck`, two such requires, or an unterminated string
 
 #### Scenario: Check script is plain Windows PowerShell
 
@@ -2220,15 +2223,15 @@ endings and a trailing newline. It contains:
   - vault `dirty` counts tracked changes outside the report folder only.
   - The vault `commit` is HEAD when the metadata was written.
 - `tool_versions`: `python`, `matplotlib`, `freetype`, `pillow`, `zlib`
-  (`zlib.ZLIB_RUNTIME_VERSION`, because PNG bytes depend on it), `platform`, `text_font`, `node`
-  and `pptxgenjs`.
+  (`zlib.ZLIB_RUNTIME_VERSION`, because PNG bytes depend on it), `platform`, `text_font`, `node`,
+  `pptxgenjs` and `jszip`.
   - `text_font` is the name-ID-5 version string of the file `REPORT_TEXT_FONT` resolves to,
     read from the (3, 1, 0x409, 5) record as UTF-16BE, or else the (1, 0, 0, 5) record as
     Latin-1; or `not installed`.
   - `node` is `node --version`'s output (10 s timeout), or `not installed` when `node` is not on
     `PATH`, exits nonzero or times out.
-  - `pptxgenjs` is the `version` in the helper's `node_modules/pptxgenjs/package.json`, or
-    `not installed`.
+  - `pptxgenjs` and `jszip` are each the `version` in the helper's
+    `node_modules/<name>/package.json`, or `not installed`.
 - `deck_style`, passed in as `build_metadata(..., deck_style=...)` and computed by the CLI with
   `deck_style_state(helper_dir) -> dict`: the helper folder's `path` relative to its repo root,
   the full `commit` of the last commit that touched it (`git log -1 --format=%H -- <path>`),
@@ -2315,11 +2318,14 @@ reference, and fill in no default, for each of:
 
 - **WHEN** `build_metadata` runs with `hide_calibri`, `shutil.which("node")` faked to `None`
   and no helper `node_modules`; and again with the stand-in, a fake `node --version` printing
-  `v22.17.1`, and a fake `node_modules/pptxgenjs/package.json` with version `4.0.1`; and the
-  `text_font` reader is given a fake name table with only the (1, 0, 0, 5) record
+  `v22.17.1`, and fake `node_modules/pptxgenjs/package.json` and `node_modules/jszip/package.json`
+  with versions `4.0.1` and `3.10.2`; and the `text_font` reader is given a fake name table with
+  only the (1, 0, 0, 5) record
 - **THEN** `tool_versions` has exactly the keys listed above; in the first run `text_font`,
-  `node` and `pptxgenjs` are each `not installed`; in the second they are the stand-in's version
-  string, `v22.17.1` and `4.0.1`; and the third reads the Latin-1 record
+  `node`, `pptxgenjs` and `jszip` are each `not installed`; in the second they are the
+  stand-in's version string, `v22.17.1`, `4.0.1` and `3.10.2`; and the third reads the Latin-1
+  record. An unreadable `package.json` for either package gives `not installed` for that one
+  only
 
 #### Scenario: Helper state
 
@@ -2408,13 +2414,19 @@ stderr message and no traceback.
   1. `FOLDER`'s name SHALL equal `report_date`, as for `metadata`; `window` is
      `report_window(FOLDER.resolve().parent, report_date)`; the helper folder is resolved
      (`--deck-style DIR`, or else `<git -C FOLDER rev-parse --show-toplevel>/deck-style`) and
-     must exist;
+     must exist. When `FOLDER/make_deck.js` already exists, the `house_style.js` that
+     `week_script_helper` reads from it SHALL be the helper folder's `house_style.js` (compared
+     with `os.path.normcase` after `resolve()`); otherwise it is refused, naming both paths, or
+     saying that no such require can be read, and telling the user to fix the require line or
+     delete the file. This holds with `--plan-only` too, because the file is never rewritten;
   2. **preflight**, so nothing is rewritten on a machine that cannot finish: `REPORT_TEXT_FONT`
      resolves under the Figure Lint font rule (also with `--plan-only`, because the math images
      need it); and, without `--plan-only`, `shutil.which("node")` and
-     `shutil.which("powershell")` are found, the helper's `node_modules` exists, and the
-     `pptxgenjs` and `image-size` versions in `node_modules/.package-lock.json` equal those in
-     `package-lock.json` (otherwise "run `npm ci --ignore-scripts` in <helper>");
+     `shutil.which("powershell")` are found; `node --version` (argument list, 10 s timeout)
+     exits 0 and prints `v22.<minor>.<patch>`, the helper's `engines` range (otherwise it names
+     the version and "Node 22"); the helper's `node_modules` exists; and the `pptxgenjs` and
+     `jszip` versions in `node_modules/.package-lock.json` equal those in `package-lock.json`
+     (otherwise "run `npm ci --ignore-scripts` in <helper>"). Other packages are not compared;
   3. `write_plan` writes `deck.json`;
   4. `write_math_images` renders the plan's math lines;
   5. `make_deck.js` is written if missing (House Style Deck);
@@ -2422,15 +2434,17 @@ stderr message and no traceback.
   7. it runs `node make_deck.js <temp>` in `FOLDER` (argument list, no shell, 120 s timeout),
      with `NODE_PATH` set to the helper's `node_modules`. `<temp>` is a new name in `FOLDER`
      ending in `.pptx`, created only by Node (pptxgenjs appends `.pptx` to a name without it).
-     A nonzero exit is reported as one line: the first line of Node's stderr that starts with
-     `Error`, or else its last line. Node exiting 0 without writing `<temp>` is a failure;
+     A nonzero exit is reported as one line: the first stripped line of Node's stderr that
+     matches `^[A-Za-z]*Error\b` (`Error`, `TypeError`, `SyntaxError`, ...), or else its last
+     line. Node exiting 0 without writing `<temp>` is a failure;
   8. it runs `powershell -NoProfile -ExecutionPolicy Bypass -File
      scripts/weekly_report_deck_check.ps1 -Deck <temp> -Out <json> -Preview <dir>` (argument
      list, no shell, 300 s timeout, every path absolute). `<json>` is a temporary file outside
      `FOLDER`, and `<dir>` is `--preview DIR` or a new temporary folder outside `FOLDER`. Exit 2
-     is reported as "PowerPoint is not available"; a timeout as "PowerPoint did not respond;
-     close any PowerPoint dialog, or end POWERPNT in Task Manager"; any other nonzero exit with
-     the script's stderr line. The JSON is read as
+     is reported as "PowerPoint is not available"; a timeout as "PowerPoint did not respond
+     within 300 s", advising the user to close any PowerPoint dialog and run `deck` again, and to
+     save their work before ending `POWERPNT` in Task Manager, because that closes every open
+     presentation; any other nonzero exit with the script's stderr line. The JSON is read as
      `utf-8-sig`;
   9. it runs `compare_deck`, fails on any problem, and keeps `extra_slides` for step 11;
   10. it moves the temporary file to `FOLDER/report.pptx` with `os.replace`;
@@ -2440,9 +2454,10 @@ stderr message and no traceback.
   It exits nonzero, naming the cause, when the lint fails (listing the problems), `Calibri` does
   not resolve, a math line does not typeset, the helper folder is missing, a preflight check
   fails, Node or the check script fails, `compare_deck` finds a problem, or the file cannot be
-  replaced (for example while it is open in PowerPoint). The temporary deck and JSON are removed
-  on every failure; when PowerPoint still holds the deck open and removal fails, the message
-  names the leftover path.
+  replaced (for example while it is open in PowerPoint). The temporary deck, the helper's own
+  `<temp>.tmp-*` file (left when Node is killed or fails mid-write) and the JSON are removed on
+  every failure; when one of these files cannot be removed (for example while PowerPoint still
+  holds the deck open), the message names every leftover path.
 - `metadata FOLDER SPEC.json [--repo PATH] [--deck-style DIR]` writes `FOLDER/metadata.json`:
   - the mosquito-cfd state comes from `get_git_info(PATH)`, where `PATH` defaults to the repo
     containing `scripts/`;
@@ -2538,25 +2553,34 @@ agree, unless a case says otherwise.
   cases: the report references a missing PNG; the report has lint problems; Node exits 1 with a
   multi-line stack trace; Node exits 0 and writes nothing; Node times out; the check script
   exits 1; it exits 2; it writes non-JSON; its JSON drops a slide; `os.replace` raises
-  `PermissionError` for `report.pptx`; and, with the JSON dropping a slide, removing the
-  temporary deck raises `PermissionError` (PowerPoint still holds it)
+  `PermissionError` for `report.pptx`; with the JSON dropping a slide, removing the
+  temporary deck raises `PermissionError` (PowerPoint still holds it); and, with Node failing,
+  removing the helper's `<temp>.tmp-*` file raises `PermissionError`. The fake Node that fails
+  or times out leaves a `<temp>.tmp-<pid>` file, as a killed helper does
 - **THEN** it exits nonzero with a one-line stderr message and no `Traceback` that names the
   cause: the PNG reference, the lint problems, Node's `Error` line, the missing output, the
   timeout, the script's line, `PowerPoint is not available`, the JSON, the slide, or
   `report.pptx`; `FOLDER/report.pptx` is absent, or byte-unchanged if it already existed; and
-  no temporary deck or JSON is left, except in the last case, whose message also names the
-  leftover temporary deck
+  no `.report-*` file or JSON is left, except in the last two cases, whose messages also name
+  the leftover file. A Node stderr whose error line is `TypeError: ...`, after a line starting
+  `Errors` and before stack frames, is reported by its `TypeError` line
 
 #### Scenario: Deck exits when a tool is missing
 
 - **WHEN** `deck` runs in-process with `hide_calibri` and without the stand-in; or with the
   stand-in and fakes in which: the helper folder is missing; FOLDER is outside a repo and no
   `--deck-style` is given; the helper has no `node_modules`; its `node_modules` has a different
-  `pptxgenjs` version from `package-lock.json`; `which("node")` is `None`; or
-  `which("powershell")` is `None`
+  `pptxgenjs` or `jszip` version from `package-lock.json`, or no `jszip`; `which("node")` is
+  `None`; `node --version` prints `v20.18.0`, `v23.0.0`, `v220.1.0`, `v2.2.0`, `22.11.0` or
+  nothing, exits 1, or times out; `which("powershell")` is `None`; or `make_deck.js` exists and
+  requires another helper's `house_style.js` (also with `--plan-only`), or has no require that
+  can be read
 - **THEN** it exits nonzero with a message naming `Calibri`, `deck-style`, `deck-style`,
-  `node_modules`, `npm ci`, `node` or `powershell`; and in every case, the Calibri one
-  included, `deck.json` and `deck/` are unchanged
+  `node_modules`, `npm ci`, `node`, `Node 22`, `powershell` or `make_deck.js`; and in every
+  case, the Calibri one included, `deck.json`, `deck/` and `make_deck.js` are unchanged, and
+  neither Node nor the check script ran. A stale `image-size` entry in
+  `node_modules/.package-lock.json` does not stop the build; neither does a hand-edited
+  `make_deck.js` that still requires the given helper
 
 #### Scenario: Deck written
 

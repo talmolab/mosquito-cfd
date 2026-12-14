@@ -34,10 +34,15 @@ from mosquito_cfd import weekly_report as wr
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CHECK_SCRIPT = REPO_ROOT / "scripts" / "weekly_report_deck_check.ps1"
 NODE_TIMEOUT_S = 120
+NODE_VERSION_TIMEOUT_S = 10
 CHECK_TIMEOUT_S = 300
-# The helper packages whose installed version must equal package-lock.json's.
-HELPER_PACKAGES = ("pptxgenjs", "image-size")
+# The packages the helper loads, whose installed version must equal package-lock.json's.
+HELPER_PACKAGES = ("pptxgenjs", "jszip")
+# The helper's package.json says "engines": {"node": "22.x"}.
+NODE_MAJOR = 22
 _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+# The line of Node's stderr that names the error: Error, TypeError, SyntaxError, ...
+_NODE_ERROR_LINE = re.compile(r"[A-Za-z]*Error\b")
 
 
 class CliError(Exception):
@@ -221,16 +226,42 @@ def _locked_versions(path: Path) -> dict[str, str]:
     }
 
 
+def _node_major_ok(node: str) -> None:
+    """Preflight: ``node --version`` is ``v22.x.y``, the helper's engines range."""
+    wanted = f"Node {NODE_MAJOR}"
+    try:
+        proc = subprocess.run(
+            [node, "--version"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=NODE_VERSION_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise CliError(
+            f"node --version timed out; the deck helper needs {wanted}"
+        ) from exc
+    version = (proc.stdout or "").strip()
+    if proc.returncode != 0 or not version:
+        raise CliError(f"node --version failed; the deck helper needs {wanted}")
+    if not re.fullmatch(rf"v{NODE_MAJOR}\.[0-9]+\.[0-9]+", version):
+        raise CliError(f"node {version} is on PATH but the deck helper needs {wanted}")
+
+
 def _build_preflight(helper: Path) -> tuple[str, str]:
-    """Node, PowerShell and the helper's installed packages; returns both programs."""
+    """Node 22, PowerShell and the helper's installed packages; returns both programs."""
     node = shutil.which("node")
     if node is None:
-        raise CliError("node is not on PATH; install Node 22 to build the deck")
+        raise CliError(
+            f"node is not on PATH; install Node {NODE_MAJOR} to build the deck"
+        )
     powershell = shutil.which("powershell")
     if powershell is None:
         raise CliError(
             "powershell (Windows PowerShell) is not on PATH; the deck check needs it"
         )
+    _node_major_ok(node)
     fix = f"run `npm ci --ignore-scripts` in {helper}"
     installed_lock = helper / "node_modules" / ".package-lock.json"
     if not installed_lock.is_file():
@@ -247,10 +278,14 @@ def _build_preflight(helper: Path) -> tuple[str, str]:
 
 
 def _node_error(stderr: str) -> str:
-    """The line of Node's stderr that names the error: the first ``Error`` line, else the last."""
+    """The line of Node's stderr that names the error.
+
+    The first line that starts with a word ending in ``Error`` (``Error``, ``TypeError``, ...),
+    else the last line.
+    """
     lines = [line.strip() for line in (stderr or "").splitlines() if line.strip()]
     for line in lines:
-        if line.startswith("Error"):
+        if _NODE_ERROR_LINE.match(line):
             return line
     return lines[-1] if lines else "no error output"
 
@@ -304,8 +339,9 @@ def _run_check(powershell: str, temp: Path, out: Path, preview: Path) -> Any:
         )
     except subprocess.TimeoutExpired as exc:
         raise CliError(
-            "PowerPoint did not respond; close any PowerPoint dialog, or end POWERPNT in "
-            "Task Manager"
+            f"PowerPoint did not respond within {CHECK_TIMEOUT_S} s; close any PowerPoint "
+            "dialog and run deck again. If PowerPoint stays stuck, save your work first: "
+            "ending POWERPNT in Task Manager closes every open presentation"
         ) from exc
     if proc.returncode == 2:
         raise CliError("PowerPoint is not available")
@@ -328,6 +364,35 @@ def _remove_temp(path: Path) -> bool:
     except OSError:
         return False
     return True
+
+
+def _remove_temps(temp: Path) -> list[Path]:
+    """Remove ``temp`` and the helper's own ``<temp>.tmp-*``; return those still there."""
+    paths = [temp, *sorted(temp.parent.glob(f"{temp.name}.tmp-*"))]
+    return [path for path in paths if not _remove_temp(path)]
+
+
+def _check_week_script(folder: Path, helper: Path, deck: Any) -> None:
+    """Refuse a ``make_deck.js`` that does not take ``buildWeeklyDeck`` from this helper."""
+    script = folder / "make_deck.js"
+    if not script.exists():
+        return
+    try:
+        text = script.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CliError(f"cannot read {script}: {exc}") from exc
+    wanted = (helper / "house_style.js").resolve()
+    found = deck.week_script_helper(text, folder)
+    if found is None:
+        raise CliError(
+            f"{script} has no require of buildWeeklyDeck from {wanted} that can be read; "
+            "fix its require line, or delete it to have it written again"
+        )
+    if os.path.normcase(found) != os.path.normcase(wanted):
+        raise CliError(
+            f"{script} requires {found}, not {wanted}; fix its require line, or delete it "
+            "to have it written again"
+        )
 
 
 def _build_deck(
@@ -367,10 +432,11 @@ def _build_deck(
     except BaseException as exc:
         if preview_arg is None:
             shutil.rmtree(preview, ignore_errors=True)
-        if not _remove_temp(temp):
+        left = _remove_temps(temp)
+        if left:
             raise CliError(
                 f"{_one_line(exc)}; the temporary deck could not be removed and is left "
-                f"at {temp}"
+                f"at {', '.join(str(path) for path in left)}"
             ) from exc
         raise
     finally:
@@ -398,6 +464,7 @@ def cmd_deck(args: argparse.Namespace) -> int:
         )
     window = wr.report_window(folder.resolve().parent, day)
     helper = _helper_dir(folder, args.deck_style)
+    _check_week_script(folder, helper, deck)
     _text_font_ok()
     tools = None if args.plan_only else _build_preflight(helper)
     # Build and render everything before writing deck.json: a refused deck writes nothing.

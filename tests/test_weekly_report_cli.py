@@ -487,12 +487,16 @@ class FakeTools:
     """The deck fakes: ``shutil.which`` and ``subprocess.run`` on the CLI module.
 
     ``node`` is one of: write, fail, silent, timeout. ``check`` is one of: good, nobom, exit1,
-    exit2, nonjson, drop, extra, timeout.
+    exit2, nonjson, drop, extra, timeout. ``version`` is what ``node --version`` prints, or
+    ``timeout``/``exit1``. A failing or timed-out Node leaves the helper's own temporary file
+    (``<temp>.tmp-<pid>``) behind, as a killed helper would.
     """
 
     def __init__(self, folder: Path, helper: Path, node="write", check="good"):
         self.folder, self.helper = folder, helper
         self.node, self.check = node, check
+        self.version = "v22.11.0"
+        self.version_calls = 0
         self.missing: set[str] = set()
         self.calls: list[str] = []
         self.temp: Path | None = None
@@ -506,11 +510,23 @@ class FakeTools:
         assert isinstance(args, list), args
         assert not kw.get("shell"), kw
         program = Path(args[0]).stem.lower()
+        if program == "node" and args[1:] == ["--version"]:
+            return self._node_version(args, kw)
         if program == "node":
             return self._node(args, kw)
         if program == "powershell":
             return self._check(args, kw)
         pytest.fail(f"deck ran an unexpected program: {args}")
+
+    def _node_version(self, args, kw):
+        self.version_calls += 1
+        assert kw.get("timeout") == 10 and kw.get("capture_output"), kw
+        if self.version == "timeout":
+            raise subprocess.TimeoutExpired(args, 10)
+        if self.version == "exit1":
+            # A version on stdout must not hide the nonzero exit.
+            return subprocess.CompletedProcess(args, 1, "v22.11.0\n", "node: bad\n")
+        return subprocess.CompletedProcess(args, 0, self.version + "\n", "")
 
     def _node(self, args, kw):
         self.calls.append("node")
@@ -523,6 +539,8 @@ class FakeTools:
         assert temp.parent.resolve() == self.folder.resolve()
         assert not temp.exists()
         self.temp = temp
+        if self.node in ("timeout", "fail"):
+            Path(f"{temp}.tmp-4242").write_bytes(b"PK half-written by the helper\n")
         if self.node == "timeout":
             raise subprocess.TimeoutExpired(args, 120)
         if self.node == "fail":
@@ -614,8 +632,13 @@ def _build_argv(tools, *extra):
 
 
 def _leftovers(tools) -> list[Path]:
-    """Temporary decks in FOLDER, and the JSON if it outlived the run."""
-    left = [p for p in tools.folder.glob("*.pptx") if p.name != "report.pptx"]
+    """Temporary decks in FOLDER (ours and the helper's), and the JSON if it outlived the run."""
+    left = [
+        p
+        for p in tools.folder.iterdir()
+        if p.name.startswith(".report-")
+        or (p.suffix == ".pptx" and p.name != "report.pptx")
+    ]
     if tools.out is not None and tools.out.exists():
         left.append(tools.out)
     return left
@@ -676,7 +699,11 @@ FAILED_DECK = [
     ("node times out", {"node": "timeout"}, ["node", "timed out"]),
     ("check exits 1", {"check": "exit1"}, ["cannot open the deck"]),
     ("check exits 2", {"check": "exit2"}, ["PowerPoint is not available"]),
-    ("check times out", {"check": "timeout"}, ["PowerPoint did not respond"]),
+    (
+        "check times out",
+        {"check": "timeout"},
+        ["PowerPoint did not respond", "save", "closes every open presentation"],
+    ),
     ("check writes non-JSON", {"check": "nonjson"}, ["JSON"]),
     ("JSON drops a slide", {"check": "drop"}, ["slide"]),
 ]
@@ -727,7 +754,7 @@ def test_node_error_line_falls_back_to_the_last_line(deck_fakes, capsys, monkeyp
     tools = deck_fakes
 
     def node_without_error_line(args, **kw):
-        if Path(args[0]).stem.lower() == "node":
+        if Path(args[0]).stem.lower() == "node" and args[1] == "make_deck.js":
             return subprocess.CompletedProcess(
                 args, 1, "", "first line\nsegfault, last\n\n"
             )
@@ -736,6 +763,119 @@ def test_node_error_line_falls_back_to_the_last_line(deck_fakes, capsys, monkeyp
     _install(tools, monkeypatch, run=node_without_error_line)
     code, _, err = _run(_build_argv(tools), capsys)
     assert code != 0 and "segfault, last" in err and "first line" not in err
+
+
+def test_node_error_line_names_any_error_class(deck_fakes, capsys, monkeypatch):
+    """A ``TypeError`` is named by its own line, not a stack frame (R13-I5)."""
+    tools = deck_fakes
+    stderr = (
+        "/vault/deck-style/house_style.js:88\n"
+        "    const w = item.panel.length;\n"
+        "Errors were logged above\n"
+        "TypeError: Cannot read properties of undefined (reading 'length')\n"
+        "    at itemSlide (/vault/deck-style/house_style.js:88:30)\n"
+        "    at new SyntaxError (/vault/deck-style/house_style.js:9:1)\n"
+        "Node.js v22.11.0\n"
+    )
+
+    def node_type_error(args, **kw):
+        if Path(args[0]).stem.lower() == "node" and args[1] == "make_deck.js":
+            return subprocess.CompletedProcess(args, 1, "", stderr)
+        return tools.run(args, **kw)
+
+    _install(tools, monkeypatch, run=node_type_error)
+    code, _, err = _run(_build_argv(tools), capsys)
+    assert code != 0
+    assert "TypeError: Cannot read properties of undefined (reading 'length')" in err
+    assert "Errors were logged" not in err and "Node.js" not in err
+
+
+def test_failed_node_removes_the_helpers_temporary_file(deck_fakes, capsys):
+    """A killed helper leaves ``<temp>.tmp-<pid>``; the CLI removes it (R13-I13)."""
+    tools = deck_fakes
+    tools.node = "timeout"
+    code, _, err = _run(_build_argv(tools), capsys)
+    assert code != 0 and "timed out" in err
+    assert tools.temp is not None
+    assert not Path(f"{tools.temp}.tmp-4242").exists()
+    assert _leftovers(tools) == []
+
+
+def test_helper_temporary_file_that_cannot_be_removed_is_named(
+    deck_fakes, capsys, monkeypatch
+):
+    tools = deck_fakes
+    tools.node = "fail"
+    real_remove = cli.os.remove
+
+    def remove(path):
+        if ".tmp-" in Path(path).name:
+            raise PermissionError(13, "The process cannot access the file", str(path))
+        return real_remove(path)
+
+    monkeypatch.setattr(cli.os, "remove", remove)
+    code, _, err = _run(_build_argv(tools), capsys)
+    assert code != 0 and len(err.strip().splitlines()) == 1
+    assert "no shape named panel-3" in err
+    assert f"{tools.temp}.tmp-4242" in err
+    assert not tools.temp.exists()
+
+
+def _other_helper_script(tools, root: Path) -> None:
+    other = root / "old vault" / "deck-style"
+    other.mkdir(parents=True)
+    (tools.folder / "make_deck.js").write_text(
+        cli_deck().week_script(tools.folder, other), encoding="ascii"
+    )
+
+
+def cli_deck():
+    from mosquito_cfd import weekly_report_deck
+
+    return weekly_report_deck
+
+
+@pytest.mark.parametrize("plan_only", [False, True])
+def test_week_script_for_another_helper_is_refused(
+    deck_fakes, capsys, isolated, plan_only
+):
+    """make_deck.js that requires another helper's house_style.js is refused (R13-I6)."""
+    tools = deck_fakes
+    _other_helper_script(tools, isolated)
+    script = (tools.folder / "make_deck.js").read_bytes()
+    before = _snapshot_plan(tools.folder)
+    extra = ["--plan-only"] if plan_only else []
+    code, _, err = _run(_build_argv(tools, *extra), capsys)
+    assert code != 0 and "Traceback" not in err and len(err.strip().splitlines()) == 1
+    assert "make_deck.js" in err and "old vault" in err
+    assert str(tools.helper / "house_style.js") in err
+    assert _snapshot_plan(tools.folder) == before
+    assert (tools.folder / "make_deck.js").read_bytes() == script
+    assert tools.calls == []
+
+
+def test_week_script_without_a_readable_require_is_refused(deck_fakes, capsys):
+    tools = deck_fakes
+    (tools.folder / "make_deck.js").write_text(
+        'require("./somewhere/house_style.js");\n', encoding="ascii"
+    )
+    code, _, err = _run(_build_argv(tools), capsys)
+    assert code != 0 and "make_deck.js" in err and "require" in err
+    assert tools.calls == []
+
+
+def test_edited_week_script_for_this_helper_builds(deck_fakes, capsys):
+    """A hand-edited make_deck.js that still requires the given helper builds."""
+    tools = deck_fakes
+    text = cli_deck().week_script(tools.folder, tools.helper)
+    text = text.replace(
+        "extraSlides: (pres, blocks) => {},",
+        'extraSlides: (pres, blocks) => { blocks.contentSlide(pres, "Extra"); },',
+    )
+    (tools.folder / "make_deck.js").write_text(text, encoding="ascii")
+    code, _, err = _run(_build_argv(tools), capsys)
+    assert code == 0, err
+    assert tools.calls == ["node", "powershell"]
 
 
 @pytest.mark.parametrize("existing", [False, True])
@@ -824,7 +964,8 @@ def _snapshot_plan(folder: Path):
     [
         ("no node_modules", "node_modules"),
         ("other pptxgenjs", "npm ci"),
-        ("other image-size", "npm ci"),
+        ("other jszip", "npm ci"),
+        ("no jszip", "npm ci"),
         ("no installed lock", "npm ci"),
         ("no node", "node"),
         ("no powershell", "powershell"),
@@ -840,10 +981,13 @@ def test_deck_preflight_exits_when_a_tool_is_missing(deck_fakes, capsys, case, w
         (modules / ".package-lock.json").write_text(
             _lock({**HELPER_VERSIONS, "pptxgenjs": "3.12.0"}), encoding="utf-8"
         )
-    elif case == "other image-size":
+    elif case == "other jszip":
         (modules / ".package-lock.json").write_text(
-            _lock({**HELPER_VERSIONS, "image-size": "2.0.0"}), encoding="utf-8"
+            _lock({**HELPER_VERSIONS, "jszip": "3.10.1"}), encoding="utf-8"
         )
+    elif case == "no jszip":
+        installed = {k: v for k, v in HELPER_VERSIONS.items() if k != "jszip"}
+        (modules / ".package-lock.json").write_text(_lock(installed), encoding="utf-8")
     elif case == "no installed lock":
         (modules / ".package-lock.json").unlink()
     elif case == "no node":
@@ -857,6 +1001,57 @@ def test_deck_preflight_exits_when_a_tool_is_missing(deck_fakes, capsys, case, w
     assert _snapshot_plan(tools.folder) == before
     assert tools.calls == []
     assert not (tools.folder / "make_deck.js").exists()
+
+
+def test_deck_preflight_ignores_packages_the_helper_does_not_load(deck_fakes, capsys):
+    """Only pptxgenjs and jszip are compared: a stale image-size entry does not matter."""
+    tools = deck_fakes
+    (tools.helper / "node_modules" / ".package-lock.json").write_text(
+        _lock({**HELPER_VERSIONS, "image-size": "2.0.0"}), encoding="utf-8"
+    )
+    code, _, err = _run(_build_argv(tools), capsys)
+    assert code == 0, err
+
+
+@pytest.mark.parametrize(
+    "version",
+    [
+        "v20.18.0",
+        "v23.0.0",
+        "v220.1.0",
+        "v2.2.0",
+        "22.11.0",
+        "v22.11.0-rc.1",
+        "",
+        "timeout",
+        "exit1",
+    ],
+)
+def test_deck_preflight_needs_node_22(deck_fakes, capsys, version):
+    """The helper's engines field says Node 22.x; any other version is refused (R13-I4)."""
+    tools = deck_fakes
+    tools.version = version
+    before = _snapshot_plan(tools.folder)
+    code, _, err = _run(_build_argv(tools), capsys)
+    assert code != 0 and "Node 22" in err, err
+    assert "Traceback" not in err and len(err.strip().splitlines()) == 1
+    if version in ("", "exit1"):
+        assert "node --version failed" in err
+    elif version == "timeout":
+        assert "node --version timed out" in err
+    else:
+        assert version in err
+    assert tools.version_calls == 1 and tools.calls == []
+    assert _snapshot_plan(tools.folder) == before
+    assert not (tools.folder / "make_deck.js").exists()
+
+
+def test_deck_preflight_accepts_any_node_22(deck_fakes, capsys):
+    tools = deck_fakes
+    tools.version = "v22.0.0"
+    code, _, err = _run(_build_argv(tools), capsys)
+    assert code == 0, err
+    assert tools.version_calls == 1
 
 
 def test_plan_only_needs_no_node_or_powershell(deck_fakes, capsys):
@@ -1208,7 +1403,7 @@ def test_bad_git_info_refused(metadata_setup, capsys, monkeypatch, info):
 
 def test_never_calls_gh(metadata_setup, capsys, monkeypatch, tmp_path, stand_in):
     """Scenario: Never calls gh (PATH shim plus a recording subprocess fake)."""
-    _, folder, mosquito = metadata_setup
+    vault, folder, mosquito = metadata_setup
     shim = tmp_path / "shim"
     shim.mkdir()
     sentinel = tmp_path / "gh-was-called"
@@ -1233,7 +1428,7 @@ def test_never_calls_gh(metadata_setup, capsys, monkeypatch, tmp_path, stand_in)
             str(folder / "spec.json"),
             "--plan-only",
             "--deck-style",
-            str(_helper(tmp_path)),
+            str(vault / "deck-style"),
         ],
         ["metadata", str(folder), str(folder / "spec.json"), "--repo", str(mosquito)],
         ["init", "--reports-dir", str(tmp_path / "fresh"), "--date", DATE],

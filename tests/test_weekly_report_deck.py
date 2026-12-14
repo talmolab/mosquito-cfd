@@ -953,6 +953,55 @@ def test_week_script(tmp_path, monkeypatch):
     assert f"require({json.dumps(absolute)})" in text
 
 
+def test_week_script_helper_reads_both_require_forms(tmp_path, monkeypatch):
+    """``week_script_helper`` gives the house_style.js a make_deck.js requires (R13-I6)."""
+    folder = _copy_good(tmp_path)
+    helper = tmp_path / "vault" / "deck-style"
+    helper.mkdir(parents=True)
+    wanted = (helper / "house_style.js").resolve()
+    text = deck.week_script(folder, helper)
+    assert deck.week_script_helper(text, folder) == wanted
+    edited = text.replace(
+        "extraSlides: (pres, blocks) => {},",
+        'extraSlides: (pres, blocks) => { blocks.contentSlide(pres, "Extra"); },',
+    )
+    assert deck.week_script_helper(edited, folder) == wanted
+
+    def no_relative(*args, **kwargs):
+        raise ValueError("path is on mount 'C:', start on mount 'D:'")
+
+    monkeypatch.setattr(deck.os.path, "relpath", no_relative)
+    absolute = deck.week_script(folder, helper)
+    assert deck.week_script_helper(absolute, folder) == wanted
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        'const { buildWeeklyDeck } = require("./house_style.js");\n',
+        "const { buildWeeklyDeck } = require(helperPath);\n",
+        'const x = require(path.join(__dirname, "../deck-style/house_style.js"));\n',
+        'const { buildWeeklyDeck } = require(path.join(__dirname, "a.js"));\n'
+        'const { buildWeeklyDeck } = require(path.join(__dirname, "b.js"));\n',
+        'const { buildWeeklyDeck } = require(path.join(__dirname, "a.js);\n',
+        'const { buildWeeklyDeck } = require(path.join(__dirname, "a\\q.js"));\n',
+    ],
+    ids=[
+        "empty",
+        "bare-relative",
+        "variable",
+        "not-buildWeeklyDeck",
+        "two",
+        "bad-json",
+        "bad-escape",
+    ],
+)
+def test_week_script_helper_none_when_unreadable(tmp_path, text):
+    """A require it cannot read, or two of them, gives ``None``."""
+    assert deck.week_script_helper(text, tmp_path) is None
+
+
 def test_week_script_shows_the_extra_slides_hook(tmp_path):
     """make_deck.js passes an options object and shows how to add a one-off slide."""
     text = deck.week_script(_copy_good(tmp_path), tmp_path / "deck-style")

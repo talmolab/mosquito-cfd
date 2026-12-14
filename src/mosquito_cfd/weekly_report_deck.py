@@ -774,6 +774,33 @@ def week_script(folder: Path | str, helper_dir: Path | str) -> str:
     )
 
 
+_WEEK_REQUIRE = re.compile(
+    r"\{\s*buildWeeklyDeck\s*\}\s*=\s*require\(\s*"
+    r'(?:path\.join\(\s*__dirname\s*,\s*(?P<rel>"(?:[^"\\]|\\.)*")\s*\)'
+    r'|(?P<abs>"(?:[^"\\]|\\.)*"))\s*\)'
+)
+
+
+def week_script_helper(text: str, folder: Path | str) -> Path | None:
+    """The resolved ``house_style.js`` that a ``make_deck.js`` takes ``buildWeeklyDeck`` from.
+
+    Reads the two forms ``week_script`` writes: ``require(path.join(__dirname, "<rel>"))``,
+    relative to ``folder``, and ``require("<absolute path>")``. Gives ``None`` when there is
+    no such require, more than one, or one whose path is not a JSON string of either form.
+    """
+    found = list(_WEEK_REQUIRE.finditer(text))
+    if len(found) != 1:
+        return None
+    match = found[0]
+    try:
+        if match.group("rel") is not None:
+            return (Path(folder).resolve() / json.loads(match.group("rel"))).resolve()
+        target = Path(json.loads(match.group("abs")))
+    except ValueError:
+        return None
+    return target.resolve() if target.is_absolute() else None
+
+
 def write_week_script(folder: Path | str, helper_dir: Path | str) -> Path:
     """Write ``folder/make_deck.js`` if it is missing; never overwrite it."""
     target = Path(folder) / "make_deck.js"

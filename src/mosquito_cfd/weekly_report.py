@@ -2621,11 +2621,11 @@ def _node_version() -> str:
     return version if proc.returncode == 0 and version else NOT_INSTALLED
 
 
-def _pptxgenjs_version(helper_dir: Path | None) -> str:
-    """The ``version`` in the helper's ``node_modules/pptxgenjs/package.json``."""
+def _helper_package_version(helper_dir: Path | None, name: str) -> str:
+    """The ``version`` in the helper's ``node_modules/<name>/package.json``."""
     if helper_dir is None:
         return NOT_INSTALLED
-    path = Path(helper_dir) / "node_modules" / "pptxgenjs" / "package.json"
+    path = Path(helper_dir) / "node_modules" / name / "package.json"
     try:
         version = json.loads(path.read_text(encoding="utf-8")).get("version")
     except (OSError, ValueError, AttributeError):
@@ -2651,7 +2651,8 @@ def _tool_versions(helper_dir: Path | None = None) -> dict[str, str]:
         "platform": platform.platform(),
         "text_font": _text_font_version(),
         "node": _node_version(),
-        "pptxgenjs": _pptxgenjs_version(helper_dir),
+        "pptxgenjs": _helper_package_version(helper_dir, "pptxgenjs"),
+        "jszip": _helper_package_version(helper_dir, "jszip"),
     }
 
 
