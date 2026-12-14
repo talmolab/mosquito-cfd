@@ -498,3 +498,35 @@ Units the files do not state but their documentation does go in `FIELD_UNITS`.
   the published quantity that would confirm its conventions, including the recomputation of each
   robot's scaling from its registry entries. Ask before pushing; run `/review-pr` once the pull
   request is open. After it merges, archive the change in its own PR.
+
+### 12. Answer the review of PR #275 (user, 2026-12-14)
+
+The user chose to fix review items 1 to 10 in this pull request, to file the slow review-block
+test and the move of the findings check into `src/` as follow-up issues, to add the flybody
+evaluation sentences as statements (item 8, option A), and to fetch the sources the review and
+the gate pointed to. Each step is tests first, mutated, and gated; each fix commit is re-reviewed
+by reproduction.
+
+- [x] 12.1 The CI failure: the owned-clone test isolates itself from the runner's system and
+  global git configuration (a configuration trusting every directory reproduces "DID NOT
+  RAISE"). The code-quote read turns off fetching a missing object (`GIT_NO_LAZY_FETCH=1` and
+  `-c protocol.allow=never`), shown by a partial clone whose upload-pack command writes a marker.
+  `SOURCED` and `STATEMENTS` are keyed by `by_name`, which refuses a repeated name.
+- [ ] 12.2 The findings check: cases for a finding's unknown keys, a missing note, a not-stated
+  statement and a no-value entry under both confirmed and refuted, missing inventory evidence
+  keys and evidence that is not an object, with messages naming the finding; each gate finding's
+  status is pinned, and only `flybody_clips_map_to_muijres_sequences` may be unresolved, with its
+  held-open decision (user, 2026-12-14) in its note and in 11.2.
+- [ ] 12.3 A paper or dataset `FlyValue` names its `file`; the check compares it with the
+  manifest and with the second-read prompt, and the page shows it.
+- [ ] 12.4 New sources: `muijres_2015_paper`, `fmech_code`, `dickson_2008_paper`,
+  `fry_2003_paper`, `fry_2005_paper`, `berman_wang_2007_paper`, `elzinga_2012_paper`,
+  `dickson_2010_paper`; and a `not_obtained` record for the Melis 2024 Nature main text.
+- [ ] 12.5 Statements, with second reads: the flybody evaluation sentences (review item 8); the
+  saccade study's data; the robot methods from `elzinga_2012_paper` and `dickson_2010_paper`
+  for the unresolved Database S1 robot findings; the baseline wing pattern's provenance. Notes:
+  the Database S1 unit cues (item 9) and the usability of the forces against the torques
+  (item 10).
+- [ ] 12.6 The design gains "Data still to find" (what each missing item blocks and what
+  proceeds without it); the handover goes in the PR description; 11.8 is ticked; the follow-up
+  issues are filed.

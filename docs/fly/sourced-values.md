@@ -169,7 +169,7 @@ can miss cases, such as a value in another unit or a unit not directly after its
 
 #### Possible restatements
 
-- `openspec/changes/add-fly-data-inventory/specs/fly-data-inventory/spec.md` line 1295: `flybody_physics_timestep_paper`
-- `openspec/changes/add-fly-data-inventory/specs/fly-data-inventory/spec.md` line 1593: `flybody_flight_median_orientation_error`
-- `openspec/changes/add-fly-data-inventory/specs/fly-data-inventory/spec.md` line 1612: `flybody_flight_median_orientation_error`
+- `openspec/changes/add-fly-data-inventory/specs/fly-data-inventory/spec.md` line 1297: `flybody_physics_timestep_paper`
+- `openspec/changes/add-fly-data-inventory/specs/fly-data-inventory/spec.md` line 1602: `flybody_flight_median_orientation_error`
+- `openspec/changes/add-fly-data-inventory/specs/fly-data-inventory/spec.md` line 1621: `flybody_flight_median_orientation_error`
 <!-- fly:review end -->

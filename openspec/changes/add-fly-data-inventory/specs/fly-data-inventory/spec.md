@@ -1238,7 +1238,9 @@ can feed it a bad list.
 ### Requirement: Fly sourced values carry a source, a locator and their meaning
 
 The module `mosquito_cfd.fly.registry` SHALL hold every fly literature and code value in one
-registry, `SOURCED`, keyed by entry name. Construction of a frozen `FlyValue` checks the form of
+registry, `SOURCED`, keyed by entry name. `SOURCED` and `STATEMENTS` SHALL be keyed from their
+entry lists by `by_name`, which raises `ValueError` for a name entered twice, so a later entry
+cannot silently replace an earlier one that the checks would then never see. Construction of a frozen `FlyValue` checks the form of
 its own fields only and SHALL raise `ValueError` for any breach of:
 - `name`, fully matching `[a-z0-9_]+`;
 - `quantity`, a key of `QUANTITIES`, the controlled vocabulary of what is measured. It keeps
@@ -1338,6 +1340,13 @@ nothing").
 `None`, when the qualifier is not `=`, when `effective` is neither `in effect` nor
 `not applicable`, or when the entry belongs to a conflict group that has no resolution or whose
 resolution chose another member.
+
+#### Scenario: A name entered twice is refused
+
+- **GIVEN** a list holding one sourced value twice
+- **WHEN** `by_name` keys it
+- **THEN** it raises `ValueError` naming the entry; and the committed `SOURCED` and `STATEMENTS`
+  have as many entries as their entry lists
 
 #### Scenario: A locator that names more than a page is accepted
 
@@ -1639,7 +1648,10 @@ parser is not reused.
 A git source SHALL be cloned to its directory under `FLY_DATA_ROOT` at the manifest's commit, and
 read with `git show <commit>:<path>`; no code from it is run. The read names the clone's resolved
 path, and only that path, as a `safe.directory`, so a clone on a share owned by another account is
-read rather than refused for "dubious ownership". A `FlyValue`, `FieldUnit` or
+read rather than refused for "dubious ownership". Because the clone's own configuration is then
+read, and can name commands, the read SHALL also turn off fetching a missing object, both with
+`GIT_NO_LAZY_FETCH=1` in its environment and with `-c protocol.allow=never`, so no transport or
+upload-pack command it names is run. A `FlyValue`, `FieldUnit` or
 statement whose source (for a `FlyValue`'s unit, its `unit_source_id`; for a `FieldUnit`, its
 `doc_source_id`) is a git source SHALL have a `path:line` locator and a quote that is that line
 stripped of surrounding whitespace or, when the stripped line is longer than the 240-character
@@ -1664,6 +1676,15 @@ quote and unit quote from a git source.
   long line; a 240-character substring of the long line
 - **WHEN** the code-quote check runs
 - **THEN** it reports the second and third and not the first and fourth
+
+#### Scenario: A clone configured to fetch through a command runs nothing
+
+- **GIVEN** a synthetic git repository configured as a partial clone whose promisor remote names
+  an upload-pack command that writes a marker file, and a commit it does not hold
+- **WHEN** the code-quote check reads a quote at that commit
+- **THEN** it reports the quote, and the marker is not written, although a plain `git show` of
+  that commit writes it; and the read passes both `GIT_NO_LAZY_FETCH=1` and
+  `protocol.allow=never`
 
 #### Scenario: A missing clone fails when the data root is set
 

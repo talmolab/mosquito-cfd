@@ -14,11 +14,13 @@ page renderer in ``tests/_fly_blocks.py``).
 from __future__ import annotations
 
 import math
+import os
 import re
 import subprocess
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeVar
 
 from mosquito_cfd.fly import inventory as _inventory
 from mosquito_cfd.fly import paths
@@ -878,6 +880,33 @@ _INERTIA_NOTE = (
     "assuming uniform density per body part (supplement page 3, item 4; main text page 2). The "
     "values exist only after MuJoCo compiles the model."
 )
+
+
+_Entry = TypeVar("_Entry", FlyValue, DocumentStatement)
+
+
+def by_name(entries: Iterable[_Entry]) -> dict[str, _Entry]:
+    """Key entries by name, refusing a name entered twice.
+
+    A dict built directly from the entry list keeps the last of two entries with one name, and
+    every check that reads the dict then sees one entry; so a copy that differs only in its
+    species or condition would replace the original unnoticed.
+
+    Args:
+        entries: The sourced values or the statements, in the order they are entered.
+
+    Returns:
+        The entries by name.
+
+    Raises:
+        ValueError: A name is entered more than once.
+    """
+    keyed: dict[str, _Entry] = {}
+    for entry in entries:
+        if entry.name in keyed:
+            raise ValueError(f"{entry.name} is entered more than once")
+        keyed[entry.name] = entry
+    return keyed
 
 
 def _flybody_fluidcoef(coef: str, index: int, number: float) -> FlyValue:
@@ -1794,7 +1823,7 @@ _SOURCED = (
     ),
     *(_wing_fluid_size("vnl", a, i, n) for a, i, n in _AXES),
 )
-SOURCED: dict[str, FlyValue] = {entry.name: entry for entry in _SOURCED}
+SOURCED: dict[str, FlyValue] = by_name(_SOURCED)
 FIELD_UNITS: dict[str, FieldUnit] = {}
 SPECIES_OPTIONS = (
     "D. melanogaster",
@@ -2222,9 +2251,7 @@ _STATEMENTS = (
         ),
     ),
 )
-STATEMENTS: dict[str, DocumentStatement] = {
-    statement.name: statement for statement in _STATEMENTS
-}
+STATEMENTS: dict[str, DocumentStatement] = by_name(_STATEMENTS)
 # A printed total -> the entries that are its printed parts.
 TOTALS: dict[str, tuple[str, ...]] = {
     "flybody_flight_clips_total": (
@@ -3052,7 +3079,11 @@ def quote_at_line(text: str, n: int, quote: str) -> list[str]:
 def _show(repo: Path, commit: str, path: str) -> list[str] | None:
     # A clone on a lab share belongs to another account, which git refuses as "dubious
     # ownership". The exception names this clone only, for this read only, and git compares it
-    # with the resolved path (on Windows the UNC form of a mapped drive).
+    # with the resolved path (on Windows the UNC form of a mapped drive). Trusting the clone
+    # means reading its own configuration, which can name commands: fsmonitor and textconv are
+    # turned off, and so is fetching a missing object, which would run the transport or
+    # upload-pack command a promisor remote names (GIT_NO_LAZY_FETCH from git 2.45, and no
+    # transport at all for any version).
     done = subprocess.run(
         [
             "git",
@@ -3061,11 +3092,14 @@ def _show(repo: Path, commit: str, path: str) -> list[str] | None:
             f"safe.directory={Path(repo).resolve().as_posix()}",
             "-c",
             "core.fsmonitor=false",
+            "-c",
+            "protocol.allow=never",
             "show",
             "--no-textconv",
             f"{commit}:{path}",
         ],
         cwd=repo,
+        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
         capture_output=True,
         check=False,
     )

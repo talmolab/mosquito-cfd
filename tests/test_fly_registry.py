@@ -931,6 +931,16 @@ def test_the_committed_registry_passes():
     assert problems == []
     names = [*reg.SOURCED, *reg.FIELD_UNITS, *reg.STATEMENTS]
     assert set(names) == REQUIRED_NAMES and len(names) == len(set(names))
+    # The tables are keyed from their entry lists: nothing was dropped on the way.
+    assert len(reg.SOURCED) == len(reg._SOURCED)
+    assert len(reg.STATEMENTS) == len(reg._STATEMENTS)
+
+
+def test_a_name_entered_twice_is_refused():
+    first = next(iter(reg.SOURCED.values()))
+    assert reg.by_name([first]) == {first.name: first}
+    with pytest.raises(ValueError, match=f"{first.name} is entered more than once"):
+        reg.by_name([first, first])
 
 
 # ----------------------------------------------------------------------------------------------
@@ -1497,10 +1507,20 @@ def test_a_code_quote_that_is_not_its_line_fails(clone):
     assert len(LONG_LINE[20:260]) == 240
 
 
-def test_a_clone_owned_by_another_account_is_still_read(clone, monkeypatch):
+def _without_outer_git_config(monkeypatch, tmp_path) -> None:
+    # A runner's system or global configuration may already trust every directory
+    # (`safe.directory=*`); the tests below are about this read's own options only.
+    empty = tmp_path / "empty.gitconfig"
+    empty.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
+
+
+def test_a_clone_owned_by_another_account_is_still_read(clone, monkeypatch, tmp_path):
     # Clones on a lab share belong to another account, and git refuses them as of
     # "dubious ownership" unless the read names the clone as a safe directory.
     repo, commit = clone
+    _without_outer_git_config(monkeypatch, tmp_path)
     monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
     with pytest.raises(subprocess.CalledProcessError):
         _git(repo, "show", f"{commit}:a/model.xml")
@@ -1508,6 +1528,57 @@ def test_a_clone_owned_by_another_account_is_still_read(clone, monkeypatch):
     monkeypatch.chdir(repo.parent)
     quotes = [("short exact", "a/model.xml:2", SHORT_LINE)]
     assert reg.code_quote_problems(Path(repo.name), commit, quotes) == []
+
+
+def test_a_clone_configured_to_fetch_through_a_command_runs_nothing(clone, tmp_path):
+    # The read trusts the clone's own configuration. A partial clone whose promisor remote names
+    # an upload-pack command would run it to fetch an object the clone lacks.
+    repo, commit = clone
+    marker = tmp_path / "marker"
+    script = tmp_path / "fetch.sh"
+    script.write_text(
+        f'#!/bin/sh\necho ran > "{marker.as_posix()}"\nexit 1\n', encoding="utf-8"
+    )
+    _git(repo, "config", "extensions.partialClone", "origin")
+    _git(repo, "config", "remote.origin.url", (tmp_path / "nowhere").resolve().as_uri())
+    _git(repo, "config", "remote.origin.promisor", "true")
+    _git(repo, "config", "remote.origin.uploadpack", f"sh {script.as_posix()}")
+    missing = "1" * 40
+    quotes = [("short exact", "a/model.xml:2", SHORT_LINE)]
+    # Positive control: plain git does run the command for the missing commit.
+    subprocess.run(
+        ["git", "show", f"{missing}:a/model.xml"],
+        cwd=repo,
+        capture_output=True,
+        check=False,
+    )
+    assert marker.exists()
+    marker.unlink()
+    assert reg.code_quote_problems(repo, missing, quotes) != []
+    assert not marker.exists()
+    # The commit the clone does hold is still read.
+    assert reg.code_quote_problems(repo, commit, quotes) == []
+
+
+def test_the_read_turns_off_fetching_both_ways(clone, monkeypatch):
+    # Either switch alone stops the fetch above on a recent git; both are kept, because
+    # GIT_NO_LAZY_FETCH needs git 2.45 and protocol.allow=never works on any version.
+    repo, commit = clone
+    calls = []
+    real_run = subprocess.run
+
+    def spy(args, **kwargs):
+        calls.append((args, kwargs))
+        return real_run(args, **kwargs)
+
+    monkeypatch.setattr(reg.subprocess, "run", spy)
+    assert (
+        reg.code_quote_problems(repo, commit, [("x", "a/model.xml:2", SHORT_LINE)])
+        == []
+    )
+    ((args, kwargs),) = calls
+    assert args[args.index("protocol.allow=never") - 1] == "-c"
+    assert kwargs["env"]["GIT_NO_LAZY_FETCH"] == "1"
 
 
 def _git_manifest(commit: str) -> sources.Manifest:
