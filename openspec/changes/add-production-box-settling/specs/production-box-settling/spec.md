@@ -572,7 +572,9 @@ Otherwise it SHALL write `launch.json` with `start_commit` and the porcelain sta
 
 Every run SHALL have a JSON record, written by `record` outside the repository during the runs and
 committed as `examples/production_settling/records/<run>.json`. A record holds:
-- identity: schema version, run, role, overrides, deck sha256;
+- identity: schema version, run, role, overrides, deck sha256 (of the deck the command names: it
+  SHALL be in the run directory under its file name, and the record hashes that copy), and the
+  sha256 of the run directory's `wing.vertex`;
 - image: the image digest and the image's IAMReX label;
 - execution: the exact command, GPU model, host, `launched_at` and `recorded_at`, wall time,
   steps, seconds per step, dt observations, `u_abs_max`;
@@ -585,9 +587,19 @@ committed as `examples/production_settling/records/<run>.json`. A record holds:
   pinned constant is hashed as canonical JSON, with a dataclass written as its qualified name and
   its fields, so a changed field changes the hash). The pins also cover
   `boundary_pilot:coefficient_frame` and its dependencies, which turn a force CSV into
-  coefficients for C5 and the loader;
-- results: the C5 status and values where it applies (requirement "C5 control"), and
-  `field_change` for a `production` run.
+  coefficients for C5 and the loader, and `metadata_capture:read_dt_series_from_run_log`, which
+  reads the dt series that decides `dt_problem`;
+- results: the C5 status and values where it applies (requirement "C5 control"), with the
+  reference CSV's sha256, and `field_change` for a `production` run.
+
+`record` SHALL read the run CSV and `run.log` once each, hash those bytes and parse the same bytes.
+It SHALL write no record, naming the run and the file, when: the run CSV does not parse, has no
+row, has a field that is not a number (a token such as `nan` is a number), or has a line with
+another number of fields than its header or no final newline (a file cut short); the deck the
+command names or `wing.vertex` is not in the run directory; a cluster run's `run_metadata.json`
+does not hold the deck's sha256; or the imported `mosquito_cfd` is not the launch checkout's
+`src`, since the pins, C5 and the dt summary would then describe other code than the
+`gated_sha256`.
 
 The report SHALL refuse a record, naming the reason, when any of these holds:
 
@@ -603,6 +615,7 @@ The report SHALL refuse a record, naming the reason, when any of these holds:
 | dirty tree | its provenance is dirty |
 | provenance | its HEAD is not its `start_commit`, or not on `origin/main` |
 | wrong deck | its deck sha256 is not the manifest's sha256 for its own run |
+| geometry | its `wing.vertex` sha256 is not the manifest's `wing_vertex` sha256 |
 | overrides | its overrides differ from its row's declared overrides (`max_step=400` for the probe, none otherwise) |
 | image | its image digest is not the study image |
 | IAMReX | its IAMReX label, given to `record` and never read from the tree, differs from `docker/build-args.env` |
@@ -624,7 +637,10 @@ NOT change. A change to a pinned file SHALL then be recorded in
 test is the enforcement: it compares the tree with `pins.json` plus the entries. Each entry SHALL
 hold: the pinned path or definition, its old and new sha256 (the file hash for a gated file, the
 definition hash of `dependency_hashes` for a pinned definition), a reason and a PR number, and an
-entry missing any of these SHALL be refused. Entries for the same path keep their order in the
+entry missing any of these SHALL be refused. In `deviations.json` only, the old sha256 MAY be null
+for a definition pinned after the freeze (the closure check can require one), and the new sha256
+null for one no longer pinned; an entry with both null SHALL be refused. A pinned item absent from
+`pins.json` or from a record has the anchor or pin null. Entries for the same path keep their order in the
 file. The first entry's old sha256 SHALL equal the anchor, the `pins.json` value, and this is
 checked by the pins test. Each later entry for the same path SHALL have as its old sha256 the
 previous entry's new one, and the chain SHALL end exactly at the current value; otherwise the
@@ -659,6 +675,14 @@ SHALL refuse a file in another layout.
 - **AND** with a chain of two entries for one pinned definition, a record whose pin is the first
   entry's new sha256 is accepted against the code and with a record at the anchor, and a record
   whose pin is on no entry is refused
+- **AND** a definition pinned after the freeze is accepted with an entry whose old sha256 is null,
+  and refused without it; an entry with both sha256s null is refused, and a null sha256 in
+  `protected_deviations.json` is refused
+- **AND** `record` writes no record for a run CSV with a non-numeric field, a line cut short, or
+  no row, for a missing deck copy or `wing.vertex`, for a cluster run whose `run_metadata.json`
+  has no deck sha256, or when `mosquito_cfd` is imported from another checkout, and C5 does not
+  run on any of these; a deck copy or `wing.vertex` that differs from the manifest is refused as
+  "wrong deck" or "geometry"
 - **AND** a copy of `settling.py` with a pinned definition changed, with a
   `protected_deviations.json` entry but no `deviations.json` entry, fails naming
   `deviations.json`, and the reverse fails naming `protected_deviations.json`; a comment-only
