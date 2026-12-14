@@ -54,7 +54,7 @@ REQUIRED_IDS: tuple[str, ...] = (
     "van_veen_2019_force_traces",
     "drosophila_body_inertia_source",
 )
-# The stage 0 gate and the status the handover reported for each. Changing a status here means
+# The stage 0 gate and the status the user accepted for each (2026-12-14). Changing a status here means
 # the design's gate section and the handover change with it. The one unresolved gate finding was
 # held open, not failed, by the user (2026-12-14): its note must say so.
 GATE_STATUSES: dict[str, str] = {
@@ -368,7 +368,7 @@ GATE_DESIGN = (
 )
 
 
-def test_a_gate_finding_off_its_reported_status_is_caught():
+def test_a_gate_finding_off_its_accepted_status_is_caught():
     assert gate_problems(_gate_findings(), GATE_DESIGN) == []
     flipped = _gate_findings()
     flipped[0]["status"] = "refuted"
@@ -416,9 +416,19 @@ def test_a_gate_finding_off_its_reported_status_is_caught():
         "is open.", "is held open,\n    not failed."
     )
     assert gate_problems(_gate_findings(), wrapped) == []
+    # Wording in a list item after the gate section does not count.
+    outside = (
+        "- **Stage 0 is a gate, with fallbacks.** "
+        + " ".join(f"`{n}`" for n in GATE_STATUSES)
+        + " is open.\n"
+        + f"- **Next rule.** `{open_id}` held open, not failed.\n"
+    )
+    assert gate_problems(_gate_findings(), outside) == [
+        "gate: the design's gate section does not say it is held open"
+    ]
 
 
-def test_the_gate_findings_have_the_reported_statuses():
+def test_the_gate_findings_have_the_accepted_statuses():
     data = json.loads((reg.REPO_DATA_DIR / "findings.json").read_text(encoding="utf-8"))
     assert gate_problems(data["findings"], DESIGN.read_text(encoding="utf-8")) == []
 

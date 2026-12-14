@@ -13,6 +13,7 @@ page renderer in ``tests/_fly_blocks.py``).
 
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 import subprocess
@@ -3075,18 +3076,30 @@ def quote_at_line(text: str, n: int, quote: str) -> list[str]:
     return []
 
 
-def _show(repo: Path, commit: str, path: str) -> list[str] | None:
+class _ReadError(Exception):
+    """A file of a clone could not be read at a commit, with the reason."""
+
+
+def _object(repo: Path, kind: str, oid: str) -> bytes:
+    """Return the data of one object, checked against its name.
+
+    Raises:
+        _ReadError: When git cannot read it, or its data does not hash to its name.
+    """
     # A clone on a lab share belongs to another account, which git refuses as "dubious
     # ownership". The exception names this clone only, for this read only, and git compares it
     # with the resolved path (on Windows the UNC form of a mapped drive). Trusting the clone
-    # means reading its own configuration and refs, which another account can write:
+    # means reading its configuration, refs and objects, which another account can write:
     # - fetching a missing object would run the transport or upload-pack command a promisor
     #   remote names (a general protocol.allow does not stop it: the clone's protocol.<name>.allow
     #   wins), so lazy fetch is off;
     # - a replace ref would make the pinned commit show other content, so replace refs are off;
-    # - fsmonitor and textconv, which name commands, are off.
-    # The first two are options to git itself: a git too old to know them exits with an error,
-    # and the quote is then reported, not read without the guard.
+    # - git does not check an object's hash when it reads one, so other content could be put
+    #   under an object's name (in the object file, or in a store named in alternates): each
+    #   object is read on its own, from the pinned commit down to the file, and hashed here;
+    # - fsmonitor, which names a command, is off.
+    # The first two are options to git itself: a git older than 2.45 does not know
+    # --no-lazy-fetch and exits with an error, which is reported with the quote.
     done = subprocess.run(
         [
             "git",
@@ -3097,17 +3110,54 @@ def _show(repo: Path, commit: str, path: str) -> list[str] | None:
             f"safe.directory={Path(repo).resolve().as_posix()}",
             "-c",
             "core.fsmonitor=false",
-            "show",
-            "--no-textconv",
-            f"{commit}:{path}",
+            "cat-file",
+            kind,
+            oid,
         ],
         cwd=repo,
         capture_output=True,
         check=False,
     )
     if done.returncode != 0:
-        return None
-    return done.stdout.decode("utf-8", errors="replace").splitlines()
+        lines = done.stderr.decode("utf-8", errors="replace").strip().splitlines()
+        raise _ReadError(lines[0] if lines else f"git exited with {done.returncode}")
+    data = done.stdout
+    if hashlib.sha1(f"{kind} {len(data)}\0".encode() + data).hexdigest() != oid:
+        raise _ReadError(f"the {kind} {oid} does not match its name")
+    return data
+
+
+def _tree_entries(data: bytes) -> dict[str, tuple[bytes, str]]:
+    """Map each name in a tree object to its mode and object name."""
+    entries = {}
+    at = 0
+    while at < len(data):
+        space = data.index(b" ", at)
+        nul = data.index(b"\0", space)
+        name = data[space + 1 : nul].decode("utf-8", errors="surrogateescape")
+        entries[name] = (data[at:space], data[nul + 1 : nul + 21].hex())
+        at = nul + 21
+    return entries
+
+
+def _show(repo: Path, commit: str, path: str) -> list[str]:
+    """Return the lines of a file at a commit, each object on the way checked by its hash.
+
+    Raises:
+        _ReadError: When the file cannot be read, with the reason.
+    """
+    # A commit object, checked against its name, starts with "tree <name>".
+    head = _object(repo, "commit", commit).split(b"\n", 1)[0]
+    oid = head[5:].decode("ascii")
+    parts = path.split("/")
+    for index, part in enumerate(parts):
+        entry = _tree_entries(_object(repo, "tree", oid)).get(part)
+        last = index == len(parts) - 1
+        wanted = (b"100644", b"100755") if last else (b"40000",)
+        if entry is None or entry[0] not in wanted:
+            raise _ReadError(f"{path} is not a file at {commit}")
+        oid = entry[1]
+    return _object(repo, "blob", oid).decode("utf-8", errors="replace").splitlines()
 
 
 def code_quote_problems(
@@ -3115,7 +3165,8 @@ def code_quote_problems(
 ) -> list[str]:
     """Report every quote that is not its line of a file at a commit of a clone.
 
-    The file is read with ``git show <commit>:<path>``; nothing from the clone is run. A quote
+    The file is read object by object with ``git cat-file``, from the commit through its trees,
+    each object checked against its name; nothing from the clone is run. A quote
     must equal its line stripped of surrounding whitespace or, when the stripped line is longer
     than the quote cap, be a contiguous part of it.
 
@@ -3126,7 +3177,7 @@ def code_quote_problems(
     """
     repo = Path(repo)
     problems = []
-    files: dict[str, list[str] | None] = {}
+    files: dict[str, list[str] | str] = {}
     if not (repo / ".git").exists():
         return [f"{label}: no clone at {repo}" for label, _, _ in quotes]
     for label, locator, quote in quotes:
@@ -3136,10 +3187,13 @@ def code_quote_problems(
             continue
         path, number = match["path"], int(match["line"])
         if path not in files:
-            files[path] = _show(repo, commit, path)
+            try:
+                files[path] = _show(repo, commit, path)
+            except _ReadError as error:
+                files[path] = str(error)
         lines = files[path]
-        if lines is None:
-            problems.append(f"{label}: cannot read {path} at {commit}")
+        if isinstance(lines, str):
+            problems.append(f"{label}: cannot read {path} at {commit}: {lines}")
         elif not 1 <= number <= len(lines):
             problems.append(f"{label}: {path} has no line {number}")
         else:

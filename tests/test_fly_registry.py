@@ -18,6 +18,7 @@ import hashlib
 import json
 import subprocess
 import zipfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -1579,6 +1580,130 @@ def test_a_clone_cannot_replace_what_its_commit_holds(clone):
     assert reg.code_quote_problems(repo, commit, quotes) == []
 
 
+def _forge_loose_object(repo: Path, oid: str, kind: str, data: bytes) -> None:
+    """Write ``data`` as a ``kind`` object under another object's name."""
+    path = repo / ".git" / "objects" / oid[:2] / oid[2:]
+    if path.exists():
+        path.chmod(0o644)
+        path.unlink()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(zlib.compress(f"{kind} {len(data)}\0".encode() + data))
+
+
+FORGED = b"<mujoco>\n  forged line  \n</mujoco>\n"
+
+
+def test_a_clone_cannot_forge_an_object_under_its_name(clone):
+    # Git does not check an object's hash on a normal read, so an account that can write .git
+    # could put other content under the pinned blob's name; the read checks every hash.
+    repo, commit = clone
+    real_blob = _git(repo, "rev-parse", f"{commit}:a/model.xml")
+    _forge_loose_object(repo, real_blob, "blob", FORGED)
+    # Positive control: plain git shows the forged content.
+    assert "forged line" in _git(repo, "show", f"{commit}:a/model.xml")
+    problems = reg.code_quote_problems(
+        repo, commit, [("x", "a/model.xml:2", "forged line")]
+    )
+    assert len(problems) == 1 and "does not match its name" in problems[0]
+
+
+def test_a_clone_cannot_forge_a_tree_or_commit_under_its_name(clone):
+    repo, commit = clone
+    for name in (f"{commit}^{{tree}}", f"{commit}:a", commit):
+        oid = _git(repo, "rev-parse", name)
+        kind = _git(repo, "cat-file", "-t", oid)
+        saved = (repo / ".git" / "objects" / oid[:2] / oid[2:]).read_bytes()
+        data = zlib.decompress(saved).split(b"\0", 1)[1]
+        # Same length, one byte changed: the object still parses.
+        forged = data[:-2] + bytes([data[-2] ^ 1]) + data[-1:]
+        _forge_loose_object(repo, oid, kind, forged)
+        problems = reg.code_quote_problems(
+            repo, commit, [("x", "a/model.xml:2", SHORT_LINE)]
+        )
+        assert len(problems) == 1, (name, problems)
+        assert "does not match its name" in problems[0] or "cannot read" in problems[0]
+        (repo / ".git" / "objects" / oid[:2] / oid[2:]).write_bytes(saved)
+        assert (
+            reg.code_quote_problems(repo, commit, [("x", "a/model.xml:2", SHORT_LINE)])
+            == []
+        )
+
+
+def test_a_clone_cannot_forge_an_object_through_alternates(clone, tmp_path):
+    repo, commit = clone
+    real_blob = _git(repo, "rev-parse", f"{commit}:a/model.xml")
+    local = repo / ".git" / "objects" / real_blob[:2] / real_blob[2:]
+    local.chmod(0o644)
+    local.unlink()
+    store = tmp_path / "elsewhere" / "objects"
+    path = store / real_blob[:2] / real_blob[2:]
+    path.parent.mkdir(parents=True)
+    path.write_bytes(zlib.compress(f"blob {len(FORGED)}\0".encode() + FORGED))
+    info = repo / ".git" / "objects" / "info"
+    info.mkdir(exist_ok=True)
+    (info / "alternates").write_text(
+        store.resolve().as_posix() + "\n", encoding="utf-8", newline="\n"
+    )
+    # Positive control: plain git shows the forged content.
+    assert "forged line" in _git(repo, "show", f"{commit}:a/model.xml")
+    problems = reg.code_quote_problems(
+        repo, commit, [("x", "a/model.xml:2", "forged line")]
+    )
+    assert len(problems) == 1 and "does not match its name" in problems[0]
+
+
+def test_a_failed_read_gives_git_s_reason(clone):
+    repo, commit = clone
+    missing = "1" * 40
+    problems = reg.code_quote_problems(
+        repo, missing, [("x", "a/model.xml:2", SHORT_LINE)]
+    )
+    assert len(problems) == 1
+    assert problems[0].startswith(f"x: cannot read a/model.xml at {missing}: ")
+    assert len(problems[0]) > len(f"x: cannot read a/model.xml at {missing}: ")
+
+
+def test_a_path_that_is_not_a_file_is_reported(clone):
+    repo, commit = clone
+    for path in ("a", "a/model.xml/b", "b/model.xml"):
+        problems = reg.code_quote_problems(
+            repo, commit, [("x", f"{path}:1", "<mujoco>")]
+        )
+        assert len(problems) == 1 and "cannot read" in problems[0], (path, problems)
+
+
+def test_a_link_is_not_read_as_its_target(clone):
+    # A symbolic link is stored as a blob holding the target's path, so a plain read of the link
+    # gives that path; only a regular file is quoted.
+    repo, commit = clone
+    target = repo / "target.txt"
+    target.write_text("a/model.xml", encoding="utf-8", newline="")
+    link_blob = _git(repo, "hash-object", "-w", str(target))
+    a_tree = _git(repo, "rev-parse", f"{commit}:a")
+    listing = f"040000 tree {a_tree}\ta\n120000 blob {link_blob}\tlink\n"
+    # Bytes, so Windows does not turn each newline into CR LF on the way in.
+    tree = (
+        subprocess.run(
+            ["git", "mktree"],
+            cwd=repo,
+            input=listing.encode(),
+            capture_output=True,
+            check=True,
+        )
+        .stdout.decode()
+        .strip()
+    )
+    linked = _git(repo, "commit-tree", tree, "-m", "link")
+    # Positive control: plain git shows the link's target path as line 1.
+    assert _git(repo, "show", f"{linked}:link") == "a/model.xml"
+    problems = reg.code_quote_problems(repo, linked, [("x", "link:1", "a/model.xml")])
+    assert len(problems) == 1 and "cannot read" in problems[0]
+    assert (
+        reg.code_quote_problems(repo, linked, [("y", "a/model.xml:2", SHORT_LINE)])
+        == []
+    )
+
+
 def test_the_read_refuses_lazy_fetch_and_replace_refs_by_option(clone, monkeypatch):
     # Both are options to git itself, before the command: a git too old to know one exits with
     # an error, so the quote is reported rather than read without the guard.
@@ -1595,9 +1720,10 @@ def test_the_read_refuses_lazy_fetch_and_replace_refs_by_option(clone, monkeypat
         reg.code_quote_problems(repo, commit, [("x", "a/model.xml:2", SHORT_LINE)])
         == []
     )
-    (args,) = calls
-    show = args.index("show")
-    assert {"--no-lazy-fetch", "--no-replace-objects"} <= set(args[:show])
+    assert calls
+    for args in calls:
+        command = args.index("cat-file")
+        assert {"--no-lazy-fetch", "--no-replace-objects"} <= set(args[:command])
 
 
 def _git_manifest(commit: str) -> sources.Manifest:

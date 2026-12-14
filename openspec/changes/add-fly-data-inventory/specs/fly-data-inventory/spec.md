@@ -1646,13 +1646,19 @@ parser is not reused.
 ### Requirement: Code-sourced values cite the line in effect
 
 A git source SHALL be cloned to its directory under `FLY_DATA_ROOT` at the manifest's commit, and
-read with `git show <commit>:<path>`; no code from it is run. The read names the clone's resolved
+read object by object with `git cat-file`, from the pinned commit through its trees to the
+file; no code from it is run. The read names the clone's resolved
 path, and only that path, as a `safe.directory`, so a clone on a share owned by another account is
-read rather than refused for "dubious ownership". Because the clone's own configuration and refs
-are then trusted, and another account can write them, the read SHALL pass `--no-lazy-fetch` and
-`--no-replace-objects` to git itself, so no transport or upload-pack command the clone names is
-run to fetch a missing object, and no replace ref makes the pinned commit show other content. A
-git too old to know either option exits with an error, and the quote is reported. (A general
+read rather than refused for "dubious ownership". Because the clone's own configuration, refs and
+objects are then trusted, and another account can write them, the read SHALL pass
+`--no-lazy-fetch` and `--no-replace-objects` to git itself, so no transport or upload-pack command
+the clone names is run to fetch a missing object, and no replace ref makes the pinned commit show
+other content; and, since git does not check an object's hash when it reads one, the check SHALL
+hash every object it reads and report a quote whose commit, tree or file object does not match
+its name, so content put under an object's name (in the object file, or in a store named in
+`objects/info/alternates`) is not quoted. The path SHALL lead through trees to a regular file. A
+git older than 2.45 does not know `--no-lazy-fetch` and exits with an error; a quote that cannot
+be read is reported with git's reason. (A general
 `protocol.allow=never` is not enough: the clone's own `protocol.<name>.allow` overrides it.) A `FlyValue`, `FieldUnit` or
 statement whose source (for a `FlyValue`'s unit, its `unit_source_id`; for a `FieldUnit`, its
 `doc_source_id`) is a git source SHALL have a `path:line` locator and a quote that is that line
@@ -1693,8 +1699,23 @@ quote and unit quote from a git source.
 - **GIVEN** a synthetic git repository with a replace ref swapping the quoted file's blob for
   another, so a plain `git show` of the commit shows the other content
 - **WHEN** the code-quote check reads the quote at that commit
-- **THEN** it reports nothing; and the read passes `--no-lazy-fetch` and `--no-replace-objects`
-  to git before the command
+- **THEN** it reports nothing; and every read passes `--no-lazy-fetch` and
+  `--no-replace-objects` to git before the command
+
+#### Scenario: A clone cannot forge an object under its name
+
+- **GIVEN** a synthetic git repository whose quoted file's blob, a tree on its path, or its
+  commit has other content written under the same object name, in the object file or in a store
+  named in `objects/info/alternates`, so a plain `git show` of the file shows the forged blob
+- **WHEN** the code-quote check reads the quote at that commit
+- **THEN** it reports the quote, and reports nothing once the object is restored
+
+#### Scenario: A quote that cannot be read gives the reason
+
+- **GIVEN** a synthetic git repository, a commit it does not hold, and paths that name a
+  directory, run through a file, name a symbolic link, or do not exist
+- **WHEN** the code-quote check reads a quote there
+- **THEN** it reports each quote once as not readable, with git's reason for the missing commit
 
 #### Scenario: A missing clone fails when the data root is set
 
@@ -2326,7 +2347,7 @@ the list item that names the open one SHALL say that it is held open, not failed
 - **WHEN** the check runs
 - **THEN** it reports the first two and not the third
 
-#### Scenario: The gate findings have the reported statuses
+#### Scenario: The gate findings have the accepted statuses
 
 - **GIVEN** the committed findings and the design
 - **WHEN** the gate test runs

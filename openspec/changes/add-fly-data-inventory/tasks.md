@@ -520,7 +520,10 @@ by reproduction.
   command writes a marker and which allows the `file` transport, and by a replace ref that swaps
   the quoted blob. (The first version used `GIT_NO_LAZY_FETCH` and `protocol.allow=never`; its
   re-review showed the clone's `protocol.file.allow` overrides the latter and that a replace ref
-  could forge the quote.) `SOURCED` and `STATEMENTS` are keyed by `by_name`, which refuses a
+  could forge the quote. The second version's re-review showed that content written under an
+object's name, in the object file or through alternates, still forges it: the read now takes
+each object with `git cat-file` and checks its hash, from the commit down to the file, and a
+failed read gives git's reason.) `SOURCED` and `STATEMENTS` are keyed by `by_name`, which refuses a
   repeated name.
 - [x] 12.2 The findings check: cases for a finding's unknown keys, a missing note, a not-stated
   statement and a no-value entry under both confirmed and refuted, missing inventory evidence
@@ -528,7 +531,9 @@ by reproduction.
   is a bool; each gate finding's status is pinned by `gate_problems`, and only
   `flybody_clips_map_to_muijres_sequences` may be unresolved, with its held-open decision (user,
   2026-12-14) in its note and in 11.2. The design's gate section names all five gate findings
-  and says the forces are usable now while the torques wait for stage 0b (review item 10).
+  and says the force traces are present and normalised but wait on stage 0b before stage 3 uses
+  them, the torques also on their reference point (review item 10, corrected after the fix's
+  re-review).
 - [ ] 12.3 A paper or dataset `FlyValue` names its `file`; the check compares it with the
   manifest and with the second-read prompt, and the page shows it.
 - [ ] 12.4 New sources: `muijres_2015_paper`, `fmech_code`, `dickson_2008_paper`,

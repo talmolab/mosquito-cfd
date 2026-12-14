@@ -288,12 +288,16 @@ All of these are my calls, for the user to correct.
     outline are unresolved (`muijres_s1_force_inertial_and_gravity_subtraction`,
     `muijres_s1_angle_definitions`, `muijres_robot_wing_outline`), and the robot's operating
     point is still to be recomputed from the robot papers. The torques also wait on the point
-    they are taken about (`muijres_s1_force_reference_point`). If the torque reference point
-    stays unresolved, stage 3 compares forces only and says so; if the subtraction or the angle
-    definitions stay unresolved, this fallback is taken after all. The van Veen data are in hand with force traces (`van_veen_2019_available`,
-    `van_veen_2019_force_traces`) if a second comparison is wanted. The Melis supplement and code
-    scale the robot with different constants (`melis_robot_scaling_disagreement`), so no Melis
-    run is used until stage 0b has recomputed the robot frequency from each set.
+    they are taken about (`muijres_s1_force_reference_point`). If only the torque reference point
+    stays unresolved after stage 0b, stage 3 compares forces only and says so. If the
+    subtraction, the angle definitions, the outline or the operating point stays unresolved, this
+    fallback is taken after all. The fallback's Melis half waits on stage 0b too: the Melis
+    supplement and code scale the robot with different constants
+    (`melis_robot_scaling_disagreement`), so no Melis run is used, and the least-cambered runs
+    are not chosen, until stage 0b has recomputed the robot frequency from each set. If that also
+    stays unresolved, stage 3 compares against the published wing CFD alone and says so; the van
+    Veen data are in hand with force traces (`van_veen_2019_available`,
+    `van_veen_2019_force_traces`).
   - If no source pairs wing and body kinematics for the test clips, stage 6 drops the wing-motion
     comparison and the realism bonus is reported as untested. **Outcome:** Database S1 and
     Whitehead et al. 2022 pair wing and body kinematics in free flight
