@@ -258,6 +258,10 @@ def _run_dir(
     """A run directory: the force CSV, ``run.log``, the command and (optionally) plotfiles."""
     run_dir = base / row.run
     run_dir.mkdir(parents=True)
+    deck = REPO / _deck_rel(row)
+    (run_dir / deck.name).write_bytes(deck.read_bytes())
+    wing = ps.load_study_manifest(REPO)["wing_vertex"]["path"]
+    (run_dir / "wing.vertex").write_bytes((REPO / wing).read_bytes())
     f_star = _f_star(row)
     if steps is None:
         steps = _n_steps(ps.STUDY_BEATS, f_star) if row.c5_reference else 200
@@ -650,6 +654,7 @@ REFUSALS = [
     ("provenance", "R_s35", _provenance("R_s35", head_commit="3" * 40)),
     ("provenance", "R_s35", _provenance("R_s35", ancestor_of_upstream=False)),
     ("wrong deck", "R_s35", _edit("R_s35", deck_sha256=OTHER_DECK)),
+    ("geometry", "R_s35", _edit("R_s35", wing_vertex_sha256="0" * 64)),
     ("overrides", "R_s35", _edit("R_s35", overrides=[PROBE_OVERRIDE])),
     ("overrides", "R_s35", _edit("R_s35", command="amr3d inputs.3d.R_s35 a=1")),
     ("image", "R_s35", _edit("R_s35", image_digest="sha256:" + "c" * 64)),
@@ -1100,3 +1105,311 @@ def test_a_chain_running_past_the_current_value_is_refused(built):
     refused = _check(records, current=current, deviations_text=text)
     assert set(refused) == set(records)
     assert all(any(p.startswith("changed code: ") for p in v) for v in refused.values())
+
+
+# ------------------------------------------------------------------ PR 1c review (S30-S40)
+
+WING = ps.load_study_manifest(REPO)["wing_vertex"]
+NEW_PIN = "mosquito_cfd.force_surrogate.settling:new_helper"
+
+
+def _no_c5(monkeypatch):
+    def c5_must_not_run(*args, **kwargs):
+        raise AssertionError("C5 ran")
+
+    monkeypatch.setattr(ps, "c5_control", c5_must_not_run)
+
+
+def _non_numeric(text):
+    lines = text.split("\n")
+    fields = lines[2].split(",")
+    fields[5] = "abc"
+    lines[2] = ",".join(fields)
+    return "\n".join(lines)
+
+
+def _cut_short(text):
+    lines = text.rstrip("\n").split("\n")
+    lines[-1] = ",".join(lines[-1].split(",")[:-3])
+    return "\n".join(lines)
+
+
+GARBLED = {
+    "non-numeric": _non_numeric,
+    "cut-short": _cut_short,
+    "no-final-newline": lambda text: text.rstrip("\n"),
+    "header-only": lambda text: text.split("\n", 1)[0] + "\n",
+}
+
+
+@pytest.mark.parametrize("run", ["P_s55", "R_s35"])
+@pytest.mark.parametrize("garble", sorted(GARBLED))
+def test_record_refuses_a_garbled_run_csv_before_c5(tmp_path, monkeypatch, run, garble):
+    """S34: a non-numeric field, a line cut short or no row is refused before C5."""
+    _no_c5(monkeypatch)
+    row = _row(run)
+    run_dir = _run_dir(tmp_path, row, steps=50, plotfiles=False)
+    csv = run_dir / "IB_Particle_1.csv"
+    csv.write_bytes(GARBLED[garble](csv.read_text(encoding="utf-8")).encode("utf-8"))
+    with pytest.raises(rep.RecordRefused) as refused:
+        _build(tmp_path, run, run_dir=run_dir)
+    message = str(refused.value)
+    assert run in message and "IB_Particle_1.csv" in message
+    assert str(tmp_path) not in message
+
+
+def test_a_nan_force_is_a_number(tmp_path):
+    """S34: a diverged run's ``nan`` is data, not a garbled file."""
+    row = _row("R_s35")
+    run_dir = _run_dir(tmp_path, row)
+    csv = run_dir / "IB_Particle_1.csv"
+    lines = csv.read_text(encoding="utf-8").split("\n")
+    fields = lines[3].split(",")
+    fields[5] = "nan"
+    lines[3] = ",".join(fields)
+    csv.write_text("\n".join(lines), encoding="utf-8")
+    rec = _build(tmp_path, row.run, run_dir=run_dir)
+    assert rec["force_csv_sha256"] == _sha(csv)
+
+
+def test_the_record_hashes_the_deck_copy_the_command_names(tmp_path):
+    """S30: the deck in the run directory, not the tree's, is hashed."""
+    row = _row("R_s35")
+    run_dir = _run_dir(tmp_path, row)
+    deck = run_dir / f"inputs.3d.{row.run}"
+    assert _build(tmp_path / "a", row.run, run_dir=run_dir)["deck_sha256"] == _sha(deck)
+    deck.write_bytes(deck.read_bytes() + b"# a stale copy\n")
+    rec = _build(tmp_path / "b", row.run, run_dir=run_dir)
+    assert rec["deck_sha256"] == _sha(deck) != _manifest_sha(row)
+    refused = _check({row.run: rec})
+    assert any(p.startswith("wrong deck: ") for p in refused[row.run])
+
+
+def test_record_refuses_a_run_directory_without_its_deck(tmp_path, monkeypatch):
+    _no_c5(monkeypatch)
+    row = _row("R_s55")
+    run_dir = _run_dir(tmp_path, row, steps=50, plotfiles=False)
+    (run_dir / f"inputs.3d.{row.run}").unlink()
+    with pytest.raises(rep.RecordRefused, match=rf"inputs\.3d\.{row.run}"):
+        _build(tmp_path, row.run, run_dir=run_dir)
+
+
+def test_record_refuses_cluster_metadata_without_the_deck_sha256(tmp_path):
+    row = _row("R3_s55")
+    metadata = _cluster_metadata(row)
+    del metadata["deck_sha256"]
+    run_dir = _run_dir(tmp_path, row, metadata=metadata)
+    with pytest.raises(rep.RecordRefused, match="deck_sha256"):
+        _build(tmp_path, row.run, run_dir=run_dir)
+
+
+def test_record_refuses_a_cluster_run_without_run_metadata(tmp_path):
+    row = _row("R3_s55")
+    run_dir = _run_dir(tmp_path, row)  # command.txt, as on gh-04
+    with pytest.raises(rep.RecordRefused, match="run_metadata.json"):
+        _build(tmp_path, row.run, run_dir=run_dir)
+
+
+def test_the_record_hashes_the_run_directory_wing_vertex(tmp_path, built):
+    """S33: the geometry the solver read is hashed and checked against the manifest."""
+    assert built["P_s35"]["wing_vertex_sha256"] == WING["sha256"]
+    row = _row("R_s35")
+    run_dir = _run_dir(tmp_path, row)
+    wing = run_dir / "wing.vertex"
+    wing.write_bytes(wing.read_bytes() + b"0 0 0\n")
+    rec = _build(tmp_path, row.run, run_dir=run_dir)
+    assert rec["wing_vertex_sha256"] == _sha(wing)
+    refused = _check({row.run: rec})
+    assert any(p.startswith("geometry: ") for p in refused[row.run])
+
+
+def test_record_refuses_a_run_directory_without_wing_vertex(tmp_path, monkeypatch):
+    _no_c5(monkeypatch)
+    row = _row("R_s55")
+    run_dir = _run_dir(tmp_path, row, steps=50, plotfiles=False)
+    (run_dir / "wing.vertex").unlink()
+    with pytest.raises(rep.RecordRefused, match=r"wing\.vertex"):
+        _build(tmp_path, row.run, run_dir=run_dir)
+
+
+def test_the_imported_package_must_be_the_checkouts(tmp_path, monkeypatch):
+    """S35: pins, C5 and the dt summary come from the checkout whose files are hashed."""
+    assert rep.imported_checkout_problem(REPO) is None
+    problem = rep.imported_checkout_problem(tmp_path)
+    assert "mosquito_cfd" in problem and "src" in problem and "uv run" in problem
+    with pytest.raises(ValueError, match="mosquito_cfd"):
+        rep.current_pins(tmp_path)
+    _no_c5(monkeypatch)
+    row = _row("R_s55")
+    run_dir = _run_dir(tmp_path / "runs", row, steps=50, plotfiles=False)
+    with pytest.raises(rep.RecordRefused, match="mosquito_cfd"):
+        rep.build_record(
+            run=row.run,
+            run_dir=run_dir,
+            launch=_launch(),
+            repo_root=tmp_path,
+            gpu_model=GPU["a5000"],
+            image_digest=IMAGE_DIGEST,
+            iamrex_label=bpr.build_args_iamrex(REPO),
+            reference_csv=tmp_path / "missing.csv",
+            runner=FakeGit(),
+        )
+
+
+def test_run_log_is_read_once_and_parsed_from_the_hashed_bytes(tmp_path, monkeypatch):
+    """S36: the dt series comes from the bytes whose sha256 the record stores."""
+    row = _row("R_s35")
+    run_dir = _run_dir(tmp_path, row)
+    log = run_dir / "run.log"
+    before = _sha(log)
+    seen = {}
+    real = rep.read_dt_series_from_run_log
+
+    def spy(path):
+        seen["path"], seen["sha"] = Path(path), _sha(path)
+        log.write_bytes(log.read_bytes() + b"STEP = 999 TIME = 1.0 DT = 0.5\n")
+        return real(path)
+
+    monkeypatch.setattr(rep, "read_dt_series_from_run_log", spy)
+    rec = _build(tmp_path, row.run, run_dir=run_dir)
+    assert seen["path"] != log and seen["path"].name == "run.log"
+    assert seen["sha"] == rec["run_log_sha256"] == before
+    assert rec["dt_steps"] == 200
+
+
+def _c5(run, **fields):
+    def edit(records):
+        records[run]["c5"].update(fields)
+
+    return edit
+
+
+def _not_a_record(records):
+    records["R_s45"] = 5
+
+
+MALFORMED = [
+    _pin("R_s35", "dependency_sha256", DIST, 123),
+    _pin("R_s35", "gated_sha256", PREREG, "not a sha256"),
+    _edit("R_s35", plotfile_header_sha256={"plt00000": 5}),
+    _edit("R_s35", command=["amr3d", 5]),
+    _edit("R_s35", overrides=[5]),
+    _edit("R_s35", wing_vertex_sha256=None),
+    _drop("R3_s55", "reference_sha256", "c5"),
+    _c5("R3_s55", max_tolerance_fraction=2.0),
+    _c5("R3_s55", status=ps.C5_FAILED),
+    _not_a_record,
+]
+
+
+@pytest.mark.parametrize("edit", MALFORMED, ids=range(len(MALFORMED)))
+def test_a_malformed_record_is_refused_not_raised(built, edit):
+    """S37, S38: a value of the wrong kind is a missing field, not a traceback."""
+    records = _base(built)
+    edit(records)
+    refused = _check(records)
+    assert len(refused) == 1, refused
+    ((name, reasons),) = refused.items()
+    assert any(p.startswith("missing field: ") for p in reasons), reasons
+
+
+def test_geometry_is_a_record_refusal(built):
+    records = _base(built)
+    records["R_s35"]["wing_vertex_sha256"] = "0" * 64
+    refused = _check(records)
+    assert set(refused) == {"R_s35"}
+    assert any(p.startswith("geometry: ") for p in refused["R_s35"])
+
+
+def test_the_c5_block_names_its_reference(tmp_path):
+    """S38: the record holds the reference CSV's sha256."""
+    rec = _build(tmp_path, "R3_s55")
+    assert rec["c5"]["reference_sha256"] == _sha(tmp_path / "R3_s55_reference.csv")
+
+
+@pytest.mark.parametrize(
+    ("change", "match"),
+    [
+        ({"launch": {"launched_at": "2026-12-19T00:00:00+00:00"}}, "start_commit"),
+        ({"metadata": []}, "run_metadata.json"),
+        ({"metadata": {"command": "amr3d inputs.3d.R3_s55"}}, "list of strings"),
+    ],
+    ids=["launch-without-start-commit", "metadata-list", "metadata-command-string"],
+)
+def test_bad_launch_or_metadata_is_refused(tmp_path, change, match):
+    """S37: refused, naming the problem, instead of a traceback."""
+    row = _row("R3_s55")
+    metadata = change.get("metadata")
+    if metadata is not None and isinstance(metadata, dict):
+        metadata = {**_cluster_metadata(row), **metadata}
+    run_dir = _run_dir(
+        tmp_path,
+        row,
+        metadata=_cluster_metadata(row) if metadata is None else metadata,
+    )
+    kw = {"launch": change["launch"]} if "launch" in change else {}
+    with pytest.raises(rep.RecordRefused, match=match):
+        _build(tmp_path, row.run, run_dir=run_dir, **kw)
+
+
+@pytest.mark.parametrize(
+    ("tuple_name", "key"),
+    [
+        ("PINNED_FUNCTIONS", "mosquito_cfd.force_surrogate.settling:gone"),
+        ("PINNED_CLASSES", "mosquito_cfd.force_surrogate.settling:Gone"),
+        ("PINNED_CONSTANTS", "mosquito_cfd.force_surrogate.settling:GONE"),
+    ],
+)
+def test_a_renamed_pinned_definition_is_named_not_raised(
+    monkeypatch, capsys, tuple_name, key
+):
+    """S37: after the freeze a rename is the likeliest drift; ``pins`` names it."""
+    monkeypatch.setattr(ps, tuple_name, (*getattr(ps, tuple_name), key))
+    with pytest.raises(ValueError, match=key.rsplit(":", 1)[1]):
+        rep.dependency_hashes()
+    assert _cli().main(["pins", "--repo-root", str(REPO)]) == 1
+    assert key.rsplit(":", 1)[1] in capsys.readouterr().err
+
+
+def test_the_loader_keeps_the_reasons_of_a_record_without_a_run(built):
+    """S39: a record whose ``run`` is unreadable is refused under its file name."""
+    records = _all_records(built)
+    records["R_s35"]["run"] = None
+    states = _states(records)
+    state = states["R_s35"]
+    assert not state.study.admissible
+    assert "missing field" in state.study.reason
+
+
+def test_a_newly_pinned_definition_needs_a_null_old_entry(built):
+    """S31: a definition pinned after the freeze is accepted with ``old_sha256`` null."""
+    records = _base(built)
+    current = copy.deepcopy(_code_pins())
+    current["dependency_sha256"][NEW_PIN] = "f" * 64
+    refused = _check(records, current=current)
+    assert set(refused) == set(records)
+    assert all(any(NEW_PIN in p for p in v) for v in refused.values())
+    text = _deviations(_entry(NEW_PIN, None, "f" * 64))
+    assert _check(records, current=current, deviations_text=text) == {}
+
+
+def test_a_definition_no_longer_pinned_needs_a_null_new_entry(built):
+    records = _base(built)
+    current = copy.deepcopy(_code_pins())
+    old = current["dependency_sha256"].pop(DIST)
+    assert set(_check(records, current=current)) == set(records)
+    text = _deviations(_entry(DIST, old, None))
+    assert _check(records, current=current, deviations_text=text) == {}
+
+
+def test_an_entry_with_both_sha256s_null_is_refused(built):
+    records = _base(built)
+    current = copy.deepcopy(_code_pins())
+    current["dependency_sha256"][NEW_PIN] = "f" * 64
+    text = _deviations(_entry(NEW_PIN, None, "f" * 64), _entry(DIST, None, None))
+    refused = _check(records, current=current, deviations_text=text)
+    assert set(refused) == set(records)
+    assert all(
+        any("(deviations.json refused: " in p and "both null" in p for p in v)
+        for v in refused.values()
+    )

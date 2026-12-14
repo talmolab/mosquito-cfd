@@ -371,7 +371,8 @@ def test_a_comment_only_change_needs_only_the_protected_entry(tree):
     assert _frozen(tree) == []
 
 
-def test_the_pins_cli_checks_and_writes(tree, capsys):
+def test_the_pins_cli_refuses_another_checkouts_import(tree, capsys):
+    """S35: the CLI on a copy imports this checkout's modules, so it refuses."""
     from importlib.util import module_from_spec, spec_from_file_location
 
     spec = spec_from_file_location(
@@ -379,10 +380,24 @@ def test_the_pins_cli_checks_and_writes(tree, capsys):
     )
     cli = module_from_spec(spec)
     spec.loader.exec_module(cli)
+    assert cli.main(["pins", "--repo-root", str(tree)]) == 1
+    assert "mosquito_cfd" in capsys.readouterr().err
+    assert cli.main(["pins", "--repo-root", str(tree), "--write"]) == 1
+
+
+def test_the_pins_cli_checks_and_writes(tree, capsys, monkeypatch):
+    from importlib.util import module_from_spec, spec_from_file_location
+
+    spec = spec_from_file_location(
+        "production_settling_cli", REPO / "scripts" / "production_settling.py"
+    )
+    cli = module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    # The copy's src/ is not imported: only its gated files differ from the import.
+    monkeypatch.setattr(rep, "imported_checkout_problem", lambda root: None)
     args = ["pins", "--repo-root", str(tree)]
     path = tree / PREREG
     path.write_bytes(path.read_bytes() + b" ")
-    # The CLI hashes the installed modules (not the copy's src/); the gated files are the copy's.
     assert cli.main(args) == 1
     assert "pins --write" in capsys.readouterr().err
     assert cli.main([*args, "--write"]) == 0
@@ -391,3 +406,38 @@ def test_the_pins_cli_checks_and_writes(tree, capsys):
     assert pins["gated_sha256"][PREREG] == _sha_of(path)
     assert pins["python_minor"] == MINOR
     assert b"\r" not in (tree / ps.STUDY_DIR / rep.PINS).read_bytes()
+
+
+# ------------------------------------------------------------------ PR 1c review (S31, S32)
+
+NEW_PIN = "mosquito_cfd.force_surrogate.settling:new_helper"
+
+
+def test_the_dt_reader_is_pinned():
+    """S32: the dt series decides ``dt_problem``, and so admissibility."""
+    assert (
+        "mosquito_cfd.force_surrogate.metadata_capture:read_dt_series_from_run_log"
+        in (ps.PINNED_FUNCTIONS)
+    )
+
+
+def test_a_newly_pinned_definition_is_anchored_at_null(code_pins):
+    """S31: a definition absent from ``pins.json`` needs an entry whose old sha256 is null."""
+    current = _moved(code_pins, "dependency_sha256", NEW_PIN, "f" * 64)
+    assert any(NEW_PIN in p for p in _problems(code_pins, current))
+    text = _deviations(_entry(NEW_PIN, None, "f" * 64))
+    assert _problems(code_pins, current, text) == []
+    removed = {k: dict(v) if isinstance(v, dict) else v for k, v in code_pins.items()}
+    old = removed["dependency_sha256"].pop(DIST)
+    assert any(DIST in p for p in _problems(code_pins, removed))
+    assert _problems(code_pins, removed, _deviations(_entry(DIST, old, None))) == []
+
+
+def test_null_sha256s_only_in_deviations_json():
+    text = _deviations(_entry(NEW_PIN, None, "f" * 64))
+    assert ps.parse_deviations(text, "deviations.json", nullable=True)
+    with pytest.raises(ps.ProtectedFilesError, match="old_sha256 None"):
+        ps.parse_deviations(text, ps.PROTECTED_DEVIATIONS)
+    both = _deviations(_entry(NEW_PIN, None, None))
+    with pytest.raises(ps.ProtectedFilesError, match="both null"):
+        ps.parse_deviations(both, "deviations.json", nullable=True)
