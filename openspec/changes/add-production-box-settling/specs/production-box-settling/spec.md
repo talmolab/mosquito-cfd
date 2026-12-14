@@ -619,10 +619,13 @@ test is the enforcement: it compares the tree with `pins.json` plus the entries.
 hold: the pinned path or definition, its old and new sha256 (the file hash for a gated file, the
 definition hash of `dependency_hashes` for a pinned definition), a reason and a PR number, and an
 entry missing any of these SHALL be refused. Entries for the same path keep their order in the
-file. The first entry's old sha256 SHALL equal the anchor: the `pins.json` value for the pins
-test, the record's own pin for the "changed code" refusal. Each later entry for the same path
-SHALL have as its old sha256 the previous entry's new one, and the chain SHALL end exactly at the
-current value; otherwise the difference is not accepted. A change to a pinned definition in a
+file. The first entry's old sha256 SHALL equal the anchor, the `pins.json` value, and this is
+checked by the pins test. Each later entry for the same path SHALL have as its old sha256 the
+previous entry's new one, and the chain SHALL end exactly at the current value; otherwise the
+difference is not accepted. A record made after an earlier fix has a pin partway along that
+chain. For the "changed code" and "mixed pins" refusals, a record's chain is therefore the part
+that starts at the entry whose old sha256 is the record's own pin. A record whose pin is no
+entry's old sha256 is accepted only when its pin equals the value it is compared with. A change to a pinned definition in a
 file that is also protected (the reused modules) SHALL need an entry in both `deviations.json`
 and `protected_deviations.json`; a change to such a file that alters no pinned definition needs
 only the latter. The "history" refusal SHALL take its ancestry
@@ -645,6 +648,9 @@ SHALL refuse a file in another layout.
   and a deviation file with two entries on one line or out of path order is refused
 - **AND** two records whose pins differ along a correct chain are accepted together, and without
   the chain both are refused as mixed pins
+- **AND** with a chain of two entries for one pinned definition, a record whose pin is the first
+  entry's new sha256 is accepted against the code and with a record at the anchor, and a record
+  whose pin is on no entry is refused
 - **AND** a copy of `settling.py` with a pinned definition changed, with a
   `protected_deviations.json` entry but no `deviations.json` entry, fails naming
   `deviations.json`, and the reverse fails naming `protected_deviations.json`; a comment-only
