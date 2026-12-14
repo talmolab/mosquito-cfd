@@ -12,6 +12,7 @@ import ast
 import dataclasses
 import hashlib
 import importlib
+import inspect
 import io
 import json
 import math
@@ -84,15 +85,26 @@ def dependency_hashes(*, source: SourceProvider = module_source) -> dict[str, st
 
     One SHA-256 per pinned function and class (``ast.dump`` of its definition, read through
     ``source``, by ``boundary_pilot_report.dependency_hashes``) and per pinned constant
-    (:func:`constant_hash`).
+    (:func:`constant_hash`). Constants are always the imported values, whatever ``source``.
+
+    Raises:
+        ValueError: If a pinned definition is not found (renamed or removed).
     """
-    out = bpr.dependency_hashes(
-        functions=ps.PINNED_FUNCTIONS,
-        classes=ps.PINNED_CLASSES,
-        constants=(),
-        source=source,
-    )
-    out.update({key: constant_hash(key) for key in ps.PINNED_CONSTANTS})
+    try:
+        out = bpr.dependency_hashes(
+            functions=ps.PINNED_FUNCTIONS,
+            classes=ps.PINNED_CLASSES,
+            constants=(),
+            source=source,
+        )
+        out.update({key: constant_hash(key) for key in ps.PINNED_CONSTANTS})
+    except (KeyError, AttributeError) as exc:
+        # A pinned definition was renamed or removed (S37): name it, do not raise a traceback.
+        raise ValueError(
+            f"a pinned definition is not found ({exc.args[0] if exc.args else exc}); "
+            "after the freeze a rename needs deviations.json entries for the old name "
+            "(new sha256 null) and the new one (old sha256 null)"
+        ) from exc
     return dict(sorted(out.items()))
 
 
@@ -123,14 +135,17 @@ def closure_problems(
         "class": set(ps.PINNED_CLASSES if classes is None else classes),
         "constant": set(ps.PINNED_CONSTANTS if constants is None else constants),
     }
-    roots: list[tuple[str, ast.AST]] = [
-        (GATED_MODULE, ast.parse(module_source(GATED_MODULE)))
-    ]
+    trees: dict[str, ast.Module] = {}
+
+    def tree(module: str) -> ast.Module:
+        if module not in trees:
+            trees[module] = ast.parse(module_source(module))
+        return trees[module]
+
+    roots: list[tuple[str, ast.AST]] = [(GATED_MODULE, tree(GATED_MODULE))]
     for key in sorted(pinned["function"] | pinned["class"]):
         module, name = bpr._split_key(key)
-        roots.append(
-            (module, bpr._find_definition(ast.parse(module_source(module)), name))
-        )
+        roots.append((module, bpr._find_definition(tree(module), name)))
     problems: set[str] = set()
     for module, node in roots:
         for kind, key in references(module, node):
@@ -170,6 +185,7 @@ CSV_NAME = "IB_Particle_1.csv"
 RUN_LOG = "run.log"
 RUN_METADATA = "run_metadata.json"
 COMMAND_TXT = "command.txt"
+WING_VERTEX = "wing.vertex"
 RECORDS_DIR = "records"
 DEVIATIONS = "deviations.json"
 CLUSTER_DIR = "cluster"
@@ -180,14 +196,9 @@ GPU_MODELS: dict[str, re.Pattern[str]] = {
     "a5000": re.compile(r"\bRTX A5000\b"),
     "a40": re.compile(r"\bA40\b"),
 }
-ORCHESTRATION_KEYS: tuple[str, ...] = (
-    "workflow_name",
-    "workflow_uid",
-    "pod",
-    "node",
-    "retry",
-    "workflow_sha256",
-)
+#: The orchestration keys ``run_metadata.json`` gives (the workflow file's own are not).
+ARGO_KEYS: tuple[str, ...] = ("workflow_uid", "pod", "node", "retry")
+ORCHESTRATION_KEYS: tuple[str, ...] = ("workflow_name", *ARGO_KEYS, "workflow_sha256")
 _NONE = type(None)
 _NUMBER_OR_NULL = (int, float, _NONE)
 RECORD_FIELDS: dict[str, tuple[type, ...]] = {
@@ -197,6 +208,7 @@ RECORD_FIELDS: dict[str, tuple[type, ...]] = {
     "kinematics": (str,),
     "overrides": (list,),
     "deck_sha256": (str,),
+    "wing_vertex_sha256": (str,),
     "image_digest": (str,),
     "iamrex_label": (str,),
     "command": (list, str),
@@ -230,6 +242,7 @@ C5_FIELDS: dict[str, tuple[type, ...]] = {
     "max_tolerance_fraction": _NUMBER_OR_NULL,
     "exact": (bool, _NONE),
     "detail": (str,),
+    "reference_sha256": (str,),
 }
 C5_STATUSES: tuple[str, ...] = (
     ps.C5_PASSED,
@@ -238,6 +251,7 @@ C5_STATUSES: tuple[str, ...] = (
     ps.C5_REFERENCE_REFUSED,
 )
 _PLOTFILE = re.compile(r"plt[0-9]+")
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 _CSV_COLUMNS: tuple[str, ...] = ("iStep", "time", *FORCE_COLUMNS)
 
 
@@ -277,8 +291,12 @@ def record_field_problems(record: Mapping, table: Sequence[ps.RunRow]) -> list[s
     null). A run with a C5 reference needs the C5 block (``status``, ``n_compared``, the two
     maxima, ``exact``, ``detail``); a run on a cluster host needs the orchestration block; a
     ``production`` run needs ``field_change``; the others hold null there. Exactly one of
-    ``dt_observations`` and ``dt_problem`` is null.
+    ``dt_observations`` and ``dt_problem`` is null. The pins and the plotfile headers map to
+    sha256s, the command and overrides hold strings, and a ``passed`` or ``failed`` C5 status
+    agrees with its ``max_tolerance_fraction`` (at most 1 exactly when C5 passes).
     """
+    if not isinstance(record, Mapping):
+        return [f"the record is a JSON {type(record).__name__}, not an object"]
     out = []
     for name, types in RECORD_FIELDS.items():
         if name not in record:
@@ -289,6 +307,22 @@ def record_field_problems(record: Mapping, table: Sequence[ps.RunRow]) -> list[s
             )
     if out:
         return out
+    for name in (*PIN_FIELDS, "plotfile_header_sha256"):
+        bad = sorted(
+            str(k)
+            for k, v in record[name].items()
+            if not (isinstance(v, str) and _SHA256_HEX.fullmatch(v))
+        )
+        if bad:
+            out.append(f"{name}: {', '.join(bad)} not a sha256")
+    for name in ("deck_sha256", "wing_vertex_sha256", "force_csv_sha256"):
+        if not _SHA256_HEX.fullmatch(record[name]):
+            out.append(f"{name} is not a sha256")
+    command = record["command"]
+    if isinstance(command, list) and not all(isinstance(c, str) for c in command):
+        out.append("command is not a list of strings")
+    if not all(isinstance(o, str) for o in record["overrides"]):
+        out.append("overrides is not a list of strings")
     if record["schema_version"] != RECORD_SCHEMA_VERSION:
         out.append(
             f"schema_version {record['schema_version']} is not {RECORD_SCHEMA_VERSION}"
@@ -310,8 +344,18 @@ def record_field_problems(record: Mapping, table: Sequence[ps.RunRow]) -> list[s
                 out.append(f"c5.{name} is missing")
             elif not _typed(c5[name], types):
                 out.append(f"c5.{name} has type {type(c5[name]).__name__}")
-        if "status" in c5 and c5["status"] not in C5_STATUSES:
-            out.append(f"c5.status {c5['status']!r} is not one of {C5_STATUSES}")
+        status, fraction = c5.get("status"), c5.get("max_tolerance_fraction")
+        if "status" in c5 and status not in C5_STATUSES:
+            out.append(f"c5.status {status!r} is not one of {C5_STATUSES}")
+        elif (
+            status in (ps.C5_PASSED, ps.C5_FAILED)
+            and _typed(fraction, _NUMBER_OR_NULL)
+            and fraction is not None
+            and (fraction <= 1) != (status == ps.C5_PASSED)
+        ):
+            out.append(
+                f"c5.status {status} disagrees with max_tolerance_fraction {fraction}"
+            )
     orchestration = record["orchestration"]
     if row.host in CLUSTER_HOSTS:
         if orchestration is None:
@@ -339,15 +383,42 @@ def record_field_problems(record: Mapping, table: Sequence[ps.RunRow]) -> list[s
 def _read_force_csv(run: str, data: bytes) -> pd.DataFrame:
     """The de-duplicated force rows of a run CSV's bytes.
 
+    A ``nan`` or ``inf`` token is a number (a diverged run's data); a token that is not a
+    number, a line with another number of fields than the header, or a missing final newline
+    is a file cut short or garbled.
+
     Raises:
         RecordRefused: Naming the run and the file (never a directory), when the bytes do not
-            parse as a force CSV: empty, garbled, a missing column, or a repeated step.
+            parse as a force CSV: empty, garbled, cut short, no row, a missing column, a field
+            that is not a number, or a repeated step.
     """
     try:
+        text = data.decode("utf-8")
+        if not text.endswith("\n"):
+            raise ValueError("no final newline (a file cut short)")
+        header, *lines = text[:-1].split("\n")
+        if not lines:
+            raise ValueError("no row")
+        width = header.count(",")
+        short = next(
+            (i for i, line in enumerate(lines, start=2) if line.count(",") != width),
+            None,
+        )
+        if short is not None:
+            raise ValueError(
+                f"line {short} has another number of fields than the header"
+            )
         frame = pd.read_csv(io.BytesIO(data))
         missing = [c for c in _CSV_COLUMNS if c not in frame.columns]
         if missing:
             raise ValueError(f"no column {', '.join(missing)}")
+        text_columns = [
+            c for c in frame.columns if not pd.api.types.is_numeric_dtype(frame[c])
+        ]
+        if text_columns:
+            raise ValueError(f"column {', '.join(text_columns)} is not all numbers")
+        if not frame[["iStep", "time"]].map(math.isfinite).all().all():
+            raise ValueError("an iStep or time is not finite")
         return deduplicate_init_iter_rows(frame, name=run, csv_path=CSV_NAME)
     except MemoryError:
         raise
@@ -358,24 +429,38 @@ def _read_force_csv(run: str, data: bytes) -> pd.DataFrame:
         ) from exc
 
 
-def _parse_run_log(path: Path) -> dict:
-    """Wall time, ``|u|max`` and the dt series of a ``run.log`` (each may be absent).
+def _parse_run_log(run: str, data: bytes) -> dict:
+    """Wall time, ``|u|max`` and the dt series of a ``run.log``'s bytes (each may be absent).
+
+    The bytes are the ones the record hashes (S36): the dt series is read by the pinned
+    ``read_dt_series_from_run_log`` from a private copy of them. The pilot's regular
+    expressions are reused; its ``parse_run_log`` is not, since it refuses a short or NaN dt
+    series, which a record keeps as ``dt_problem``.
 
     Raises:
-        RecordRefused: If the log has more than one ``Run time`` line (a restarted run).
+        RecordRefused: If the log has more than one ``Run time`` line (a restarted run), or a
+            ``Run time`` or ``|u|max`` value that is not a number.
     """
-    text = path.read_text(encoding="utf-8", errors="replace")
+    text = data.decode("utf-8", errors="replace")
     wall = bpr._RUN_TIME.findall(text)
     if len(wall) > 1:
         raise RecordRefused(
-            f"{RUN_LOG}: {len(wall)} 'Run time' lines (a restarted run)"
+            f"run {run}: {RUN_LOG}: {len(wall)} 'Run time' lines (a restarted run)"
         )
-    speeds = [float(v) for line in bpr._U_MAX.findall(text) for v in line]
+    try:
+        speeds = [float(v) for line in bpr._U_MAX.findall(text) for v in line]
+        seconds = float(wall[0]) if wall else None
+    except ValueError as exc:
+        raise RecordRefused(f"run {run}: {RUN_LOG}: {exc}") from exc
     top = max(speeds) if speeds and all(math.isfinite(s) for s in speeds) else None
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / RUN_LOG
+        copy.write_bytes(data)
+        series = list(read_dt_series_from_run_log(copy))
     return {
-        "wall_time_s": _finite_or_none(float(wall[0])) if wall else None,
+        "wall_time_s": _finite_or_none(seconds),
         "u_abs_max": top,
-        "dt_series": list(read_dt_series_from_run_log(path)),
+        "dt_series": series,
     }
 
 
@@ -418,30 +503,66 @@ def _c5_block(
         )
     if reference_sha256 is None:
         pilot = repo_root / bp.PILOT_DIR / "records" / f"{row.c5_reference}.json"
-        reference_sha256 = json.loads(pilot.read_text(encoding="utf-8"))[
-            "force_csv_sha256"
-        ]
+        try:
+            reference_sha256 = json.loads(pilot.read_text(encoding="utf-8"))[
+                "force_csv_sha256"
+            ]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise RecordRefused(
+                f"run {row.run}: the pilot record {pilot.name} gives no force_csv_sha256 "
+                f"({type(exc).__name__}: {exc})"
+            ) from exc
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / CSV_NAME
         copy.write_bytes(data)
-        result = ps.c5_control(
-            row, copy, reference_csv, reference_sha256=reference_sha256, f_star=f_star
-        )
+        try:
+            result = ps.c5_control(
+                row,
+                copy,
+                reference_csv,
+                reference_sha256=reference_sha256,
+                f_star=f_star,
+            )
+        except (IndexError, KeyError) as exc:
+            raise RecordRefused(
+                f"run {row.run}: C5 could not compare with {row.c5_reference} "
+                f"({type(exc).__name__}: {exc})"
+            ) from exc
         if _sha256(copy.read_bytes()) != _sha256(data):
             raise RecordRefused(f"run {row.run}: the CSV C5 read changed while it ran")
-    return dataclasses.asdict(result)
+    return {**dataclasses.asdict(result), "reference_sha256": reference_sha256}
 
 
-def _command(run_dir: Path, deck_sha256: str) -> tuple[list | str, dict]:
-    """The run's command and Argo provenance: ``run_metadata.json``, else ``command.txt``."""
+def _command(
+    run_dir: Path, deck_sha256: str, *, cluster: bool
+) -> tuple[list[str] | str, dict]:
+    """The run's command and Argo provenance: ``run_metadata.json``, else ``command.txt``.
+
+    A cluster run needs ``run_metadata.json``, holding its deck's sha256 (S30).
+    """
     meta_path = run_dir / RUN_METADATA
     if meta_path.is_file():
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise RecordRefused(f"{RUN_METADATA} is not JSON ({exc})") from exc
+        if not isinstance(meta, dict):
+            raise RecordRefused(f"{RUN_METADATA} is not a JSON object")
+        if cluster and "deck_sha256" not in meta:
+            raise RecordRefused(f"{RUN_METADATA} has no deck_sha256 (a cluster run)")
         if meta.get("deck_sha256") not in (None, deck_sha256):
             raise RecordRefused(f"{RUN_METADATA} records another deck than the run's")
-        if "command" not in meta:
-            raise RecordRefused(f"{RUN_METADATA} has no command")
-        return list(meta["command"]), dict(meta.get("orchestration") or {})
+        command = meta.get("command")
+        if not (isinstance(command, list) and all(isinstance(c, str) for c in command)):
+            raise RecordRefused(f"{RUN_METADATA}'s command is not a list of strings")
+        orchestration = meta.get("orchestration") or {}
+        if not isinstance(orchestration, dict):
+            raise RecordRefused(f"{RUN_METADATA}'s orchestration is not a JSON object")
+        return list(command), dict(orchestration)
+    if cluster:
+        raise RecordRefused(
+            f"{RUN_METADATA} is not in the run directory (a cluster run)"
+        )
     path = run_dir / COMMAND_TXT
     if not path.is_file():
         raise RecordRefused(
@@ -474,11 +595,13 @@ def build_record(
 ) -> dict:
     """One run's record, observed from its run directory and the launch checkout.
 
-    The run CSV is read once: its bytes are hashed, parsed (a run whose CSV does not parse is
-    refused before C5, which would raise on it), and C5 runs on a private copy of the same
-    bytes. The overrides are the command's tokens after the deck. ``run.log`` gives the wall
-    time, ``|u|max`` and the dt series; a series ``check_dt_series`` refuses gives null timing
-    fields and its reason in ``dt_problem``, and the run still gets a record.
+    The imported ``mosquito_cfd`` must be the checkout's (S35). The run CSV is read once: its
+    bytes are hashed, parsed (a run whose CSV does not parse is refused before C5, which would
+    raise on it), and C5 runs on a private copy of the same bytes. The deck is the copy in the
+    run directory that the command names, and ``wing.vertex`` the run directory's (S30, S33).
+    The overrides are the command's tokens after the deck. ``run.log`` is read once too (S36)
+    and gives the wall time, ``|u|max`` and the dt series; a series ``check_dt_series`` refuses
+    gives null timing fields and its reason in ``dt_problem``, and the run still gets a record.
 
     Args:
         run: The run's name in ``table``.
@@ -499,31 +622,47 @@ def build_record(
         recorded_at: ISO time (default: now).
 
     Raises:
-        RecordRefused: Naming the reason: a run not in the table, a missing file, an
-            unreadable run CSV, an earlier attempt's plotfiles, metadata naming another deck,
-            a missing C5 reference or workflow name.
+        RecordRefused: Naming the reason: another checkout's import, a run not in the table,
+            a launch state without its fields, a missing file (the CSV, ``run.log``, the deck
+            copy, ``wing.vertex``), an unreadable run CSV or ``run.log``, an earlier attempt's
+            plotfiles, run metadata that is malformed or names another deck, a missing C5
+            reference or workflow name, or a C5 comparison that cannot run.
     """
     row = _row_of(table, run)
     if row is None:
         raise RecordRefused(f"run {run} is not in the run table")
-    if not launch.get("launched_at"):
-        raise RecordRefused("launch.json has no launched_at; run `launch` again")
     root, run_dir = Path(repo_root), Path(run_dir)
+    problem = imported_checkout_problem(root)
+    if problem:
+        raise RecordRefused(problem)
+    if not isinstance(launch, Mapping):
+        raise RecordRefused("launch.json is not a JSON object; run `launch` again")
+    for key in ("launched_at", "start_commit"):
+        if not isinstance(launch.get(key), str) or not launch[key]:
+            raise RecordRefused(f"launch.json has no {key}; run `launch` again")
+    if not run_dir.is_dir():
+        raise RecordRefused(f"run {run}: the run directory {run_dir.name} is missing")
     deck_rel = f"{ps.STUDY_DIR}/{ps.deck_path(row, table)}"
-    deck_sha256 = _sha256((root / deck_rel).read_bytes())
-    headers = _plotfile_headers(run_dir) if run_dir.is_dir() else {}
-    csv, log = run_dir / CSV_NAME, run_dir / RUN_LOG
-    if not csv.is_file():
-        raise RecordRefused(f"run {run}: {CSV_NAME} is missing")
-    if not log.is_file():
-        raise RecordRefused(f"run {run}: {RUN_LOG} is missing")
-    data = csv.read_bytes()
+    files = {
+        "deck": run_dir / Path(deck_rel).name,
+        "wing": run_dir / WING_VERTEX,
+        "csv": run_dir / CSV_NAME,
+        "log": run_dir / RUN_LOG,
+    }
+    for path in files.values():
+        if not path.is_file():
+            raise RecordRefused(f"run {run}: {path.name} is missing")
+    deck_sha256 = _sha256(files["deck"].read_bytes())
+    wing_sha256 = _sha256(files["wing"].read_bytes())
+    headers = _plotfile_headers(run_dir)
+    data = files["csv"].read_bytes()
     rows = _read_force_csv(run, data)
-    command, argo = _command(run_dir, deck_sha256)
+    command, argo = _command(run_dir, deck_sha256, cluster=row.host in CLUSTER_HOSTS)
     overrides = bpr.command_overrides(command, deck_rel)
     if overrides is None:
         raise RecordRefused(f"run {run}: the command does not run its deck {deck_rel}")
-    parsed = _parse_run_log(log)
+    log_data = files["log"].read_bytes()
+    parsed = _parse_run_log(run, log_data)
     try:
         ps.check_dt_series(parsed["dt_series"])
         dt_problem = None
@@ -536,7 +675,7 @@ def build_record(
         workflow = root / workflow_path(row)
         orchestration = {
             "workflow_name": str(workflow_name),
-            **{k: str(argo.get(k, "")) for k in ORCHESTRATION_KEYS[1:-1]},
+            **{k: str(argo.get(k, "")) for k in ARGO_KEYS},
             "workflow_sha256": _sha256(workflow.read_bytes()),
         }
     f_star = ps.read_f_star((root / row.base_deck).read_text(encoding="utf-8"))
@@ -573,6 +712,7 @@ def build_record(
         "kinematics": row.kinematics,
         "overrides": overrides,
         "deck_sha256": deck_sha256,
+        "wing_vertex_sha256": wing_sha256,
         "image_digest": image_digest,
         "iamrex_label": iamrex_label,
         "command": command,
@@ -591,13 +731,12 @@ def build_record(
         "dt_problem": dt_problem,
         "u_abs_max": parsed["u_abs_max"],
         "force_csv_sha256": _sha256(data),
-        "run_log_sha256": _sha256(log.read_bytes()),
+        "run_log_sha256": _sha256(log_data),
         "plotfile_header_sha256": headers,
         "orchestration": orchestration,
         "provenance": settling.git_provenance(root, launch=launch, runner=runner),
-        "python_minor": f"{sys.version_info.major}.{sys.version_info.minor}",
-        "gated_sha256": gated_hashes(root),
-        "dependency_sha256": dependency_hashes(),
+        "python_minor": running_python_minor(),
+        **current_pins(root),
         "c5": c5,
         "field_change": field_change,
     }
@@ -611,10 +750,41 @@ def write_json(path: Path | str, obj: object) -> None:
 # --------------------------------------------------------------------------- record checks
 
 
+def imported_checkout_problem(repo_root: Path | str) -> str | None:
+    """Why the imported ``mosquito_cfd`` is not ``repo_root``'s ``src``, or ``None`` (S35).
+
+    The pins of the pinned definitions, C5 and the dt summary come from the imported modules,
+    and ``gated_sha256`` from ``repo_root``: another checkout's environment would mix the two.
+    """
+    src = (Path(repo_root) / "src").resolve()
+    modules = {GATED_MODULE, __name__} | {
+        bpr._split_key(key)[0]
+        for key in (*ps.PINNED_FUNCTIONS, *ps.PINNED_CLASSES, *ps.PINNED_CONSTANTS)
+    }
+    for module in sorted(modules):
+        path = Path(inspect.getsourcefile(importlib.import_module(module))).resolve()
+        if not path.is_relative_to(src):
+            return (
+                f"mosquito_cfd is imported from {path.parent}, not from {src}: "
+                f"run with `uv run` in the checkout {Path(repo_root).resolve()}"
+            )
+    return None
+
+
 def current_pins(
     repo_root: Path | str, *, source: SourceProvider = module_source
 ) -> dict[str, dict[str, str]]:
-    """The tree's ``gated_sha256`` and ``dependency_sha256``."""
+    """The tree's ``gated_sha256`` and ``dependency_sha256``.
+
+    Raises:
+        ValueError: With the module source (the default), if the imported ``mosquito_cfd`` is
+            not ``repo_root``'s (:func:`imported_checkout_problem`); or if a pinned definition
+            is not found.
+    """
+    if source is module_source:
+        problem = imported_checkout_problem(repo_root)
+        if problem:
+            raise ValueError(problem)
     return {
         "gated_sha256": gated_hashes(repo_root),
         "dependency_sha256": dependency_hashes(source=source),
@@ -631,12 +801,11 @@ def chain_links(
 
     Equal values are linked. Otherwise the chain is the part of ``path``'s entries that
     starts at the entry whose old sha256 is ``start``; each entry's old sha256 must be the
-    previous entry's new one, and ``end`` must be a new sha256 along it.
+    previous entry's new one, and ``end`` must be a new sha256 along it. A null value is an
+    item not pinned at that end (S31).
     """
     if start == end:
         return True
-    if start is None or end is None:
-        return False
     chain = [e for e in entries if e["path"] == path]
     first = next((i for i, e in enumerate(chain) if e["old_sha256"] == start), None)
     if first is None:
@@ -700,8 +869,8 @@ def record_problems(
 
     Records are keyed by file name (``<run>``). Each reason starts with its refusal: ``missing
     field``, ``name``, ``unknown run``, ``duplicate``, ``mixed pins``, ``changed code``,
-    ``interpreter``, ``dirty tree``, ``provenance``, ``wrong deck``, ``overrides``, ``image``,
-    ``IAMReX``, ``GPU``, ``workflow`` or ``history``.
+    ``interpreter``, ``dirty tree``, ``provenance``, ``wrong deck``, ``geometry``,
+    ``overrides``, ``image``, ``IAMReX``, ``GPU``, ``workflow`` or ``history``.
 
     Args:
         records: The records by file name.
@@ -718,14 +887,15 @@ def record_problems(
     root = Path(repo_root)
     manifest = ps.load_study_manifest(root) if manifest is None else manifest
     current = current_pins(root) if current is None else current
-    python_minor = python_minor or f"{sys.version_info.major}.{sys.version_info.minor}"
+    python_minor = python_minor or running_python_minor()
+    wing_sha = manifest.get("wing_vertex", {}).get("sha256")
     deviation_error = None
     try:
         if deviations_text is None:
             deviations_text = (root / ps.STUDY_DIR / DEVIATIONS).read_text(
                 encoding="utf-8"
             )
-        entries = ps.parse_deviations(deviations_text, DEVIATIONS)
+        entries = ps.parse_deviations(deviations_text, DEVIATIONS, nullable=True)
     except (OSError, ps.ProtectedFilesError) as exc:
         entries, deviation_error = [], str(exc)
     label = bpr.build_args_iamrex(root)
@@ -780,6 +950,8 @@ def record_problems(
         deck = ps.deck_path(row, table)
         if rec["deck_sha256"] != deck_sha.get(deck):
             note(name, "wrong deck", f"its deck is not the manifest's {deck}")
+        if rec["wing_vertex_sha256"] != wing_sha:
+            note(name, "geometry", f"its {WING_VERTEX} is not the manifest's")
         expected = _expected_overrides(row)
         tail = bpr.command_overrides(rec["command"], deck)
         if rec["overrides"] != expected or tail != rec["overrides"]:
@@ -903,8 +1075,8 @@ def run_states(
     by_run: dict[str, list[str]] = {}
     for name, rec in records.items():
         run = rec.get("run") if isinstance(rec, Mapping) else None
-        if isinstance(run, str):
-            by_run.setdefault(run, []).append(name)
+        # A record whose run is unreadable is grouped by its file name, keeping its reasons.
+        by_run.setdefault(run if isinstance(run, str) else name, []).append(name)
     states: dict[str, ps.RunState] = {}
     for row in table:
         names = by_run.get(row.run, [])
@@ -1047,10 +1219,12 @@ def pins_problems(
             f"compare on Python {pins.get('python_minor')}"
         ]
     try:
-        entries = ps.parse_deviations(deviations_text, DEVIATIONS)
-    except ps.ProtectedFilesError as exc:
+        entries = ps.parse_deviations(deviations_text, DEVIATIONS, nullable=True)
+        current = current_pins(root, source=source) if current is None else current
+    except (
+        ValueError
+    ) as exc:  # ProtectedFilesError, another checkout, a missing definition
         return [str(exc)]
-    current = current_pins(root, source=source) if current is None else current
     out = []
     pinned: set[str] = set()
     for field in PIN_FIELDS:
@@ -1080,7 +1254,9 @@ def frozen_problems(
     A change to a pinned definition in a protected file needs an entry in both deviation
     files: the pins check names ``deviations.json``, the protected-files check
     ``protected_deviations.json``. A change that alters no pinned definition needs only the
-    latter.
+    latter. With ``tree_source`` the pinned functions and classes are the copy's, but the
+    pinned constants are always the imported values, so a constant changed only in a copy is
+    not seen.
     """
     root = Path(repo_root)
     protected_text = (root / ps.STUDY_DIR / ps.PROTECTED_DEVIATIONS).read_text(

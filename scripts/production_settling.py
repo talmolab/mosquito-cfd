@@ -93,12 +93,20 @@ def cmd_launch(args: argparse.Namespace) -> int:
 
 
 def _records_in(folder: Path) -> dict[str, dict]:
-    """The records already written in ``folder`` (every ``<run>.json`` but ``launch*.json``)."""
-    return {
-        path.stem: json.loads(path.read_text(encoding="utf-8"))
-        for path in sorted(folder.glob("*.json"))
-        if not path.name.startswith("launch")
-    }
+    """The records already written in ``folder`` (every ``<run>.json`` but ``launch*.json``).
+
+    Raises:
+        ValueError: Naming the file, if one is not JSON.
+    """
+    out = {}
+    for path in sorted(folder.glob("*.json")):
+        if path.name.startswith("launch"):
+            continue
+        try:
+            out[path.stem] = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise ValueError(f"{path.name} is not JSON ({exc})") from exc
+    return out
 
 
 def cmd_record(args: argparse.Namespace) -> int:

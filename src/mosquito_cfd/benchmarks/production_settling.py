@@ -1055,8 +1055,12 @@ def format_deviations(entries: Sequence[Mapping]) -> str:
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
-def _deviation_problem(entry: Mapping) -> str | None:
-    """What is wrong with one deviation entry, or ``None``."""
+def _deviation_problem(entry: Mapping, *, nullable: bool = False) -> str | None:
+    """What is wrong with one deviation entry, or ``None``.
+
+    With ``nullable`` (``deviations.json``), an old sha256 may be null (a definition pinned
+    after the freeze) and a new one null (a definition no longer pinned), but not both.
+    """
     for key in entry:
         if key not in DEVIATION_FIELDS:
             return f"unexpected field {key}"
@@ -1072,20 +1076,27 @@ def _deviation_problem(entry: Mapping) -> str | None:
                 return (
                     f"pr {value!r} is not a pull request number (an int of at least 1)"
                 )
+        elif value is None and nullable:
+            continue
         elif not isinstance(value, str) or not _SHA256.fullmatch(value):
             return f"{key} {value!r} is not 64 lowercase hex digits"
+    if entry["old_sha256"] is None and entry["new_sha256"] is None:
+        return "old_sha256 and new_sha256 are both null"
     return None
 
 
-def parse_deviations(text: str, name: str) -> list[dict]:
+def parse_deviations(text: str, name: str, *, nullable: bool = False) -> list[dict]:
     """The entries of a deviation file, checked for fields and layout.
+
+    ``nullable`` is for ``deviations.json``: an entry's old or new sha256 may be null, not
+    both (a definition pinned after the freeze, or no longer pinned).
 
     Raises:
         ProtectedFilesError: If ``text`` is not a JSON array of objects; an entry lacks a
             field of :data:`DEVIATION_FIELDS`, has another field, or has a malformed one (path
-            and reason non-blank strings, the sha256s 64 lowercase hex digits, pr an int of at
-            least 1); the file is not written one entry per line; or the entries are not sorted
-            by path.
+            and reason non-blank strings, the sha256s 64 lowercase hex digits or, with
+            ``nullable``, one of them null, pr an int of at least 1); the file is not written
+            one entry per line; or the entries are not sorted by path.
     """
     try:
         entries = json.loads(text)
@@ -1094,7 +1105,7 @@ def parse_deviations(text: str, name: str) -> list[dict]:
     if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
         raise ProtectedFilesError(f"{name}: not a JSON array of objects")
     for i, entry in enumerate(entries):
-        problem = _deviation_problem(entry)
+        problem = _deviation_problem(entry, nullable=nullable)
         if problem:
             raise ProtectedFilesError(f"{name}: entry {i}: {problem}")
     if text != format_deviations(entries):
@@ -1106,13 +1117,14 @@ def parse_deviations(text: str, name: str) -> list[dict]:
 
 
 def chain_accepts(
-    entries: Sequence[Mapping], path: str, anchor: str, current: str
+    entries: Sequence[Mapping], path: str, anchor: str | None, current: str | None
 ) -> bool:
     """Whether ``entries`` for ``path`` lead from ``anchor`` to exactly ``current``.
 
     With no entry for ``path``, only ``anchor == current`` is accepted. Otherwise the first
     entry's old sha256 is the anchor, each later entry's old sha256 is the previous entry's new
-    one, and the last entry's new sha256 is ``current``.
+    one, and the last entry's new sha256 is ``current``. A null anchor or current value is a
+    path not pinned at that end (``deviations.json`` only).
     """
     chain = [e for e in entries if e["path"] == path]
     if not chain:
@@ -2110,8 +2122,9 @@ def check_dt_series(dt_series: Sequence[float]) -> None:
     """Refuse a ``run.log`` dt series the study cannot observe.
 
     The whole series, the final (possibly clamped) step included, must be finite, and it must
-    have at least two steps (``compute_dt_observations`` excludes the last one). ``build_run``'s
-    timing check calls it on the record's series (it returns ``None``).
+    have at least two steps (``compute_dt_observations`` excludes the last one). ``record``
+    calls it on the series of the run's ``run.log`` and stores the reason it raises as the
+    record's ``dt_problem`` (S23); the loader's timing check raises with that reason.
 
     Raises:
         ValueError: If the series is too short, or a dt is not finite.
@@ -2196,6 +2209,7 @@ PINNED_FUNCTIONS: tuple[str, ...] = (
     "mosquito_cfd.force_surrogate.dataset:deduplicate_init_iter_rows",
     "mosquito_cfd.force_surrogate.geometry_guard:read_deck_value",
     "mosquito_cfd.force_surrogate.metadata_capture:compute_dt_observations",
+    "mosquito_cfd.force_surrogate.metadata_capture:read_dt_series_from_run_log",
     "mosquito_cfd.force_surrogate.normalization:compute_force_coefficients",
     "mosquito_cfd.force_surrogate.normalization:compute_force_reference",
     "mosquito_cfd.force_surrogate.normalization:compute_moment_coefficient",
@@ -2269,6 +2283,7 @@ PINNED_CONSTANTS: tuple[str, ...] = (
     "mosquito_cfd.force_surrogate.constants:R_GYRATION",
     "mosquito_cfd.force_surrogate.constants:SPAN",
     "mosquito_cfd.force_surrogate.dataset:_REQUIRED_CSV_COLUMNS",
+    "mosquito_cfd.force_surrogate.metadata_capture:_STEP_DT_RE",
     "mosquito_cfd.force_surrogate.settling:AT_FLOOR_FACTOR",
     "mosquito_cfd.force_surrogate.settling:CLAMP_SLACK",
     "mosquito_cfd.force_surrogate.settling:COMPARE_PRINT_UNITS",
