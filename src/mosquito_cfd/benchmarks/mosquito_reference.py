@@ -1179,11 +1179,14 @@ PINNED_FUNCTIONS: tuple[str, ...] = (
     "mosquito_cfd.benchmarks.mosquito_reference_report:gpu_matches",
     "mosquito_cfd.benchmarks.mosquito_reference_report:manifest_entry",
     "mosquito_cfd.benchmarks.mosquito_reference_report:merge_refusals",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:observed_problems",
     "mosquito_cfd.benchmarks.mosquito_reference_report:probe_admissibility",
     "mosquito_cfd.benchmarks.mosquito_reference_report:raw_force_csvs",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:read_table",
     "mosquito_cfd.benchmarks.mosquito_reference_report:record_field_problems",
     "mosquito_cfd.benchmarks.mosquito_reference_report:record_refusals",
     "mosquito_cfd.benchmarks.mosquito_reference_report:run_frames",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:select_runs",
 )
 PINNED_CLASSES: tuple[str, ...] = (
     "mosquito_cfd.benchmarks.flapping_wing:WingBodyFrameDecomposition",

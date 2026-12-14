@@ -524,6 +524,32 @@ def test_a_probe_whose_rows_repeat_a_step_names_the_step(table):
     assert "[200]" in reason
 
 
+def test_a_probe_with_no_frame_keeps_its_other_reasons(table):
+    rows = table.copy()
+    mine = rows.index[rows["run"] == "MREF_F_PROBE"][100:]
+    rows.loc[mine, "iStep"] += 1
+    recs = _records(MREF_F_PROBE={"dt_min_interior": 0.000227})
+    reasons = rep.build_report(recs, rows, refusals={})["probes"]["MREF_F_PROBE"][
+        "reasons"
+    ]
+    assert reasons == [
+        "dt_min_interior 0.000227 is not ns.fixed_dt 0.00025",
+        "the row at time 0.025 gives step 100, but its iStep is 101",
+    ]
+
+
+def test_a_run_with_no_frame_keeps_its_dt_reason(table):
+    rows = table.copy()
+    mine = rows.index[rows["run"] == "VAL_M"][100:]
+    rows.loc[mine, "iStep"] += 1
+    recs = _records(VAL_M={"dt_min_interior": None})
+    out = rep.build_report(recs, rows, refusals={})
+    assert out["runs"]["VAL_M"]["reasons"] == [
+        "the row at time 0.025 gives step 100, but its iStep is 101",
+        "dt_min_interior None is not ns.fixed_dt 0.00025",
+    ]
+
+
 def test_the_hardware_probe_is_found_from_the_tables():
     assert rep.hardware_probe().name == "VAL_C_PROBE"
     same_host = tuple(

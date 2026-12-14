@@ -363,14 +363,27 @@ def _command(value: object, where: str) -> list[str] | str:
     raise ValueError(f"{where}: the command is not a list of strings or a string")
 
 
+def _launch_field(state: Mapping, key: str) -> str:
+    value = state.get(key)
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"launch.json has no {key}")
+    return value
+
+
 def _observed(meta: Mapping) -> dict:
     """The fields of ``run_metadata.json`` that a record checks."""
-    gpus = (meta.get("hardware") or {}).get("gpus") or []
+    hardware = meta.get("hardware")
+    gpus = hardware.get("gpus") if isinstance(hardware, Mapping) else None
+    models = (
+        [g.get("model") for g in gpus if isinstance(g, Mapping)]
+        if isinstance(gpus, list)
+        else []
+    )
     return {
         "deck_sha256": meta.get("deck_sha256"),
         "docker_image": meta.get("docker_image"),
         "status": meta.get("status"),
-        "gpu_models": [str(g.get("model")) for g in gpus if isinstance(g, Mapping)],
+        "gpu_models": models,
     }
 
 
@@ -446,7 +459,13 @@ def build_record(
         log_info = bpr.parse_run_log(log)
     except ValueError:
         log_info = {"wall_time_s": None, "dt_min": None, "dt_min_interior": None}
-    raw = pd.read_csv(csv)
+    try:
+        raw = pd.read_csv(csv)
+    except ValueError as exc:  # pandas' EmptyDataError and ParserError are ValueErrors
+        raise ValueError(f"{csv.name} is not a CSV: {exc}") from exc
+    missing = [c for c in TABLE_COLUMNS[1:] if c not in raw.columns]
+    if missing:
+        raise ValueError(f"{csv.name} has no column {missing[0]}")
     try:
         steps = len(deduplicate_init_iter_rows(raw, name=name, csv_path=csv))
     except ValueError:  # a repeated step: the report names it and refuses the run
@@ -482,8 +501,8 @@ def build_record(
         ),
         "force_csv_sha256": _sha256_file(csv),
         "run_log_sha256": _sha256_file(log),
-        "start_commit": str(launch_state["start_commit"]),
-        "launched_at": str(launch_state["launched_at"]),
+        "start_commit": _launch_field(launch_state, "start_commit"),
+        "launched_at": _launch_field(launch_state, "launched_at"),
         "recorded_at": recorded_at or datetime.now(UTC).isoformat(timespec="seconds"),
         "python_minor": f"{sys.version_info.major}.{sys.version_info.minor}",
         "gated_sha256": gated_hashes(root),
@@ -493,6 +512,8 @@ def build_record(
 
 def record_field_problems(record: Mapping) -> list[str]:
     """Missing or mistyped fields (a bool is not a number; a number is finite)."""
+    if not isinstance(record, dict):
+        return [f"the record is a {type(record).__name__}, not an object"]
     out = []
     for field, types in RECORD_FIELDS.items():
         if field not in record:
@@ -510,6 +531,57 @@ def record_field_problems(record: Mapping) -> list[str]:
             f"field schema_version {record['schema_version']!r} is not "
             f"{RECORD_SCHEMA_VERSION}"
         )
+    return out
+
+
+def observed_problems(
+    rec: Mapping, *, cluster: bool, gpu: str, image_digest: str
+) -> list[str]:
+    """Why a record's ``run_metadata`` and ``orchestration`` are refused.
+
+    A cluster record needs a ``run_metadata`` whose status is ``completed``, whose deck sha256 is
+    the record's, whose image digest is the manifest's, and whose GPUs (a non-empty list of
+    names) each name ``gpu`` as a whole word. A gh-04 record has neither field.
+    """
+    observed, orchestration = rec["run_metadata"], rec["orchestration"]
+    if not cluster:
+        return [
+            f"field {field} is set; a gh-04 run has none"
+            for field, value in (
+                ("run_metadata", observed),
+                ("orchestration", orchestration),
+            )
+            if value is not None
+        ]
+    if observed is None:
+        return [
+            "field run_metadata is null; a cluster run's run_metadata.json is needed"
+        ]
+    out = []
+    if observed.get("status") != "completed":
+        out.append(
+            f"field run_metadata: the run's status {observed.get('status')!r} is not "
+            "'completed'"
+        )
+    if observed.get("deck_sha256") != rec["deck_sha256"]:
+        out.append(
+            "field run_metadata: the solver's deck sha256 "
+            f"{str(observed.get('deck_sha256'))[:12]} is not deck_sha256"
+        )
+    image = observed.get("docker_image")
+    ran = image.rpartition("@")[2] if isinstance(image, str) else ""
+    if ran != image_digest:
+        out.append(
+            f"field run_metadata: the run's image {ran[:19]!r} is not the manifest's "
+            f"{image_digest[:19]}"
+        )
+    models = observed.get("gpu_models")
+    if (
+        not isinstance(models, list)
+        or not models
+        or not all(isinstance(m, str) and gpu_matches(gpu, m) for m in models)
+    ):
+        out.append(f"field run_metadata: the run's GPUs {models!r} are not all {gpu}")
     return out
 
 
@@ -564,28 +636,12 @@ def record_refusals(
                 problems.append(
                     f"field gpu_model {rec['gpu_model']!r}; expected an {gpu}"
                 )
-            observed = rec["run_metadata"]
-            if entry["host_class"] == CLUSTER_HOST_CLASS and observed is None:
-                problems.append(
-                    "field run_metadata is null; a cluster run's run_metadata.json is needed"
-                )
-            if observed is not None:
-                if observed.get("deck_sha256") != rec["deck_sha256"]:
-                    problems.append(
-                        "field run_metadata: the solver's deck sha256 "
-                        f"{str(observed.get('deck_sha256'))[:12]} is not deck_sha256"
-                    )
-                ran = str(observed.get("docker_image") or "").rpartition("@")[2]
-                if ran != image_digest:
-                    problems.append(
-                        f"field run_metadata: the run's image {ran[:19]!r} is not the "
-                        f"manifest's {image_digest[:19]}"
-                    )
-                models = observed.get("gpu_models") or []
-                if not models or not all(gpu_matches(gpu, m) for m in models):
-                    problems.append(
-                        f"field run_metadata: the run's GPUs {models!r} are not all {gpu}"
-                    )
+            problems += observed_problems(
+                rec,
+                cluster=entry["host_class"] == CLUSTER_HOST_CLASS,
+                gpu=gpu,
+                image_digest=image_digest,
+            )
         if rec["wing_vertex_sha256"] != vertex_sha:
             problems.append(
                 "field wing_vertex_sha256 is not the manifest's wing.vertex"
@@ -659,6 +715,15 @@ def raw_force_csvs(
             continue
         if _sha256_file(path) != rec.get("force_csv_sha256"):
             problems[name] = [f"{path} differs from field force_csv_sha256"]
+            continue
+        try:
+            header = pd.read_csv(path, nrows=0).columns
+        except ValueError as exc:  # pandas' EmptyDataError and ParserError
+            problems[name] = [f"{path} is not a CSV: {exc}"]
+            continue
+        missing = [c for c in TABLE_COLUMNS[1:] if c not in header]
+        if missing:
+            problems[name] = [f"{path} has no column {missing[0]}"]
             continue
         csvs[name] = path
     return csvs, problems
@@ -771,8 +836,13 @@ def _run_entries(
             entries[row.name] = {"admissible": False, "reasons": [reason], "peaks": {}}
             continue
         if row.name not in frames:
-            reason = errors.get(row.name, "no rows in the force table")
-            entries[row.name] = {"admissible": False, "reasons": [reason], "peaks": {}}
+            reasons = [errors.get(row.name, "no rows in the force table")]
+            dt = records[row.name].get("dt_min_interior")
+            if not mr.dt_matches(dt):
+                reasons.append(
+                    f"dt_min_interior {dt!r} is not ns.fixed_dt {mr.FIXED_DT!r}"
+                )
+            entries[row.name] = {"admissible": False, "reasons": reasons, "peaks": {}}
             continue
         entries[row.name] = mr.run_entry(
             frames[row.name],
@@ -1136,6 +1206,36 @@ def hardware_distance(
     return {c: bp.distance([cut[0]], [cut[1]], 1, c) for c in mr.COMPONENTS}
 
 
+def select_runs(
+    records: Mapping[str, Mapping],
+    table: pd.DataFrame,
+    *,
+    refusals: Mapping[str, Sequence[str]],
+    runs: Sequence[mr.RunRow] = mr.RUN_TABLE,
+    probes: Sequence[mr.ProbeRow] = mr.PROBE_TABLE,
+    kinematics: Sequence[mr.KinematicsPoint] = mr.KINEMATICS,
+) -> tuple[dict[str, pd.DataFrame], dict[str, dict], dict[str, str]]:
+    """From the records, their refusals and the force table to what the outcome rule reads.
+
+    Returns:
+        The body frames of every run and probe with an accepted record and rows, each run's
+        entry of the outcome mapping (admissibility, reasons, peaks), and the reconstruction
+        error of each run or probe whose rows gave no frame. Pinned, with what it calls.
+    """
+    errors: dict[str, str] = {}
+    frames = run_frames(
+        records,
+        table,
+        refusals=refusals,
+        runs=runs,
+        probes=probes,
+        kinematics=kinematics,
+        errors=errors,
+    )
+    entries = _run_entries(records, frames, refusals, runs, kinematics, errors)
+    return frames, entries, errors
+
+
 def outcome_mapping(
     records: Mapping[str, Mapping],
     table: pd.DataFrame,
@@ -1151,18 +1251,16 @@ def outcome_mapping(
     and the reconstruction errors under ``_errors``; :func:`build_report` takes them out before
     grading.
     """
-    errors: dict[str, str] = {}
-    frames = run_frames(
+    frames, entries, errors = select_runs(
         records,
         table,
         refusals=refusals,
         runs=runs,
         probes=probes,
         kinematics=kinematics,
-        errors=errors,
     )
     mapping: dict = {
-        "runs": _run_entries(records, frames, refusals, runs, kinematics, errors),
+        "runs": entries,
         "diagnostics": {},
     }
     graded = None
@@ -1226,8 +1324,6 @@ def probe_admissibility(
             continue
         if refusals.get(p.name):
             reasons = ["record refused: " + "; ".join(refusals[p.name])]
-        elif errors and p.name in errors:
-            reasons = [errors[p.name]]
         else:
             reasons = mr.probe_problems(
                 frames.get(p.name),
@@ -1235,6 +1331,10 @@ def probe_admissibility(
                 dt_min_interior=rec.get("dt_min_interior"),
                 log_text="\n".join(rec.get("arena_failures", [])),
             )
+            if errors and p.name in errors:  # its rows gave no frame: say why
+                reasons = [
+                    errors[p.name] if r == "no force CSV" else r for r in reasons
+                ]
         out[p.name] = {"admissible": not reasons, "reasons": reasons}
     return out
 

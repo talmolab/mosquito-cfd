@@ -417,6 +417,13 @@ def _without(records: Path, name: str) -> None:
     (records / f"{name}.json").unlink()
 
 
+def _with_status(records: Path, name: str, status: str) -> None:
+    path = records / f"{name}.json"
+    rec = json.loads(path.read_text(encoding="utf-8"))
+    rec["run_metadata"]["status"] = status
+    rep.write_record(path, rec)
+
+
 def _with_arena_failure(records: Path, name: str) -> None:
     path = records / f"{name}.json"
     rec = json.loads(path.read_text(encoding="utf-8"))
@@ -448,6 +455,11 @@ def _with_arena_failure(records: Path, name: str) -> None:
             lambda records, raw: (raw / "MREF_F_PROBE" / "IB_Particle_1.csv").unlink(),
             "MREF_F_PROBE: no force CSV",
             id="no-csv",
+        ),
+        pytest.param(
+            lambda records, raw: _with_status(records, "VAL_F_PROBE", "failed"),
+            "VAL_F_PROBE: record refused: field run_metadata: the run's status 'failed'",
+            id="failed-status",
         ),
     ],
 )
@@ -670,6 +682,36 @@ def _observed(**changes):
             id="run-device-none",
         ),
         pytest.param(
+            _observed(gpu_models={"NVIDIA A40": 1}),
+            "field run_metadata: the run's GPUs",
+            id="run-device-mapping",
+        ),
+        pytest.param(
+            _observed(gpu_models=[{"model": "NVIDIA A40"}]),
+            "field run_metadata: the run's GPUs",
+            id="run-device-not-a-name",
+        ),
+        pytest.param(
+            _observed(gpu_models=[123, None]),
+            "field run_metadata: the run's GPUs",
+            id="run-device-not-text",
+        ),
+        pytest.param(
+            _observed(docker_image=123),
+            "field run_metadata: the run's image ''",
+            id="run-image-not-text",
+        ),
+        pytest.param(
+            _observed(status="failed"),
+            "field run_metadata: the run's status 'failed' is not 'completed'",
+            id="run-status",
+        ),
+        pytest.param(
+            _observed(status=None),
+            "field run_metadata: the run's status None is not 'completed'",
+            id="run-status-none",
+        ),
+        pytest.param(
             lambda rec: {**rec, "gpu_model": "NVIDIA RTX A4000"},
             "field gpu_model 'NVIDIA RTX A4000'; expected an A40",
             id="device-substring",
@@ -701,6 +743,101 @@ def test_each_provenance_refusal_names_its_cause(pilot, probe_record, change, na
     assert named in refused["VAL_C_PROBE"] or any(
         p.startswith(named) for p in refused["VAL_C_PROBE"]
     ), refused
+
+
+def test_a_gh04_record_carries_no_cluster_fields(pilot, gate, tmp_path):
+    run_dir = tmp_path / "VAL_C"
+    _launch(pilot, run_dir, "VAL_C", records_dir=gate[0], raw_dir=gate[1])
+    _finish_run(run_dir, "VAL_C", 500)
+    rec = _record(pilot, run_dir, gpu_model="NVIDIA RTX A5000", host="gh-04")
+    assert _refusals(pilot, {"VAL_C": rec}) == {"VAL_C": []}
+    changed = {
+        **rec,
+        "run_metadata": {"status": "failed"},
+        "orchestration": {"pod": "p"},
+    }
+    assert _refusals(pilot, {"VAL_C": changed}) == {
+        "VAL_C": [
+            "field run_metadata is set; a gh-04 run has none",
+            "field orchestration is set; a gh-04 run has none",
+        ]
+    }
+
+
+def test_a_record_that_is_not_an_object_is_refused(pilot):
+    assert _refusals(pilot, {"VAL_C_PROBE": 7}) == {
+        "VAL_C_PROBE": ["the record is a int, not an object"]
+    }
+
+
+@pytest.mark.parametrize(
+    ("hardware", "models"),
+    [
+        pytest.param([{"model": "NVIDIA A40"}], [], id="list"),
+        pytest.param({"gpus": 3}, [], id="gpus-int"),
+        pytest.param(
+            {"gpus": [{"model": "NVIDIA A40"}, "x"]}, ["NVIDIA A40"], id="mixed"
+        ),
+    ],
+)
+def test_a_malformed_hardware_block_is_recorded_not_raised(
+    pilot, tmp_path, hardware, models
+):
+    run_dir = _probe_dir(pilot, tmp_path)
+    meta = _metadata(run_dir, "VAL_C_PROBE", hardware=hardware)
+    bpr.write_json(run_dir / "run_metadata.json", meta)
+    assert _record(pilot, run_dir)["run_metadata"]["gpu_models"] == models
+
+
+@pytest.mark.parametrize(
+    ("spoil", "message"),
+    [
+        pytest.param(
+            lambda d: bpr.write_json(
+                d / "launch.json",
+                {
+                    k: v
+                    for k, v in json.loads(
+                        (d / "launch.json").read_text("utf-8")
+                    ).items()
+                    if k != "start_commit"
+                },
+            ),
+            "launch.json has no start_commit",
+            id="no-start-commit",
+        ),
+        pytest.param(
+            lambda d: (d / "IB_Particle_1.csv").write_text("", encoding="utf-8"),
+            "IB_Particle_1.csv is not a CSV",
+            id="empty-csv",
+        ),
+        pytest.param(
+            lambda d: (d / "IB_Particle_1.csv").write_text(
+                "time,Fx,Fy,Fz\n0,1,2,3\n", encoding="utf-8"
+            ),
+            "IB_Particle_1.csv has no column iStep",
+            id="no-istep",
+        ),
+    ],
+)
+def test_a_malformed_launch_or_csv_is_refused_by_name(pilot, tmp_path, spoil, message):
+    run_dir = _probe_dir(pilot, tmp_path)
+    spoil(run_dir)
+    with pytest.raises(ValueError, match=message):
+        _record(pilot, run_dir)
+
+
+def test_a_raw_csv_that_cannot_be_read_is_refused_not_raised(gate, tmp_path):
+    records, raw = _gate_copy(gate, tmp_path)
+    loaded = rep.load_records(records)
+    for text, named in (("", "is not a CSV"), ("a,b\n1,2\n", "has no column iStep")):
+        csv = raw / "VAL_F_PROBE" / "IB_Particle_1.csv"
+        csv.write_text(text, encoding="utf-8")
+        recs = {**loaded, "VAL_F_PROBE": {**loaded["VAL_F_PROBE"]}}
+        recs["VAL_F_PROBE"]["force_csv_sha256"] = rep._sha256_file(csv)
+        csvs, problems = rep.raw_force_csvs(recs, {}, raw)
+        assert set(csvs) == {"MREF_F_PROBE"}
+        assert named in problems["VAL_F_PROBE"][0]
 
 
 def test_the_device_check_matches_whole_words():

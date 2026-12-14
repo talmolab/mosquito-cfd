@@ -37,10 +37,11 @@ gives what a deck frequency corresponds to; this pilot states deck values only.
 `src/mosquito_cfd/benchmarks/mosquito_reference.py` is gated as well. The launch, records, report
 and decision code is in `mosquito_reference_report.py`, which is not gated as a file; but the
 functions that decide which records, rows and runs reach the outcome rule (`record_refusals`,
-`record_field_problems`, `raw_force_csvs`, `force_table`, `run_frames`, `_run_entries`,
-`probe_admissibility` and what they use) are in the module's `PINNED_FUNCTIONS` and
-`PINNED_CONSTANTS`, so an edit to them changes `dependency_sha256`. Check that the decks and the
-manifest still regenerate byte for byte:
+`record_field_problems`, `observed_problems`, `raw_force_csvs`, `force_table`, `read_table`,
+`select_runs`, `probe_admissibility` and what they use) are in the module's `PINNED_FUNCTIONS`
+and `PINNED_CONSTANTS`, so an edit to them changes `dependency_sha256`. The CLI and the report's
+assembly (`build_report`, `outcome_mapping`), which pass them their inputs, are not pinned.
+Check that the decks and the manifest still regenerate byte for byte:
 
 ```
 uv run python scripts/mosquito_reference.py decks --check
@@ -124,8 +125,9 @@ Every CFD launch, local, on gh-04 or on the cluster, needs the user's go-ahead.
    On gh-04 the run directory's `command.txt` holds the container command. Cluster runs need
    the `run_metadata.json` that `run_one_config` writes: the record keeps its command, its
    `orchestration` (workflow uid, pod, node, retry), and what the run observed (the deck sha256
-   the solver read, the image, the status and the GPUs), and the record is refused when the deck,
-   the image or the GPUs are not the manifest's. `wing.vertex` is hashed after the run and must
+   the solver read, the image, the status and the GPUs), and the record is refused when the
+   status is not `completed`, or the deck, the image or the GPUs are not the manifest's. A gh-04
+   record has neither field. `wing.vertex` is hashed after the run and must
    be the manifest's. `record` never overwrites a record, and writes nothing (exit 1, naming
    each field) when the record would be refused. The IAMReX label is read from
    `docker/build-args.env` of the recording checkout, so it says which build the image should
