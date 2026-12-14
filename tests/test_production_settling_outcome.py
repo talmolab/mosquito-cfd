@@ -623,7 +623,8 @@ def test_d_noise_above_a_tenth_of_tau_is_flagged():
 def test_a_non_finite_d_noise_is_flagged():
     d_noise = {key: 0.0 for key in ps.STUDY_KEYS}
     d_noise[(2, "CF_z")] = math.inf
-    assert ps.noise_flags(d_noise) == [(2, "CF_z")]
+    d_noise[(3, "CF_z")] = math.nan
+    assert ps.noise_flags(d_noise) == [(2, "CF_z"), (3, "CF_z")]
 
 
 def test_a_dt_flag_does_not_change_the_outcome(tmp_path):
