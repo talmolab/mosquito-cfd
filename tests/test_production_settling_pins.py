@@ -256,7 +256,8 @@ def test_a_deviation_file_in_another_layout_is_refused(code_pins):
         "one entry per line" in p for p in _problems(code_pins, current, one_line)
     )
     other = _entry(DIST, "0" * 64, "1" * 64)
-    unsorted = "[\n" + json.dumps(entry) + ",\n" + json.dumps(other) + "\n]\n"
+    # "mosquito_cfd..." after "examples/...": out of path order
+    unsorted = "[\n" + json.dumps(other) + ",\n" + json.dumps(entry) + "\n]\n"
     assert any("sorted" in p for p in _problems(code_pins, current, unsorted))
 
 
@@ -324,7 +325,7 @@ def _change_dist(tree):
     old_pin = rep.dependency_hashes(source=rep.tree_source(tree))[DIST]
     text = path.read_text(encoding="utf-8")
     assert text.count("def _dist(") == 1
-    path.write_bytes(text.replace("def _dist(", "def _dist(_probe=None, ").encode())
+    path.write_bytes(text.replace("def _dist(", "@(lambda f: f)\ndef _dist(").encode())
     new_pin = rep.dependency_hashes(source=rep.tree_source(tree))[DIST]
     assert new_pin != old_pin
     return (old_file, _sha_of(path)), (old_pin, new_pin)

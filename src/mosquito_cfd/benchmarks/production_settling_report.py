@@ -954,3 +954,140 @@ def raw_coefficients(
             return bp.coefficient_frame(copy, deck, name=row.run)
 
     return coefficients
+
+
+# --------------------------------------------------------------------------- pins.json
+# Spec requirement "Study records and pins": pins.json holds the tree's pins and the Python minor
+# they were computed with; the pins test compares it with the tree while the change is active.
+# After the freeze (PR 1c's merge) it does not change: a change to a pinned file or definition
+# is recorded in deviations.json, as a chain anchored at the pins.json value.
+
+PINS = "pins.json"
+PIN_REMEDY = (
+    "before the freeze, run `scripts/production_settling.py pins --write`; after it, add a "
+    f"{DEVIATIONS} entry chained from the {PINS} value"
+)
+
+
+def running_python_minor() -> str:
+    """The running interpreter's ``major.minor``."""
+    return f"{sys.version_info.major}.{sys.version_info.minor}"
+
+
+def tree_source(repo_root: Path | str) -> SourceProvider:
+    """A source provider reading ``src/<module path>.py`` under ``repo_root`` (a tree copy)."""
+    root = Path(repo_root)
+
+    def source(module: str) -> str:
+        path = root / "src" / Path(*module.split(".")).with_suffix(".py")
+        return path.read_text(encoding="utf-8")
+
+    return source
+
+
+def pins_document(
+    repo_root: Path | str, *, source: SourceProvider = module_source
+) -> dict:
+    """``pins.json``'s content for the tree: its pins and the Python minor."""
+    return {
+        **current_pins(repo_root, source=source),
+        "python_minor": running_python_minor(),
+    }
+
+
+def write_pins(
+    repo_root: Path | str, *, source: SourceProvider = module_source
+) -> dict:
+    """Write ``pins.json`` (``pins --write``); return what was written."""
+    document = pins_document(repo_root, source=source)
+    write_json(Path(repo_root) / ps.STUDY_DIR / PINS, document)
+    return document
+
+
+def pins_problems(
+    repo_root: Path | str,
+    *,
+    pins: Mapping | None = None,
+    current: Mapping | None = None,
+    deviations_text: str | None = None,
+    python_minor: str | None = None,
+    source: SourceProvider = module_source,
+) -> list[str]:
+    """What differs between ``pins.json`` and the tree without a ``deviations.json`` chain.
+
+    On another Python minor than ``pins.json``'s, only that is reported: ``dependency_hashes``
+    hashes ``ast.dump``, which can change between minors. A difference is accepted only by a
+    chain of entries for its path whose first old sha256 is the ``pins.json`` value (the
+    anchor), each later old sha256 the previous new one, ending exactly at the tree's value.
+    A deviation file the checks refuse (fields or layout), and an entry for a path that is not
+    pinned, are problems.
+
+    Args:
+        repo_root: The tree.
+        pins: ``pins.json`` (default: the committed file).
+        current: The tree's pins (default: :func:`current_pins` with ``source``).
+        deviations_text: ``deviations.json`` (default: the committed file).
+        python_minor: The interpreter's ``major.minor`` (default: this one).
+        source: The source provider for the pinned definitions.
+    """
+    root = Path(repo_root)
+    study = root / ps.STUDY_DIR
+    try:
+        if pins is None:
+            pins = json.loads((study / PINS).read_text(encoding="utf-8"))
+        if deviations_text is None:
+            deviations_text = (study / DEVIATIONS).read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        return [f"{type(exc).__name__}: {exc}; {PIN_REMEDY}"]
+    minor = python_minor or running_python_minor()
+    if pins.get("python_minor") != minor:
+        return [
+            f"{PINS} was computed on Python {pins.get('python_minor')} and this is Python "
+            f"{minor}: dependency_hashes hashes ast.dump, which can change between minors; "
+            f"compare on Python {pins.get('python_minor')}"
+        ]
+    try:
+        entries = ps.parse_deviations(deviations_text, DEVIATIONS)
+    except ps.ProtectedFilesError as exc:
+        return [str(exc)]
+    current = current_pins(root, source=source) if current is None else current
+    out = []
+    pinned: set[str] = set()
+    for field in PIN_FIELDS:
+        anchors, now = pins.get(field, {}), current[field]
+        pinned |= set(anchors) | set(now)
+        for item in sorted(set(anchors) | set(now)):
+            old, new = anchors.get(item), now.get(item)
+            if not ps.chain_accepts(entries, item, old, new):
+                out.append(
+                    f"{item}: {_short(old)} in {PINS}, {_short(new)} in the tree, and no "
+                    f"{DEVIATIONS} chain leads from one to the other; {PIN_REMEDY}"
+                )
+    for entry in entries:
+        if entry["path"] not in pinned:
+            out.append(f"{DEVIATIONS}: {entry['path']} is not pinned")
+    return out
+
+
+def frozen_problems(
+    repo_root: Path | str,
+    *,
+    table: Sequence[ps.RunRow] = ps.RUN_TABLE,
+    source: SourceProvider = module_source,
+) -> list[str]:
+    """The pins check and the protected-files check of a tree, together.
+
+    A change to a pinned definition in a protected file needs an entry in both deviation
+    files: the pins check names ``deviations.json``, the protected-files check
+    ``protected_deviations.json``. A change that alters no pinned definition needs only the
+    latter.
+    """
+    root = Path(repo_root)
+    protected_text = (root / ps.STUDY_DIR / ps.PROTECTED_DEVIATIONS).read_text(
+        encoding="utf-8"
+    )
+    manifest = ps.load_study_manifest(root)
+    return [
+        *pins_problems(root, source=source),
+        *ps.protected_problems(root, manifest, protected_text, table),
+    ]

@@ -9,7 +9,9 @@ Subcommands:
 - ``launch --records-dir DIR``: check the launch checkout and write ``DIR/launch.json`` (``DIR``
   must be outside the repository);
 - ``record --run RUN --run-dir RUN_DIR --records-dir DIR ...``: write ``DIR/<run>.json`` from the
-  run directory (C5 runs here), after checking it with the records already in ``DIR``.
+  run directory (C5 runs here), after checking it with the records already in ``DIR``;
+- ``pins``: exit non-zero when ``pins.json`` differs from the tree without a ``deviations.json``
+  chain; ``pins --write`` rewrites it (before the freeze only).
 
 The rules are the spec capability ``production-box-settling``; see
 ``examples/production_settling/README.md``.
@@ -151,6 +153,30 @@ def cmd_record(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_pins(args: argparse.Namespace) -> int:
+    """Compare ``pins.json`` with the tree, or with ``--write`` rewrite it."""
+    root = Path(args.repo_root)
+    try:
+        if args.write:
+            document = rep.write_pins(root)
+            print(
+                f"wrote {rep.PINS}: {len(document['gated_sha256'])} gated files, "
+                f"{len(document['dependency_sha256'])} pinned definitions "
+                f"(Python {document['python_minor']})"
+            )
+            return 0
+        problems = rep.pins_problems(root)
+    except (ValueError, OSError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
+    for problem in problems:
+        print(f"drift: {problem}", file=sys.stderr)
+    if problems:
+        return 1
+    print(f"{rep.PINS} matches the tree")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The argument parser."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -186,6 +212,10 @@ def build_parser() -> argparse.ArgumentParser:
     record.add_argument("--workflow-name", default=None, help="Argo name (a40 run)")
     record.add_argument("--repo-root", default=str(REPO), help=argparse.SUPPRESS)
     record.set_defaults(func=cmd_record)
+    pins = sub.add_parser("pins", help="compare (or --write) pins.json with the tree")
+    pins.add_argument("--write", action="store_true", help="rewrite pins.json")
+    pins.add_argument("--repo-root", default=str(REPO), help=argparse.SUPPRESS)
+    pins.set_defaults(func=cmd_pins)
     return parser
 
 
