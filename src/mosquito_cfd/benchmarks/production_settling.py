@@ -24,6 +24,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -1788,7 +1789,8 @@ class StudyOutcome:
         n: N when the outcome is ``settled``, else ``None``.
         verdicts: The box verdict per kinematics through N*; each ``None`` when N* is null.
         n_star_run: ``N*_run`` of every production, reference, reference_2 and reference_3 run
-            (``None`` when the run has no verdict or did not settle).
+            (``RunVerdict.n_star``, as the spec defines it; ``None`` when the run has no
+            verdict). Whether a far-field run settled is ``far_field``'s action, not this.
         far_field: Per kinematics, ``decide_beat_count([verdict])`` of its far-field run, or
             ``None`` when that run has no verdict.
     """
@@ -1847,6 +1849,9 @@ def outcome(
         RunTableError: If the table is refused.
     """
     validate_run_table(table)
+    for name, s in states.items():
+        if s.study.run != name:
+            raise ValueError(f"the state under {name} is run {s.study.run}'s")
 
     def state(row: RunRow) -> RunState | None:
         return states.get(row.run)
@@ -1882,7 +1887,7 @@ def outcome(
         k: None if v is None else settle_decision(v) for k, v in far_verdicts.items()
     }
 
-    def assisted(k: str) -> bool:
+    def assisted(k: str, n_star: int) -> bool:
         d, n_run = far_field[k], _n_star_run(far_verdicts[k])
         return d is None or d.action == STOP or n_run is None or n_run > n_star
 
@@ -1894,7 +1899,7 @@ def outcome(
         label = STOP_NOT_SETTLED
     elif DEPARTS in verdicts.values():
         label = BOX_DEPARTS
-    elif any(assisted(k) for k in far_rows):
+    elif any(assisted(k, n_star) for k in far_rows):
         label = BOX_ASSISTED
     elif INCONCLUSIVE in verdicts.values():
         label = BOX_INCONCLUSIVE
@@ -2099,8 +2104,8 @@ def check_dt_series(dt_series: Sequence[float]) -> None:
     """Refuse a ``run.log`` dt series the study cannot observe.
 
     The whole series, the final (possibly clamped) step included, must be finite, and it must
-    have at least two steps (``compute_dt_observations`` excludes the last one). Pass this as
-    ``build_run``'s timing check (it returns ``None``).
+    have at least two steps (``compute_dt_observations`` excludes the last one). ``build_run``'s
+    timing check calls it on the record's series (it returns ``None``).
 
     Raises:
         ValueError: If the series is too short, or a dt is not finite.
@@ -2114,7 +2119,7 @@ def check_dt_series(dt_series: Sequence[float]) -> None:
         )
 
 
-def timing_fields(dt_series: Sequence[float]) -> dict | None:
+def timing_fields(dt_series: Sequence[float]) -> dict[str, Any] | None:
     """The record's timing fields (``compute_dt_observations`` at ``DT``), or ``None``.
 
     ``None`` when :func:`check_dt_series` refuses the series.
@@ -2126,7 +2131,7 @@ def timing_fields(dt_series: Sequence[float]) -> dict | None:
     return compute_dt_observations(list(dt_series), fixed_dt=DT)
 
 
-def dt_flag(fields: Mapping | None) -> bool:
+def dt_flag(fields: Mapping[str, Any] | None) -> bool:
     """C4: whether an interior step fell below ``DT`` (the clamped final step is excluded)."""
     return bool(fields is not None and fields["interior_dt_below_nominal"])
 
