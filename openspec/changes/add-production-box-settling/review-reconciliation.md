@@ -367,3 +367,12 @@ Accepted as they are (fail-closed, or for later PRs):
 - `StudyRun` does not type-check `admissible` or check the verdict against admissibility. Only `build_run` and tests construct it.
 - `_check_distances` compares the kinematics only, so half-filled cell dicts still raise `KeyError`. Distances come only from `study_distances`.
 - An empty exception message leaves a trailing space in the reason.
+
+## PR 1b-ii implementation notes (2026-12-14)
+
+Choices the spec leaves open, made conservatively; no spec text changes.
+- **Per-run state:** `RunState` holds the run's `StudyRun` (admissible or not with the reason, beats, settle-beats `RunVerdict` from `build_run`'s evaluator, the loaded record) and the C5 status stored in its record. A run absent from the mapping is missing. The stored status is read only when the record loaded (`StudyRun.record` is not `None`), so a refused record that stores `passed` cannot pass row 1.
+- **What the outcome carries for a missing run:** the decision is `None` when a production run has no verdict. `N*_run` is `None` for a run without a verdict or that did not settle. A far-field run without a verdict counts as not settled (row 5).
+- **N\* as an int:** `outcome` converts N\* with `int()` before `box_verdict`, which refuses numpy integers (from the PR 1b-i notes).
+- **Noise flag constant:** the spec's `0.1 · τ_c` is the named constant `NOISE_FLAG_FRACTION`. It is not pre-registered, because a flag never changes the outcome. A non-finite D_noise is flagged.
+- **C5 detail:** the detail names the run and the reference file's name, never its directory.
