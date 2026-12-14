@@ -1639,7 +1639,14 @@ problem when the list is non-empty.
 
 **The plan** is a dict with these keys:
 
-- `schema_version`: `2`; `report_date`.
+- `schema_version`: `3`; `report_date`.
+- `layout`: the values the helper must draw with, written from this module's constants when
+  the plan is built: `math_dpi` (`MATH_DPI`, 300), `math_pad_in` (`MATH_PAD_IN`, 0.04),
+  `panel_width_in` (2.95), `wide_width_in` (9.2), `terms_width_in` (8.8), `build_seconds`
+  (`BUILD_SECONDS`, 0.3), `definitions_title` (`DEFINITIONS_TITLE`) and `text_font`
+  (`DECK_FONT`, `Calibri`, which equals `REPORT_TEXT_FONT`). The helper refuses a plan whose
+  `layout` differs from its own in any key, or holds a key it does not know, so the widths math
+  is wrapped to are the widths it is drawn in.
 - `style`: the role table of Math Lines (`ROLE_STYLE`), as `{role: {"pt", "color", "bold"}}`
   for `key`, `panel`, `scope`, `equation` and `term`, so the helper takes text sizes and
   colours from the plan rather than repeating them.
@@ -1750,7 +1757,8 @@ name is in the vault helper.
 
 - **WHEN** the `good/` plan is built in a `tmp_path` folder
 - **THEN** no string in `deck.json` contains `tmp_path`, a drive letter, a backslash or the
-  user's name; `figure.file` uses `/`; and `style` equals `ROLE_STYLE`
+  user's name; `figure.file` uses `/`; `style` equals `ROLE_STYLE`; and `layout` holds the
+  values above, read from the module constants when the plan is built
 
 #### Scenario: Inline runs
 
@@ -1846,7 +1854,8 @@ registration of `report_style()` (Figure Lint). `check_math` and `ROLE_STYLE` li
 deck leaves `deck.json` and `deck/` as they were.
 
 The helper places each image at its natural size (pixels / 300 in), so its text matches the
-size of the text lines around it.
+size of the text lines around it. An image wider than its box (more than one pixel over) makes
+the helper throw; it never shrinks one.
 
 #### Scenario: Math lines wrap to their box
 
@@ -1999,12 +2008,16 @@ they are accepted by the user's visual check (Deck Check Before Approval).
 
 **The helper** is the folder `<git -C FOLDER rev-parse --show-toplevel>/deck-style/`, or the
 folder given with `deck --deck-style`. It holds `house_style.js`, `package.json` (exact versions
-of `pptxgenjs`, `image-size` and `jszip`, and `"engines": {"node": "22.x"}`), `package-lock.json`,
+of `pptxgenjs` and `jszip`, and `"engines": {"node": "22.x"}`), `package-lock.json`,
 `.gitattributes` (`* -text`) and `README.md`. `node_modules/` comes from `npm ci --ignore-scripts` and is not committed.
-`house_style.js` exports `buildWeeklyDeck(planPath, outPath)` and the building blocks
-lab-meeting scripts can share: the title slide, the content slide (title, accent rule, footer),
-the figure-and-panel layout, the link line and the scope line. `buildWeeklyDeck` throws on a plan
-whose `schema_version` it does not know. Text roles take their size, colour and weight from the
+`house_style.js` exports `buildWeeklyDeck(planPath, outPath, options)`, `checkPlan`, `LAYOUT`
+and the building blocks lab-meeting scripts can share: the title slide, the content slide
+(title, accent rule, footer), the figure-and-panel layout, the link line and the scope line.
+`buildWeeklyDeck` checks the plan before drawing anything (`checkPlan`): it throws a labelled
+`Error` on a `schema_version` it does not know, a `layout` that differs from `LAYOUT`, and a
+missing or mistyped `title_slide`, `style` role, `items` field or `closing` field.
+`options.extraSlides(pres, blocks)`, when given, is called after the closing slide with the
+building blocks, so a week's `make_deck.js` can add a one-off slide after the plan's. Text roles take their size, colour and weight from the
 plan's `style`. The README states the API, the `npm ci` step, the schema version it reads, and
 that a change to the helper is a vault commit recorded in every later report's metadata.
 
@@ -2036,7 +2049,7 @@ that a change to the helper is a vault commit recorded in every later report's m
   `make_subgroup.js`).
   Without a figure, the panel starts at x = 0.4 in and is 9.2 in wide. A text line uses its
   role's style; an image line is placed at its natural size (Math Lines has already wrapped it
-  to the panel width), shrunk only as a last resort.
+  to the panel width, pad included); one wider than its box throws.
 - **Definitions slide**, just before its item slide: title `Terms and symbols`, placed and sized
   as an item claim; the accent rule; the item's link line; the equation, if any, at its natural
   size; then the Terms entries from x = 0.6 in, `TERMS_WIDTH_IN`
@@ -2061,10 +2074,11 @@ that a change to the helper is a vault commit recorded in every later report's m
 ASCII, holds no absolute path when the helper is on the same drive as the folder, and reads:
 `require(path.join(__dirname, <relative path to house_style.js>))` and
 `buildWeeklyDeck(path.join(__dirname, "deck.json"), process.argv[2] || path.join(__dirname,
-"report.pptx"))`. The relative path uses `/` and is written with `json.dumps`. When
+"report.pptx"), { extraSlides: (pres, blocks) => {} })`, with a comment showing how to add a
+one-off slide in `extraSlides`. The relative path uses `/` and is written with `json.dumps`. When
 `os.path.relpath` cannot express it (another drive), the absolute path is written instead, also
-through `json.dumps`. The user may add one-off slides by hand, after the plan's slides; `deck`
-never overwrites the file.
+through `json.dumps`. The user may add one-off slides in `extraSlides`, which come after the
+plan's slides; `deck` never overwrites the file.
 
 **Shape order and names.** On an item slide the helper adds shapes in this order: claim (named
 `claim` with pptxgenjs `objectName`), accent rule, link line, figure, key (`key`), panel lines

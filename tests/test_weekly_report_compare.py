@@ -109,6 +109,10 @@ def _stix(o):
     _slide(o, ITEM)["fonts"] = ["Calibri", "STIX Two Text"]
 
 
+def _arial(o):
+    _slide(o, ITEM)["fonts"] = [deck.DECK_FONT, "Arial"]
+
+
 def _drop_terms(o):
     del o[TERMS - 1]
 
@@ -186,6 +190,7 @@ COMPARE_RULES = [
     ("line-image picture removed", _drop_line_image, _names(TERMS, "pictures")),
     ("note changed", _change_note, _names(ITEM, "notes")),
     ("font STIX Two Text", _stix, _names(ITEM, "STIX Two Text")),
+    ("font Arial", _arial, _names(ITEM, "Arial")),
     ("definitions slide removed", _drop_terms, _count_problem),
     ("definitions title changed", _retitle_terms, _names(TERMS, "title")),
     ("build removed", _drop_build, _names(ITEM, "builds")),

@@ -34,7 +34,10 @@ from typing import Any
 
 from mosquito_cfd import weekly_report as wr
 
-PLAN_SCHEMA_VERSION = 2
+# 3: the plan carries a `layout` block, which the helper checks against its own constants.
+PLAN_SCHEMA_VERSION = 3
+# The deck's one text font (the report's REPORT_TEXT_FONT; tests swap that one, not this).
+DECK_FONT = "Calibri"
 MATH_DPI = 300
 # The pad savefig adds on each side of a math image (bbox_inches="tight").
 MATH_PAD_IN = 0.04
@@ -402,6 +405,7 @@ def build_plan(
         "schema_version": PLAN_SCHEMA_VERSION,
         "report_date": day.isoformat(),
         "style": copy.deepcopy(wr.ROLE_STYLE),
+        "layout": _layout(),
         "title_slide": {
             "date": meeting_date(day),
             "notes": _title_notes(claims, spec, window),
@@ -414,6 +418,20 @@ def build_plan(
             + [f"next-{k}" for k in range(1, len(report.bullets) + 1)],
             "notes": _closing_notes(parts, report.bullets, report.also),
         },
+    }
+
+
+def _layout() -> dict[str, Any]:
+    """The layout values the helper must share with this module, read when called."""
+    return {
+        "math_dpi": MATH_DPI,
+        "math_pad_in": MATH_PAD_IN,
+        "panel_width_in": PANEL_WIDTH_IN,
+        "wide_width_in": WIDE_WIDTH_IN,
+        "terms_width_in": TERMS_WIDTH_IN,
+        "build_seconds": BUILD_SECONDS,
+        "definitions_title": DEFINITIONS_TITLE,
+        "text_font": DECK_FONT,
     }
 
 
@@ -736,13 +754,18 @@ def week_script(folder: Path | str, helper_dir: Path | str) -> str:
         require = json.dumps(helper.as_posix())
     return (
         "// The week's deck, built from deck.json by the vault helper. Written once by\n"
-        "// `weekly_report.py deck`, never overwritten: add one-off slides after the plan's.\n"
+        "// `weekly_report.py deck`, never overwritten. To add a one-off slide after the\n"
+        "// plan's, write it in extraSlides with the helper's blocks, for example\n"
+        '// blocks.contentSlide(pres, "A one-off slide").\n'
         'const path = require("path");\n'
         f"const {{ buildWeeklyDeck }} = require({require});\n"
         "Promise.resolve(\n"
         "  buildWeeklyDeck(\n"
         '    path.join(__dirname, "deck.json"),\n'
         '    process.argv[2] || path.join(__dirname, "report.pptx"),\n'
+        "    {\n"
+        "      extraSlides: (pres, blocks) => {},\n"
+        "    },\n"
         "  ),\n"
         ").catch((error) => {\n"
         "  console.error(error && error.stack ? error.stack : String(error));\n"
@@ -913,9 +936,11 @@ def _slide_problems(number: int, want: Mapping[str, Any], got: Any) -> list[str]
     ):
         problems.append(f"{where}: notes differ from the plan's")
     if "fonts" in valid:
-        others = sorted(set(valid["fonts"]) - {"Calibri"})
+        others = sorted(set(valid["fonts"]) - {DECK_FONT})
         if others:
-            problems.append(f"{where}: fonts other than Calibri: {', '.join(others)}")
+            problems.append(
+                f"{where}: fonts other than {DECK_FONT}: {', '.join(others)}"
+            )
     if "builds" in valid:
         rows = valid["builds"]
         names = [row["shape"] for row in rows]

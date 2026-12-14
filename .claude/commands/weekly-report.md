@@ -316,7 +316,7 @@ with reasons. Then check the deck before anything is committed:
 1. Look at the preview. `deck` has already compared the deck with the plan and exported every
    slide (`slide-<n>.png`) into a scratch folder, never the report folder. Look at every image
    for text overflow, overlap, crowding, a line set as `_` or `^` text, and an unreadable
-   figure. Fix any problem in `report.md`, the figure, or (for a one-off slide) `make_deck.js`,
+   figure. Fix any problem in `report.md`, the figure, or (for a one-off slide) the `extraSlides` option in `make_deck.js`,
    and rerun Step 6. A problem in the helper's layout is a helper change: tell the user, and make
    it only as the helper's own commit (Step 8).
 2. Print the absolute path of `report.pptx`, its `file:///` link (the `deck` and `uri` that

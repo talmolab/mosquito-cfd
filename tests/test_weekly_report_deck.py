@@ -81,12 +81,45 @@ def test_write_plan_bytes_match_the_golden(tmp_path):
     assert path.read_bytes() == (GOOD / "deck.json").read_bytes()
 
 
+def test_plan_layout_block(tmp_path, monkeypatch):
+    """The plan carries the layout the helper must agree with, from the Python constants."""
+    _, plan = _plan(tmp_path)
+    assert plan["layout"] == {
+        "math_dpi": 300,
+        "math_pad_in": 0.04,
+        "panel_width_in": 2.95,
+        "wide_width_in": 9.2,
+        "terms_width_in": 8.8,
+        "build_seconds": 0.3,
+        "definitions_title": "Terms and symbols",
+        "text_font": "Calibri",
+    }
+    monkeypatch.setattr(deck, "PANEL_WIDTH_IN", 3.0)
+    monkeypatch.setattr(deck, "MATH_PAD_IN", 0.05)
+    monkeypatch.setattr(deck, "BUILD_SECONDS", 0.4)
+    monkeypatch.setattr(deck, "DEFINITIONS_TITLE", "Symbols")
+    layout = deck.build_plan(_copy_good(tmp_path / "b"), _spec(), window=WINDOW)[
+        "layout"
+    ]
+    assert (
+        layout["panel_width_in"],
+        layout["math_pad_in"],
+        layout["build_seconds"],
+        layout["definitions_title"],
+    ) == (3.0, 0.05, 0.4, "Symbols")
+
+
+def test_deck_font_is_the_report_text_font():
+    """The deck's font constant is the report's text font (no stand-in in force)."""
+    assert deck.DECK_FONT == wr.REPORT_TEXT_FONT == "Calibri"
+
+
 def test_plan_shape(tmp_path):
     """Scenario: Plan shape."""
     from PIL import Image
 
     _, plan = _plan(tmp_path)
-    assert plan["schema_version"] == 2 and plan["report_date"] == "2026-12-07"
+    assert plan["schema_version"] == 3 and plan["report_date"] == "2026-12-07"
     assert [i["claim"] for i in plan["items"]] == [
         "Lift peaks twice per beat in this fixture",
         "The grid is a synthetic sweep, not real flight",
@@ -918,6 +951,13 @@ def test_week_script(tmp_path, monkeypatch):
     text = deck.week_script(folder, helper)
     absolute = (helper / "house_style.js").resolve().as_posix()
     assert f"require({json.dumps(absolute)})" in text
+
+
+def test_week_script_shows_the_extra_slides_hook(tmp_path):
+    """make_deck.js passes an options object and shows how to add a one-off slide."""
+    text = deck.week_script(_copy_good(tmp_path), tmp_path / "deck-style")
+    call = text[text.index("buildWeeklyDeck(\n") :]
+    assert re.search(r"\{\s*extraSlides: \(pres, blocks\) => \{\},\s*\}", call), text
 
 
 if __name__ == "__main__" and "--regenerate-golden" in sys.argv:

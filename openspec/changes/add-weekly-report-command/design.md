@@ -217,10 +217,15 @@ How it is applied (rules in Report Content Rules, Report Lint and Math Lines):
   the role styles and the notes text are all decided in Python and pinned by a golden
   `deck.json`. The Node side only places boxes, which the user checks by eye anyway.
 - **One source for the style.** The plan carries the role table (`ROLE_STYLE`), so the helper
-  does not repeat text sizes and colours that CI could not compare with the Python side.
+  does not repeat text sizes and colours that CI could not compare with the Python side. The
+  layout values both sides need (math dpi and pad, the box widths, the fade time, the
+  definitions title, the font) travel in the plan's `layout` block, and the helper refuses a
+  plan whose block differs from its own, so a change on one side alone fails loudly (review
+  round 13).
 - **Hand edits stay possible.** `deck` writes `make_deck.js` only when it is missing. It is a
   few lines that call the helper on `deck.json`, so a one-off slide (a movie, a Manim equation)
-  can be added after the plan's slides without touching the helper. `compare_deck` reports such
+  can be added after the plan's slides, in the `extraSlides` option, without touching the
+  helper. `compare_deck` reports such
   slides as extra rather than failing, and the metadata hashes the file.
 - **One style, two uses.** The helper's building blocks (title bar, figure-plus-panel, footer,
   scope line) are the ones the lab-meeting scripts already copy by hand.

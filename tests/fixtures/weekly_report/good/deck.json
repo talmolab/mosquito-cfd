@@ -214,8 +214,18 @@
       "scope": null
     }
   ],
+  "layout": {
+    "build_seconds": 0.3,
+    "definitions_title": "Terms and symbols",
+    "math_dpi": 300,
+    "math_pad_in": 0.04,
+    "panel_width_in": 2.95,
+    "terms_width_in": 8.8,
+    "text_font": "Calibri",
+    "wide_width_in": 9.2
+  },
   "report_date": "2026-12-07",
-  "schema_version": 2,
+  "schema_version": 3,
   "style": {
     "equation": {
       "bold": false,
