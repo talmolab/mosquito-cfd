@@ -234,16 +234,23 @@ def test_the_deviation_chain_is_anchored_linked_and_ends_at_the_tree(code_pins):
 
 
 @pytest.mark.parametrize(
-    "fields",
-    [{"reason": ""}, {"pr": None}, {"old_sha256": None}],
-    ids=["no-reason", "no-pr", "no-old"],
+    ("fields", "named"),
+    [
+        ({"reason": ""}, "reason"),
+        ({"pr": None}, "pr None"),
+        ({"old_sha256": "x"}, "old_sha256 'x'"),
+        ({"old_sha256": ...}, "old_sha256 missing"),
+    ],
+    ids=["no-reason", "no-pr", "bad-old", "no-old-field"],
 )
-def test_an_incomplete_entry_is_refused(code_pins, fields):
+def test_an_incomplete_entry_is_refused(code_pins, fields, named):
     anchor = code_pins["dependency_sha256"][DIST]
     current = _moved(code_pins, "dependency_sha256", DIST, "c" * 64)
     entry = {**_entry(DIST, anchor, "c" * 64), **fields}
+    entry = {k: v for k, v in entry.items() if v is not ...}
     problems = _problems(code_pins, current, "[\n" + json.dumps(entry) + "\n]\n")
-    assert any("deviations.json" in p for p in problems)
+    assert problems == [problems[0]]
+    assert problems[0].startswith("deviations.json: entry 0: ") and named in problems[0]
 
 
 def test_a_deviation_file_in_another_layout_is_refused(code_pins):

@@ -639,6 +639,8 @@ REFUSALS = [
     ("missing field", "R_s35", _edit("R_s35", dt_problem="a dt is not finite")),
     ("missing field", "R3_s55", _drop("R3_s55", "status", "c5")),
     ("unknown run", "Q_s35", _unknown),
+    ("unknown run", "R_s35", _edit("R_s35", role=ps.ROLE_NOISE)),
+    ("unknown run", "R_s35", _edit("R_s35", kinematics="s45_f100_p30")),
     ("name", "R_s35_old", _rename("R_s35", "R_s35_old")),
     ("duplicate", "R_s35", _duplicate),
     ("interpreter", "R_s35", _edit("R_s35", python_minor="3.0")),
@@ -722,6 +724,9 @@ def test_a_changed_definition_with_a_correct_deviation_entry_is_accepted(built):
     wrong_new = _deviations(_entry(DIST, old, "e" * 64))
     refused = _check(records, current=current, deviations_text=wrong_new)
     assert set(refused) == set(records)
+    assert all(
+        any(p.startswith(f"changed code: {DIST}") for p in v) for v in refused.values()
+    )
 
 
 @pytest.mark.parametrize(
@@ -737,7 +742,10 @@ def test_an_incomplete_deviation_entry_is_refused(built, fields):
     refused = _check(records, current=current, deviations_text=text)
     assert set(refused) == set(records)
     assert all(
-        any(p.startswith("changed code: ") and "deviations.json" in p for p in v)
+        any(
+            p.startswith("changed code: ") and "(deviations.json refused: " in p
+            for p in v
+        )
         for v in refused.values()
     )
 
@@ -751,6 +759,10 @@ def test_a_broken_chain_is_refused(built):
     broken = _deviations(_entry(DIST, old, "e" * 64), _entry(DIST, "d" * 64, "f" * 64))
     refused = _check(records, current=current, deviations_text=broken)
     assert set(refused) == set(records)
+    assert all(
+        any(p.startswith(f"changed code: {DIST}") and "refused" not in p for p in v)
+        for v in refused.values()
+    )
 
 
 def test_a_deviation_file_in_another_layout_is_refused(built):
@@ -760,10 +772,18 @@ def test_a_deviation_file_in_another_layout_is_refused(built):
     one_line = "[" + json.dumps(first) + ", " + json.dumps(second) + "]\n"
     refused = _check(records, current=current, deviations_text=one_line)
     assert set(refused) == set(records)
+    assert all(
+        any("(deviations.json refused: " in p and "one entry per line" in p for p in v)
+        for v in refused.values()
+    )
     other = _entry(PREREG, "0" * 64, "1" * 64)
     unsorted = "[\n" + ",\n".join(json.dumps(e) for e in (first, second, other))
     refused = _check(records, current=current, deviations_text=unsorted + "\n]\n")
     assert set(refused) == set(records)
+    assert all(
+        any("(deviations.json refused: " in p and "sorted" in p for p in v)
+        for v in refused.values()
+    )
 
 
 def test_mixed_pins_along_a_chain_are_accepted(built):
