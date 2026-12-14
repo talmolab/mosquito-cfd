@@ -361,10 +361,13 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       Fourth re-review (by reproduction): no blocking or important. A header-only probe was
       reported as "no force CSV"; it now says "the force CSV has no rows" (test; the mutant
       is killed). Not changed: `str.strip` keeps a zero-width space as a command word.
-- [ ] 3.10 Full suite, ruff, `openspec validate --strict`; /review-pr, focused re-reviews,
+- [x] 3.10 Full suite, ruff, `openspec validate --strict`; /review-pr, focused re-reviews,
       /pre-merge-check (which also runs `git diff --name-only origin/main...HEAD` against the
       protected paths and checks the freeze). The PR description states the freeze that starts at
       its merge.
+      Done 2026-12-14 on the tree with main (`33e7796`, #274) merged in: full suite 7109 passed,
+      55 skipped; ruff clean on the CI paths; strict validation passes; no protected path in the
+      diff; coverage 99% (gated module) and 97% (report module).
 
 ## 4. PR 3: runs and decision (only after #204 frees gh-04 and the maintainer's GPU go-ahead)
 
