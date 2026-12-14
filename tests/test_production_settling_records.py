@@ -533,12 +533,19 @@ def test_record_refuses_a_run_that_is_not_in_the_table(tmp_path):
         )
 
 
-def test_record_refuses_cluster_metadata_naming_another_deck(tmp_path):
+def test_a_cluster_record_takes_the_deck_sha256_of_its_run_metadata(tmp_path):
+    """S41: the workflow hashes the deck it runs; no copy is in the run directory."""
     row = _row("R3_s55")
+    run_dir = _run_dir(tmp_path / "a", row, metadata=_cluster_metadata(row))
+    (run_dir / f"inputs.3d.{row.run}").unlink()
+    rec = _build(tmp_path / "a", row.run, run_dir=run_dir)
+    assert rec["deck_sha256"] == _manifest_sha(row)
     metadata = dict(_cluster_metadata(row), deck_sha256="0" * 64)
-    run_dir = _run_dir(tmp_path, row, metadata=metadata)
-    with pytest.raises(rep.RecordRefused, match="another deck"):
-        _build(tmp_path, row.run, run_dir=run_dir)
+    run_dir = _run_dir(tmp_path / "b", row, metadata=metadata)
+    rec = _build(tmp_path / "b", row.run, run_dir=run_dir)
+    assert rec["deck_sha256"] == "0" * 64
+    refused = _check({row.run: rec})
+    assert any(p.startswith("wrong deck: ") for p in refused[row.run])
 
 
 def test_record_refuses_a_c5_run_without_its_reference_path(tmp_path):
@@ -1143,12 +1150,22 @@ def _nan_step(text):
     return "\n".join(lines)
 
 
+def _empty_field(text):
+    """An empty field: pandas reads it as NaN unless told otherwise (S41)."""
+    lines = text.split("\n")
+    fields = lines[4].split(",")
+    fields[6] = ""
+    lines[4] = ",".join(fields)
+    return "\n".join(lines)
+
+
 #: Each garbling and the reason the refusal names.
 GARBLED = {
     "non-numeric": (_non_numeric, "not all numbers"),
     "cut-short": (_cut_short, "line 5 has another number of fields"),
     "no-final-newline": (lambda text: text.rstrip("\n"), "no final newline"),
     "header-only": (lambda text: text.split("\n", 1)[0] + "\n", "no row"),
+    "empty-field": (_empty_field, "not all numbers"),
     "nan-step": (_nan_step, "iStep or time is not finite"),
 }
 
@@ -1206,10 +1223,17 @@ def test_record_refuses_a_run_directory_without_its_deck(tmp_path, monkeypatch):
         _build(tmp_path, row.run, run_dir=run_dir)
 
 
-def test_record_refuses_cluster_metadata_without_the_deck_sha256(tmp_path):
+@pytest.mark.parametrize(
+    "value", [..., None, "", "0" * 63], ids=["absent", "null", "empty", "short"]
+)
+def test_record_refuses_cluster_metadata_without_the_deck_sha256(tmp_path, value):
+    """S41: ``run_one_config`` writes null when the deck path did not exist."""
     row = _row("R3_s55")
     metadata = _cluster_metadata(row)
-    del metadata["deck_sha256"]
+    if value is ...:
+        del metadata["deck_sha256"]
+    else:
+        metadata["deck_sha256"] = value
     run_dir = _run_dir(tmp_path, row, metadata=metadata)
     with pytest.raises(rep.RecordRefused, match="deck_sha256"):
         _build(tmp_path, row.run, run_dir=run_dir)
@@ -1425,3 +1449,15 @@ def test_an_entry_with_both_sha256s_null_is_refused(built):
         any("(deviations.json refused: " in p and "both null" in p for p in v)
         for v in refused.values()
     )
+
+
+def test_a_c5_comparison_that_cannot_run_is_refused(tmp_path):
+    """S41: an extra row before step 0 makes ``compare_force_csv`` raise ValueError."""
+    row = _row("R_s55")
+    run_dir = _run_dir(tmp_path, row, plotfiles=False)
+    csv = run_dir / "IB_Particle_1.csv"
+    header, first, rest = csv.read_text(encoding="utf-8").split("\n", 2)
+    extra = ",".join(["-1", repr(-DT), *first.split(",")[2:]])
+    csv.write_text("\n".join([header, extra, first, rest]), encoding="utf-8")
+    with pytest.raises(rep.RecordRefused, match="C5 could not compare"):
+        _build(tmp_path, row.run, run_dir=run_dir)
