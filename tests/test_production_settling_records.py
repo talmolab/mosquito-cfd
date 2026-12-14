@@ -8,14 +8,23 @@ clones shallow, and no test calls git on this repository.
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import importlib.util
 import json
+import math
 import subprocess
+import sys
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import pytest
 
+from mosquito_cfd.benchmarks import boundary_pilot_report as bpr
+from mosquito_cfd.benchmarks import production_settling as ps
 from mosquito_cfd.benchmarks import production_settling_report as rep
+from mosquito_cfd.force_surrogate import settling
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "production_settling.py"
@@ -172,3 +181,807 @@ def test_the_launch_cli_refuses_records_inside_the_repository(tmp_path, capsys):
     assert code == 1
     assert "inside the repository" in capsys.readouterr().err
     assert not (checkout / "records").exists()
+
+
+# ------------------------------------------------------------------ records (task 5.2)
+
+DT = 5e-4
+FORCES = ("Fx", "Fy", "Fz", "Mx", "My", "Mz")
+IMAGE_DIGEST = ps.STUDY_IMAGE.split("@", 1)[1]
+GPU = {"a5000": "NVIDIA RTX A5000", "a40": "NVIDIA A40"}
+RECORDED_AT = "2026-12-20T00:00:00+00:00"
+WORKFLOW_NAME = "production-settling-r3-s55-abcde"
+
+
+def _row(run):
+    return next(r for r in ps.RUN_TABLE if r.run == run)
+
+
+def _f_star(row):
+    return ps.read_f_star((REPO / row.base_deck).read_text(encoding="utf-8"))
+
+
+def _n_steps(beats, f_star):
+    return math.ceil(round(beats / f_star / DT, 9))
+
+
+def _sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _forces(steps, f_star):
+    """``iStep``, ``time``, the wing position and ``Fx..Mz`` (values near 2)."""
+    time = steps * DT
+    data = {"iStep": steps, "time": time, "X": 4.0, "Y": 2.0, "Z": 4.0}
+    for i, c in enumerate(FORCES):
+        data[c] = 2.0 + 0.5 * np.sin(2 * np.pi * f_star * time + i)
+    return pd.DataFrame(data)
+
+
+def _reference_csv(path, f_star):
+    """A pilot-like 4-beat CSV: a repeated t = 0 placeholder and a large clamped final row."""
+    frame = _forces(np.arange(_n_steps(ps.C5_BEATS, f_star)), f_star)
+    frame.loc[frame.index[-1], list(FORCES)] = 1e6
+    placeholder = frame.iloc[[0]].copy()
+    placeholder[list(FORCES)] = 0.0
+    pd.concat([placeholder, frame]).to_csv(path, index=False)
+    return path
+
+
+def _deck_rel(row):
+    return f"{ps.STUDY_DIR}/{ps.deck_path(row, ps.RUN_TABLE)}"
+
+
+def _write_run_log(path, dts):
+    lines, time = [], 0.0
+    for i, dt in enumerate(dts, start=1):
+        time += dt
+        lines.append(f"STEP = {i} TIME = {time!r} DT = {dt!r}")
+        if i == 1:
+            lines.append("max(abs(u/v/w))  = 10.5  1.25  3.0")
+    lines.append("Run time = 123.5")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _plotfile_steps(row):
+    f_star = _f_star(row)
+    return [
+        math.ceil(round(m / (row.frames * f_star) / DT, 9))
+        for m in range(ps.STUDY_BEATS * row.frames + 1)
+    ]
+
+
+def _run_dir(
+    base, row, *, steps=None, dts=None, tokens=(), metadata=None, plotfiles=None
+):
+    """A run directory: the force CSV, ``run.log``, the command and (optionally) plotfiles."""
+    run_dir = base / row.run
+    run_dir.mkdir(parents=True)
+    f_star = _f_star(row)
+    if steps is None:
+        steps = _n_steps(ps.STUDY_BEATS, f_star) if row.c5_reference else 200
+    _forces(np.arange(steps), f_star).to_csv(run_dir / "IB_Particle_1.csv", index=False)
+    _write_run_log(run_dir / "run.log", [DT] * steps if dts is None else dts)
+    if metadata is None:
+        text = f"docker run image amr3d /workspace/{_deck_rel(row)} {' '.join(tokens)}"
+        (run_dir / "command.txt").write_text(text.strip() + "\n", encoding="utf-8")
+    else:
+        (run_dir / "run_metadata.json").write_text(
+            json.dumps(metadata), encoding="utf-8"
+        )
+    plotfiles = row.role == ps.ROLE_PRODUCTION if plotfiles is None else plotfiles
+    if plotfiles:
+        for step in _plotfile_steps(row):
+            plt = run_dir / f"plt{step:05d}"
+            plt.mkdir()
+            (plt / "Header").write_text(f"header {step}\n", encoding="utf-8")
+    return run_dir
+
+
+def _reader(path, **kwargs):
+    """A field reader: velocity 1 everywhere, so every field change is 0."""
+    v = np.ones((2, 2, 2))
+    return {"u": v, "v": v, "w": v}
+
+
+def _cluster_metadata(row):
+    return {
+        "command": [
+            "mpirun",
+            "--allow-run-as-root",
+            "-np",
+            "1",
+            "amr3d.ex",
+            f"/workspace/{ps.deck_path(row, ps.RUN_TABLE)}",
+        ],
+        "deck_sha256": _sha(REPO / _deck_rel(row)),
+        "orchestration": {
+            "workflow_uid": "uid-1",
+            "pod": "pod-1",
+            "node": "node36",
+            "retry": "0",
+        },
+    }
+
+
+def _launch():
+    return {
+        "start_commit": HEAD,
+        "git_status_porcelain": "",
+        "launched_at": "2026-12-19T00:00:00+00:00",
+    }
+
+
+def _build(base, run, *, run_dir=None, **kw):
+    row = _row(run)
+    if run_dir is None:
+        metadata = _cluster_metadata(row) if row.host == "a40" else None
+        tokens = [f"{k}={v}" for k, v in row.overrides]
+        run_dir = _run_dir(
+            base, row, metadata=metadata, tokens=tokens, **kw.pop("dir", {})
+        )
+    reference = sha = None
+    if row.c5_reference is not None:
+        reference = _reference_csv(base / f"{row.run}_reference.csv", _f_star(row))
+        sha = _sha(reference)
+    return rep.build_record(
+        run=run,
+        run_dir=run_dir,
+        launch=kw.pop("launch", _launch()),
+        repo_root=REPO,
+        gpu_model=kw.pop("gpu_model", GPU[row.host]),
+        image_digest=IMAGE_DIGEST,
+        reference_csv=kw.pop("reference_csv", reference),
+        reference_sha256=kw.pop("reference_sha256", sha),
+        workflow_name=WORKFLOW_NAME if row.host == "a40" else None,
+        field_reader=_reader,
+        runner=FakeGit(),
+        recorded_at=RECORDED_AT,
+        **kw,
+    )
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    """Records built by ``build_record``: a reference, a production and the a40 C5 run."""
+    base = tmp_path_factory.mktemp("built")
+    return {run: _build(base, run) for run in ("R_s35", "P_s35", "R3_s55")}
+
+
+def _manifest_sha(row):
+    manifest = ps.load_study_manifest(REPO)
+    path = ps.deck_path(row, ps.RUN_TABLE)
+    (entry,) = (e for e in manifest["decks"] if e["path"] == path)
+    return entry["sha256"]
+
+
+def test_a_record_holds_every_field(built):
+    """Record field completeness: identity, image, execution, files, provenance, pins."""
+    rec = built["P_s35"]
+    assert rep.record_field_problems(rec, ps.RUN_TABLE) == []
+    row = _row("P_s35")
+    assert rec["schema_version"] == rep.RECORD_SCHEMA_VERSION
+    assert (rec["run"], rec["role"], rec["kinematics"]) == (
+        row.run,
+        row.role,
+        row.kinematics,
+    )
+    assert rec["overrides"] == []
+    assert rec["deck_sha256"] == _manifest_sha(row) == _sha(REPO / _deck_rel(row))
+    assert rec["image_digest"] == IMAGE_DIGEST
+    assert rec["iamrex_label"] == bpr.build_args_iamrex(REPO)
+    assert rec["command"].endswith(_deck_rel(row))
+    assert (rec["gpu_model"], rec["host"]) == ("NVIDIA RTX A5000", "a5000")
+    assert rec["launched_at"] == _launch()["launched_at"]
+    assert rec["recorded_at"] == RECORDED_AT
+    assert rec["wall_time_s"] == 123.5 and rec["steps"] == 200
+    assert rec["seconds_per_step"] == pytest.approx(123.5 / 200)
+    assert rec["dt_steps"] == 200 and rec["dt_problem"] is None
+    assert rec["dt_observations"]["interior_dt_below_nominal"] is False
+    assert rec["u_abs_max"] == 10.5
+    assert len(rec["plotfile_header_sha256"]) == len(_plotfile_steps(row))
+    assert rec["orchestration"] is None and rec["c5"] is None
+    assert rec["provenance"]["dirty_at_record"] is False
+    assert rec["start_commit"] == HEAD
+    assert rec["python_minor"] == f"{sys.version_info.major}.{sys.version_info.minor}"
+    assert rec["gated_sha256"] == rep.gated_hashes(REPO)
+    assert rec["dependency_sha256"] == rep.dependency_hashes()
+    change = rec["field_change"]
+    assert sorted(change["beats"], key=int) == [
+        str(b) for b in range(1, ps.STUDY_BEATS)
+    ]
+    assert change["beats"]["1"]["median"] == [0.0] * row.frames
+    json.dumps(rec, allow_nan=False)
+
+
+def test_the_file_hashes_are_of_the_run_directory(tmp_path):
+    row = _row("R_s35")
+    run_dir = _run_dir(tmp_path, row, plotfiles=True)
+    rec = _build(tmp_path, "R_s35", run_dir=run_dir)
+    assert rec["force_csv_sha256"] == _sha(run_dir / "IB_Particle_1.csv")
+    assert rec["run_log_sha256"] == _sha(run_dir / "run.log")
+    assert rec["plotfile_header_sha256"] == {
+        p.name: _sha(p / "Header")
+        for p in run_dir.iterdir()
+        if p.name.startswith("plt")
+    }
+    assert rec["field_change"] is None  # only a production run has one
+
+
+def test_a_c5_record_on_the_a40(built):
+    """The C5 status and values, and the a40 orchestration block."""
+    rec = built["R3_s55"]
+    assert rep.record_field_problems(rec, ps.RUN_TABLE) == []
+    c5 = rec["c5"]
+    assert c5["status"] == ps.C5_PASSED
+    assert c5["n_compared"] == _n_steps(ps.C5_BEATS, _f_star(_row("R3_s55"))) - 1
+    assert c5["max_print_units"] == 0.0 and c5["max_tolerance_fraction"] == 0.0
+    assert c5["exact"] is None
+    assert "/" not in c5["detail"] and "\\" not in c5["detail"]
+    assert rec["orchestration"] == {
+        "workflow_name": WORKFLOW_NAME,
+        "workflow_uid": "uid-1",
+        "pod": "pod-1",
+        "node": "node36",
+        "retry": "0",
+        "workflow_sha256": _sha(REPO / ps.STUDY_DIR / "cluster" / "R3_s55.yaml"),
+    }
+    assert rec["command"][-1].endswith("inputs.3d.R3_s55")
+    assert (rec["gpu_model"], rec["host"]) == ("NVIDIA A40", "a40")
+
+
+def test_the_probe_record(tmp_path):
+    row = _row("probe_P_s55")
+    rec = _build(tmp_path, row.run, dir={"steps": ps.PROBE_STEPS + 1})
+    assert rec["overrides"] == [f"max_step={ps.PROBE_STEPS}"]
+    assert rec["c5"]["status"] == ps.C5_PASSED
+    assert rec["c5"]["n_compared"] == ps.PROBE_STEPS and rec["c5"]["exact"] is True
+    assert rec["field_change"] is None
+    assert rep.record_field_problems(rec, ps.RUN_TABLE) == []
+
+
+@pytest.mark.parametrize(
+    "csv_text",
+    [None, "", "not a force csv\n\x00\x01\n", "iStep,time\n0,0.0\n"],
+    ids=["missing", "empty", "garbled", "no-force-columns"],
+)
+def test_record_refuses_an_unreadable_run_csv_before_c5(
+    tmp_path, monkeypatch, csv_text
+):
+    """S24: c5_control raises on such a CSV, so the record refuses the run first."""
+
+    def c5_must_not_run(*args, **kwargs):
+        raise AssertionError("C5 ran on an unreadable run CSV")
+
+    monkeypatch.setattr(ps, "c5_control", c5_must_not_run)
+    row = _row("P_s55")
+    run_dir = _run_dir(tmp_path, row, steps=50, plotfiles=False)
+    csv = run_dir / "IB_Particle_1.csv"
+    if csv_text is None:
+        csv.unlink()
+    else:
+        csv.write_bytes(csv_text.encode("latin-1"))
+    with pytest.raises(rep.RecordRefused) as refused:
+        _build(tmp_path, row.run, run_dir=run_dir)
+    message = str(refused.value)
+    assert row.run in message and "IB_Particle_1.csv" in message
+    assert str(tmp_path) not in message
+
+
+def test_c5_reads_the_bytes_the_record_hashed(tmp_path, monkeypatch):
+    """S24: C5 judges and measures the bytes whose sha256 the record stores."""
+    row = _row("R3_s55")
+    run_dir = _run_dir(tmp_path, row, metadata=_cluster_metadata(row))
+    original = run_dir / "IB_Particle_1.csv"
+    before = _sha(original)
+    seen = {}
+    real = ps.c5_control
+
+    def spy(row_, run_csv, *args, **kwargs):
+        seen["path"] = Path(run_csv)
+        seen["sha"] = _sha(run_csv)
+        # The run directory changes while C5 runs: C5 must not see it.
+        original.write_bytes(original.read_bytes() + b"9,9,9,9,9,9,9,9,9,9,9\n")
+        result = real(row_, run_csv, *args, **kwargs)
+        seen["sha_after"] = _sha(run_csv)
+        return result
+
+    monkeypatch.setattr(ps, "c5_control", spy)
+    rec = _build(tmp_path, row.run, run_dir=run_dir)
+    assert seen["path"] != original and seen["path"].name == original.name
+    assert seen["sha"] == seen["sha_after"] == rec["force_csv_sha256"] == before
+    assert rec["c5"]["status"] == ps.C5_PASSED
+
+
+def test_a_run_with_a_failed_dt_series_still_gets_a_record(tmp_path):
+    """Flags and failed runs: null timing fields, with the reason."""
+    row = _row("R_s35")
+    dts = [DT] * 100 + [math.nan] + [DT] * 99
+    run_dir = _run_dir(tmp_path, row, dts=dts)
+    rec = _build(tmp_path, row.run, run_dir=run_dir)
+    assert rec["dt_observations"] is None
+    assert "not finite" in rec["dt_problem"]
+    assert rep.record_field_problems(rec, ps.RUN_TABLE) == []
+    json.dumps(rec, allow_nan=False)
+
+
+def test_record_refuses_left_over_plotfiles_of_an_earlier_attempt(tmp_path):
+    row = _row("R_s35")
+    run_dir = _run_dir(tmp_path, row)
+    (run_dir / "plt00100.old.123456").mkdir()
+    with pytest.raises(rep.RecordRefused, match=r"plt00100\.old\.123456"):
+        _build(tmp_path, row.run, run_dir=run_dir)
+
+
+def test_record_refuses_a_run_that_is_not_in_the_table(tmp_path):
+    with pytest.raises(rep.RecordRefused, match="not in the run table"):
+        rep.build_record(
+            run="Q_s35",
+            run_dir=tmp_path,
+            launch=_launch(),
+            repo_root=REPO,
+            gpu_model=GPU["a5000"],
+            image_digest=IMAGE_DIGEST,
+            runner=FakeGit(),
+        )
+
+
+def test_record_refuses_cluster_metadata_naming_another_deck(tmp_path):
+    row = _row("R3_s55")
+    metadata = dict(_cluster_metadata(row), deck_sha256="0" * 64)
+    run_dir = _run_dir(tmp_path, row, metadata=metadata)
+    with pytest.raises(rep.RecordRefused, match="another deck"):
+        _build(tmp_path, row.run, run_dir=run_dir)
+
+
+def test_record_refuses_a_c5_run_without_its_reference_path(tmp_path):
+    with pytest.raises(rep.RecordRefused, match="reference"):
+        _build(tmp_path, "R3_s55", reference_csv=None)
+
+
+# ------------------------------------------------------------------ record refusals
+
+
+def _pins(rec):
+    return {
+        "gated_sha256": dict(rec["gated_sha256"]),
+        "dependency_sha256": dict(rec["dependency_sha256"]),
+    }
+
+
+def _check(records, **kw):
+    first = next(iter(records.values()))
+    kw.setdefault("current", _pins(first))
+    kw.setdefault("deviations_text", "[]\n")
+    kw.setdefault("python_minor", first["python_minor"])
+    kw.setdefault("is_ancestor", lambda a, b: True)
+    return rep.record_problems(records, table=ps.RUN_TABLE, repo_root=REPO, **kw)
+
+
+def _base(built):
+    return copy.deepcopy({run: built[run] for run in ("R_s35", "P_s35", "R3_s55")})
+
+
+def test_the_built_records_are_accepted(built):
+    assert _check(_base(built)) == {}
+
+
+def _edit(run, **fields):
+    def edit(records):
+        records[run].update(fields)
+
+    return edit
+
+
+def _drop(run, field, sub=None):
+    def edit(records):
+        target = records[run] if sub is None else records[run][sub]
+        del target[field]
+
+    return edit
+
+
+def _rename(old, new):
+    def edit(records):
+        records[new] = records.pop(old)
+
+    return edit
+
+
+def _duplicate(records):
+    records["R_s35_copy"] = copy.deepcopy(records["R_s35"])
+
+
+def _provenance(run, **fields):
+    def edit(records):
+        records[run]["provenance"].update(fields)
+
+    return edit
+
+
+def _orchestration(run, **fields):
+    def edit(records):
+        records[run]["orchestration"].update(fields)
+
+    return edit
+
+
+def _pin(run, field, key, value):
+    def edit(records):
+        records[run][field][key] = value
+
+    return edit
+
+
+def _unknown(records):
+    records["Q_s35"] = dict(records["R_s35"], run="Q_s35")
+
+
+PREREG = f"{ps.STUDY_DIR}/PREREGISTRATION.md"
+DIST = "mosquito_cfd.force_surrogate.settling:_dist"
+OTHER_DECK = _manifest_sha(_row("R_s45"))
+PROBE_OVERRIDE = f"max_step={ps.PROBE_STEPS}"
+
+REFUSALS = [
+    ("missing field", "R_s35", _drop("R_s35", "gpu_model")),
+    ("missing field", "R3_s55", _edit("R3_s55", c5=None)),
+    ("missing field", "R3_s55", _edit("R3_s55", orchestration=None)),
+    ("missing field", "R3_s55", _drop("R3_s55", "workflow_sha256", "orchestration")),
+    ("missing field", "P_s35", _edit("P_s35", field_change=None)),
+    ("missing field", "R_s35", _edit("R_s35", dt_problem="a dt is not finite")),
+    ("missing field", "R3_s55", _drop("R3_s55", "status", "c5")),
+    ("unknown run", "Q_s35", _unknown),
+    ("name", "R_s35_old", _rename("R_s35", "R_s35_old")),
+    ("duplicate", "R_s35", _duplicate),
+    ("interpreter", "R_s35", _edit("R_s35", python_minor="3.0")),
+    ("dirty tree", "R_s35", _provenance("R_s35", dirty_at_record=True)),
+    ("dirty tree", "R_s35", _provenance("R_s35", dirty_at_launch=True)),
+    ("dirty tree", "R_s35", _provenance("R_s35", dirty_at_launch=None)),
+    ("provenance", "R_s35", _provenance("R_s35", head_commit="3" * 40)),
+    ("provenance", "R_s35", _provenance("R_s35", ancestor_of_upstream=False)),
+    ("wrong deck", "R_s35", _edit("R_s35", deck_sha256=OTHER_DECK)),
+    ("overrides", "R_s35", _edit("R_s35", overrides=[PROBE_OVERRIDE])),
+    ("overrides", "R_s35", _edit("R_s35", command="amr3d inputs.3d.R_s35 a=1")),
+    ("image", "R_s35", _edit("R_s35", image_digest="sha256:" + "c" * 64)),
+    ("IAMReX", "R_s35", _edit("R_s35", iamrex_label="0" * 40)),
+    ("GPU", "R_s35", _edit("R_s35", gpu_model="NVIDIA A40")),
+    ("GPU", "R3_s55", _edit("R3_s55", gpu_model="NVIDIA RTX A4000")),
+    ("GPU", "R_s35", _edit("R_s35", host="a40")),
+    ("workflow", "R3_s55", _orchestration("R3_s55", workflow_sha256="0" * 64)),
+    ("changed code", "R_s35", _pin("R_s35", "gated_sha256", PREREG, "a" * 64)),
+    ("mixed pins", "R_s35", _pin("R_s35", "dependency_sha256", DIST, "a" * 64)),
+    ("mixed pins", "R3_s55", _pin("R_s35", "dependency_sha256", DIST, "a" * 64)),
+]
+
+
+@pytest.mark.parametrize(
+    ("reason", "name", "edit"),
+    REFUSALS,
+    ids=[f"{reason}-{name}-{i}" for i, (reason, name, _) in enumerate(REFUSALS)],
+)
+def test_record_refusals(built, reason, name, edit):
+    """Scenario: Record refusals -- one fixture per refusal, each refused with its reason."""
+    records = _base(built)
+    edit(records)
+    refused = _check(records)
+    assert name in refused, refused
+    assert any(p.startswith(f"{reason}: ") for p in refused[name]), refused[name]
+
+
+def test_a_duplicate_refuses_both_records(built):
+    records = _base(built)
+    _duplicate(records)
+    refused = _check(records)
+    assert any(p.startswith("duplicate: ") for p in refused["R_s35"])
+    assert any(p.startswith("duplicate: ") for p in refused["R_s35_copy"])
+
+
+def test_changed_code_against_the_current_pins(built):
+    records = _base(built)
+    current = _pins(records["R_s35"])
+    current["dependency_sha256"][DIST] = "f" * 64
+    refused = _check(records, current=current)
+    assert set(refused) == set(records)
+    assert all(any(p.startswith("changed code: ") for p in v) for v in refused.values())
+
+
+def _entry(path, old, new, reason="a fix", pr=280):
+    return {
+        "path": path,
+        "old_sha256": old,
+        "new_sha256": new,
+        "reason": reason,
+        "pr": pr,
+    }
+
+
+def _deviations(*entries):
+    return ps.format_deviations(sorted(entries, key=lambda e: e["path"]))
+
+
+def _changed_dist(records, new="f" * 64):
+    current = _pins(records["R_s35"])
+    current["dependency_sha256"][DIST] = new
+    return records["R_s35"]["dependency_sha256"][DIST], current
+
+
+def test_a_changed_definition_with_a_correct_deviation_entry_is_accepted(built):
+    """Scenario: Record refusals -- a changed ``settling._dist`` with a correct entry."""
+    records = _base(built)
+    old, current = _changed_dist(records)
+    text = _deviations(_entry(DIST, old, "f" * 64))
+    assert _check(records, current=current, deviations_text=text) == {}
+    wrong_new = _deviations(_entry(DIST, old, "e" * 64))
+    refused = _check(records, current=current, deviations_text=wrong_new)
+    assert set(refused) == set(records)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{"reason": ""}, {"pr": None}, {"pr": 0}],
+    ids=["no-reason", "no-pr", "pr-zero"],
+)
+def test_an_incomplete_deviation_entry_is_refused(built, fields):
+    records = _base(built)
+    old, current = _changed_dist(records)
+    entry = {**_entry(DIST, old, "f" * 64), **fields}
+    text = "[\n" + json.dumps(entry) + "\n]\n"
+    refused = _check(records, current=current, deviations_text=text)
+    assert set(refused) == set(records)
+    assert all(
+        any(p.startswith("changed code: ") and "deviations.json" in p for p in v)
+        for v in refused.values()
+    )
+
+
+def test_a_broken_chain_is_refused(built):
+    """The second entry's old sha256 is not the first entry's new one."""
+    records = _base(built)
+    old, current = _changed_dist(records)
+    good = _deviations(_entry(DIST, old, "e" * 64), _entry(DIST, "e" * 64, "f" * 64))
+    assert _check(records, current=current, deviations_text=good) == {}
+    broken = _deviations(_entry(DIST, old, "e" * 64), _entry(DIST, "d" * 64, "f" * 64))
+    refused = _check(records, current=current, deviations_text=broken)
+    assert set(refused) == set(records)
+
+
+def test_a_deviation_file_in_another_layout_is_refused(built):
+    records = _base(built)
+    old, current = _changed_dist(records)
+    first, second = _entry(DIST, old, "e" * 64), _entry(DIST, "e" * 64, "f" * 64)
+    one_line = "[" + json.dumps(first) + ", " + json.dumps(second) + "]\n"
+    refused = _check(records, current=current, deviations_text=one_line)
+    assert set(refused) == set(records)
+    other = _entry(PREREG, "0" * 64, "1" * 64)
+    unsorted = "[\n" + ",\n".join(json.dumps(e) for e in (first, second, other))
+    refused = _check(records, current=current, deviations_text=unsorted + "\n]\n")
+    assert set(refused) == set(records)
+
+
+def test_mixed_pins_along_a_chain_are_accepted(built):
+    """Two records whose pins differ along a correct chain are accepted together."""
+    records = _base(built)
+    new = records["R3_s55"]["dependency_sha256"][DIST]
+    records["R_s35"]["dependency_sha256"][DIST] = "a" * 64
+    text = _deviations(_entry(DIST, "a" * 64, new))
+    assert _check(records, deviations_text=text) == {}
+    refused = _check(records)
+    assert any(p.startswith("mixed pins: ") for p in refused["R_s35"])
+    assert any(p.startswith("mixed pins: ") for p in refused["R3_s55"])
+
+
+def test_a_record_partway_along_a_chain(built):
+    """S22: a record made after a first fix is accepted; a pin on no entry is refused."""
+    records = _base(built)
+    v0, v1, v2 = "a" * 64, "b" * 64, "c" * 64
+    records["R_s35"]["dependency_sha256"][DIST] = v1  # recorded after the first fix
+    records["P_s35"]["dependency_sha256"][DIST] = v0  # recorded before any fix
+    records["R3_s55"]["dependency_sha256"][DIST] = v2  # recorded with the current code
+    current = _pins(records["R3_s55"])
+    text = _deviations(_entry(DIST, v0, v1), _entry(DIST, v1, v2))
+    assert _check(records, current=current, deviations_text=text) == {}
+    records["R_s35"]["dependency_sha256"][DIST] = "9" * 64
+    refused = _check(records, current=current, deviations_text=text)
+    assert any(p.startswith("changed code: ") for p in refused["R_s35"])
+
+
+def _later(rec, commit):
+    rec = copy.deepcopy(rec)
+    rec["start_commit"] = commit
+    rec["provenance"].update(start_commit=commit, head_commit=commit)
+    rec["launched_at"] = "2026-12-21T00:00:00+00:00"
+    return rec
+
+
+def test_the_history_refusal_with_an_asymmetric_stub(built):
+    """Scenario: Record refusals -- ``history``, with an ancestry stub that is not symmetric."""
+    records = _base(built)
+    later = "3" * 40
+    records["R3_s55"] = _later(records["R3_s55"], later)
+    descends = {(HEAD, HEAD), (HEAD, later), (later, later)}
+
+    def is_ancestor(a, b):
+        return (a, b) in descends
+
+    assert _check(records, is_ancestor=is_ancestor) == {}
+    # The earliest record is the first launched, not the first in the mapping.
+    reordered = {"R3_s55": records["R3_s55"], **records}
+    assert _check(reordered, is_ancestor=is_ancestor) == {}
+
+    def swapped(a, b):
+        return is_ancestor(b, a)
+
+    refused = _check(records, is_ancestor=swapped)
+    assert any(p.startswith("history: ") for p in refused["R3_s55"])
+    assert "R_s35" not in refused
+
+
+def test_no_records_refuses_nothing():
+    assert (
+        rep.record_problems(
+            {},
+            table=ps.RUN_TABLE,
+            repo_root=REPO,
+            current={"gated_sha256": {}, "dependency_sha256": {}},
+            deviations_text="[]\n",
+            python_minor="3.12",
+            is_ancestor=lambda a, b: True,
+        )
+        == {}
+    )
+
+
+# ------------------------------------------------------------------ the loader
+
+
+SCALE = {
+    ps.ROLE_PRODUCTION: 1.0,
+    ps.ROLE_REFERENCE: 1.0,
+    ps.ROLE_REFERENCE_2: 1.0 + 0.003 * math.sqrt(2),
+    ps.ROLE_REFERENCE_3: 1.0 + 0.004 * math.sqrt(2),
+    ps.ROLE_NOISE: 1.0,
+    ps.ROLE_PROBE: 1.0,
+}
+
+
+def _frame(scale):
+    """16 beats at f* = 1; every coefficient is ``scale * sin``."""
+    time = np.arange(round(ps.STUDY_BEATS / DT)) * DT
+    phase = np.mod(time, 1.0)
+    data = {"time": time, "phase": phase, "wingbeat": np.floor(time).astype(np.int64)}
+    for c in ps.bp.COEFFICIENTS:
+        data[c] = scale * np.sin(2 * np.pi * phase)
+    return pd.DataFrame(data)
+
+
+def _all_records(built):
+    """One record per run of the table, each a copy of a record built by ``build_record``."""
+    out = {}
+    for row in ps.RUN_TABLE:
+        if row.host == "a40":
+            rec = copy.deepcopy(built["R3_s55"])
+        elif row.role == ps.ROLE_PRODUCTION:
+            rec = copy.deepcopy(built["P_s35"])
+        else:
+            rec = copy.deepcopy(built["R_s35"])
+        rec.update(
+            run=row.run,
+            role=row.role,
+            kinematics=row.kinematics,
+            deck_sha256=_manifest_sha(row),
+            overrides=[f"{k}={v}" for k, v in row.overrides],
+        )
+        if row.host == "a5000":
+            rec["command"] = " ".join(
+                ["docker run image amr3d", f"/workspace/{_deck_rel(row)}"]
+                + rec["overrides"]
+            )
+        if row.c5_reference is not None and rec["c5"] is None:
+            rec["c5"] = copy.deepcopy(built["R3_s55"]["c5"])
+        if row.c5_reference is None:
+            rec["c5"] = None
+        if row.role != ps.ROLE_PRODUCTION:
+            rec["field_change"] = None
+        out[row.run] = rec
+    return out
+
+
+def _verdict(name, rows, **kwargs):
+    return settling.RunVerdict(
+        name, 6, True, 0.0, "CF_z", binding_beat=6, binding_target="CF_z"
+    )
+
+
+def _states(records, refused=None):
+    return rep.run_states(
+        ps.RUN_TABLE,
+        records,
+        _check(records) if refused is None else refused,
+        repo_root=REPO,
+        coefficients=lambda row, rec: _frame(SCALE[row.role]),
+        f_star=lambda row: 1.0,
+        evaluate=_verdict,
+    )
+
+
+def test_records_through_the_loader_into_the_outcome(built):
+    """Field completeness end to end: built records, the loader, then 1b-ii's ``outcome``."""
+    records = _all_records(built)
+    assert _check(records) == {}
+    states = _states(records)
+    assert set(states) == {r.run for r in ps.RUN_TABLE}
+    assert all(s.study.admissible for s in states.values())
+    result = ps.outcome(ps.RUN_TABLE, states)
+    assert (result.outcome, result.n) == (ps.SETTLED, 6)
+    for row in ps.RUN_TABLE:
+        expected = ps.C5_PASSED if row.c5_reference else None
+        assert states[row.run].c5_status == expected
+
+
+def test_the_outcome_reads_each_c5_status_from_its_record(built):
+    records = _all_records(built)
+    records["P_s55"]["c5"]["status"] = ps.C5_FAILED
+    assert ps.outcome(ps.RUN_TABLE, _states(records)).outcome == ps.CONTROL_FAILED
+
+
+def test_a_refused_record_has_no_c5_status(built):
+    """A refused record that stores ``passed`` cannot pass C5."""
+    records = _all_records(built)
+    records["P_s55"]["provenance"]["dirty_at_record"] = True
+    states = _states(records)
+    state = states["P_s55"]
+    assert state.c5_status is None and state.study.record is None
+    assert not state.study.admissible
+    assert state.study.reason.startswith("record: RecordRefused: dirty tree")
+    assert ps.outcome(ps.RUN_TABLE, states).outcome == ps.CONTROL_FAILED
+
+
+def test_a_missing_probe_record_fails_the_control(built):
+    records = _all_records(built)
+    del records["probe_P_s55"]
+    states = _states(records)
+    assert "probe_P_s55" not in states
+    assert ps.outcome(ps.RUN_TABLE, states).outcome == ps.CONTROL_FAILED
+
+
+def test_a_failed_dt_series_makes_the_run_inadmissible(built):
+    records = _all_records(built)
+    records["R_s35"].update(
+        dt_observations=None, dt_problem="a dt is not finite (step 3)"
+    )
+    states = _states(records)
+    reason = states["R_s35"].study.reason
+    assert reason == "timing: ValueError: a dt is not finite (step 3)"
+    assert ps.outcome(ps.RUN_TABLE, states).outcome == ps.INADMISSIBLE
+
+
+def test_the_loader_refuses_a_mislabelled_record(built):
+    """A record filed under one run but holding another is refused, not loaded."""
+    records = _all_records(built)
+    records["R_s35"], records["R_s45"] = records["R_s45"], records["R_s35"]
+    states = _states(records)
+    assert not states["R_s35"].study.admissible
+    assert not states["R_s45"].study.admissible
+
+
+def test_a_real_record_and_csv_are_admissible_with_the_default_coefficients(tmp_path):
+    """S9: a real fixture record comes out admissible, so a loader bug cannot hide."""
+    row = _row("R_s35")
+    steps = _n_steps(ps.STUDY_BEATS, _f_star(row))
+    run_dir = _run_dir(tmp_path / "raw", row, steps=steps)
+    records = {row.run: _build(tmp_path, row.run, run_dir=run_dir)}
+    coefficients = rep.raw_coefficients(
+        tmp_path / "raw", repo_root=REPO, table=ps.RUN_TABLE
+    )
+
+    def states():
+        return rep.run_states(
+            ps.RUN_TABLE, records, {}, repo_root=REPO, coefficients=coefficients
+        )
+
+    study = states()[row.run].study
+    assert study.admissible, study.reason
+    assert set(states()) == {row.run}
+    (run_dir / "IB_Particle_1.csv").write_bytes(b"iStep,time\n")
+    study = states()[row.run].study
+    assert study.reason.startswith("coefficients: ") and "sha256" in study.reason
