@@ -5,7 +5,9 @@ Subcommands:
   from the committed manifest, never recomputed);
 - ``decks --check``: exit non-zero when a regeneration differs from the committed files, or a deck
   is missing, extra or outside its directory;
-- ``protected --init``: write the manifest's ``protected_files`` section once.
+- ``protected --init``: write the manifest's ``protected_files`` section once;
+- ``launch --records-dir DIR``: check the launch checkout and write ``DIR/launch.json`` (``DIR``
+  must be outside the repository).
 
 The rules are the spec capability ``production-box-settling``; see
 ``examples/production_settling/README.md``.
@@ -19,6 +21,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from mosquito_cfd.benchmarks import production_settling as ps
+from mosquito_cfd.benchmarks import production_settling_report as rep
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -73,6 +76,17 @@ def cmd_protected(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_launch(args: argparse.Namespace) -> int:
+    """Check the launch checkout and write ``launch.json`` outside the repository."""
+    try:
+        state = rep.launch(args.repo_root, args.records_dir)
+    except (ValueError, OSError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
+    print(f"launch.json written: start commit {state['start_commit']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The argument parser."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -87,6 +101,10 @@ def build_parser() -> argparse.ArgumentParser:
     protected.add_argument("--init", action="store_true", required=True)
     protected.add_argument("--repo-root", default=str(REPO), help=argparse.SUPPRESS)
     protected.set_defaults(func=cmd_protected)
+    launch = sub.add_parser("launch", help="check the checkout and write launch.json")
+    launch.add_argument("--records-dir", required=True, help="outside the repository")
+    launch.add_argument("--repo-root", default=str(REPO), help=argparse.SUPPRESS)
+    launch.set_defaults(func=cmd_launch)
     return parser
 
 
