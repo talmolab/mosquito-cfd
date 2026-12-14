@@ -859,7 +859,7 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     dashes before a digit and leading-dot decimals in `slide_numbers`.
   - [x] 8.11c Math images: wrap width less the pads; over-wide lines refused; render inside
     `rcParamsDefault`; checks before any write, images swapped in from a temporary folder.
-  - [ ] 8.11d Plan `layout` block; helper: layout check, `extraSlides`, plan shape check,
+  - [x] 8.11d (`e9c2602`; helper vault `cf0130f`) Plan `layout` block; helper: layout check, `extraSlides`, plan shape check,
     `image-size` dropped, comments (vault commit, after the user approves its diff).
   - [ ] 8.11e Build: `jszip` and Node 22 in the preflight; `_node_error`; `make_deck.js` helper
     check; helper temp cleanup; timeout message.
