@@ -15,6 +15,7 @@ import types
 from pathlib import Path
 
 import _mref_fixtures as fx
+import pandas as pd
 import pytest
 
 from mosquito_cfd.benchmarks import boundary_pilot as bp
@@ -585,6 +586,30 @@ def test_an_aborted_log_gives_null_timing_and_keeps_the_arena_failure(pilot, tmp
     assert rep.record_field_problems(rec) == []
 
 
+def test_a_header_only_csv_is_recorded_with_no_steps(pilot, tmp_path):
+    run_dir = _probe_dir(pilot, tmp_path)
+    (run_dir / "IB_Particle_1.csv").write_text(
+        "iStep,time,Fx,Fy,Fz\n", encoding="utf-8"
+    )
+    (run_dir / "run.log").write_text(
+        "amrex::Abort::0::Out of memory, see message above !!!\n", encoding="utf-8"
+    )
+    rec = _record(pilot, run_dir)
+    assert rec["steps"] == 0 and rec["seconds_per_step"] is None
+    assert rec["arena_failures"] == [
+        "amrex::Abort::0::Out of memory, see message above !!!"
+    ]
+    assert rep.record_field_problems(rec) == []
+
+
+def test_a_command_with_a_blank_element_is_refused(pilot, tmp_path):
+    run_dir = _probe_dir(pilot, tmp_path)
+    meta = _metadata(run_dir, "VAL_C_PROBE", command=["amr3d", " "])
+    bpr.write_json(run_dir / "run_metadata.json", meta)
+    with pytest.raises(ValueError, match="the command is not a list of strings"):
+        _record(pilot, run_dir)
+
+
 def test_a_string_command_is_kept_whole(pilot, tmp_path):
     run_dir = _probe_dir(pilot, tmp_path)
     meta = _metadata(run_dir, "VAL_C_PROBE", command="mpirun amr3d inputs")
@@ -825,6 +850,13 @@ def test_a_malformed_hardware_block_is_recorded_not_raised(
             "IB_Particle_1.csv has a column iStep that is not numeric",
             id="text-istep",
         ),
+        pytest.param(
+            lambda d: (d / "IB_Particle_1.csv").write_text(
+                "iStep,time,Fx,Fy,Fz\n0,0,True,2,3\n", encoding="utf-8"
+            ),
+            "IB_Particle_1.csv has a column Fx that is not numeric",
+            id="bool-fx",
+        ),
     ],
 )
 def test_a_malformed_launch_or_csv_is_refused_by_name(pilot, tmp_path, spoil, message):
@@ -845,6 +877,7 @@ def test_a_raw_csv_that_cannot_be_read_is_refused_not_raised(gate, tmp_path):
             "iStep,time,Fx,Fy,Fz\nzero,0,1,2,3\n",
             "has a column iStep that is not numeric",
         ),
+        ("iStep,time,Fx,Fy,Fz\n0,0,False,2,3\n", "has a column Fx that is not numeric"),
     ):
         csv = raw / "VAL_F_PROBE" / "IB_Particle_1.csv"
         csv.write_text(text, encoding="utf-8")
@@ -853,6 +886,29 @@ def test_a_raw_csv_that_cannot_be_read_is_refused_not_raised(gate, tmp_path):
         csvs, problems = rep.raw_force_csvs(recs, {}, raw)
         assert set(csvs) == {"MREF_F_PROBE"}
         assert named in problems["VAL_F_PROBE"][0]
+
+
+def test_a_header_only_raw_csv_is_read_not_refused(gate, tmp_path):
+    records, raw = _gate_copy(gate, tmp_path)
+    loaded = rep.load_records(records)
+    csv = raw / "VAL_F_PROBE" / "IB_Particle_1.csv"
+    csv.write_text("iStep,time,Fx,Fy,Fz\n", encoding="utf-8")
+    recs = {**loaded, "VAL_F_PROBE": {**loaded["VAL_F_PROBE"]}}
+    recs["VAL_F_PROBE"]["force_csv_sha256"] = rep._sha256_file(csv)
+    csvs, problems = rep.raw_force_csvs(recs, {}, raw)
+    assert set(csvs) == {"MREF_F_PROBE", "VAL_F_PROBE"} and not problems
+
+
+def test_a_full_runs_record_that_is_not_an_object_is_named_in_the_report():
+    table = pd.DataFrame(columns=list(rep.TABLE_COLUMNS))
+    why = ["the record is a list, not an object"]
+    report = rep.build_report({"VAL_F": [1, 2]}, table, refusals={"VAL_F": why})
+    assert report["runs"]["VAL_F"] == {
+        "admissible": False,
+        "reasons": ["record refused: the record is a list, not an object"],
+    }
+    unrefused = rep.build_report({"VAL_F": [1, 2]}, table, refusals={})
+    assert unrefused["records"]["accepted"] == []
 
 
 def test_the_device_check_matches_whole_words():
@@ -981,6 +1037,15 @@ def test_report_refuses_a_table_that_is_not_the_pilots(pilot, tmp_path, capsys):
     assert not (mine / rep.REPORT_NAME).exists()
 
 
+def test_report_names_an_empty_table(pilot, tmp_path, capsys):
+    mine = tmp_path / "pilot"
+    shutil.copytree(pilot, mine)
+    (mine / rep.TABLE_NAME).write_text("", encoding="utf-8")
+    assert _cli().main(["report", "--pilot-dir", str(mine)]) == 1
+    assert f"{rep.TABLE_NAME} is not a CSV" in capsys.readouterr().err
+    assert not (mine / rep.REPORT_NAME).exists()
+
+
 def test_launch_from_the_command_line_refuses_a_run_directory_inside(pilot, capsys):
     run_dir = REPO_ROOT / ".mref_cli_launch_test"
     try:
@@ -1063,13 +1128,18 @@ def test_each_missing_field_is_named(pilot, probe_record, field):
         ),
         pytest.param(
             {"command": [1, {"a": 2}]},
-            "field command is not a non-empty list of strings",
+            "field command is not a non-empty list of non-blank strings",
             id="command-not-text",
         ),
         pytest.param(
             {"command": []}, "field command is not a non-empty", id="no-command"
         ),
         pytest.param({"command": "  "}, "field command is empty", id="blank-command"),
+        pytest.param(
+            {"command": ["amr3d", ""]},
+            "field command is not a non-empty list of non-blank strings",
+            id="blank-command-element",
+        ),
         pytest.param(
             {"orchestration": {}}, "field orchestration is empty", id="no-orchestration"
         ),

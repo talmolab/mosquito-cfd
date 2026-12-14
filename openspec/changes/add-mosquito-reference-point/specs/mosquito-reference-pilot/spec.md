@@ -357,8 +357,10 @@ definition uses and that is neither pinned nor in the gated module, reusing
 `boundary_pilot_report.references` and `_find_definition`. A test SHALL require it to report
 nothing for this module.
 
-The report SHALL refuse a record, naming the record and the field or definition, when its deck
-sha256 is not in the manifest, a required field is missing, its name, kind, kinematics, grid
+The report SHALL refuse a record, naming the record and the field or definition, when it is not a
+JSON object, its deck sha256 is not in the manifest, a required field is missing or has the wrong
+type, its `command` is not a non-empty list of non-blank strings or a non-blank string, its
+`arena_failures` holds a value that is not a string, its name, kind, kinematics, grid
 spacing or deck path is not its deck's, its GPU model does not name its host class's GPU as a
 whole word, its `wing.vertex` is not the manifest's, a cluster record has no `run_metadata` or one
 whose status is not `completed`, whose deck sha256 is not the record's, whose image digest is not
@@ -370,7 +372,10 @@ tree's, unless
 `examples/mosquito_reference/deviations.json` lists that change with its old and new sha256, a
 reason and a PR. A malformed `deviations.json` SHALL be an error naming the entry. A refused record
 makes its run missing for the outcome. With `--raw-dir`, the report SHALL read a run's force CSV
-only when its sha256 is the record's `force_csv_sha256`, refusing the record otherwise. The
+only when its sha256 is the record's `force_csv_sha256` and it parses with numeric `iStep`,
+`time`, `Fx`, `Fy` and `Fz` columns (a header with no rows is read as a run with no steps),
+refusing the record otherwise; `record` refuses such a CSV the same way. A `mref_forces.csv`
+that does not parse or whose columns are not the table's SHALL be an error naming the file. The
 functions that decide which records, rows and runs reach the outcome rule (the record checks, the
 raw-CSV binding, the force table and its reader, and `select_runs`, from records, refusals and
 table to the run entries) SHALL be among the module's pins. The CLI, the report's assembly

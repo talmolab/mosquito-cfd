@@ -356,7 +356,11 @@ def _read_json(path: Path, what: str) -> object:
 
 
 def _command(value: object, where: str) -> list[str] | str:
-    if isinstance(value, list) and value and all(isinstance(v, str) for v in value):
+    if (
+        isinstance(value, list)
+        and value
+        and all(isinstance(v, str) and v.strip() for v in value)
+    ):
         return list(value)
     if isinstance(value, str) and value.strip():
         return value.strip()
@@ -527,9 +531,9 @@ def record_field_problems(record: Mapping) -> list[str]:
     if not out:
         command, failures = record["command"], record["arena_failures"]
         if isinstance(command, list) and not (
-            command and all(isinstance(c, str) for c in command)
+            command and all(isinstance(c, str) and c.strip() for c in command)
         ):
-            out.append("field command is not a non-empty list of strings")
+            out.append("field command is not a non-empty list of non-blank strings")
         elif isinstance(command, str) and not command.strip():
             out.append("field command is empty")
         if not all(isinstance(line, str) for line in failures):
@@ -570,8 +574,8 @@ def observed_problems(
     out = []
     if not orchestration:
         out.append(
-            "field orchestration is empty; a cluster run's run_metadata.json names its "
-            "workflow, pod and retry"
+            "field orchestration is empty; a cluster run's run_metadata.json records "
+            "its orchestration"
         )
     if observed.get("status") != "completed":
         out.append(
@@ -710,11 +714,19 @@ def force_table(csvs: Mapping[str, Path | str]) -> pd.DataFrame:
 
 
 def force_column_problem(raw: pd.DataFrame) -> str | None:
-    """Why a raw force CSV's ``iStep``, ``time``, ``Fx``, ``Fy``, ``Fz`` are unusable, if so."""
+    """Why a raw force CSV's ``iStep``, ``time``, ``Fx``, ``Fy``, ``Fz`` are unusable, if so.
+
+    A CSV with a header and no rows (a run that stopped before its first force row) is usable:
+    its columns have no type to check, and the run has no steps.
+    """
     for column in TABLE_COLUMNS[1:]:
         if column not in raw.columns:
             return f"has no column {column}"
-        if not pd.api.types.is_numeric_dtype(raw[column]):
+        values = raw[column]
+        if len(raw) and (
+            not pd.api.types.is_numeric_dtype(values)
+            or pd.api.types.is_bool_dtype(values)
+        ):
             return f"has a column {column} that is not numeric"
     return None
 
@@ -775,7 +787,10 @@ def read_table(path: Path | str) -> pd.DataFrame:
     Raises:
         ValueError: When the file is not a CSV or its columns are not TABLE_COLUMNS.
     """
-    table = pd.read_csv(path, float_precision="round_trip")
+    try:
+        table = pd.read_csv(path, float_precision="round_trip")
+    except ValueError as exc:  # pandas' EmptyDataError and ParserError are ValueErrors
+        raise ValueError(f"{Path(path).name} is not a CSV: {exc}") from exc
     if tuple(table.columns) != TABLE_COLUMNS:
         raise ValueError(
             f"{Path(path).name}: columns {list(table.columns)} are not {list(TABLE_COLUMNS)}"
@@ -1408,7 +1423,9 @@ def build_report(
         "schema_version": REPORT_SCHEMA_VERSION,
         "outcome": result,
         "records": {
-            "accepted": sorted(n for n in listed if not refusals.get(n)),
+            "accepted": sorted(
+                n for n in listed if n in records and not refusals.get(n)
+            ),
             "refused": {n: list(r) for n, r in sorted(refusals.items()) if r},
         },
         "runs": {
