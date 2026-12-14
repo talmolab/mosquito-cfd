@@ -648,3 +648,69 @@ def test_a_dt_flag_does_not_change_the_outcome(tmp_path):
     assert flagged.admissible
     states[P55.run] = ps.RunState(flagged, "passed")
     assert ps.outcome(TABLE, states).outcome == "settled"
+
+
+# --------------------------------------------------------------------------- 4.2 C5, review of 1b-ii
+
+
+def test_c5_stores_the_tolerance_fraction(tmp_path):
+    """``max |diff| / tolerance``: the pass rule's own measure, at most 1 exactly on a pass."""
+    ref = _reference_csv(tmp_path / "ref.csv")
+    run = _run_csv(tmp_path / "run.csv")
+    assert _c5(P55, run, ref).max_tolerance_fraction == 0.0
+    for units, status in ((1.4, "passed"), (3.0, "failed")):
+        run = _run_csv(tmp_path / "run.csv", change=(100, "Fy", units * 1e-5))
+        result = _c5(P55, run, ref)
+        assert result.status == status
+        assert result.max_tolerance_fraction == pytest.approx(units / 1.5, rel=1e-6)
+
+
+def test_a_near_zero_reference_passes_on_the_column_tolerance(tmp_path):
+    """An exact-zero reference value has no print unit; the pass rule uses 1e-9 of the column
+    maximum there. The print-unit maximum is then not finite and is stored as None."""
+    ref_path = tmp_path / "ref.csv"
+    _reference_csv(ref_path)
+    frame = pd.read_csv(ref_path)
+    frame.loc[frame["iStep"] == 50, "Fz"] = 0.0
+    frame.to_csv(ref_path, index=False)
+    run = _run_csv(tmp_path / "run.csv")
+    data = pd.read_csv(run)
+    data.loc[data["iStep"] == 50, "Fz"] = 1e-12
+    data.to_csv(run, index=False)
+    result = _c5(P55, run, ref_path)
+    assert result.status == "passed"
+    assert result.max_print_units is None
+    assert 0.0 < result.max_tolerance_fraction <= 1.0
+
+
+def test_a_non_finite_run_value_fails_with_null_numbers(tmp_path):
+    ref = _reference_csv(tmp_path / "ref.csv")
+    run = _run_csv(tmp_path / "run.csv", change=(200, "Mx", math.nan))
+    result = _c5(P55, run, ref)
+    assert result.status == "failed" and result.n_compared == 6956
+    assert result.max_print_units is None and result.max_tolerance_fraction is None
+
+
+def test_nothing_compared_gives_null_numbers(tmp_path):
+    ref = _reference_csv(tmp_path / "ref.csv")
+    frame = pd.read_csv(_run_csv(tmp_path / "run.csv"))
+    frame[frame["iStep"] != 300].to_csv(tmp_path / "gap.csv", index=False)
+    result = _c5(P55, tmp_path / "gap.csv", ref)
+    assert result.status == "failed" and result.n_compared == 0
+    assert result.max_print_units is None and result.max_tolerance_fraction is None
+    probe = _c5(PROBE, _run_csv(tmp_path / "short.csv", steps=300), ref)
+    assert probe.status == "failed" and probe.n_compared == 0
+    assert probe.max_print_units is None and probe.exact is False
+
+
+def test_the_detail_names_no_directory(tmp_path):
+    """A run CSV the extractor's de-duplication refuses: its message names the file only."""
+    ref = _reference_csv(tmp_path / "ref.csv")
+    frame = pd.read_csv(_run_csv(tmp_path / "run.csv"))
+    frame.loc[frame.index[10], "iStep"] = 3
+    frame.to_csv(tmp_path / "backwards.csv", index=False)
+    result = _c5(P55, tmp_path / "backwards.csv", ref)
+    assert result.status == "failed"
+    assert "backwards.csv" in result.detail
+    assert str(tmp_path) not in result.detail
+    assert tmp_path.as_posix() not in result.detail
