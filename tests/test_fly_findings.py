@@ -317,7 +317,7 @@ def test_the_required_ids_are_the_spec_list():
 
 
 def gate_problems(findings: Iterable[Mapping], design: str) -> list[str]:
-    """Report a gate finding whose status is not the reported one, an open one whose note does
+    """Report a gate finding whose status is not the accepted one, an open one whose note does
     not say it is held open, and a gate finding the design's gate section does not name."""
     by_id = {finding.get("id"): finding for finding in findings}
     problems = []

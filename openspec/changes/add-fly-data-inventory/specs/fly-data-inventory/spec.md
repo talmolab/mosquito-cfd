@@ -1257,8 +1257,8 @@ its own fields only and SHALL raise `ValueError` for any breach of:
   the basis is not `printed`, `unit_source_id` (fully matching `[a-z0-9_]+`), `unit_file` (never
   empty), `unit_member`, `unit_locator` and `unit_quote` (verbatim, non-empty, at most 240
   characters) SHALL say where the unit or the unit system is stated; with basis `printed`,
-  `unit_file` and `unit_member` SHALL be empty. An empty unit is allowed only with basis `printed` for a dimensionless
-  quantity. A non-empty unit SHALL be one the alias table `UNIT_ALIASES` knows, and its
+  `unit_file` and `unit_member` SHALL be empty. An empty unit is allowed only with basis
+  `printed` for a dimensionless quantity. A non-empty unit SHALL be one the alias table `UNIT_ALIASES` knows, and its
   dimension SHALL be the quantity's. In that comparison of dimensions only, an angle counts as
   dimensionless, so an angular and a cyclic frequency unit have one dimension; an entry whose
   quantity is an angle still needs a unit and a convention, and angular and cyclic units still never alias;
@@ -1327,8 +1327,9 @@ For `SOURCED` it SHALL report:
   for an entry from a git source, or anything else for an entry from another source;
 - a `file` or `unit_file` that is not a file of its source in the manifest; for a git source, one
   that differs from the path its locator names; an archive with no member, a member that is not
-  in the archive's inventory, or a member given for a file that is not an archive; and, in a text
-  file, a locator not of the form `line <n>`;
+  in the archive's inventory, or a member given for a file that is not an archive (any file of a
+  git source, which holds no archives; this holds for statements too); and, in a text file, a
+  locator not of the form `line <n>`;
 - a conflict group with fewer than two members, or whose members all have equal values and
   units;
 - through `TOTALS`, which maps an entry that is a printed total to the entries that are its
@@ -1665,9 +1666,12 @@ the clone names is run to fetch a missing object, and no replace ref makes the p
 other content; and, since git does not check an object's hash when it reads one, the check SHALL
 hash every object it reads and report a quote whose commit, tree or file object does not match
 its name, so content put under an object's name (in the object file, or in a store named in
-`objects/info/alternates`) is not quoted. The path SHALL lead through trees to a regular file. A
-git older than 2.45 does not know `--no-lazy-fetch` and exits with an error; a quote that cannot
-be read is reported with git's reason. (A general
+`objects/info/alternates`) is not quoted. The path SHALL lead through trees to a regular file;
+a malformed tree, or one naming an entry twice, is reported rather than read. Lines are numbered
+as git numbers them: only a newline ends one. Variables in the environment that name another
+repository or object store are not passed to git, and each read has a time limit. A git older
+than 2.45 does not know `--no-lazy-fetch` and exits with an error; a quote that cannot be read is
+reported with git's error (its last `fatal:` line, not a warning). (A general
 `protocol.allow=never` is not enough: the clone's own `protocol.<name>.allow` overrides it.) A `FlyValue`, `FieldUnit` or
 statement whose source (for a `FlyValue`'s unit, its `unit_source_id`; for a `FieldUnit`, its
 `doc_source_id`) is a git source SHALL have a `path:line` locator and a quote that is that line
@@ -1711,20 +1715,38 @@ quote and unit quote from a git source.
 - **THEN** it reports nothing; and every read passes `--no-lazy-fetch` and
   `--no-replace-objects` to git before the command
 
+#### Scenario: Lines are numbered as git numbers them
+
+- **GIVEN** a file whose first line holds a form feed, a lone carriage return and a line
+  separator, and whose second ends in a carriage return and a newline
+- **WHEN** the code-quote check reads quotes of lines 1, 2 and 3
+- **THEN** lines 1 and 2 match, and line 3 is reported as not in the file
+
+#### Scenario: A repository named in the environment is not read
+
+- **GIVEN** `GIT_DIR`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY` and `GIT_WORK_TREE` naming
+  another repository
+- **WHEN** the code-quote check reads a quote of the clone
+- **THEN** it reads the clone and reports nothing
+
 #### Scenario: A clone cannot forge an object under its name
 
 - **GIVEN** a synthetic git repository whose quoted file's blob, a tree on its path, or its
   commit has other content written under the same object name, in the object file or in a store
-  named in `objects/info/alternates`, so a plain `git show` of the file shows the forged blob
+  named in `objects/info/alternates`, so a plain `git show` of the file shows the forged blob;
+  including a tree rewritten to name another blob that is itself whole
 - **WHEN** the code-quote check reads the quote at that commit
 - **THEN** it reports the quote, and reports nothing once the object is restored
 
 #### Scenario: A quote that cannot be read gives the reason
 
 - **GIVEN** a synthetic git repository, a commit it does not hold, and paths that name a
-  directory, run through a file, name a symbolic link, or do not exist
+  directory, run through a file, name a symbolic link, or do not exist; commits whose tree is
+  malformed or names a file twice; a warning from git before its error; and a read that does not
+  finish in time
 - **WHEN** the code-quote check reads a quote there
-- **THEN** it reports each quote once as not readable, with git's reason for the missing commit
+- **THEN** it reports each quote once as not readable, with git's error (not its warning) for
+  the missing commit, and the check does not raise
 
 #### Scenario: A missing clone fails when the data root is set
 

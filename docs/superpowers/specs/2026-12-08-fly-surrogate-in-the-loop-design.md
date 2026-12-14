@@ -293,11 +293,13 @@ All of these are my calls, for the user to correct.
     subtraction, the angle definitions, the outline or the operating point stays unresolved, this
     fallback is taken after all. The fallback's Melis half waits on stage 0b too: the Melis
     supplement and code scale the robot with different constants
-    (`melis_robot_scaling_disagreement`), so no Melis run is used, and the least-cambered runs
-    are not chosen, until stage 0b has recomputed the robot frequency from each set. If that also
-    stays unresolved, stage 3 compares against the published wing CFD alone and says so; the van
-    Veen data are in hand with force traces (`van_veen_2019_available`,
-    `van_veen_2019_force_traces`).
+    (`melis_robot_scaling_disagreement`), and the scaling in the data files, the force frame, the
+    force unit and the commanded camber are unresolved (`melis_robot_scaling_in_data_files`,
+    `melis_robot_force_frame`, `melis_robot_force_unit`, `melis_robot_commanded_camber`). So no
+    Melis run is used, and the least-cambered runs are not chosen, until stage 0b has settled
+    these. If the Melis runs also stay unusable, stage 3 compares against the published wing CFD
+    alone and says so; the van Veen data are in hand with force traces
+    (`van_veen_2019_available`, `van_veen_2019_force_traces`).
   - If no source pairs wing and body kinematics for the test clips, stage 6 drops the wing-motion
     comparison and the realism bonus is reported as untested. **Outcome:** Database S1 and
     Whitehead et al. 2022 pair wing and body kinematics in free flight

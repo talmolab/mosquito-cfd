@@ -864,6 +864,19 @@ def test_a_value_s_file_must_be_a_file_of_its_source():
     assert problems == [
         "entry demo_value: a member is given but file 'main.pdf' is not an archive"
     ]
+    # A git source holds no archives.
+    problems = _check([_code(member="stray.h5")])
+    assert problems == [
+        "entry demo_code_value: a member is given but file 'a/model.xml' is not an archive"
+    ]
+    # In a text file the locator is a line.
+    text = dict(source_id="demo_data", file="readme.txt")
+    assert _check([_value(**text, locator="line 3")]) == []
+    problems = _check([_value(**text, locator="the second paragraph")])
+    assert problems == [
+        "entry demo_value: a locator in a text file must be 'line <n>', got "
+        "'the second paragraph'"
+    ]
 
 
 def test_a_value_s_unit_file_must_be_a_file_of_its_unit_source():
@@ -886,6 +899,34 @@ def test_a_value_s_unit_file_must_be_a_file_of_its_unit_source():
     assert problems == [
         "entry demo_density#unit: the locator's path 'a/model.xml' is not its unit_file "
         "'a/other.xml'"
+    ]
+    in_git = dict(
+        unit_source_id="demo_code", unit_locator="a/model.xml:1", unit_quote="<mujoco>"
+    )
+    problems = _check([_implied(**in_git, unit_member="stray.h5")])
+    assert problems == [
+        "entry demo_density#unit: a member is given but unit_file 'a/model.xml' is not an "
+        "archive"
+    ]
+    # An archive needs a member for the unit too, and the member must be in it.
+    zipped = dict(
+        unit_source_id="demo_data", unit_file="data.zip", unit_locator="the group /a"
+    )
+    assert _check([_implied(**zipped, unit_member="runs/a.mat")]) == []
+    assert _check([_implied(**zipped)]) == [
+        "entry demo_density#unit: unit_file 'data.zip' is an archive, so a member is "
+        "needed"
+    ]
+    assert _check([_implied(**zipped, unit_member="nosuch.mat")]) == [
+        "entry demo_density#unit: 'nosuch.mat' is not a member of 'data.zip'"
+    ]
+
+
+def test_a_statement_in_a_git_source_names_no_member():
+    problems = _check(statements=[_species(), _code_statement(member="stray.h5")])
+    assert problems == [
+        "statement demo_code_statement: a member is given but file 'a/model.xml' is not "
+        "an archive"
     ]
 
 
@@ -1718,12 +1759,142 @@ def test_a_clone_cannot_forge_a_tree_or_commit_under_its_name(clone):
             repo, commit, [("x", "a/model.xml:2", SHORT_LINE)]
         )
         assert len(problems) == 1, (name, problems)
-        assert "does not match its name" in problems[0] or "cannot read" in problems[0]
+        assert "does not match its name" in problems[0], (name, problems)
         (repo / ".git" / "objects" / oid[:2] / oid[2:]).write_bytes(saved)
         assert (
             reg.code_quote_problems(repo, commit, [("x", "a/model.xml:2", SHORT_LINE)])
             == []
         )
+
+
+def _tree_bytes(*entries: tuple[str, str, str]) -> bytes:
+    """A tree object's data from (mode, name, object name) entries, in the order given."""
+    return b"".join(
+        mode.encode() + b" " + name.encode() + b"\0" + bytes.fromhex(oid)
+        for mode, name, oid in entries
+    )
+
+
+def _write_object(repo: Path, kind: str, data: bytes) -> str:
+    """Write an object as given, unchecked, and return its name."""
+    done = subprocess.run(
+        ["git", "hash-object", "--literally", "-w", "-t", kind, "--stdin"],
+        cwd=repo,
+        input=data,
+        capture_output=True,
+        check=True,
+    )
+    return done.stdout.decode().strip()
+
+
+def _commit_of(repo: Path, root: bytes) -> str:
+    tree = _write_object(repo, "tree", root)
+    return _git(repo, "commit-tree", tree, "-m", "made")
+
+
+def test_a_clone_cannot_point_a_tree_at_another_file(clone):
+    # The forged tree names a decoy blob that is itself whole, so only the tree's own hash
+    # shows the swap.
+    repo, commit = clone
+    decoy = _write_object(repo, "blob", FORGED)
+    a_tree = _git(repo, "rev-parse", f"{commit}:a")
+    _forge_loose_object(
+        repo, a_tree, "tree", _tree_bytes(("100644", "model.xml", decoy))
+    )
+    # Positive control: plain git shows the decoy.
+    assert "forged line" in _git(repo, "show", f"{commit}:a/model.xml")
+    problems = reg.code_quote_problems(
+        repo, commit, [("x", "a/model.xml:2", "forged line")]
+    )
+    assert len(problems) == 1 and "does not match its name" in problems[0]
+
+
+def test_a_malformed_tree_is_reported_not_raised(clone):
+    repo, _ = clone
+    blob = _write_object(repo, "blob", b"<mujoco>\n")
+    for root in (b"100644 f", b"100644", _tree_bytes(("100644", "f", blob))[:-3]):
+        commit = _commit_of(repo, root)
+        problems = reg.code_quote_problems(repo, commit, [("x", "f:1", "<mujoco>")])
+        assert len(problems) == 1, (root, problems)
+        assert "cannot read" in problems[0] and "malformed" in problems[0], root
+    # A mode that is not a file's is refused as not a file.
+    commit = _commit_of(repo, b"\xff\xfe f\0" + bytes.fromhex(blob))
+    problems = reg.code_quote_problems(repo, commit, [("x", "f:1", "<mujoco>")])
+    assert len(problems) == 1 and "is not a file" in problems[0]
+
+
+def test_a_tree_naming_a_file_twice_is_refused(clone):
+    # git reads the first of two entries with one name; the check refuses the tree.
+    repo, _ = clone
+    first = _write_object(repo, "blob", b"first\n")
+    second = _write_object(repo, "blob", b"second\n")
+    commit = _commit_of(
+        repo, _tree_bytes(("100644", "f", first), ("100644", "f", second))
+    )
+    for quote in ("first", "second"):
+        problems = reg.code_quote_problems(repo, commit, [("x", "f:1", quote)])
+        assert len(problems) == 1 and "cannot read" in problems[0], (quote, problems)
+
+
+def test_lines_are_numbered_as_git_numbers_them(clone):
+    # Only a newline ends a line; a form feed, a lone carriage return or a line separator
+    # does not.
+    repo, _ = clone
+    blob = _write_object(repo, "blob", "one\x0ctwo\rthree\u2028four\nfive\r\n".encode())
+    commit = _commit_of(repo, _tree_bytes(("100644", "f", blob)))
+    quotes = [
+        ("first", "f:1", "one\x0ctwo\rthree\u2028four"),
+        ("second", "f:2", "five"),
+    ]
+    assert reg.code_quote_problems(repo, commit, quotes) == []
+    problems = reg.code_quote_problems(repo, commit, [("x", "f:3", "five")])
+    assert problems == ["x: f has no line 3"]
+
+
+def test_the_reason_is_git_s_error_not_a_warning(clone):
+    repo, _ = clone
+    info = repo / ".git" / "objects" / "info"
+    info.mkdir(exist_ok=True)
+    (info / "alternates").write_text(
+        "/nonexistent/objects\n", encoding="utf-8", newline="\n"
+    )
+    missing = "1" * 40
+    (problem,) = reg.code_quote_problems(
+        repo, missing, [("x", "a/model.xml:2", SHORT_LINE)]
+    )
+    reason = problem.split(f"at {missing}: ", 1)[1]
+    assert reason.startswith("fatal: ") and "alternate" not in reason
+
+
+def test_the_read_ignores_a_repository_named_in_the_environment(
+    clone, tmp_path, monkeypatch
+):
+    repo, commit = clone
+    other = tmp_path / "other"
+    other.mkdir()
+    _git(other, "init", "-q")
+    for variable in ("GIT_DIR", "GIT_COMMON_DIR"):
+        monkeypatch.setenv(variable, str(other / ".git"))
+    monkeypatch.setenv("GIT_OBJECT_DIRECTORY", str(other / ".git" / "objects"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(other))
+    quotes = [("x", "a/model.xml:2", SHORT_LINE)]
+    assert reg.code_quote_problems(repo, commit, quotes) == []
+
+
+def test_a_read_that_does_not_finish_is_reported(clone, monkeypatch):
+    repo, commit = clone
+    seen = {}
+
+    def hang(args, **kwargs):
+        seen.update(kwargs)
+        raise subprocess.TimeoutExpired(args, kwargs.get("timeout"))
+
+    monkeypatch.setattr(reg.subprocess, "run", hang)
+    problems = reg.code_quote_problems(
+        repo, commit, [("x", "a/model.xml:2", SHORT_LINE)]
+    )
+    assert len(problems) == 1 and "did not finish" in problems[0]
+    assert isinstance(seen.get("timeout"), (int, float)) and seen["timeout"] > 0
 
 
 def test_a_clone_cannot_forge_an_object_through_alternates(clone, tmp_path):

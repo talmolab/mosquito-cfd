@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 import re
 import subprocess
 from collections.abc import Iterable, Mapping
@@ -2441,6 +2442,11 @@ def _document_problems(
     if source is None:
         return [f"{label}: source {source_id!r} is not a manifest source"]
     if source.kind == "git":
+        if member:
+            # A git source is read file by file at a commit: it holds no archives.
+            return [
+                f"{label}: a member is given but {field} {file!r} is not an archive"
+            ]
         if not cites_a_line:
             return []
         match = _CODE_LOCATOR.fullmatch(locator)
@@ -3200,6 +3206,21 @@ class _ReadError(Exception):
     """A file of a clone could not be read at a commit, with the reason."""
 
 
+# Variables that would point git at another repository or object store than the clone's.
+_GIT_LOCATION_VARIABLES = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+)
+# Seconds one object read may take; an object store on an unreachable share would otherwise
+# hang the check.
+GIT_READ_TIMEOUT = 60
+
+
 def _object(repo: Path, kind: str, oid: str) -> bytes:
     """Return the data of one object, checked against its name.
 
@@ -3219,28 +3240,44 @@ def _object(repo: Path, kind: str, oid: str) -> bytes:
     #   object is read on its own, from the pinned commit down to the file, and hashed here;
     # - fsmonitor, which names a command, is off.
     # The first two are options to git itself: a git older than 2.45 does not know
-    # --no-lazy-fetch and exits with an error, which is reported with the quote.
-    done = subprocess.run(
-        [
-            "git",
-            "--no-lazy-fetch",
-            "--no-replace-objects",
-            "--no-optional-locks",
-            "-c",
-            f"safe.directory={Path(repo).resolve().as_posix()}",
-            "-c",
-            "core.fsmonitor=false",
-            "cat-file",
-            kind,
-            oid,
-        ],
-        cwd=repo,
-        capture_output=True,
-        check=False,
-    )
+    # --no-lazy-fetch and exits with an error, which is reported with the quote. Variables that
+    # name another repository (set by a git hook, for one) are dropped, so the clone is read.
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in _GIT_LOCATION_VARIABLES
+    }
+    try:
+        done = subprocess.run(
+            [
+                "git",
+                "--no-lazy-fetch",
+                "--no-replace-objects",
+                "--no-optional-locks",
+                "-c",
+                f"safe.directory={Path(repo).resolve().as_posix()}",
+                "-c",
+                "core.fsmonitor=false",
+                "cat-file",
+                kind,
+                oid,
+            ],
+            cwd=repo,
+            env=environment,
+            capture_output=True,
+            check=False,
+            timeout=GIT_READ_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        raise _ReadError(
+            f"git did not finish reading the {kind} {oid} in {GIT_READ_TIMEOUT} s"
+        ) from None
     if done.returncode != 0:
         lines = done.stderr.decode("utf-8", errors="replace").strip().splitlines()
-        raise _ReadError(lines[0] if lines else f"git exited with {done.returncode}")
+        # Git's warnings come first; its error is the last fatal line.
+        fatal = [line for line in lines if line.startswith("fatal: ")]
+        reason = fatal[-1] if fatal else (lines[-1] if lines else "")
+        raise _ReadError(reason or f"git exited with {done.returncode}")
     data = done.stdout
     if hashlib.sha1(f"{kind} {len(data)}\0".encode() + data).hexdigest() != oid:
         raise _ReadError(f"the {kind} {oid} does not match its name")
@@ -3248,13 +3285,22 @@ def _object(repo: Path, kind: str, oid: str) -> bytes:
 
 
 def _tree_entries(data: bytes) -> dict[str, tuple[bytes, str]]:
-    """Map each name in a tree object to its mode and object name."""
+    """Map each name in a tree object to its mode and object name.
+
+    Raises:
+        _ReadError: When the tree is malformed or names one entry twice (git would read the
+            first, so the tree is refused rather than read either way).
+    """
     entries = {}
     at = 0
     while at < len(data):
-        space = data.index(b" ", at)
-        nul = data.index(b"\0", space)
+        space = data.find(b" ", at)
+        nul = data.find(b"\0", space + 1) if space >= 0 else -1
+        if space < 0 or nul < 0 or nul + 21 > len(data):
+            raise _ReadError("a tree on the path is malformed")
         name = data[space + 1 : nul].decode("utf-8", errors="surrogateescape")
+        if name in entries:
+            raise _ReadError(f"a tree on the path names {name!r} twice")
         entries[name] = (data[at:space], data[nul + 1 : nul + 21].hex())
         at = nul + 21
     return entries
@@ -3268,7 +3314,7 @@ def _show(repo: Path, commit: str, path: str) -> list[str]:
     """
     # A commit object, checked against its name, starts with "tree <name>".
     head = _object(repo, "commit", commit).split(b"\n", 1)[0]
-    oid = head[5:].decode("ascii")
+    oid = head[5:].decode("ascii", errors="replace")
     parts = path.split("/")
     for index, part in enumerate(parts):
         entry = _tree_entries(_object(repo, "tree", oid)).get(part)
@@ -3277,7 +3323,13 @@ def _show(repo: Path, commit: str, path: str) -> list[str]:
         if entry is None or entry[0] not in wanted:
             raise _ReadError(f"{path} is not a file at {commit}")
         oid = entry[1]
-    return _object(repo, "blob", oid).decode("utf-8", errors="replace").splitlines()
+    # Lines as git numbers them: only a newline ends one (str.splitlines would also split at a
+    # form feed, a lone carriage return or a line separator).
+    text = _object(repo, "blob", oid).decode("utf-8", errors="replace")
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    return lines
 
 
 def code_quote_problems(

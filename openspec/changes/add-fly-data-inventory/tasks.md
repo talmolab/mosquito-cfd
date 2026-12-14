@@ -521,9 +521,12 @@ by reproduction.
   the quoted blob. (The first version used `GIT_NO_LAZY_FETCH` and `protocol.allow=never`; its
   re-review showed the clone's `protocol.file.allow` overrides the latter and that a replace ref
   could forge the quote. The second version's re-review showed that content written under an
-object's name, in the object file or through alternates, still forges it: the read now takes
-each object with `git cat-file` and checks its hash, from the commit down to the file, and a
-failed read gives git's reason.) `SOURCED` and `STATEMENTS` are keyed by `by_name`, which refuses a
+  object's name, in the object file or through alternates, still forges it: the read now takes
+  each object with `git cat-file` and checks its hash, from the commit down to the file, and a
+  failed read gives git's error. The third version's re-review added: a tree pointed at another
+  whole blob, a malformed tree or one naming a file twice is reported, not raised or read either
+  way; lines are numbered as git numbers them; variables naming another repository are dropped;
+  each read has a time limit.) `SOURCED` and `STATEMENTS` are keyed by `by_name`, which refuses a
   repeated name.
 - [x] 12.2 The findings check: cases for a finding's unknown keys, a missing note, a not-stated
   statement and a no-value entry under both confirmed and refuted, missing inventory evidence
@@ -538,7 +541,10 @@ failed read gives git's reason.) `SOURCED` and `STATEMENTS` are keyed by `by_nam
   (and `unit_member`) when the unit is not printed with it; a git entry's file is the path its
   locator names, as for statements. The registry check compares them with the manifest and the
   inventories, the second-read check with each prompt, and the values page shows a File column.
-  The files were filled from the committed second-read prompts.
+  The files of entries built one by one were filled from the committed second-read prompts by a
+  script; those built by helpers or sharing a unit dict were filled by hand, and the reads
+  confirm them. Its re-review added: a member on a file of a git source is reported (for
+  statements too), and tests for a unit's archive member and a value's text-file locator.
 - [ ] 12.4 New sources: `muijres_2015_paper`, `fmech_code`, `dickson_2008_paper`,
   `fry_2003_paper`, `fry_2005_paper`, `berman_wang_2007_paper`, `elzinga_2012_paper`,
   `dickson_2010_paper`; and a `not_obtained` record for the Melis 2024 Nature main text.
