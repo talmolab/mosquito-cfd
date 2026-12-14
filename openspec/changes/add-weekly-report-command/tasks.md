@@ -795,7 +795,14 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
   (expected set, helper check, helper commit); Step 9 unchanged. Update the
   `openspec/project.md` pointer to name the slide plan and the vault helper.
 
-- [ ] 8.9 Mutation, recorded per commit in the PR description:
+- [x] 8.9 Mutation, recorded per commit in the PR description. Done: 8a, 8b and the fix
+  commit `4678e75` were recorded only in their commit messages and are now copied into the PR
+  description. A gap run covered the listed items no earlier run had mutated: the figure lint's
+  `calibri` file-prefix check, `report_rc()` built at import, each inline form, each required
+  and optional label and the label order, the atomic math-image write, and `shell=True` on the
+  node and check calls. 18 of 23 were killed on the first pass; the 5 survivors (a link title,
+  a `<url>` link, an empty code span, Why or Result made optional) are killed by
+  `test_inline_link_forms_and_empty_runs` and `test_each_required_label_missing`.
   - **8a, figures.** The `calibri` file-prefix check, and checking the family name instead of the
     resolved file (killed by Resolved file, not family name); `cm` registration and STIX
     registration (killed by the stale-cache test's `$\nexists$`); the `cm` fontset rule;

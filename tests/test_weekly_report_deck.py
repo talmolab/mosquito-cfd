@@ -222,6 +222,20 @@ def test_inline_runs(tmp_path):
     ]
 
 
+@pytest.mark.parametrize(
+    ("text", "runs"),
+    [
+        ('[a](https://x.org/p "A title")', [wr.InlineRun("a", url="https://x.org/p")]),
+        ("[a](<https://x.org/a b>)", [wr.InlineRun("a", url="https://x.org/a b")]),
+        ("x `` y", [wr.InlineRun("x "), wr.InlineRun(" y")]),
+    ],
+    ids=["link title dropped", "angle-bracket url", "empty code span dropped"],
+)
+def test_inline_link_forms_and_empty_runs(text, runs):
+    """A link title is not part of the URL, ``<url>`` loses its brackets, empty runs go."""
+    assert wr.inline_runs(text) == runs
+
+
 def test_line_endings_and_bom(tmp_path):
     """Scenario: Line endings and BOM."""
     md = (GOOD / "report.md").read_text(encoding="utf-8")

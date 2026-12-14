@@ -174,6 +174,16 @@ def test_missing_label():
     assert _has(_lint(_report([item])), "No conclusion", "Conclusion")
 
 
+@pytest.mark.parametrize("label", ["Key", "Why", "Result", "Conclusion"])
+def test_each_required_label_missing(label):
+    """Each required label, removed on its own, is named as missing."""
+    lines = _item("Item").split("\n")
+    kept = [line for line in lines if not line.startswith(f"**{label}:**")]
+    assert len(kept) == len(lines) - 1
+    problems = _lint(_report(["\n".join(kept)]))
+    assert _has(problems, "Item", f"missing '**{label}:**'"), problems
+
+
 @pytest.mark.parametrize(
     ("item", "word"),
     [
