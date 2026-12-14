@@ -556,3 +556,90 @@ def test_c5_refuses_a_run_without_a_c5_reference(tmp_path):
     assert row.c5_reference is None
     with pytest.raises(ValueError, match=row.run):
         _c5(row, tmp_path / "run.csv", tmp_path / "ref.csv", sha="0" * 64)
+
+
+# --------------------------------------------------------------------------- 4.3 flags
+
+
+def _run_log(path, dts):
+    """A ``run.log`` with one ``STEP = .. TIME = .. DT = ..`` line per step."""
+    lines, time = [], 0.0
+    for i, dt in enumerate(dts, start=1):
+        time += dt if math.isfinite(dt) else 0.0
+        lines.append(f"STEP = {i} TIME = {time!r} DT = {dt!r}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def _series(tmp_path, dts):
+    from mosquito_cfd.force_surrogate.metadata_capture import (
+        read_dt_series_from_run_log,
+    )
+
+    return read_dt_series_from_run_log(_run_log(tmp_path / "run.log", dts))
+
+
+def test_an_interior_step_below_dt_is_flagged(tmp_path):
+    series = _series(tmp_path, [DT] * 5 + [4.9e-4] + [DT] * 5)
+    fields = ps.timing_fields(series)
+    assert fields is not None and ps.dt_flag(fields) is True
+
+
+def test_a_short_clamped_final_step_is_not_flagged(tmp_path):
+    series = _series(tmp_path, [DT] * 10 + [3e-4])
+    fields = ps.timing_fields(series)
+    assert fields is not None and ps.dt_flag(fields) is False
+
+
+@pytest.mark.parametrize(
+    "dts",
+    [[DT] * 4 + [math.nan] + [DT] * 4, [DT] * 8 + [math.nan], [DT]],
+    ids=["nan-interior", "nan-final", "single-step"],
+)
+def test_a_failed_dt_series_has_null_fields_and_is_inadmissible(tmp_path, dts):
+    series = _series(tmp_path, dts)
+    assert ps.timing_fields(series) is None
+    with pytest.raises(ValueError):
+        ps.check_dt_series(series)
+    run = ps.build_run(
+        P55,
+        load_record=lambda r: {"dt": series},
+        check_timing=lambda r, record: ps.check_dt_series(record["dt"]),
+        f_star=lambda r: F_STAR,
+        coefficients=lambda r, record: _frame(_scaled(1.0)),
+    )
+    assert not run.admissible and run.reason.startswith("timing: ValueError: ")
+
+
+def test_d_noise_above_a_tenth_of_tau_is_flagged():
+    d_noise = {key: 0.0 for key in ps.STUDY_KEYS}
+    d_noise[(5, "CF_x")] = 0.003
+    d_noise[(6, "CF_y")] = 0.002
+    assert ps.noise_flags(d_noise) == [(5, "CF_x")]
+    loose = ps.bp.Thresholds(force=0.05, moment=0.05)
+    assert ps.noise_flags(d_noise, thresholds=loose) == []
+
+
+def test_a_non_finite_d_noise_is_flagged():
+    d_noise = {key: 0.0 for key in ps.STUDY_KEYS}
+    d_noise[(2, "CF_z")] = math.inf
+    assert ps.noise_flags(d_noise) == [(2, "CF_z")]
+
+
+def test_a_dt_flag_does_not_change_the_outcome(tmp_path):
+    """A run with a flagged interior step stays admissible; the outcome is still settled."""
+    series = _series(tmp_path, [DT] * 5 + [4.9e-4] + [DT] * 5)
+    assert ps.dt_flag(ps.timing_fields(series))
+    states = _states()
+    frame = _frame(_scaled(1.0))
+    flagged = ps.build_run(
+        P55,
+        load_record=lambda r: {"dt": series},
+        check_timing=lambda r, record: ps.check_dt_series(record["dt"]),
+        f_star=lambda r: F_STAR,
+        coefficients=lambda r, record: frame,
+        evaluate=lambda name, rows, **kwargs: _verdict(name, 6),
+    )
+    assert flagged.admissible
+    states[P55.run] = ps.RunState(flagged, "passed")
+    assert ps.outcome(TABLE, states).outcome == "settled"
