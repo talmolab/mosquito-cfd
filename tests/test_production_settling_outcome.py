@@ -406,3 +406,153 @@ def test_outcome_passes_the_thresholds_through():
     assert ps.outcome(TABLE, states).outcome == "box_inconclusive"
     loose = ps.bp.Thresholds(force=0.05, moment=0.05)
     assert ps.outcome(TABLE, states, thresholds=loose).outcome == "settled"
+
+
+# --------------------------------------------------------------------------- 4.2 C5
+
+F_S55 = 1.15
+FORCES = ("Fx", "Fy", "Fz", "Mx", "My", "Mz")
+
+
+def _forces(steps: np.ndarray) -> pd.DataFrame:
+    """``iStep``, ``time`` and ``Fx..Mz`` at ``steps``; values near 2, so 1 print unit is 1e-5."""
+    time = steps * DT
+    data = {"iStep": steps, "time": time}
+    for i, c in enumerate(FORCES):
+        data[c] = 2.0 + 0.5 * np.sin(2 * np.pi * F_S55 * time + i)
+    return pd.DataFrame(data)
+
+
+def _n_steps(beats):
+    return math.ceil(round(beats / F_S55 / DT, 9))
+
+
+def _reference_csv(path, *, clamped_value=1e6):
+    """4 beats: the t = 0 row repeated (a zero placeholder first) and a large clamped row."""
+    frame = _forces(np.arange(_n_steps(ps.C5_BEATS)))
+    frame.loc[frame.index[-1], FORCES] = clamped_value
+    placeholder = frame.iloc[[0]].copy()
+    placeholder[list(FORCES)] = 0.0
+    pd.concat([placeholder, frame]).to_csv(path, index=False)
+    return path
+
+
+def _run_csv(path, *, steps=None, change=None):
+    """16 beats (or ``steps`` rows); ``change = (step, column, delta)`` edits one value."""
+    frame = _forces(np.arange(_n_steps(ps.STUDY_BEATS) if steps is None else steps))
+    if change is not None:
+        step, column, delta = change
+        frame.loc[frame["iStep"] == step, column] += delta
+    frame.to_csv(path, index=False)
+    return path
+
+
+def _sha(path):
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _c5(row, run_csv, reference_csv, *, sha=None):
+    return ps.c5_control(
+        row,
+        run_csv,
+        reference_csv,
+        reference_sha256=_sha(reference_csv) if sha is None else sha,
+        f_star=F_S55,
+    )
+
+
+def test_c5_passes_with_n_compared_after_dedup_and_the_clamped_drop(tmp_path):
+    ref = _reference_csv(tmp_path / "ref.csv")
+    result = _c5(P55, _run_csv(tmp_path / "run.csv"), ref)
+    assert result.status == "passed" == ps.C5_PASSED
+    assert result.n_compared == 6956
+    assert result.max_print_units == 0.0
+    assert result.exact is None  # only the probe states exact equality
+
+
+def test_c5_needs_the_reference_de_duplicated(tmp_path, monkeypatch):
+    ref = _reference_csv(tmp_path / "ref.csv")
+    run = _run_csv(tmp_path / "run.csv")
+    monkeypatch.setattr(ps, "deduplicate_init_iter_rows", lambda raw, **kw: raw)
+    assert _c5(P55, run, ref).status == "failed"
+
+
+def test_c5_fails_with_the_stop_times_swapped(tmp_path):
+    """With the reference stopped at 16 beats its large clamped row is compared."""
+    ref = _reference_csv(tmp_path / "ref.csv")
+    run = _run_csv(tmp_path / "run.csv")
+    reference = ps.deduplicate_init_iter_rows(
+        pd.read_csv(ref), name="ref", csv_path=ref
+    )
+    swapped = settling.compare_force_csv(
+        run,
+        reference,
+        config_name="swapped",
+        dt=DT,
+        run_stop_time=ps.C5_BEATS / F_S55,
+        reference_stop_time=ps.STUDY_BEATS / F_S55,
+        declared_steps=None,
+    )
+    assert not swapped.passed
+    assert _c5(P55, run, ref).status == "passed"
+
+
+@pytest.mark.parametrize(("units", "status"), [(3.0, "failed"), (1.4, "passed")])
+def test_c5_tolerance_in_print_units(tmp_path, units, status):
+    """At Fy near 2, 1.5 print units (1.5e-5) exceed 1e-9 times the column maximum."""
+    ref = _reference_csv(tmp_path / "ref.csv")
+    run = _run_csv(tmp_path / "run.csv", change=(100, "Fy", units * 1e-5))
+    result = _c5(P55, run, ref)
+    assert result.status == status
+    assert result.max_print_units == pytest.approx(units, rel=1e-6)
+
+
+def test_a_reference_with_another_sha256_is_refused(tmp_path):
+    ref = _reference_csv(tmp_path / "ref.csv")
+    result = _c5(P55, _run_csv(tmp_path / "run.csv"), ref, sha="0" * 64)
+    assert result.status == "reference_refused" == ps.C5_REFERENCE_REFUSED
+    assert P55.run in result.detail and result.n_compared == 0
+
+
+def test_a_missing_reference_is_reported(tmp_path):
+    result = _c5(
+        P55, _run_csv(tmp_path / "run.csv"), tmp_path / "absent.csv", sha="0" * 64
+    )
+    assert result.status == "reference_missing" == ps.C5_REFERENCE_MISSING
+    assert P55.run in result.detail
+
+
+def test_the_probe_compares_its_steps_and_states_exact_equality(tmp_path):
+    ref = _reference_csv(tmp_path / "ref.csv")
+    run = _run_csv(tmp_path / "probe.csv", steps=ps.PROBE_STEPS + 1)
+    result = _c5(PROBE, run, ref)
+    assert result.status == "passed" and result.n_compared == ps.PROBE_STEPS
+    assert result.exact is True
+
+
+def test_a_probe_one_print_unit_off_passes_but_is_not_exact(tmp_path):
+    ref = _reference_csv(tmp_path / "ref.csv")
+    run = _run_csv(
+        tmp_path / "probe.csv", steps=ps.PROBE_STEPS + 1, change=(7, "Mz", 1e-5)
+    )
+    result = _c5(PROBE, run, ref)
+    assert result.status == "passed" and result.exact is False
+    assert result.max_print_units == pytest.approx(1.0, rel=1e-6)
+
+
+def test_a_failed_probe_is_not_exact(tmp_path):
+    ref = _reference_csv(tmp_path / "ref.csv")
+    run = _run_csv(
+        tmp_path / "probe.csv", steps=ps.PROBE_STEPS + 1, change=(7, "Mz", 1.0)
+    )
+    result = _c5(PROBE, run, ref)
+    assert result.status == "failed" and result.exact is False
+
+
+def test_c5_refuses_a_run_without_a_c5_reference(tmp_path):
+    row = _one(ps.ROLE_PRODUCTION, S35)
+    assert row.c5_reference is None
+    with pytest.raises(ValueError, match=row.run):
+        _c5(row, tmp_path / "run.csv", tmp_path / "ref.csv", sha="0" * 64)
