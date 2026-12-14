@@ -169,13 +169,6 @@ can miss cases, such as a value in another unit or a unit not directly after its
 
 #### Possible restatements
 
-- `docs/superpowers/specs/2026-12-08-fly-surrogate-in-the-loop-design.md` line 143: `melis_robot_run_count`
-- `docs/superpowers/specs/2026-12-08-fly-surrogate-in-the-loop-design.md` line 210: `flybody_flight_median_orientation_error`
-- `docs/superpowers/specs/2026-12-08-fly-surrogate-in-the-loop-design.md` line 210: `flybody_flight_median_position_error`
-- `docs/superpowers/specs/2026-12-08-fly-surrogate-in-the-loop-design.md` line 34: `flybody_flight_clips_total`
-- `docs/superpowers/specs/2026-12-08-fly-surrogate-in-the-loop-design.md` line 36: `melis_robot_run_count`
-- `docs/superpowers/specs/2026-12-08-fly-surrogate-in-the-loop-design.md` line 89: `flybody_physics_timestep_paper`
-- `docs/superpowers/specs/2026-12-08-fly-surrogate-in-the-loop-design.md` line 94: `vnl_fly_imitation_sim_dt_code`
 - `openspec/changes/add-fly-data-inventory/specs/fly-data-inventory/spec.md` line 1295: `flybody_physics_timestep_paper`
 - `openspec/changes/add-fly-data-inventory/specs/fly-data-inventory/spec.md` line 1593: `flybody_flight_median_orientation_error`
 - `openspec/changes/add-fly-data-inventory/specs/fly-data-inventory/spec.md` line 1612: `flybody_flight_median_orientation_error`

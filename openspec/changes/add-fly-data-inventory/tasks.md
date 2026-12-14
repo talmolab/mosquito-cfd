@@ -466,28 +466,28 @@ Units the files do not state but their documentation does go in `FIELD_UNITS`.
 
 ### 11. Findings, design corrections and handover
 
-- [ ] 11.1 Write `tests/test_fly_findings.py` (spec: "Findings cite inventory fields, registry
+- [x] 11.1 Write `tests/test_fly_findings.py` (spec: "Findings cite inventory fields, registry
   entries or statements that exist"): `REQUIRED_IDS` mirrors the spec's list; one test per
   scenario, on synthetic findings, plus one on the committed file. Expect failure (ids missing).
-- [ ] 11.2 Answer each question in `examples/fly_data/findings.json` from the committed
+- [x] 11.2 Answer each question in `examples/fly_data/findings.json` from the committed
   inventories, the registry and the statements, naming each cited field, entry or statement in
   backticks in the answer. An answer that needs array contents is `unresolved` with a note naming
   what will settle it (a stage 0b loader). Do not open the data by hand. These five are the stage
   0 gate and may not be left `unresolved` without the handover reporting a gate failure:
   `muijres_s1_force_sets_exist`, `muijres_s1_force_scaling`, `paired_wing_body_free_flight`,
   `flybody_clips_map_to_muijres_sequences`, `melis_robot_scaling_disagreement`.
-- [ ] 11.3 Expect the findings tests to pass. Mutation: change one evidence path by a character;
+- [x] 11.3 Expect the findings tests to pass. Mutation: change one evidence path by a character;
   the evidence test fails; restore.
-- [ ] 11.4 Gate. Commit `feat(fly): findings test and answers`.
-- [ ] 11.5 Write the tests for the spec scenario "The design is corrected". Expect failure.
-- [ ] 11.6 Correct the design: replace each literature value with a pointer to
+- [x] 11.4 Gate. Commit `feat(fly): findings test and answers`.
+- [x] 11.5 Write the tests for the spec scenario "The design is corrected". Expect failure.
+- [x] 11.6 Correct the design: replace each literature value with a pointer to
   `docs/fly/sourced-values.md` by entry name; delete the "not yet verified" paragraph; list every
   value that differed from the design under "Corrections from stage 0"; move each resolved item
   out of "Not yet confirmed" with its finding id. Extend the `docs/CHANGELOG.md` entry. Render
   `tests/_fly_blocks.py`; expect pass, and expect the `review` block to list no possible
   restatement in the design. One that remains is either fixed in the design or named in the
   handover.
-- [ ] 11.7 With `FLY_DATA_ROOT` set, the fly tests pass once under Linux (WSL) and once on Windows.
+- [x] 11.7 With `FLY_DATA_ROOT` set, the fly tests pass once under Linux (WSL) and once on Windows.
   `openspec validate add-fly-data-inventory --strict`. Tick the PR 3 groups here; the ticks go in
   this commit. Gate. Commit `docs(fly): correct the design from verified values`.
 - [ ] 11.8 Hand over to the user, in this order: the stage 0 gate (the five findings above; if one

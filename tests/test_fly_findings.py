@@ -404,3 +404,50 @@ def test_the_committed_findings_pass():
         data, inv.load_inventories(), reg.SOURCED, reg.STATEMENTS
     )
     assert problems == []
+
+
+# ----------------------------------------------------------------------------------------------
+# The design is corrected from stage 0
+# ----------------------------------------------------------------------------------------------
+
+DESIGN = (
+    reg.REPO_DATA_DIR.parents[1]
+    / "docs"
+    / "superpowers"
+    / "specs"
+    / "2026-12-08-fly-surrogate-in-the-loop-design.md"
+)
+
+
+def test_the_design_is_corrected():
+    text = DESIGN.read_text(encoding="utf-8")
+    assert "not yet verified" not in text.lower()
+    headings = [
+        line.lstrip("#").strip() for line in text.splitlines() if line.startswith("#")
+    ]
+    assert "Corrections from stage 0" in headings
+
+
+def test_the_design_names_only_findings_that_exist():
+    # A finding id the design names in backticks must be one of the required ids.
+    text = DESIGN.read_text(encoding="utf-8")
+    named = {
+        token
+        for token in text.split("`")[1::2]
+        if token.startswith(
+            (
+                "flybody_clip",
+                "flybody_wingbeat_pattern",
+                "muijres_s1_",
+                "muijres_robot_",
+                "melis_robot_",
+                "paired_",
+                "van_veen_2019_a",
+                "van_veen_2019_f",
+                "drosophila_body_inertia_source",
+            )
+        )
+        and token not in reg.SOURCED
+        and token not in reg.STATEMENTS
+    }
+    assert named <= set(REQUIRED_IDS), sorted(named - set(REQUIRED_IDS))
