@@ -17,6 +17,7 @@ argument and selects runs by role and kinematics, never by run name.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import math
 import re
@@ -43,6 +44,8 @@ from mosquito_cfd.force_surrogate.dataset import deduplicate_init_iter_rows
 from mosquito_cfd.force_surrogate.geometry_guard import read_deck_value
 from mosquito_cfd.force_surrogate.metadata_capture import compute_dt_observations
 from mosquito_cfd.force_surrogate.settling import (
+    COMPARE_PRINT_UNITS,
+    COMPARE_RELATIVE_TO_COLUMN,
     FORCE_COLUMNS,
     Decision,
     RunVerdict,
@@ -1917,18 +1920,22 @@ class C5Result:
 
     Attributes:
         status: ``passed``, ``failed``, ``reference_missing`` or ``reference_refused``.
-        n_compared: The steps compared (0 when the reference is missing or refused).
+        n_compared: The steps compared (0 when the reference is missing or refused, or the
+            comparison stopped before the values: a missing or duplicate step).
         max_print_units: The largest ``|run - reference|`` over the compared steps and
             ``Fx..Mz``, in print units of the reference value; ``None`` when nothing was
-            compared.
+            compared or it is not finite (an exact-zero reference value has no print unit).
+        max_tolerance_fraction: The largest ``|run - reference| / tolerance``, the pass
+            rule's own measure: at most 1 exactly when C5 passes; ``None`` as above.
         exact: For the probe, whether every printed ``Fx..Mz`` is equal over its
             ``PROBE_STEPS`` steps; ``None`` for any other run.
-        detail: What happened, naming the run.
+        detail: What happened, naming the run and file names, never a directory.
     """
 
     status: str
     n_compared: int
     max_print_units: float | None
+    max_tolerance_fraction: float | None
     exact: bool | None
     detail: str
 
@@ -1936,25 +1943,46 @@ class C5Result:
 def _stepped(frame: pd.DataFrame, n: int) -> pd.DataFrame:
     steps = np.rint(frame["time"].to_numpy(dtype=float) / DT).astype(np.int64)
     out = frame.assign(_step=steps)
-    return out[out["_step"] < n].drop_duplicates("_step").set_index("_step")
+    return out[out["_step"] < n].set_index("_step").sort_index()
 
 
-def _print_unit_differences(
+def _ratio(diff: np.ndarray, scale: np.ndarray) -> np.ndarray:
+    """``diff / scale``; where ``scale`` is 0, 0 for an equal value and +inf otherwise."""
+    with np.errstate(
+        divide="ignore", invalid="ignore"
+    ):  # the zero scales are set below
+        return np.where(scale > 0, diff / scale, np.where(diff == 0, 0.0, math.inf))
+
+
+def _differences(
     run: pd.DataFrame, reference: pd.DataFrame, n: int
-) -> np.ndarray:
-    """``|run - reference|`` in print units of the reference, at their common steps below n."""
+) -> tuple[float | None, float | None]:
+    """The largest difference in print units and as a fraction of the pass rule's tolerance.
+
+    Over steps ``0 .. n - 1``, which a comparison that reached the values has exactly once on
+    each side. The alignment and the tolerance repeat ``settling.compare_force_csv``'s, which
+    returns neither number (``settling.py`` is gated by #192). ``None`` for a value that is not
+    finite.
+    """
     run_rows, ref_rows = _stepped(run, n), _stepped(reference, n)
-    common = run_rows.index.intersection(ref_rows.index)
-    out = []
+    units, fractions = [], []
     for column in FORCE_COLUMNS:
-        ref_values = ref_rows.loc[common, column].to_numpy(dtype=float)
-        diff = np.abs(run_rows.loc[common, column].to_numpy(dtype=float) - ref_values)
-        unit = np.atleast_1d(print_unit(ref_values))
-        # An exact-zero reference has no print unit: equal is 0 units, unequal infinitely many.
-        with np.errstate(divide="ignore", invalid="ignore"):
-            units = np.where(unit > 0, diff / unit, np.where(diff == 0, 0.0, math.inf))
-        out.append(units)
-    return np.concatenate(out) if out else np.array([])
+        ref_values = ref_rows[column].to_numpy(dtype=float)
+        diff = np.abs(run_rows[column].to_numpy(dtype=float) - ref_values)
+        finite = ref_values[np.isfinite(ref_values)]
+        column_max = float(np.max(np.abs(finite))) if finite.size else 0.0
+        unit = print_unit(ref_values)
+        tolerance = np.maximum(
+            COMPARE_RELATIVE_TO_COLUMN * column_max, COMPARE_PRINT_UNITS * unit
+        )
+        units.append(_ratio(diff, unit))
+        fractions.append(_ratio(diff, tolerance))
+
+    def largest(values: list[np.ndarray]) -> float | None:
+        top = float(np.max(np.concatenate(values)))
+        return top if math.isfinite(top) else None
+
+    return largest(units), largest(fractions)
 
 
 def c5_control(
@@ -1967,20 +1995,27 @@ def c5_control(
 ) -> C5Result:
     """C5: the run's raw forces against its pilot reference, by ``compare_force_csv``'s rule.
 
-    The reference is refused unless its sha256 equals the pilot record's ``force_csv_sha256``,
-    and is de-duplicated (``dataset.deduplicate_init_iter_rows``) before the comparison, with
-    ``dt = DT``, ``run_stop_time = STUDY_BEATS / f*``, ``reference_stop_time = C5_BEATS / f*``
-    and ``declared_steps`` ``PROBE_STEPS`` for the probe, else ``None``.
+    The reference is refused unless its sha256 equals the pilot record's ``force_csv_sha256``;
+    the bytes hashed are the bytes parsed. It is de-duplicated
+    (``dataset.deduplicate_init_iter_rows``) before the comparison, with ``dt = DT``,
+    ``run_stop_time = STUDY_BEATS / f*``, ``reference_stop_time = C5_BEATS / f*`` and
+    ``declared_steps`` ``PROBE_STEPS`` for the probe, else ``None``.
 
     Args:
         row: The run's row; it must have a C5 reference.
         run_csv: The study run's ``IB_Particle_1.csv``.
         reference_csv: The pilot run's ``IB_Particle_1.csv``.
-        reference_sha256: The pilot record's ``force_csv_sha256``.
+        reference_sha256: The pilot record's ``force_csv_sha256`` (lower-case hex).
         f_star: The run's f*.
 
     Raises:
-        ValueError: If the row has no C5 reference, or f* is not a finite positive number.
+        ValueError: If the row has no C5 reference, f* is not a finite positive number, or a
+            reference with the pilot's sha256 has a non-monotonic or repeated ``iStep``.
+        KeyError: If a reference with the pilot's sha256 has no ``iStep`` column.
+        OSError: If the run CSV cannot be read (``FileNotFoundError`` when it is missing).
+        pandas.errors.ParserError: Or another ``pandas`` read error, for an empty or garbled
+            run CSV. Without a readable run CSV there is no record, so ``record`` (PR 1c)
+            refuses the run before C5.
     """
     if row.c5_reference is None:
         raise ValueError(f"run {row.run} has no C5 reference")
@@ -1992,19 +2027,22 @@ def c5_control(
             0,
             None,
             None,
+            None,
             f"{row.run}: C5 reference {row.c5_reference} ({ref_path.name}) is missing",
         )
-    if sha256_bytes(ref_path.read_bytes()) != reference_sha256:
+    data = ref_path.read_bytes()
+    if sha256_bytes(data) != reference_sha256:
         return C5Result(
             C5_REFERENCE_REFUSED,
             0,
+            None,
             None,
             None,
             f"{row.run}: C5 reference {row.c5_reference} ({ref_path.name}) has another "
             "sha256 than the pilot record's",
         )
     reference = deduplicate_init_iter_rows(
-        pd.read_csv(ref_path), name=row.c5_reference, csv_path=ref_path
+        pd.read_csv(io.BytesIO(data)), name=row.c5_reference, csv_path=ref_path.name
     )
     probe = row.role == ROLE_PROBE
     run_stop, reference_stop = STUDY_BEATS / f, C5_BEATS / f
@@ -2017,37 +2055,35 @@ def c5_control(
         reference_stop_time=reference_stop,
         declared_steps=PROBE_STEPS if probe else None,
     )
-    run = pd.read_csv(run_csv)
-    columns = {"iStep", "time", *FORCE_COLUMNS}
-    units = np.array([])
-    if columns <= set(run.columns) and columns <= set(reference.columns):
-        try:
-            run = deduplicate_init_iter_rows(run, name=row.run, csv_path=run_csv)
-        except ValueError:
-            run = None
-        if run is not None:
-            kept_run = drop_clamped_rows(run, stop_time=run_stop, dt=DT)
-            kept_ref = drop_clamped_rows(
+    max_units = max_fraction = None
+    if comparison.n_compared > 0:
+        # The comparison reached the values, so the run CSV de-duplicates without error.
+        run = deduplicate_init_iter_rows(
+            pd.read_csv(run_csv), name=row.run, csv_path=Path(run_csv).name
+        )
+        max_units, max_fraction = _differences(
+            drop_clamped_rows(run, stop_time=run_stop, dt=DT),
+            drop_clamped_rows(
                 reference.sort_values("time", kind="stable"),
                 stop_time=reference_stop,
                 dt=DT,
-            )
-            n = PROBE_STEPS if probe else len(kept_ref)
-            units = _print_unit_differences(kept_run, kept_ref, n)
+            ),
+            comparison.n_compared,
+        )
     exact = None
     if probe:
-        # A passed comparison has every one of the PROBE_STEPS steps on both sides.
-        exact = bool(comparison.passed and np.all(units == 0))
+        # A passed comparison compared every one of the PROBE_STEPS steps.
+        exact = bool(comparison.passed and max_units == 0.0)
     status = C5_PASSED if comparison.passed else C5_FAILED
+    failures = "; ".join(comparison.failures)
+    # compare_force_csv's de-duplication message names the run CSV by the path it was given.
+    for spelling in {str(run_csv), str(Path(run_csv)), Path(run_csv).as_posix()}:
+        failures = failures.replace(spelling, Path(run_csv).name)
     detail = f"{row.run}: C5 against {row.c5_reference} {status}" + (
-        f" ({'; '.join(comparison.failures)})" if comparison.failures else ""
+        f" ({failures})" if failures else ""
     )
     return C5Result(
-        status,
-        comparison.n_compared,
-        float(np.max(units)) if units.size else None,
-        exact,
-        detail,
+        status, comparison.n_compared, max_units, max_fraction, exact, detail
     )
 
 

@@ -505,7 +505,10 @@ The pass rule SHALL be `compare_force_csv`'s own. C5 SHALL run when the record i
 - `reference_missing` when the reference CSV is not at the path;
 - `reference_refused` when its sha256 differs from the pilot record's `force_csv_sha256`.
 
-The record SHALL also store `n_compared` and the largest difference in print units. The probe's
+The record SHALL also store `n_compared`, the largest difference in print units, and the largest
+difference as a fraction of the pass rule's tolerance, which is at most 1 exactly when C5 passes.
+Each of the two is null when no value was compared or it is not finite (an exact-zero reference
+value has no print unit). Its text SHALL name files without their directories. The probe's
 record SHALL also state whether every printed Fx..Mz is equal over its steps. The report and the
 outcome SHALL read the stored status and SHALL NOT need the reference CSVs, so the report
 regenerates in CI without the share.
