@@ -390,6 +390,38 @@ def _deck_argv(folder, *extra):
     return ["deck", str(folder), str(folder / "spec.json"), *extra]
 
 
+def test_refused_deck_leaves_the_plan_and_images_unchanged(isolated, capsys, stand_in):
+    """A deck refused at the image step writes nothing: deck.json and deck/*.png stay as they were.
+
+    The lint passes, but a Terms entry is too long for one line of the definitions slide.
+    """
+    folder = isolated / DATE
+    shutil.copytree(FIXTURES / "good", folder)
+    helper = _helper(isolated)
+    _plan_only(folder, helper, capsys)
+    before = {
+        p.relative_to(folder).as_posix(): p.read_bytes()
+        for p in [folder / "deck.json", *sorted((folder / "deck").glob("*.png"))]
+    }
+    report = folder / "report.md"
+    text = report.read_text(encoding="utf-8")
+    old = "**Terms:** "
+    assert text.count(old) == 1
+    long = "; wingtip: " + " ".join(["incomprehensibilities"] * 9)
+    line_end = text.index("\n", text.index(old))
+    report.write_bytes((text[:line_end] + long + text[line_end:]).encode("utf-8"))
+    code, _, err = _run(
+        _deck_argv(folder, "--plan-only", "--deck-style", str(helper)), capsys
+    )
+    assert code != 0 and "wraps" in err, err
+    after = {
+        p.relative_to(folder).as_posix(): p.read_bytes()
+        for p in [folder / "deck.json", *sorted((folder / "deck").glob("*.png"))]
+    }
+    assert after == before
+    assert not [p.name for p in folder.iterdir() if p.name.startswith(".deck-")]
+
+
 def test_plan_only_deck(isolated, capsys, stand_in):
     """Scenario: Plan-only deck (a path with a space; golden plan; images; make_deck.js)."""
     folder = isolated / "my reports" / DATE

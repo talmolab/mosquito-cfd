@@ -588,6 +588,120 @@ def test_terms_entry_that_wraps_is_refused(tmp_path, stand_in, entry):
     assert [p.name for p in (folder / "deck").iterdir()] == ["9-key.png"]
 
 
+def _png_width_in(path: Path) -> float:
+    import struct
+
+    return struct.unpack(">I", path.read_bytes()[16:20])[0] / deck.MATH_DPI
+
+
+def test_math_images_fit_their_box(tmp_path, stand_in):
+    """Math Lines: every image, pad included, is at most its box's width (never shrunk)."""
+    folder = _copy_good(tmp_path)
+    plan = deck.build_plan(folder, _spec(), window=WINDOW)
+    plan["items"][0]["panel"][0]["runs"] = deck._runs(
+        "Here the drag $C_D$ falls when the Reynolds number $\\mathrm{Re}$ grows past "
+        "the threshold value seen in the sweep"
+    )
+    deck.write_math_images(folder, plan)
+    checked = 0
+    for _, width, line in deck._plan_lines(plan):
+        if line.get("image"):
+            assert _png_width_in(folder / line["image"]) <= width + 1 / deck.MATH_DPI, (
+                line["image"],
+                width,
+            )
+            checked += 1
+    assert checked >= 5
+    assert deck.MATH_PAD_IN == 0.04
+
+
+def test_wrap_width_and_save_pad_agree(tmp_path, monkeypatch, stand_in):
+    """The line wraps at the box less both save pads, and is saved with that same pad,
+    so the PNG, pad included, fits the box."""
+    from matplotlib.figure import Figure
+
+    widths, pads = [], []
+    real_wrapped, real_savefig = deck._wrapped, Figure.savefig
+
+    def wrapped(artist, tokens, renderer, max_width_in):
+        widths.append(max_width_in)
+        return real_wrapped(artist, tokens, renderer, max_width_in)
+
+    def savefig(self, *args, **kwargs):
+        pads.append(kwargs.get("pad_inches"))
+        return real_savefig(self, *args, **kwargs)
+
+    monkeypatch.setattr(deck, "_wrapped", wrapped)
+    monkeypatch.setattr(Figure, "savefig", savefig)
+    deck.render_math_line(
+        "Peak $C_L$ twice", tmp_path / "a.png", role="key", max_width_in=2.95
+    )
+    assert widths == [pytest.approx(2.95 - 2 * deck.MATH_PAD_IN)]
+    assert pads == [deck.MATH_PAD_IN]
+
+
+def test_math_line_wider_than_its_box_is_refused(tmp_path, stand_in):
+    """Math Lines: one math span wider than its box cannot wrap, so it is refused, naming
+    the item; nothing is written."""
+    folder = _copy_good(tmp_path)
+    plan = deck.build_plan(folder, _spec(), window=WINDOW)
+    span = "$C_L = 1.2" + "\\times\\tau" * 12 + "$"
+    plan["items"][0]["key"]["runs"] = deck._runs(f"Peak {span} twice")
+    (folder / "deck").mkdir()
+    (folder / "deck" / "9-key.png").write_bytes(b"stale")
+    with pytest.raises(ValueError) as caught:
+        deck.write_math_images(folder, plan)
+    message = str(caught.value)
+    assert "wider than its" in message and "Lift peaks twice per beat" in message, (
+        message
+    )
+    assert [p.name for p in (folder / "deck").iterdir()] == ["9-key.png"]
+    assert not [p for p in folder.iterdir() if p.name.startswith(".deck-")]
+    with pytest.raises(ValueError, match="wider than its"):
+        deck.render_math_line(
+            f"Peak {span} twice",
+            tmp_path / "x.png",
+            role="key",
+            max_width_in=deck.PANEL_WIDTH_IN,
+        )
+    assert not (tmp_path / "x.png").exists()
+
+
+def test_math_images_ignore_global_rcparams(tmp_path, monkeypatch, stand_in):
+    """Math Lines: a matplotlibrc (global rcParams) does not change the image bytes."""
+    import matplotlib
+
+    line = "Peak $C_L = 1.2$ twice"
+    first = deck.render_math_line(line, tmp_path / "a.png", role="panel").read_bytes()
+    monkeypatch.setitem(matplotlib.rcParams, "mathtext.default", "regular")
+    monkeypatch.setitem(matplotlib.rcParams, "text.antialiased", False)
+    second = deck.render_math_line(line, tmp_path / "b.png", role="panel").read_bytes()
+    assert first == second
+
+
+def test_failed_render_keeps_the_old_images(tmp_path, monkeypatch, stand_in):
+    """A render that fails part way leaves deck/ as it was and no temporary folder."""
+    folder = _copy_good(tmp_path)
+    plan = deck.build_plan(folder, _spec(), window=WINDOW)
+    deck.write_math_images(folder, plan)
+    before = {p.name: p.read_bytes() for p in (folder / "deck").glob("*.png")}
+    real = deck.render_math_line
+    calls = []
+
+    def fail_third(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 3:
+            raise RuntimeError("disk full")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(deck, "render_math_line", fail_third)
+    with pytest.raises(RuntimeError):
+        deck.write_math_images(folder, plan)
+    after = {p.name: p.read_bytes() for p in (folder / "deck").glob("*.png")}
+    assert after == before
+    assert not [p for p in folder.iterdir() if p.name.startswith(".deck-")]
+
+
 def test_refuses_without_the_text_font(tmp_path):
     """Scenario: Refuses without the text font (Calibri hidden, no stand-in)."""
     path = tmp_path / "x.png"
@@ -626,7 +740,8 @@ def test_stale_images_removed(tmp_path, monkeypatch, stand_in):
     monkeypatch.setattr(deck.os, "replace", refuse)
     with pytest.raises(PermissionError):
         deck.write_math_images(broken, plan)
-    assert [p.name for p in (broken / "deck").iterdir()] == []
+    assert not (broken / "deck").exists() or not any((broken / "deck").iterdir())
+    assert not [p for p in broken.iterdir() if p.name.startswith(".deck-")]
 
 
 # ---------------------------------------------------------------------------

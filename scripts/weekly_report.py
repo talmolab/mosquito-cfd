@@ -400,9 +400,10 @@ def cmd_deck(args: argparse.Namespace) -> int:
     helper = _helper_dir(folder, args.deck_style)
     _text_font_ok()
     tools = None if args.plan_only else _build_preflight(helper)
-    plan_path = deck.write_plan(folder, spec, window=window)
-    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    # Build and render everything before writing deck.json: a refused deck writes nothing.
+    plan = json.loads(deck.plan_json(deck.build_plan(folder, spec, window=window)))
     deck.write_math_images(folder, plan)
+    plan_path = deck.save_plan(folder, plan)
     deck.write_week_script(folder, helper)
     if tools is None:
         _emit({"plan": str(plan_path.resolve())})

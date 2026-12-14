@@ -25,6 +25,7 @@ import copy
 import json
 import os
 import re
+import shutil
 import struct
 import tempfile
 from collections.abc import Mapping, Sequence
@@ -35,6 +36,8 @@ from mosquito_cfd import weekly_report as wr
 
 PLAN_SCHEMA_VERSION = 2
 MATH_DPI = 300
+# The pad savefig adds on each side of a math image (bbox_inches="tight").
+MATH_PAD_IN = 0.04
 # The widths a math line wraps to (House Style Deck): the side panel beside a figure, and the
 # full content width for the scope line and for an item without a figure.
 PANEL_WIDTH_IN = 2.95
@@ -435,8 +438,12 @@ def write_plan(
 ) -> Path:
     """Build the plan and write ``folder/deck.json`` atomically; return its path."""
     folder = Path(folder)
-    plan = build_plan(folder, spec, window=window)
-    target = folder / "deck.json"
+    return save_plan(folder, build_plan(folder, spec, window=window))
+
+
+def save_plan(folder: Path | str, plan: Mapping[str, Any]) -> Path:
+    """Write ``plan`` to ``folder/deck.json`` atomically; return its path."""
+    target = Path(folder) / "deck.json"
     _write_bytes_atomic(target, plan_json(plan).encode("utf-8"))
     return target
 
@@ -529,9 +536,12 @@ def _laid_out(runs: Sequence[Mapping[str, Any]], role: str, max_width_in: float)
     source = _mathtext_source(runs)
     wr._register_bundled_fonts("cm*.ttf", "STIX*.ttf")
     weight = "bold" if style["bold"] else "normal"
-    with matplotlib.rc_context(
-        {"font.family": [wr.REPORT_TEXT_FONT], "mathtext.fontset": "cm"}
-    ):
+    with matplotlib.rc_context():
+        # From matplotlib's own defaults, so a matplotlibrc cannot change the image.
+        matplotlib.rcdefaults()
+        matplotlib.rcParams.update(
+            {"font.family": [wr.REPORT_TEXT_FONT], "mathtext.fontset": "cm"}
+        )
         fig = Figure(figsize=(0.5, 0.5), dpi=MATH_DPI)
         canvas = FigureCanvasAgg(fig)
         artist = fig.text(
@@ -562,9 +572,16 @@ def _laid_out(runs: Sequence[Mapping[str, Any]], role: str, max_width_in: float)
                 f"slide line {source!r}: "
                 + "; ".join(p.removeprefix("figure: ") for p in problems)
             )
-        artist.set_text(
-            _wrapped(artist, _run_tokens(runs), canvas.get_renderer(), max_width_in)
-        )
+        renderer = canvas.get_renderer()
+        inner = max_width_in - 2 * MATH_PAD_IN
+        artist.set_text(_wrapped(artist, _run_tokens(runs), renderer, inner))
+        width_in = artist.get_window_extent(renderer=renderer).width / fig.dpi
+        if width_in > inner:
+            raise ValueError(
+                f"slide line {source!r} is {width_in + 2 * MATH_PAD_IN:.2f} in wide after "
+                f"wrapping, wider than its {max_width_in} in box; a math span cannot "
+                "wrap, so shorten or split it"
+            )
         yield fig, artist
 
 
@@ -610,7 +627,7 @@ def render_math_line(
                 format="png",
                 dpi=MATH_DPI,
                 bbox_inches="tight",
-                pad_inches=0.04,
+                pad_inches=MATH_PAD_IN,
                 transparent=True,
                 metadata={"Software": None},
             )
@@ -628,18 +645,24 @@ def _plan_lines(plan: Mapping[str, Any]):
     otherwise; the scope line and the equation at ``WIDE_WIDTH_IN``; a Terms entry at
     ``TERMS_WIDTH_IN``.
     """
+    for _, role, width, line in _item_lines(plan):
+        yield role, width, line
+
+
+def _item_lines(plan: Mapping[str, Any]):
+    """(item, role, width, line) of every slide line, as :func:`_plan_lines` gives them."""
     for item in plan.get("items", []):
         side = PANEL_WIDTH_IN if item.get("figure") else WIDE_WIDTH_IN
         definitions = item.get("definitions") or {}
         if definitions.get("equation") is not None:
-            yield "equation", WIDE_WIDTH_IN, definitions["equation"]
+            yield item, "equation", WIDE_WIDTH_IN, definitions["equation"]
         for term in definitions.get("terms", []):
-            yield "term", TERMS_WIDTH_IN, term
-        yield "key", side, item["key"]
+            yield item, "term", TERMS_WIDTH_IN, term
+        yield item, "key", side, item["key"]
         for part in item.get("panel", []):
-            yield "panel", side, part
+            yield item, "panel", side, part
         if item.get("scope") is not None:
-            yield "scope", WIDE_WIDTH_IN, item["scope"]
+            yield item, "scope", WIDE_WIDTH_IN, item["scope"]
 
 
 def _check_terms_fit(plan: Mapping[str, Any]) -> None:
@@ -660,26 +683,42 @@ def write_math_images(folder: Path | str, plan: Mapping[str, Any]) -> list[Path]
     """Render every plan line with an ``image`` to that path (Math Lines).
 
     Every Terms entry is measured first, and one that would wrap raises before anything is
-    written or removed. Then ``folder/deck/`` is created if needed, and its ``*.png`` files
-    (only those) are removed, so a line that no longer holds math leaves no stale image.
-    Each line wraps at the width :func:`_plan_lines` gives it.
+    written. Every image is then rendered into a temporary ``folder/.deck-*/``; only when all
+    have rendered is ``folder/deck/`` created if needed, its ``*.png`` files (only those)
+    removed, so a line that no longer holds math leaves no stale image, and the new images
+    moved in. Any failure leaves ``deck/`` as it was. Each line wraps at the width
+    :func:`_plan_lines` gives it; a line wider than that raises, naming its item.
     """
     folder = Path(folder)
     _check_terms_fit(plan)
-    deck_dir = folder / "deck"
-    deck_dir.mkdir(exist_ok=True)
-    for stale in deck_dir.glob("*.png"):
-        stale.unlink()
-    written: list[Path] = []
-    for role, width, line in _plan_lines(plan):
-        if not line.get("image"):
-            continue
-        written.append(
-            render_math_line(
-                line["runs"], folder / line["image"], role=role, max_width_in=width
-            )
-        )
-    return written
+    staging = Path(tempfile.mkdtemp(prefix=".deck-", dir=folder))
+    try:
+        images: list[str] = []
+        for item, role, width, line in _item_lines(plan):
+            if not line.get("image"):
+                continue
+            try:
+                render_math_line(
+                    line["runs"],
+                    staging / Path(line["image"]).name,
+                    role=role,
+                    max_width_in=width,
+                )
+            except ValueError as exc:
+                raise ValueError(f"item {item.get('claim')!r}: {exc}") from exc
+            images.append(line["image"])
+        deck_dir = folder / "deck"
+        deck_dir.mkdir(exist_ok=True)
+        for stale in deck_dir.glob("*.png"):
+            stale.unlink()
+        written: list[Path] = []
+        for image in images:
+            target = folder / image
+            os.replace(staging / Path(image).name, target)
+            written.append(target)
+        return written
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------

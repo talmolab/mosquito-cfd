@@ -1806,7 +1806,11 @@ registration of `report_style()` (Figure Lint). `check_math` and `ROLE_STYLE` li
   line, words and math together, to a transparent PNG. `line` is the label's Markdown text or
   its plan `runs`:
   - a line wider than `max_width_in` wraps between words (a math span, or a word touching one,
-    is never split), so the helper never has to shrink it; the missing-glyph check runs before
+    is never split), so the helper never has to shrink it. It wraps at `max_width_in` less the
+    save pad on both sides (`2 * MATH_PAD_IN`), so the saved PNG, pad included, is at most
+    `max_width_in` wide. A line still wider than that after wrapping (one math span, or a word
+    touching one, wider than the box) raises a `ValueError` naming the line, its width and the
+    box, writing nothing: the drafter shortens or splits it. The missing-glyph check runs before
     the wrapping measures anything, because matplotlib reports a missing glyph only the first
     time a string is laid out;
   - words in `REPORT_TEXT_FONT` (read from `mosquito_cfd.weekly_report` at call time), bold
@@ -1814,13 +1818,20 @@ registration of `report_style()` (Figure Lint). `check_math` and `ROLE_STYLE` li
     spaces only, per Report Lint) is drawn as `\mathit{…}` with its spaces kept as `\ `, so a
     species name on a math line is set in Computer Modern italic rather than Calibri italic;
   - size, colour and weight from `ROLE_STYLE`; an unknown role raises a `ValueError`;
-  - 300 dpi, `bbox_inches="tight"`, `pad_inches=0.04`, `metadata={"Software": None}`;
+  - laid out and saved from matplotlib's own defaults (`matplotlib.rcdefaults()` inside an
+    `rc_context`), with only the font family and `mathtext.fontset` set on top, so a
+    `matplotlibrc` or any other global rcParams change cannot change the image bytes;
+  - 300 dpi, `bbox_inches="tight"`, `pad_inches=MATH_PAD_IN` (0.04), `metadata={"Software":
+    None}`;
   - it raises a `ValueError`, writing nothing, when a missing glyph is reported or when the words
     do not resolve to a `REPORT_TEXT_FONT_FILE` file (the Figure Lint font rule). So on a
     machine without Calibri it refuses rather than falling back.
-- **`write_math_images(folder, plan) -> list[Path]`** creates `folder/deck/` if needed, removes
-  the `*.png` files directly in it, and nothing else, so a removed line leaves no stale image,
-  and renders every line whose `image` is set to that path, from its `runs`. A key or panel line
+- **`write_math_images(folder, plan) -> list[Path]`** renders every line whose `image` is set,
+  from its `runs`, into a new temporary folder `folder/.deck-<random>/`. Only when every line
+  has rendered does it create `folder/deck/` if needed, remove the `*.png` files directly in it,
+  and nothing else (so a removed line leaves no stale image), and move the new images in. Any
+  failure (a refusal, a missing glyph, a full disk) removes the temporary folder and leaves
+  `deck/` as it was. A key or panel line
   wraps at `PANEL_WIDTH_IN` (2.95) beside a figure and at `WIDE_WIDTH_IN` (9.2) in an item
   without one; the scope line and the definitions slide's equation always wrap at
   `WIDE_WIDTH_IN`, and its term lines at `TERMS_WIDTH_IN` (8.8), the width of their box on the
@@ -1828,8 +1839,11 @@ registration of `report_style()` (Figure Lint). `check_math` and `ROLE_STYLE` li
   laying it out with the same renderer at `TERMS_WIDTH_IN` (a text-only entry is measured
   only, never written). An entry that would wrap to a second line raises a `ValueError` naming
   the item and the entry, writing nothing, because the definitions slide has room for one line
-  per entry (House Style Deck); the drafter shortens the entry. Each PNG is written through a temporary file and `os.replace`; on failure
-  the temporary file is removed.
+  per entry (House Style Deck); the drafter shortens the entry. Each PNG is written through a
+  temporary file and `os.replace`; on failure the temporary file is removed.
+
+`deck` builds the plan and runs `write_math_images` before it writes `deck.json`, so a refused
+deck leaves `deck.json` and `deck/` as they were.
 
 The helper places each image at its natural size (pixels / 300 in), so its text matches the
 size of the text lines around it.
@@ -1894,7 +1908,32 @@ size of the text lines around it.
   plan with one math line; and again with `deck/` missing; and again with `os.replace`
   raising for the PNG
 - **THEN** `9-key.png` is gone, `notes.txt` is byte-unchanged, and the plan's PNG exists; the
-  missing `deck/` is created; and the failing run leaves no temporary file
+  missing `deck/` is created; and the failing run leaves no temporary file or folder
+
+#### Scenario: Math images fit their box
+
+- **WHEN** `write_math_images` runs on the `good/` plan with a long panel line beside the figure
+- **THEN** every PNG, pad included, is at most its box's width plus one pixel
+
+#### Scenario: Math line wider than its box refused
+
+- **WHEN** a key line beside a figure holds one math span wider than 2.95 in
+- **THEN** `write_math_images` raises a `ValueError` naming the item and saying the line is
+  wider than its box; `deck/` is unchanged and no temporary folder is left
+
+#### Scenario: Global rcParams do not change math images
+
+- **WHEN** a line is rendered, then rendered again with `mathtext.default` set to `regular` and
+  `text.antialiased` to `False` in the global rcParams
+- **THEN** the two PNGs are byte-identical
+
+#### Scenario: Refused deck writes nothing
+
+- **WHEN** `deck --plan-only` ran once, and the report then gains a Terms entry too long for one
+  line (the lint passes), and `deck --plan-only` runs again; or `render_math_line` fails on the
+  third line
+- **THEN** the second run fails naming the entry, and `deck.json` and every `deck/*.png` are
+  byte-unchanged, with no temporary folder left
 
 ### Requirement: Deck Speaker Notes
 
