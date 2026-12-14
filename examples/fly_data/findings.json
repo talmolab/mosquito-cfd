@@ -85,7 +85,7 @@
    "question": "Does each flybody flight trajectory map to a named Muijres 2014 Database S1 sequence, so that the recorded wing motion of a test clip can be looked up?",
    "answer": "Not from the records. The paper names only the source studies, not the sequence behind each trajectory (`flybody_clips_muijres_mapping`). The file splits its trajectories into evasion and saccade sets, each with a reflected copy (`/trajectory_type_indices/evasion_original`, `/trajectory_type_indices/saccade_original`); the evasion originals are as many as the Database S1 sequences (`/settings_variables/seq`), which fits a one-to-one mapping but does not show it. Nothing in hand matches the saccade set, and no field names a source sequence.",
    "status": "unresolved",
-   "note": "A stage 0b loader settles it by matching each evasion_original trajectory's com_qpos against the Database S1 body positions (`/body_data/pos`), allowing for the resampling and frame change. The saccade trajectories need their own source study, which is not in hand.",
+   "note": "This gate finding is held open, not failed (user, 2026-12-14): the design's fallback is taken only if the match below fails. A stage 0b loader settles it by matching each evasion_original trajectory's com_qpos against the Database S1 body positions (`/body_data/pos`), allowing for the resampling and frame change. The saccade trajectories need their own source study, which is not in hand.",
    "evidence": [
     {
      "statement": "flybody_clips_muijres_mapping"

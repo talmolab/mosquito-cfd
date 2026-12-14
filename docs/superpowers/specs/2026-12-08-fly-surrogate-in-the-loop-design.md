@@ -280,8 +280,16 @@ All of these are my calls, for the user to correct.
     with the least commanded camber and against published fruit fly wing CFD (van Veen et al.
     2019, doi:10.1098/rsif.2019.0118), and says plainly that the measured comparison is weaker.
     **Outcome:** Database S1 holds robot force and torque traces (`muijres_s1_force_sets_exist`),
-    so this fallback is not taken. The van Veen data are in hand with force traces
-    (`van_veen_2019_available`, `van_veen_2019_force_traces`) if a second comparison is wanted.
+    divided by fly weight and by fly weight times wing length (`muijres_s1_force_scaling`). The
+    forces are usable now, so this fallback is not taken for them. Whether the torques are usable
+    is open until stage 0b: the point they are taken about, whether the robot wing's own inertial
+    and gravitational forces were removed, and the wing-angle definitions are unresolved
+    (`muijres_s1_force_reference_point`, `muijres_s1_force_inertial_and_gravity_subtraction`,
+    `muijres_s1_angle_definitions`). If they stay unresolved, stage 3 compares forces only and
+    says so. The van Veen data are in hand with force traces (`van_veen_2019_available`,
+    `van_veen_2019_force_traces`) if a second comparison is wanted. The Melis supplement and code
+    scale the robot with different constants (`melis_robot_scaling_disagreement`), so no Melis
+    run is used until stage 0b has recomputed the robot frequency from each set.
   - If no source pairs wing and body kinematics for the test clips, stage 6 drops the wing-motion
     comparison and the realism bonus is reported as untested. **Outcome:** Database S1 and
     Whitehead et al. 2022 pair wing and body kinematics in free flight

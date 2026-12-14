@@ -53,14 +53,18 @@ REQUIRED_IDS: tuple[str, ...] = (
     "van_veen_2019_force_traces",
     "drosophila_body_inertia_source",
 )
-# The stage 0 gate: these may not be unresolved or refuted without the handover saying so.
-GATE_IDS: tuple[str, ...] = (
-    "muijres_s1_force_sets_exist",
-    "muijres_s1_force_scaling",
-    "paired_wing_body_free_flight",
-    "flybody_clips_map_to_muijres_sequences",
-    "melis_robot_scaling_disagreement",
-)
+# The stage 0 gate and the status the handover reported for each. Changing a status here means
+# the design's gate section and the handover change with it. The one unresolved gate finding was
+# held open, not failed, by the user (2026-12-14): its note must say so.
+GATE_STATUSES: dict[str, str] = {
+    "muijres_s1_force_sets_exist": "confirmed",
+    "muijres_s1_force_scaling": "confirmed",
+    "paired_wing_body_free_flight": "confirmed",
+    "flybody_clips_map_to_muijres_sequences": "unresolved",
+    "melis_robot_scaling_disagreement": "confirmed",
+}
+GATE_IDS: tuple[str, ...] = tuple(GATE_STATUSES)
+HELD_OPEN = "held open, not failed (user, 2026-12-14)"
 STATUSES = ("confirmed", "refuted", "unresolved")
 EVIDENCE_KINDS = ("inventory", "registry", "statement")
 INVENTORY_KEYS = frozenset({"source_id", "file", "member", "path"})
@@ -200,7 +204,7 @@ def findings_problems(
     """Report every breach of the findings rules in a findings file's content."""
     if not isinstance(data, Mapping) or set(data) != {"schema", "findings"}:
         return ["findings: the file must hold exactly 'schema' and 'findings'"]
-    if data["schema"] != 1:
+    if type(data["schema"]) is not int or data["schema"] != 1:
         return [f"findings: schema {data['schema']!r} is not 1"]
     findings = data["findings"]
     if not isinstance(findings, list) or not all(
@@ -311,6 +315,81 @@ def test_the_required_ids_are_the_spec_list():
     assert set(GATE_IDS) <= set(REQUIRED_IDS)
 
 
+def gate_problems(findings: Iterable[Mapping], design: str) -> list[str]:
+    """Report a gate finding whose status is not the reported one, an open one whose note does
+    not say it is held open, and a gate finding the design's gate section does not name."""
+    by_id = {finding.get("id"): finding for finding in findings}
+    problems = []
+    for name, status in GATE_STATUSES.items():
+        finding = by_id.get(name, {})
+        if finding.get("status") != status:
+            problems.append(
+                f"gate {name}: status {finding.get('status')!r}, not {status!r}"
+            )
+        elif status != "confirmed" and HELD_OPEN not in str(finding.get("note")):
+            problems.append(f"gate {name}: the note does not say {HELD_OPEN!r}")
+    parts = design.split("**Stage 0 is a gate", 1)
+    gate = parts[1].split("\n- **", 1)[0] if len(parts) == 2 else ""
+    problems += [
+        f"gate {name}: the design's gate section does not name it"
+        for name in GATE_STATUSES
+        if f"`{name}`" not in gate
+    ]
+    if "held open, not failed" not in " ".join(gate.split()):
+        problems.append("gate: the design's gate section does not say it is held open")
+    return problems
+
+
+def _gate_findings() -> list[dict]:
+    return [
+        {
+            "id": name,
+            "status": status,
+            "note": HELD_OPEN if status != "confirmed" else "",
+        }
+        for name, status in GATE_STATUSES.items()
+    ]
+
+
+GATE_DESIGN = (
+    "- **Stage 0 is a gate, with fallbacks.** "
+    + " ".join(f"`{name}`" for name in GATE_STATUSES)
+    + " held open, not failed.\n- **Next rule.**"
+)
+
+
+def test_a_gate_finding_off_its_reported_status_is_caught():
+    assert gate_problems(_gate_findings(), GATE_DESIGN) == []
+    flipped = _gate_findings()
+    flipped[0]["status"] = "refuted"
+    assert gate_problems(flipped, GATE_DESIGN) == [
+        "gate muijres_s1_force_sets_exist: status 'refuted', not 'confirmed'"
+    ]
+    silent = _gate_findings()
+    silent[3]["note"] = "a loader settles it"
+    assert gate_problems(silent, GATE_DESIGN) == [
+        f"gate flybody_clips_map_to_muijres_sequences: the note does not say {HELD_OPEN!r}"
+    ]
+    unnamed = GATE_DESIGN.replace(
+        "`paired_wing_body_free_flight`", "the pairing finding"
+    )
+    assert gate_problems(_gate_findings(), unnamed) == [
+        "gate paired_wing_body_free_flight: the design's gate section does not name it"
+    ]
+    # A name outside the gate section does not count.
+    outside = unnamed + " `paired_wing_body_free_flight`"
+    assert len(gate_problems(_gate_findings(), outside)) == 1
+    plain = GATE_DESIGN.replace("held open, not failed", "open")
+    assert gate_problems(_gate_findings(), plain) == [
+        "gate: the design's gate section does not say it is held open"
+    ]
+
+
+def test_the_gate_findings_have_the_reported_statuses():
+    data = json.loads((reg.REPO_DATA_DIR / "findings.json").read_text(encoding="utf-8"))
+    assert gate_problems(data["findings"], DESIGN.read_text(encoding="utf-8")) == []
+
+
 def test_status_and_text_are_required():
     cases = {
         "status": _finding(status="maybe"),
@@ -320,10 +399,18 @@ def test_status_and_text_are_required():
         ),
         "needs evidence": _finding(evidence=[]),
         "needs a note": _finding(status="unresolved", evidence=[]),
+        "unknown keys ['evidense']": _finding(evidense=[]),
+        "the note is not text": {k: v for k, v in _finding().items() if k != "note"},
     }
     for expected, finding in cases.items():
         problems = _problems(finding)
-        assert len(problems) == 1 and expected in problems[0], (expected, problems)
+        assert len(problems) == 1, (expected, problems)
+        assert (
+            problems[0].startswith("finding demo_finding: ") and expected in problems[0]
+        ), (
+            expected,
+            problems,
+        )
     # A refuted finding needs evidence too, and an unresolved one with a note needs none.
     assert "needs evidence" in " ".join(
         _problems(_finding(status="refuted", evidence=[]))
@@ -347,21 +434,36 @@ def test_evidence_points_at_something_that_exists():
         "exactly one": [{"registry": "demo_rate", "statement": "demo_species"}],
         "exactly one of": [{}],
         "unknown key": [{"table": "demo_rate"}],
-        "unknown keys": [_inventory_item("/t", column="a")],
+        "inventory evidence has unknown keys": [_inventory_item("/t", column="a")],
+        "inventory evidence lacks ['path']": [
+            {"inventory": {"source_id": "demo_source", "file": "demo.h5"}}
+        ],
+        "inventory evidence is not an object": [{"inventory": "demo.h5"}],
     }
     for expected, evidence in cases.items():
         names = " ".join(f"`{n}`" for n in ("/missing", "/", "/x", "demo_unprinted"))
         problems = _problems(
             _finding(answer=f"See {names} and `/t`.", evidence=evidence)
         )
-        assert len(problems) == 1 and expected in problems[0], (expected, problems)
-    # A statement read as not stated cannot refute; an entry without a value cannot confirm.
-    refuted = _finding(
-        status="refuted",
-        answer="`demo_unread`",
-        evidence=[{"statement": "demo_unread"}],
-    )
-    assert "reads not stated" in " ".join(_problems(refuted))
+        assert len(problems) == 1, (expected, problems)
+        assert problems[0].startswith("finding demo_finding evidence 0: ") and (
+            expected in problems[0]
+        ), (expected, problems)
+    # Neither a statement read as not stated nor an entry without a value can decide a
+    # finding, whichever way it was decided.
+    for status in ("confirmed", "refuted"):
+        unread = _finding(
+            status=status,
+            answer="`demo_unread`",
+            evidence=[{"statement": "demo_unread"}],
+        )
+        assert "reads not stated" in " ".join(_problems(unread)), status
+        unprinted = _finding(
+            status=status,
+            answer="`demo_unprinted`",
+            evidence=[{"registry": "demo_unprinted"}],
+        )
+        assert "has no value" in " ".join(_problems(unprinted)), status
     # Both are allowed as evidence on an unresolved finding.
     unresolved = _finding(
         status="unresolved",
@@ -390,6 +492,7 @@ def test_the_file_shape_is_checked():
         [],
         {"findings": []},
         {"schema": 2, "findings": []},
+        {"schema": True, "findings": []},
         {"schema": 1, "findings": {}},
     ):
         problems = findings_problems(

@@ -2273,7 +2273,17 @@ SHALL name entries with a value, and its statement evidence SHALL name statement
 is not `not stated`. An `unresolved` finding SHALL have a non-empty note saying what would settle
 it. Each answer SHALL name every evidence item it cites in backticks: the path, entry name or
 statement name. Answers come from the committed inventories, the registry and the statements,
-not from opening the data by hand.
+not from opening the data by hand. A finding with a key outside these six, or without a `note`,
+is reported, as is a `schema` that is not the integer 1 (a bool is not).
+
+Five findings are the stage 0 gate: `muijres_s1_force_sets_exist`, `muijres_s1_force_scaling`,
+`paired_wing_body_free_flight`, `flybody_clips_map_to_muijres_sequences` and
+`melis_robot_scaling_disagreement`. Their statuses SHALL be the ones the handover reported, pinned
+in `tests/test_fly_findings.py`: the first, second, third and fifth `confirmed`, and
+`flybody_clips_map_to_muijres_sequences` `unresolved`, held open, not failed, by the user
+(2026-12-14); a gate finding that is not `confirmed` SHALL say so in its note. The design's gate
+section SHALL name each gate finding in backticks and say that the open one is held open, not
+failed.
 
 #### Scenario: The findings cover exactly the required questions
 
@@ -2284,18 +2294,20 @@ not from opening the data by hand.
 #### Scenario: Status and text are required
 
 - **GIVEN** a finding with status `maybe`, an empty question or answer, a `confirmed` finding
-  with no evidence, and an `unresolved` finding with an empty note
+  with no evidence, an `unresolved` finding with an empty note, a finding with an unknown key,
+  and a finding without a note
 - **WHEN** the check runs
-- **THEN** it reports each
+- **THEN** it reports each, naming the finding
 
 #### Scenario: Evidence points at something that exists
 
 - **GIVEN** inventory evidence naming a missing field, evidence naming `/`, archive evidence with
-  no member, registry evidence naming an unknown entry or one with `value=None` on a
-  `confirmed` finding, statement evidence naming an unknown statement or one read as
-  `not stated` on a `refuted` finding, an item with two kinds, no kind, or an unknown key
+  no member, inventory evidence that is not an object, lacks a key or has an unknown key,
+  registry evidence naming an unknown entry or one with `value=None`, statement evidence naming
+  an unknown statement or one read as `not stated` (the last two on a `confirmed` and on a
+  `refuted` finding), an item with two kinds, no kind, or an unknown key
 - **WHEN** the check runs
-- **THEN** it reports each
+- **THEN** it reports each, naming the finding and the evidence item
 
 #### Scenario: Answers name their evidence in backticks
 
@@ -2303,6 +2315,14 @@ not from opening the data by hand.
   without backticks, and one citing a statement named in backticks
 - **WHEN** the check runs
 - **THEN** it reports the first two and not the third
+
+#### Scenario: The gate findings have the reported statuses
+
+- **GIVEN** the committed findings and the design
+- **WHEN** the gate test runs
+- **THEN** each gate finding has its pinned status, the unresolved one's note says it is held
+  open, not failed, and the design's gate section names all five and says the open one is held
+  open
 
 #### Scenario: The committed findings pass
 

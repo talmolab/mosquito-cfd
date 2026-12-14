@@ -475,7 +475,10 @@ Units the files do not state but their documentation does go in `FIELD_UNITS`.
   what will settle it (a stage 0b loader). Do not open the data by hand. These five are the stage
   0 gate and may not be left `unresolved` without the handover reporting a gate failure:
   `muijres_s1_force_sets_exist`, `muijres_s1_force_scaling`, `paired_wing_body_free_flight`,
-  `flybody_clips_map_to_muijres_sequences`, `melis_robot_scaling_disagreement`.
+  `flybody_clips_map_to_muijres_sequences`, `melis_robot_scaling_disagreement`. The user held
+  `flybody_clips_map_to_muijres_sequences` open, not failed (2026-12-14): stage 0b matches each
+  evasion clip to its Database S1 sequence, and the design's fallback is taken only if that
+  fails. Its note says so, and `tests/test_fly_findings.py` pins each gate finding's status.
 - [x] 11.3 Expect the findings tests to pass. Mutation: change one evidence path by a character;
   the evidence test fails; restore.
 - [x] 11.4 Gate. Commit `feat(fly): findings test and answers`.
@@ -512,11 +515,13 @@ by reproduction.
   RAISE"). The code-quote read turns off fetching a missing object (`GIT_NO_LAZY_FETCH=1` and
   `-c protocol.allow=never`), shown by a partial clone whose upload-pack command writes a marker.
   `SOURCED` and `STATEMENTS` are keyed by `by_name`, which refuses a repeated name.
-- [ ] 12.2 The findings check: cases for a finding's unknown keys, a missing note, a not-stated
+- [x] 12.2 The findings check: cases for a finding's unknown keys, a missing note, a not-stated
   statement and a no-value entry under both confirmed and refuted, missing inventory evidence
-  keys and evidence that is not an object, with messages naming the finding; each gate finding's
-  status is pinned, and only `flybody_clips_map_to_muijres_sequences` may be unresolved, with its
-  held-open decision (user, 2026-12-14) in its note and in 11.2.
+  keys and evidence that is not an object, with messages naming the finding, and a `schema` that
+  is a bool; each gate finding's status is pinned by `gate_problems`, and only
+  `flybody_clips_map_to_muijres_sequences` may be unresolved, with its held-open decision (user,
+  2026-12-14) in its note and in 11.2. The design's gate section names all five gate findings
+  and says the forces are usable now while the torques wait for stage 0b (review item 10).
 - [ ] 12.3 A paper or dataset `FlyValue` names its `file`; the check compares it with the
   manifest and with the second-read prompt, and the page shows it.
 - [ ] 12.4 New sources: `muijres_2015_paper`, `fmech_code`, `dickson_2008_paper`,
@@ -525,8 +530,7 @@ by reproduction.
 - [ ] 12.5 Statements, with second reads: the flybody evaluation sentences (review item 8); the
   saccade study's data; the robot methods from `elzinga_2012_paper` and `dickson_2010_paper`
   for the unresolved Database S1 robot findings; the baseline wing pattern's provenance. Notes:
-  the Database S1 unit cues (item 9) and the usability of the forces against the torques
-  (item 10).
+  the Database S1 unit cues (item 9).
 - [ ] 12.6 The design gains "Data still to find" (what each missing item blocks and what
   proceeds without it); the handover goes in the PR description; 11.8 is ticked; the follow-up
   issues are filed.
