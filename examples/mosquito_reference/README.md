@@ -39,8 +39,9 @@ and decision code is in `mosquito_reference_report.py`, which is not gated as a 
 functions that decide which records, rows and runs reach the outcome rule (`record_refusals`,
 `record_field_problems`, `observed_problems`, `raw_force_csvs`, `force_table`, `read_table`,
 `select_runs`, `probe_admissibility` and what they use) are in the module's `PINNED_FUNCTIONS`
-and `PINNED_CONSTANTS`, so an edit to them changes `dependency_sha256`. The CLI and the report's
-assembly (`build_report`, `outcome_mapping`), which pass them their inputs, are not pinned.
+and `PINNED_CONSTANTS`, so an edit to them changes `dependency_sha256`. The CLI, the report's
+assembly (`build_report`, `outcome_mapping`) and the launch gate's composition
+(`probe_gate_problems`), which pass them their inputs, are not pinned.
 Check that the decks and the manifest still regenerate byte for byte:
 
 ```

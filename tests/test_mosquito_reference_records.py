@@ -818,6 +818,13 @@ def test_a_malformed_hardware_block_is_recorded_not_raised(
             "IB_Particle_1.csv has no column iStep",
             id="no-istep",
         ),
+        pytest.param(
+            lambda d: (d / "IB_Particle_1.csv").write_text(
+                "iStep,time,Fx,Fy,Fz\nzero,0,1,2,3\n", encoding="utf-8"
+            ),
+            "IB_Particle_1.csv has a column iStep that is not numeric",
+            id="text-istep",
+        ),
     ],
 )
 def test_a_malformed_launch_or_csv_is_refused_by_name(pilot, tmp_path, spoil, message):
@@ -830,7 +837,15 @@ def test_a_malformed_launch_or_csv_is_refused_by_name(pilot, tmp_path, spoil, me
 def test_a_raw_csv_that_cannot_be_read_is_refused_not_raised(gate, tmp_path):
     records, raw = _gate_copy(gate, tmp_path)
     loaded = rep.load_records(records)
-    for text, named in (("", "is not a CSV"), ("a,b\n1,2\n", "has no column iStep")):
+    for text, named in (
+        ("", "is not a CSV"),
+        ("a,b\n1,2\n", "has no column iStep"),
+        ("iStep,time,Fx,Fy,Fz\n0,0,1,2,3\n1,0.00025,1,2,3,9,9\n", "is not a CSV"),
+        (
+            "iStep,time,Fx,Fy,Fz\nzero,0,1,2,3\n",
+            "has a column iStep that is not numeric",
+        ),
+    ):
         csv = raw / "VAL_F_PROBE" / "IB_Particle_1.csv"
         csv.write_text(text, encoding="utf-8")
         recs = {**loaded, "VAL_F_PROBE": {**loaded["VAL_F_PROBE"]}}
@@ -934,6 +949,38 @@ def test_report_refuses_a_raw_csv_that_is_not_the_recorded_one(
     assert set(report["table_sha256"]) == {"MREF_F_PROBE"}
 
 
+def test_report_refuses_a_record_that_is_not_an_object(
+    pilot, gate, tmp_path, capsys, on_main
+):
+    mine = tmp_path / "pilot"
+    shutil.copytree(pilot, mine)
+    records, raw = _gate_copy(gate, tmp_path)
+    (records / "VAL_F_PROBE.json").write_text("[1, 2]\n", encoding="utf-8")
+    argv = ["report", "--records-dir", str(records), "--raw-dir", str(raw)]
+    assert _cli().main([*argv, "--pilot-dir", str(mine)]) == 1
+    assert "not an object" in capsys.readouterr().err
+    report = json.loads((mine / rep.REPORT_NAME).read_text(encoding="utf-8"))
+    assert report["probes"]["VAL_F_PROBE"] == {
+        "admissible": False,
+        "reasons": ["record refused: the record is a list, not an object"],
+    }
+    assert report["records"]["refused"] == {
+        "VAL_F_PROBE": ["the record is a list, not an object"]
+    }
+
+
+def test_report_refuses_a_table_that_is_not_the_pilots(pilot, tmp_path, capsys):
+    mine = tmp_path / "pilot"
+    shutil.copytree(pilot, mine)
+    (mine / rep.TABLE_NAME).write_text("run,x\nA,1\n", encoding="utf-8")
+    argv = ["report", "--records-dir", str(tmp_path / "none"), "--pilot-dir", str(mine)]
+    assert _cli().main(argv) == 1
+    assert (
+        "are not ['run', 'iStep', 'time', 'Fx', 'Fy', 'Fz']" in capsys.readouterr().err
+    )
+    assert not (mine / rep.REPORT_NAME).exists()
+
+
 def test_launch_from_the_command_line_refuses_a_run_directory_inside(pilot, capsys):
     run_dir = REPO_ROOT / ".mref_cli_launch_test"
     try:
@@ -1009,6 +1056,28 @@ def test_each_missing_field_is_named(pilot, probe_record, field):
         pytest.param({"iamrex_label": "0" * 40}, "field iamrex_label", id="label"),
         pytest.param({"steps": 1.5}, "field steps has type float", id="type"),
         pytest.param({"steps": True}, "field steps has type bool", id="bool"),
+        pytest.param(
+            {"arena_failures": [1]},
+            "field arena_failures holds a value that is not a string",
+            id="arena-not-text",
+        ),
+        pytest.param(
+            {"command": [1, {"a": 2}]},
+            "field command is not a non-empty list of strings",
+            id="command-not-text",
+        ),
+        pytest.param(
+            {"command": []}, "field command is not a non-empty", id="no-command"
+        ),
+        pytest.param({"command": "  "}, "field command is empty", id="blank-command"),
+        pytest.param(
+            {"orchestration": {}}, "field orchestration is empty", id="no-orchestration"
+        ),
+        pytest.param(
+            {"orchestration": None},
+            "field orchestration is empty",
+            id="null-orchestration",
+        ),
         pytest.param({"dt_min": float("nan")}, "field dt_min is not finite", id="nan"),
         pytest.param({"kind": "full"}, "field kind 'full' is not one of", id="kind"),
         pytest.param(

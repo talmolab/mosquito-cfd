@@ -343,6 +343,12 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       equal to the manifest's is accepted (the digest names the content).
       Mutation of these fixes: 15 mutants; 14 killed at first, and the survivor (a GPU entry
       that is not a name) got a test.
+      Second re-review (by reproduction, all fail-closed): a record that is not an object, a
+      raw CSV with a ragged row or text in `iStep`, list fields holding non-strings, and a bad
+      `mref_forces.csv` still raised from the CLI; a cluster record could have an empty
+      `orchestration`. All now refused by name, with tests; the spec names
+      `probe_gate_problems` among the unpinned glue and says the GPUs must be a non-empty list.
+      Mutation of these fixes: 10 mutants, all killed.
 - [ ] 3.10 Full suite, ruff, `openspec validate --strict`; /review-pr, focused re-reviews,
       /pre-merge-check (which also runs `git diff --name-only origin/main...HEAD` against the
       protected paths and checks the freeze). The PR description states the freeze that starts at

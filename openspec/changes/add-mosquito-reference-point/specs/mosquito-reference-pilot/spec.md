@@ -362,7 +362,8 @@ sha256 is not in the manifest, a required field is missing, its name, kind, kine
 spacing or deck path is not its deck's, its GPU model does not name its host class's GPU as a
 whole word, its `wing.vertex` is not the manifest's, a cluster record has no `run_metadata` or one
 whose status is not `completed`, whose deck sha256 is not the record's, whose image digest is not
-the manifest's, or whose GPUs do not all name its host class's GPU, a gh-04 record has a
+the manifest's, or whose GPUs are not a non-empty list of names that each name its host class's
+GPU, a cluster record with an empty `orchestration`, a gh-04 record has a
 `run_metadata` or `orchestration`, its `python_minor`
 differs from the running interpreter's, or its gated or dependency hashes differ from the current
 tree's, unless
@@ -372,8 +373,9 @@ makes its run missing for the outcome. With `--raw-dir`, the report SHALL read a
 only when its sha256 is the record's `force_csv_sha256`, refusing the record otherwise. The
 functions that decide which records, rows and runs reach the outcome rule (the record checks, the
 raw-CSV binding, the force table and its reader, and `select_runs`, from records, refusals and
-table to the run entries) SHALL be among the module's pins. The CLI and the report's assembly
-(`build_report`, `outcome_mapping`), which pass these functions their inputs, are not pinned.
+table to the run entries) SHALL be among the module's pins. The CLI, the report's assembly
+(`build_report`, `outcome_mapping`) and the launch gate's composition (`probe_gate_problems`),
+which pass these functions their inputs, are not pinned.
 
 #### Scenario: The closure check matches the boundary pilot's
 

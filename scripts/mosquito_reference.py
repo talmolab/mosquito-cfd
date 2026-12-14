@@ -171,7 +171,12 @@ def cmd_report(args: argparse.Namespace) -> int:
     for name, problems in refusals.items():
         for problem in problems:
             print(f"refused: {name}: {problem}", file=sys.stderr)
-    report = rep.build_report(records, rep.read_table(table_path), refusals=refusals)
+    try:
+        table = rep.read_table(table_path)
+    except (ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    report = rep.build_report(records, table, refusals=refusals)
     rep.write_report(pilot / rep.REPORT_NAME, report)
     print(f"outcome: {report['outcome']['outcome']}")
     return 1 if any(refusals.values()) else 0

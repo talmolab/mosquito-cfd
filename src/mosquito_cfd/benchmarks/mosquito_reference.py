@@ -1175,6 +1175,7 @@ PINNED_FUNCTIONS: tuple[str, ...] = (
     "mosquito_cfd.benchmarks.mosquito_reference_report:_kin",
     "mosquito_cfd.benchmarks.mosquito_reference_report:_run_entries",
     "mosquito_cfd.benchmarks.mosquito_reference_report:_sha256_file",
+    "mosquito_cfd.benchmarks.mosquito_reference_report:force_column_problem",
     "mosquito_cfd.benchmarks.mosquito_reference_report:force_table",
     "mosquito_cfd.benchmarks.mosquito_reference_report:gpu_matches",
     "mosquito_cfd.benchmarks.mosquito_reference_report:manifest_entry",

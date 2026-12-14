@@ -463,9 +463,9 @@ def build_record(
         raw = pd.read_csv(csv)
     except ValueError as exc:  # pandas' EmptyDataError and ParserError are ValueErrors
         raise ValueError(f"{csv.name} is not a CSV: {exc}") from exc
-    missing = [c for c in TABLE_COLUMNS[1:] if c not in raw.columns]
-    if missing:
-        raise ValueError(f"{csv.name} has no column {missing[0]}")
+    problem = force_column_problem(raw)
+    if problem:
+        raise ValueError(f"{csv.name} {problem}")
     try:
         steps = len(deduplicate_init_iter_rows(raw, name=name, csv_path=csv))
     except ValueError:  # a repeated step: the report names it and refuses the run
@@ -524,6 +524,16 @@ def record_field_problems(record: Mapping) -> list[str]:
             out.append(f"field {field} has type {type(value).__name__}")
         elif isinstance(value, float) and not math.isfinite(value):
             out.append(f"field {field} is not finite (write null)")
+    if not out:
+        command, failures = record["command"], record["arena_failures"]
+        if isinstance(command, list) and not (
+            command and all(isinstance(c, str) for c in command)
+        ):
+            out.append("field command is not a non-empty list of strings")
+        elif isinstance(command, str) and not command.strip():
+            out.append("field command is empty")
+        if not all(isinstance(line, str) for line in failures):
+            out.append("field arena_failures holds a value that is not a string")
     if not out and record["kind"] not in KINDS:
         out.append(f"field kind {record['kind']!r} is not one of {KINDS}")
     if not out and record["schema_version"] != RECORD_SCHEMA_VERSION:
@@ -558,6 +568,11 @@ def observed_problems(
             "field run_metadata is null; a cluster run's run_metadata.json is needed"
         ]
     out = []
+    if not orchestration:
+        out.append(
+            "field orchestration is empty; a cluster run's run_metadata.json names its "
+            "workflow, pod and retry"
+        )
     if observed.get("status") != "completed":
         out.append(
             f"field run_metadata: the run's status {observed.get('status')!r} is not "
@@ -694,6 +709,16 @@ def force_table(csvs: Mapping[str, Path | str]) -> pd.DataFrame:
     return table[list(TABLE_COLUMNS)]
 
 
+def force_column_problem(raw: pd.DataFrame) -> str | None:
+    """Why a raw force CSV's ``iStep``, ``time``, ``Fx``, ``Fy``, ``Fz`` are unusable, if so."""
+    for column in TABLE_COLUMNS[1:]:
+        if column not in raw.columns:
+            return f"has no column {column}"
+        if not pd.api.types.is_numeric_dtype(raw[column]):
+            return f"has a column {column} that is not numeric"
+    return None
+
+
 def raw_force_csvs(
     records: Mapping[str, Mapping],
     refusals: Mapping[str, Sequence[str]],
@@ -717,13 +742,13 @@ def raw_force_csvs(
             problems[name] = [f"{path} differs from field force_csv_sha256"]
             continue
         try:
-            header = pd.read_csv(path, nrows=0).columns
+            raw = pd.read_csv(path)
         except ValueError as exc:  # pandas' EmptyDataError and ParserError
             problems[name] = [f"{path} is not a CSV: {exc}"]
             continue
-        missing = [c for c in TABLE_COLUMNS[1:] if c not in header]
-        if missing:
-            problems[name] = [f"{path} has no column {missing[0]}"]
+        problem = force_column_problem(raw)
+        if problem:
+            problems[name] = [f"{path} {problem}"]
             continue
         csvs[name] = path
     return csvs, problems
@@ -745,8 +770,17 @@ def write_table(path: Path | str, table: pd.DataFrame) -> None:
 
 
 def read_table(path: Path | str) -> pd.DataFrame:
-    """The reduced force table written by :func:`write_table`, floats read back exactly."""
-    return pd.read_csv(path, float_precision="round_trip")
+    """The reduced force table written by :func:`write_table`, floats read back exactly.
+
+    Raises:
+        ValueError: When the file is not a CSV or its columns are not TABLE_COLUMNS.
+    """
+    table = pd.read_csv(path, float_precision="round_trip")
+    if tuple(table.columns) != TABLE_COLUMNS:
+        raise ValueError(
+            f"{Path(path).name}: columns {list(table.columns)} are not {list(TABLE_COLUMNS)}"
+        )
+    return table
 
 
 def _body(rows: pd.DataFrame, kin: mr.KinematicsPoint, name: str) -> pd.DataFrame:
@@ -829,11 +863,11 @@ def _run_entries(
     kin = _kin(kinematics)
     entries: dict[str, dict] = {}
     for row in runs:
-        if row.name not in records:
-            continue
         if refusals.get(row.name):
             reason = "record refused: " + "; ".join(refusals[row.name])
             entries[row.name] = {"admissible": False, "reasons": [reason], "peaks": {}}
+            continue
+        if row.name not in records:
             continue
         if row.name not in frames:
             reasons = [errors.get(row.name, "no rows in the force table")]
@@ -1319,11 +1353,10 @@ def probe_admissibility(
     out: dict = {}
     for p in probes:
         rec = records.get(p.name)
-        if rec is None:
-            out[p.name] = {"admissible": False, "reasons": ["missing"]}
-            continue
         if refusals.get(p.name):
             reasons = ["record refused: " + "; ".join(refusals[p.name])]
+        elif rec is None:
+            reasons = ["missing"]
         else:
             reasons = mr.probe_problems(
                 frames.get(p.name),
@@ -1348,7 +1381,12 @@ def build_report(
     probes: Sequence[mr.ProbeRow] = mr.PROBE_TABLE,
     kinematics: Sequence[mr.KinematicsPoint] = mr.KINEMATICS,
 ) -> dict:
-    """The pilot report: the outcome, the graded pairs, the probes and the diagnostics."""
+    """The pilot report: the outcome, the graded pairs, the probes and the diagnostics.
+
+    Only records that are objects are read past the refusals; every record is listed.
+    """
+    listed = records
+    records = {n: r for n, r in records.items() if isinstance(r, Mapping)}
     mapping = outcome_mapping(
         records,
         table,
@@ -1370,7 +1408,7 @@ def build_report(
         "schema_version": REPORT_SCHEMA_VERSION,
         "outcome": result,
         "records": {
-            "accepted": sorted(n for n in records if not refusals.get(n)),
+            "accepted": sorted(n for n in listed if not refusals.get(n)),
             "refused": {n: list(r) for n, r in sorted(refusals.items()) if r},
         },
         "runs": {
