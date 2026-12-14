@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import hashlib
 import math
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -25,6 +27,7 @@ import pytest
 
 from mosquito_cfd.benchmarks import production_settling as ps
 from mosquito_cfd.force_surrogate import settling
+from mosquito_cfd.force_surrogate.metadata_capture import read_dt_series_from_run_log
 
 DT = 5e-4
 F_STAR = 1.0
@@ -114,6 +117,13 @@ def _study(run, offset, beat, n_star):
     )
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _clear_the_study_cache():
+    """Release the cached runs (about 2.3 MB each) when this module finishes."""
+    yield
+    _study.cache_clear()
+
+
 def _states(
     *,
     n_star=6,
@@ -195,6 +205,24 @@ def test_settled_carries_every_field():
     assert result.far_field[S55].run == R3_55.run
     assert result.far_field[S35].run == _one(ps.ROLE_REFERENCE_2, S35).run
     assert all(d.action == "regenerate" and d.reason for d in result.far_field.values())
+
+
+@pytest.mark.parametrize(
+    ("kinematics", "d_p", "expected"),
+    [
+        (S55, DEPARTS, "box_departs"),
+        (S55, INCONCLUSIVE, "box_inconclusive"),
+        (S35, DEPARTS, "box_departs"),
+        (S35, INCONCLUSIVE, "box_inconclusive"),
+    ],
+)
+def test_measured_and_borrowed_k_kinematics_depart_and_are_inconclusive(
+    kinematics, d_p, expected
+):
+    """s55 has K 1.5 measured (ε* 0.0045), s35 K 3 borrowed (ε* 0.009)."""
+    result = _outcome(d_p={kinematics: d_p})
+    assert result.outcome == expected
+    assert result.verdicts[kinematics] == expected.removeprefix("box_")
 
 
 @pytest.mark.parametrize(
@@ -365,11 +393,26 @@ def test_a_numpy_n_star_reaches_the_verdict_as_an_int():
     assert result.n == 6 and type(result.n) is int
 
 
-def test_the_outcome_reads_no_reference_csv(tmp_path, monkeypatch):
-    """Built from stored statuses alone, in a folder with no CSV at all."""
-    monkeypatch.chdir(tmp_path)
-    assert _outcome().outcome == "settled"
-    assert _outcome(c5={R3_55.run: "reference_refused"}).outcome == "control_failed"
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        ("passed", "settled"),
+        ("failed", "control_failed"),
+        ("reference_missing", "control_failed"),
+        ("reference_refused", "control_failed"),
+    ],
+)
+def test_the_outcome_reads_each_stored_status_and_no_csv(monkeypatch, status, expected):
+    """Built from stored statuses alone: any CSV read or C5 call would raise."""
+    states = _states(c5={R3_55.run: status})
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the outcome read a file")
+
+    monkeypatch.setattr(ps.pd, "read_csv", refuse)
+    monkeypatch.setattr(ps, "c5_control", refuse)
+    monkeypatch.setattr(Path, "read_bytes", refuse)
+    assert ps.outcome(TABLE, states).outcome == expected
 
 
 def test_the_default_evaluator_end_to_end():
@@ -393,6 +436,7 @@ def test_the_default_evaluator_end_to_end():
     expected = settling.decide_beat_count(production)
     assert result.decision == expected
     assert result.outcome == "settled" and result.n == expected.n_star
+    assert result.n == settling.MIN_BEATS  # periodic frames settle at the first count
 
 
 def test_outcome_refuses_a_bad_table():
@@ -448,8 +492,6 @@ def _run_csv(path, *, steps=None, change=None):
 
 
 def _sha(path):
-    import hashlib
-
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
@@ -479,8 +521,8 @@ def test_c5_needs_the_reference_de_duplicated(tmp_path, monkeypatch):
     assert _c5(P55, run, ref).status == "failed"
 
 
-def test_c5_fails_with_the_stop_times_swapped(tmp_path):
-    """With the reference stopped at 16 beats its large clamped row is compared."""
+def test_c5_fails_with_the_stop_times_swapped(tmp_path, monkeypatch):
+    """Swapped, the run stops at 4 beats and lacks the reference's last step (6956)."""
     ref = _reference_csv(tmp_path / "ref.csv")
     run = _run_csv(tmp_path / "run.csv")
     reference = ps.deduplicate_init_iter_rows(
@@ -495,8 +537,20 @@ def test_c5_fails_with_the_stop_times_swapped(tmp_path):
         reference_stop_time=ps.STUDY_BEATS / F_S55,
         declared_steps=None,
     )
-    assert not swapped.passed
+    assert not swapped.passed and "missing step 6956" in swapped.failures[0]
     assert _c5(P55, run, ref).status == "passed"
+    compare = ps.compare_force_csv
+
+    def swap(*args, run_stop_time, reference_stop_time, **kwargs):
+        return compare(
+            *args,
+            run_stop_time=reference_stop_time,
+            reference_stop_time=run_stop_time,
+            **kwargs,
+        )
+
+    monkeypatch.setattr(ps, "compare_force_csv", swap)
+    assert _c5(P55, run, ref).status == "failed"
 
 
 @pytest.mark.parametrize(("units", "status"), [(3.0, "failed"), (1.4, "passed")])
@@ -576,10 +630,6 @@ def _run_log(path, dts):
 
 
 def _series(tmp_path, dts):
-    from mosquito_cfd.force_surrogate.metadata_capture import (
-        read_dt_series_from_run_log,
-    )
-
     return read_dt_series_from_run_log(_run_log(tmp_path / "run.log", dts))
 
 
@@ -629,6 +679,19 @@ def test_a_non_finite_d_noise_is_flagged():
     d_noise[(2, "CF_z")] = math.inf
     d_noise[(3, "CF_z")] = math.nan
     assert ps.noise_flags(d_noise) == [(2, "CF_z"), (3, "CF_z")]
+
+
+def test_no_flag_changes_the_outcome(monkeypatch):
+    """The outcome is the same when every flag function raises: it consults none."""
+    cases = [{}, {"d_p": {S45: INCONCLUSIVE}}, {"d_p": {S45: DEPARTS}}]
+    before = [_outcome(**kwargs) for kwargs in cases]
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the outcome consulted a flag")
+
+    for name in ("noise_flags", "dt_flag", "timing_fields"):
+        monkeypatch.setattr(ps, name, refuse)
+    assert [_outcome(**kwargs) for kwargs in cases] == before
 
 
 def test_a_dt_flag_does_not_change_the_outcome(tmp_path):
