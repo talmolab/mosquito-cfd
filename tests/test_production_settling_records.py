@@ -1461,3 +1461,14 @@ def test_a_c5_comparison_that_cannot_run_is_refused(tmp_path):
     csv.write_text("\n".join([header, extra, first, rest]), encoding="utf-8")
     with pytest.raises(rep.RecordRefused, match="C5 could not compare"):
         _build(tmp_path, row.run, run_dir=run_dir)
+
+
+def test_record_refuses_a5000_metadata_naming_another_deck(tmp_path):
+    """S41: on a5000 the deck copy is hashed, and metadata naming another deck is refused."""
+    row = _row("R_s35")
+    command = ["amr3d", f"/workspace/{_deck_rel(row)}"]
+    run_dir = _run_dir(
+        tmp_path, row, metadata={"command": command, "deck_sha256": "0" * 64}
+    )
+    with pytest.raises(rep.RecordRefused, match="another deck"):
+        _build(tmp_path, row.run, run_dir=run_dir)
