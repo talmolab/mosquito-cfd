@@ -1679,7 +1679,7 @@ def _without_outer_git_config(monkeypatch, tmp_path) -> None:
 
 def test_a_clone_owned_by_another_account_is_still_read(clone, monkeypatch, tmp_path):
     # Clones on a lab share belong to another account, and git refuses them as of
-    # "dubious ownership" unless the read names the clone as a safe directory.
+    # "dubious ownership" when it finds the repository itself; the read names it outright.
     repo, commit = clone
     _without_outer_git_config(monkeypatch, tmp_path)
     monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
@@ -1831,15 +1831,43 @@ def test_a_clone_cannot_point_a_tree_at_another_file(clone):
 def test_a_malformed_tree_is_reported_not_raised(clone):
     repo, _ = clone
     blob = _write_object(repo, "blob", b"<mujoco>\n")
-    for root in (b"100644 f", b"100644", _tree_bytes(("100644", "f", blob))[:-3]):
+    malformed = (
+        b"100644 f",
+        b"100644",
+        _tree_bytes(("100644", "f", blob))[:-3],
+        # Git reads a mode as octal digits; any other is malformed, as is none.
+        _tree_bytes(("1006x4", "f", blob)),
+        _tree_bytes(("", "f", blob)),
+        b"\xff\xfe f\0" + bytes.fromhex(blob),
+    )
+    for root in malformed:
         commit = _commit_of(repo, root)
         problems = reg.code_quote_problems(repo, commit, [("x", "f:1", "<mujoco>")])
         assert len(problems) == 1, (root, problems)
         assert "cannot read" in problems[0] and "malformed" in problems[0], root
-    # A mode that is not a file's is refused as not a file.
-    commit = _commit_of(repo, b"\xff\xfe f\0" + bytes.fromhex(blob))
-    problems = reg.code_quote_problems(repo, commit, [("x", "f:1", "<mujoco>")])
-    assert len(problems) == 1 and "is not a file" in problems[0]
+    # A mode that is not a regular file's (a link, a submodule) is refused as not a file.
+    for mode in ("120000", "160000"):
+        commit = _commit_of(repo, _tree_bytes((mode, "f", blob)))
+        problems = reg.code_quote_problems(repo, commit, [("x", "f:1", "<mujoco>")])
+        assert len(problems) == 1 and "is not a file" in problems[0], mode
+
+
+def test_a_zero_padded_mode_is_read_as_git_reads_it(clone):
+    # Git reads "040000" as a tree and "0100644" as a file, warning only in fsck.
+    repo, _ = clone
+    blob = _write_object(repo, "blob", b"<mujoco>\n")
+    sub = _write_object(repo, "tree", _tree_bytes(("0100644", "f", blob)))
+    commit = _commit_of(
+        repo, _tree_bytes(("100644", "d.x", blob), ("040000", "d", sub))
+    )
+    assert "mujoco" in _git(repo, "show", f"{commit}:d/f")
+    quotes = [("x", "d.x:1", "<mujoco>"), ("y", "d/f:1", "<mujoco>")]
+    assert reg.code_quote_problems(repo, commit, quotes) == []
+    # Any regular file's mode is a file's: executable, or with other permission bits.
+    for mode in ("100755", "100664"):
+        commit = _commit_of(repo, _tree_bytes((mode, "f", blob)))
+        problems = reg.code_quote_problems(repo, commit, [("x", "f:1", "<mujoco>")])
+        assert problems == [], (mode, problems)
 
 
 def test_a_tree_naming_a_file_twice_is_refused(clone):

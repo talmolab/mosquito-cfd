@@ -1659,9 +1659,9 @@ A git source SHALL be cloned to its directory under `FLY_DATA_ROOT` at the manif
 read object by object with `git cat-file`, from the pinned commit through its trees to the
 file; no code from it is run. The read names the clone's `.git` as git's repository, so a
 clone whose `.git` is not a repository is reported rather than read from a repository in
-a folder above it, and names the clone's resolved path, and only that path, as a
-`safe.directory`, so a clone on a share owned by another account is
-read rather than refused for "dubious ownership". Because the clone's own configuration, refs and
+a folder above it; and since git checks the ownership only of a repository it finds itself, a
+clone on a share owned by another account is read rather than refused for "dubious ownership".
+Because the clone's own configuration, refs and
 objects are then trusted, and another account can write them, the read SHALL pass
 `--no-lazy-fetch` and `--no-replace-objects` to git itself, so no transport or upload-pack command
 the clone names is run to fetch a missing object, and no replace ref makes the pinned commit show
@@ -1669,7 +1669,8 @@ other content; and, since git does not check an object's hash when it reads one,
 hash every object it reads and report a quote whose commit, tree or file object does not match
 its name, so content put under an object's name (in the object file, or in a store named in
 `objects/info/alternates`) is not quoted. The commit's first line SHALL name its tree, and the path SHALL lead through trees to a
-regular file; a malformed tree, one naming an entry twice, one with an empty, `.` or `..`
+regular file, each entry's kind read from its mode as git reads it (octal digits, so a
+zero-padded mode is the same kind); a malformed tree, one naming an entry twice, one with an empty, `.` or `..`
 name, or one out of git's order (a tree's name compared as if it ended in `/`) is
 reported rather than read, since git, which assumes that order, could read it otherwise. Lines are numbered
 as git numbers them: only a newline ends one. Variables in the environment that name another
@@ -1757,8 +1758,8 @@ quote and unit quote from a git source.
 - **WHEN** the code-quote check reads a quote there
 - **THEN** it reports each quote once as not readable, with git's error (not its warning) for
   the missing commit, and the check does not raise; the stand-in's child is gone before it
-  could finish, and a tree in git's order with a file after a tree of a shorter name is
-  read
+  could finish; a tree in git's order with a file after a tree of a shorter name is read, as is
+  one with zero-padded modes, and a mode that is not octal digits is reported as malformed
 
 #### Scenario: A missing clone fails when the data root is set
 

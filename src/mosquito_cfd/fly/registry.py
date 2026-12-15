@@ -3512,6 +3512,10 @@ GIT_READ_TIMEOUT = 60
 _GIT_COMMAND: tuple[str, ...] = ("git",)
 # Seconds to wait for a killed read's output pipes to close.
 _KILL_WAIT = 5
+# The file-type bits of a tree entry's mode, and the kinds read through.
+_MODE_KIND = 0o170000
+_TREE = 0o040000
+_REGULAR_FILE = 0o100000
 # A commit object's first line: the tree it records.
 _COMMIT_TREE_LINE = re.compile(rb"tree [0-9a-f]{40}")
 
@@ -3568,10 +3572,11 @@ def _object(repo: Path, kind: str, oid: str) -> bytes:
     Raises:
         _ReadError: When git cannot read it, or its data does not hash to its name.
     """
-    # A clone on a lab share belongs to another account, which git refuses as "dubious
-    # ownership". The exception names this clone only, for this read only, and git compares it
-    # with the resolved path (on Windows the UNC form of a mapped drive). Trusting the clone
-    # means reading its configuration, refs and objects, which another account can write:
+    # The repository is named outright (--git-dir): a clone whose .git is not a repository is
+    # reported rather than read from a repository in a folder above it, and git checks the
+    # ownership only of a repository it finds itself, so a clone on a lab share, which belongs
+    # to another account, is read rather than refused as of "dubious ownership". Reading it
+    # trusts its configuration, refs and objects, which another account can write:
     # - fetching a missing object would run the transport or upload-pack command a promisor
     #   remote names (a general protocol.allow does not stop it: the clone's protocol.<name>.allow
     #   wins), so lazy fetch is off;
@@ -3583,8 +3588,6 @@ def _object(repo: Path, kind: str, oid: str) -> bytes:
     # The first two are options to git itself: a git older than 2.45 does not know
     # --no-lazy-fetch and exits with an error, which is reported with the quote. Variables that
     # name another repository (set by a git hook, for one) are dropped, so the clone is read.
-    # The repository is named outright (--git-dir), so a clone whose .git is not a repository is
-    # reported rather than read from a repository in a folder above it.
     environment = {
         name: value
         for name, value in os.environ.items()
@@ -3596,8 +3599,6 @@ def _object(repo: Path, kind: str, oid: str) -> bytes:
         "--no-lazy-fetch",
         "--no-replace-objects",
         "--no-optional-locks",
-        "-c",
-        f"safe.directory={Path(repo).resolve().as_posix()}",
         "-c",
         "core.fsmonitor=false",
         "cat-file",
@@ -3617,10 +3618,11 @@ def _object(repo: Path, kind: str, oid: str) -> bytes:
     return data
 
 
-def _tree_entries(data: bytes) -> dict[str, tuple[bytes, str]]:
-    """Map each name in a tree object to its mode and object name.
+def _tree_entries(data: bytes) -> dict[str, tuple[int, str]]:
+    """Map each name in a tree object to its kind and object name.
 
-    Git looks a name up on the assumption that the tree follows its rules: names in git's order
+    The kind is the mode's file-type bits, read as git reads them: octal digits, so a
+    zero-padded mode is the same kind. Git looks a name up on the assumption that the tree follows its rules: names in git's order
     (a tree's name compared as if it ended in "/"), none empty, "." or "..". A tree that breaks
     one could be read differently by git and here, so it is refused. An empty name sorts before
     every other, so the order check refuses it.
@@ -3638,16 +3640,19 @@ def _tree_entries(data: bytes) -> dict[str, tuple[bytes, str]]:
         if space < 0 or nul < 0 or nul + 21 > len(data):
             raise _ReadError("a tree on the path is malformed")
         mode, raw = data[at:space], data[space + 1 : nul]
+        if not mode or any(digit not in b"01234567" for digit in mode):
+            raise _ReadError("a tree on the path is malformed")
+        kind = int(mode, 8) & _MODE_KIND
         name = raw.decode("utf-8", errors="surrogateescape")
         if name in entries:
             raise _ReadError(f"a tree on the path names {name!r} twice")
         if raw in (b".", b".."):
             raise _ReadError(f"a tree on the path has the name {name!r}")
-        key = raw + b"/" if mode == b"40000" else raw
+        key = raw + b"/" if kind == _TREE else raw
         if key <= previous:
             raise _ReadError(f"a tree on the path is out of order at {name!r}")
         previous = key
-        entries[name] = (mode, data[nul + 1 : nul + 21].hex())
+        entries[name] = (kind, data[nul + 1 : nul + 21].hex())
         at = nul + 21
     return entries
 
@@ -3667,8 +3672,8 @@ def _show(repo: Path, commit: str, path: str) -> list[str]:
     for index, part in enumerate(parts):
         entry = _tree_entries(_object(repo, "tree", oid)).get(part)
         last = index == len(parts) - 1
-        wanted = (b"100644", b"100755") if last else (b"40000",)
-        if entry is None or entry[0] not in wanted:
+        wanted = _REGULAR_FILE if last else _TREE
+        if entry is None or entry[0] != wanted:
             raise _ReadError(f"{path} is not a file at {commit}")
         oid = entry[1]
     # Lines as git numbers them: only a newline ends one (str.splitlines would also split at a

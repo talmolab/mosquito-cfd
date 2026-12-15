@@ -541,7 +541,10 @@ by reproduction.
   read's whole process tree is killed, since on Windows the `git` found first can be a
   launcher whose child holds the output; git is given the clone's `.git` outright; a git that
   cannot be started is reported; the commit's tree line and git's tree rules (order, no
-  empty, `.` or `..` name) are checked.) `SOURCED` and `STATEMENTS` are keyed by `by_name`,
+  empty, `.` or `..` name) are checked. The fifth version's re-review added: modes are read
+  as git reads them, as octal digits, so a zero-padded mode is no longer refused; and the
+  `safe.directory` option was dropped, since git does not check the ownership of a repository
+  it is given outright.) `SOURCED` and `STATEMENTS` are keyed by `by_name`,
   which refuses a repeated name.
 - [x] 12.2 The findings check: cases for a finding's unknown keys, a missing note, a not-stated
   statement and a no-value entry under both confirmed and refuted, missing inventory evidence
