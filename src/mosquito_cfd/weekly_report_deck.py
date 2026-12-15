@@ -401,7 +401,7 @@ def build_plan(
     from datetime import date as _date
 
     day = _date.fromisoformat(str(spec.get("report_date")))
-    return {
+    plan = {
         "schema_version": PLAN_SCHEMA_VERSION,
         "report_date": day.isoformat(),
         "style": copy.deepcopy(wr.ROLE_STYLE),
@@ -419,6 +419,14 @@ def build_plan(
             "notes": _closing_notes(parts, report.bullets, report.also),
         },
     }
+    # A last refusal: the lint should already have caught these, but a string a slide
+    # cannot hold gives a pptx that is not well formed, so a lint gap must be an error.
+    problems = wr.non_xml_problems(plan, "deck.json")
+    if problems:
+        raise ValueError(
+            "the plan holds characters a slide cannot hold:\n- " + "\n- ".join(problems)
+        )
+    return plan
 
 
 def _layout() -> dict[str, Any]:

@@ -873,13 +873,14 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
   - [x] 8.11h Opt-in end-to-end test (`tests/test_weekly_report_e2e.py`, run with
     `WEEKLY_REPORT_DECK_STYLE`) and a Calibri math test (skipped without Calibri).
 - [ ] 8.12 Round-14 fixes (review-reconciliation.md, Round 14). Same rules as 8.11.
-  - [ ] 8.12a Merge `main`; resolve `openspec/project.md`; CI green.
-  - [ ] 8.12b One XML-character check: lint for report lines and every spec string that
+  - [x] 8.12a (`57df2b4`) Merge `main`; resolve `openspec/project.md`; CI green.
+  - [x] 8.12b One XML-character check: lint for report lines and every spec string that
     reaches the plan; a last refusal in `build_plan`.
-  - [ ] 8.12c `slide_numbers` signs: spaces, braces and thin spaces between a sign and a digit
+  - [x] 8.12c `slide_numbers` signs: spaces, braces and thin spaces between a sign and a digit
     in math; more dash characters; a dash and space before a digit; a math span ending in a sign
     before a digit.
-  - [ ] 8.12d One "has a visible character" test for labels, bullets, parts and link text.
+  - [x] 8.12d One "has a visible character" test for labels, bullets, parts, link text and
+    the claim (b, c and d in one commit: one lint module and test file).
   - [ ] 8.12e Atomic image swap: old images moved aside and restored on failure.
   - [ ] 8.12f Build stamp records the spec's sha256 and the mosquito-cfd commit and dirty
     state; `metadata` refuses a change in either.

@@ -31,6 +31,7 @@ import re
 import shutil
 import struct
 import subprocess
+import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
@@ -1179,9 +1180,18 @@ def trigger_text(text: str) -> str:
     )
 
 
+def has_visible(text: str) -> bool:
+    """Whether ``text`` holds a letter, digit, symbol or punctuation mark: something drawn.
+
+    Format characters (zero-width space, joiners, soft hyphen, BOM), spaces and combining marks
+    alone draw nothing.
+    """
+    return any(unicodedata.category(char)[0] in "LNSP" for char in text)
+
+
 def count_words(text: str) -> int:
-    """Whitespace-separated tokens of the rendered text; every token counts."""
-    return len(render_inline(text).split())
+    """Whitespace-separated tokens of the rendered text that hold a visible character."""
+    return sum(1 for token in render_inline(text).split() if has_visible(token))
 
 
 def split_title(title: str) -> tuple[str, list[tuple[str, str]]]:
@@ -1265,10 +1275,94 @@ _NUMBER = re.compile(
 )
 # A digit group: 1-3 digits, then one or more ',' / thin-space groups of exactly 3 digits.
 _DIGIT_GROUPS = re.compile(r"(?<![\d.,])\d{1,3}(?:[,\u2009\u202f]\d{3})+(?![\d,])")
-# Dashes that read as a minus before a digit but are not '-' or U+2212.
-_AMBIGUOUS_DASH = re.compile(r"(?<!\d)[\u2012\u2013\ufe63\uff0d](?=\.?\d)")
-# Control and line-separator characters a report line may not hold (tab is allowed).
-_CONTROL_CHAR = re.compile("[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029]")
+# Dashes that read as a minus before a digit but are not '-' or U+2212: hyphen, non-breaking
+# hyphen, figure and en dash, small and full-width hyphen-minus, heavy minus and modifier
+# minus may have spaces before the digit; the em dashes must touch it (a spaced em dash is
+# prose). A dash after a digit, with or without one space, is a range.
+_AMBIGUOUS_DASH = re.compile(
+    "(?<!\\d)(?<!\\d[ \u00a0\u2009\u202f])"
+    "(?:[\u2010\u2011\u2012\u2013\ufe63\uff0d\u2796\u02d7](?=[ \u00a0\u2009\u202f]*\\.?\\d)"
+    "|[\u2014\ufe58](?=\\.?\\d))"
+)
+# Inside math: a sign, then spaces, thin-space commands or an empty group, then a digit. The
+# gap is dropped when nothing (or an operator or command) comes before the sign, so
+# `$C_L = - 1.2$` reads -1.2 while `$a - 1.2$` stays a subtraction.
+_MATH_SIGN_GAP = re.compile(
+    r"([-+])((?:\s|\\[,;:! ]|\\(?:thinspace|medspace|thickspace|quad|qquad)(?![A-Za-z])"
+    r"|\{\})+)(?=\.?\d)"
+)
+_BRACED_SIGN = re.compile(r"\{\s*([-+])\s*\}")
+# A math span whose last token is a sign (`$C_L = -$`), so the digit after it is outside.
+_MATH_ENDS_IN_SIGN = re.compile(r"[-+](?:\s|\\[,;:! ]|\{\})*\$$")
+# What may end the text before a binary minus: a letter, digit, closing bracket or bar.
+_OPERAND_END = re.compile(r"[A-Za-z0-9.)\]}|]\s*$")
+# Commands after which a sign is unary (relations and operators), as in `\approx - 1.2`.
+_RELATION_END = re.compile(
+    r"\\(?:approx|sim|simeq|eq|equiv|le|leq|ge|geq|ne|neq|lesssim|gtrsim|ll|gg|propto"
+    r"|times|cdot|pm|mp|to|in|colon)\s*$"
+)
+
+
+def _tighten_math_signs(span: str) -> str:
+    """``span`` (one math span) with the gap between a unary sign and its digit removed."""
+    span = _BRACED_SIGN.sub(r"\1", span)
+
+    def tighten(match: re.Match[str]) -> str:
+        before = span[: match.start()]
+        if _OPERAND_END.search(before) and not _RELATION_END.search(before):
+            return match.group(0)
+        return match.group(1)
+
+    return _MATH_SIGN_GAP.sub(tighten, span)
+
+
+# Characters a slide cannot hold. XML 1.0 has no C0 control but tab, newline and carriage
+# return, no U+FFFE or U+FFFF and no lone surrogate; by policy, carriage return, DEL, the C1
+# controls (U+0085 among them) and the line and paragraph separators are refused too. Tab and
+# newline are allowed.
+_NOT_XML_CHAR = re.compile(
+    "[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff\ufffe\uffff]"
+)
+
+
+def non_xml_chars(text: str) -> list[str]:
+    """The characters in ``text`` that a slide cannot hold, each once, in code-point order."""
+    return sorted(set(_NOT_XML_CHAR.findall(text)))
+
+
+def non_xml_problems(value: Any, name: str) -> list[str]:
+    """One problem per string (or key) in ``value`` holding a character a slide cannot hold.
+
+    Args:
+        value: A JSON-like value: strings, numbers, lists and mappings, nested.
+        name: The problem prefix, such as ``spec`` or ``deck.json``.
+
+    Returns:
+        Messages naming the path (``figures[0].caption``) and the code point.
+    """
+    problems: list[str] = []
+
+    def report(where: str, text: str, what: str) -> None:
+        for char in non_xml_chars(text):
+            problems.append(
+                f"{name}: {what} {where or 'the top level'} holds the character "
+                f"U+{ord(char):04X}, which a slide cannot hold; remove it"
+            )
+
+    def walk(item: Any, where: str) -> None:
+        if isinstance(item, str):
+            report(where, item, "the string at")
+        elif isinstance(item, Mapping):
+            for key, child in item.items():
+                if isinstance(key, str):
+                    report(where, key, f"the key {key!r} in")
+                walk(child, f"{where}.{key}" if where else str(key))
+        elif isinstance(item, (list, tuple)):
+            for index, child in enumerate(item):
+                walk(child, f"{where}[{index}]")
+
+    walk(value, "")
+    return problems
 
 
 def _exponent(value: str) -> str:
@@ -1292,6 +1386,7 @@ def slide_numbers(text: str) -> list[str]:
         .replace("\u00b7", r"\cdot")
         .replace("{,}", ",")
     )
+    t = re.sub(r"(?<!\\)\$[^$]*\$", lambda m: _tighten_math_signs(m.group(0)), t)
     t = re.sub(_LINK_MD, " ", t)
     t = re.sub(r"<https?://[^>]*>", " ", t)
     t = re.sub(r"\\[,;! ]", " ", t)
@@ -2212,10 +2307,14 @@ def _sign_problems(where: str, text: str) -> list[str]:
                 "'\u2212' for a minus sign (a dash between two numbers is a range)"
             )
         after = runs[index + 1].text if index + 1 < len(runs) else ""
-        if run.math and run.text in ("$-$", "$+$") and re.match(r"\.?\d", after):
+        if (
+            run.math
+            and _MATH_ENDS_IN_SIGN.search(run.text)
+            and re.match(r"[ \u00a0]*\.?\d", after)
+        ):
             problems.append(
-                f"numbers: {where} has a lone sign in math before a digit; put the "
-                "number inside the math span"
+                f"numbers: {where} has a math span ending in a sign before a digit; put "
+                "the number inside the math span"
             )
     return problems
 
@@ -2225,7 +2324,7 @@ def _empty_link_problems(where: str, text: str) -> list[str]:
     return [
         f"grammar: {where} has a link with empty text; give it words"
         for match in _INLINE.finditer(text)
-        if match.group("ltext") is not None and not match.group("ltext").strip()
+        if match.group("ltext") is not None and not has_visible(match.group("ltext"))
     ]
 
 
@@ -2342,11 +2441,12 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
     if not report.bullets and any(line.strip() == "## Next" for line in lines):
         problems.append("grammar: '## Next' has no bullets; add at least one")
     for row, line in enumerate(lines, start=1):
-        for char in sorted(set(_CONTROL_CHAR.findall(line))):
+        for char in non_xml_chars(line):
             problems.append(
-                f"grammar: line {row} holds the control character U+{ord(char):04X}; "
-                "remove it"
+                f"grammar: line {row} holds the character U+{ord(char):04X}, which a "
+                "slide cannot hold; remove it"
             )
+    problems += non_xml_problems(spec, "spec")
     for index, bullet in enumerate(report.bullets, start=1):
         if count_words(bullet) == 0:
             problems.append(f"grammar: Next bullet {index} is empty")
@@ -2384,6 +2484,8 @@ def lint_report(report_md: str, spec: Mapping[str, Any]) -> list[str]:
         name = f"item {item.title!r}"
         claim, _ = split_title(item.title)
         item_text[item.title] = "\n".join([f"### {item.title}", *item.body])
+        if count_words(claim) == 0:
+            problems.append(f"grammar: {name} has an empty claim; write one")
         problems += _item_grammar(item, name)
         problems += _item_lengths(item, name, claim)
         problems += _item_math(item, name, claim)

@@ -496,9 +496,13 @@ The grammar, in order:
 3. Optionally, one `**Also:**` line after the last item.
 4. Last, a `## Next` heading followed by one or more `- ` bullets.
 
-No line may hold a control or line-separator character: U+0000–U+0008, U+000B–U+001F,
-U+007F, U+0085, U+2028 or U+2029 (a tab is allowed). Such a character would make the deck's
-XML not well formed.
+No line may hold a character a slide cannot hold: U+0000–U+0008, U+000B–U+001F, U+007F–U+009F
+(DEL and the C1 controls, U+0085 among them), U+2028, U+2029, a lone surrogate, U+FFFE or
+U+FFFF (a tab is allowed). XML 1.0 has no place for most of these, so they would make the
+deck's XML not well formed; the rest (carriage return, DEL, C1 and the separators) are refused
+by policy. The same rule applies to every string in the SPEC, keys included, because the
+captions, reasons, excluded PRs and references reach the deck and its notes: each such
+character is a `spec:` problem naming its path (`figures[0].caption`) and code point.
 
 **Rendered text and words.** The rendered text of a line is what the slide plan carries (Slide
 Plan):
@@ -507,8 +511,11 @@ Plan):
 - a math span `$…$` stays as written, with its dollars.
 
 `count_words(text) -> int` counts the whitespace-separated tokens of the rendered text, not
-counting the `**Label:**` prefix. Every token counts, so `φ₀ = 19.5 deg` is 4 words and
-`$\mathrm{Re}_P = 118.6$` is 3. A title is counted without its link group.
+counting the `**Label:**` prefix. Every token that holds a visible character (a letter, digit,
+symbol or punctuation mark: Unicode category L, N, S or P) counts, so `φ₀ = 19.5 deg` is 4
+words and `$\mathrm{Re}_P = 118.6$` is 3, while a token made only of format characters (U+200B,
+U+200D, U+200E, U+2060, U+FEFF, U+00AD, U+180E), spaces or combining marks counts for nothing:
+such text draws nothing on a slide. A title is counted without its link group.
 
 **Math spans.** A math span is the text between an unescaped `$` and the next unescaped `$` on
 the same line (`\$` is a literal dollar). A line with an odd number of unescaped `$` is a
@@ -517,7 +524,14 @@ problem.
 **Slide numbers.** `slide_numbers(text) -> list[str]` returns the numbers of the rendered text,
 with sign and exponent, as normalised strings that are compared exactly. In order:
 
-1. U+2212 becomes `-`, `×` becomes `\times`, `·` becomes `\cdot`, `{,}` becomes `,`; link
+1. U+2212 becomes `-`, `×` becomes `\times`, `·` becomes `\cdot`, `{,}` becomes `,`. Inside
+   each math span, `{-}` and `{+}` (spaces allowed) become the bare sign, and a sign followed by
+   spaces, `\,`, `\;`, `\:`, `\!`, `\ `, `\thinspace`, `\medspace`, `\thickspace`, `\quad`,
+   `\qquad` or `{}` and then a digit loses that gap, unless the text before the sign ends in a
+   letter, digit, `.`, `)`, `]`, `}` or `|` (an operand, so the sign is a subtraction) that is
+   not the end of a relation or operator command (`\approx`, `\sim`, `\le`, `\geq`, `\ne`,
+   `\times`, `\cdot`, `\pm`, `\to` and the like); so `$C_L = - 1.2$`, `$C_L = {-}1.2$` and
+   `$C_L \approx -\,1.2$` read `-1.2`, while `$a - 1.2$` reads `1.2`. Then link
    text and autolinks are removed (so `[#231](url)` and `<https://…/pull/231>` give no number); `\,`, `\;`, `\!` and
    `\ ` become a space.
 2. Powers of ten become e-notation, the exponent written without `+`, spaces or leading zeros:
@@ -555,6 +569,8 @@ Known answers:
 | `1,2`, `1, 101`, `1,1010` | `["1", "2"]`, `["1", "101"]`, `["1", "1010"]` |
 | `.7`, `$C_L = .7$`; `−.5`, `-.5` | `["0.7"]`; `["-0.5"]` |
 | `v1.2.3` | `[]` |
+| `$C_L = - 1.2$`, `$C_L = {-}1.2$`, `$C_L = -\,1.2$`, `$C_L \approx - 1.2$`, `$(-\,1.2)$` | `["-1.2"]` |
+| `$a - 1.2$`, `$2 - 1.2$` | `["1.2"]`, `["2", "1.2"]` |
 
 **Terms entries.** The Terms line is split into entries at each `; ` outside a math span or a
 code span. An empty entry (for example from a trailing `; `) is a problem. An entry is either:
@@ -695,9 +711,11 @@ N ≥ 5, or `(N seed)` or `(N seeds)` in parentheses for any N.
 Items are named in problems by their `###` text. `lint_report` SHALL report each of these:
 
 - any grammar violation (wrong title count, no items, missing `## Next`, a `## Next` with no
-  bullets, an empty Next bullet, a control character (naming the line and the code point), a
-  label with no words (named as empty), a link in a title's claim (it would be dropped from the
-  slide; links go in the link group), a link with empty text anywhere, a missing, duplicate,
+  bullets, an empty Next bullet, a character a slide cannot hold (naming the line and the code
+  point), a
+  label with no words (named as empty), a title with no words in its claim (an empty claim), a
+  link in a title's claim (it would be dropped from the slide; links go in the link group), a
+  link with empty text anywhere (text with no visible character), a missing, duplicate,
   out-of-order or unknown label, `**Equation:**` without `**Terms:**`, a missing `**Terms:**`
   when a slide label holds math, a second image line in an item, a retired `**Symbols:**`
   label);
@@ -744,11 +762,14 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
   A code span's numbers are traced (`` `ns.cfl: 0.6` `` gives `0.6`);
 - an item whose claim (without its citation years), Key or Panel holds a number and that has no
   Scope;
-- **signs:** a U+2012, U+2013, U+FE63 or U+FF0D dash directly before a digit (or before `.` and a
-  digit) and not directly after a digit, outside code spans, in a claim, a label line, an Also
-  part or a Next bullet: it reads as a minus but `slide_numbers` does not read it as one. A dash
-  between two numbers (`42.6–90.5`) is a range. Also a math span that is only `$-$` or `$+$`,
-  directly followed by a digit. Problems in this group start with `numbers:`;
+- **signs:** outside code spans, in a claim, a label line, an Also part or a Next bullet, a
+  dash that reads as a minus but that `slide_numbers` does not read as one: a U+2010, U+2011,
+  U+2012, U+2013, U+FE63, U+FF0D, U+2796 or U+02D7 dash before a digit (or before `.` and a
+  digit), with or without spaces (U+0020, U+00A0, U+2009, U+202F) between; or a U+2014 or
+  U+FE58 dash directly before one (a spaced em dash is prose). A dash directly after a digit,
+  or after a digit and one space, is a range (`42.6–90.5`, `42.6 – 90.5`). Also a math span
+  that ends in a sign (`$C_L = -$`), possibly followed by spaces, thin-space commands or `{}`,
+  with a digit after the span (spaces allowed). Problems in this group start with `numbers:`;
 - an item whose Key, Panel, Scope, Equation or Terms holds a seed metric while none of Key,
   Panel and Scope holds a seed count. The item slide must state the seed count itself, because
   it is shown without its notes;
@@ -786,6 +807,13 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
 
 - **WHEN** `excluded_prs` lists PR 250 and the report contains `…/pull/250)`
 - **THEN** a problem naming PR 250 is returned
+
+#### Scenario: Spec string a slide cannot hold
+
+- **WHEN** a SPEC caption, `no_figure` reason, excluded-PR field, reference field, source path,
+  `report_date` or key holds U+0007, U+001B, U+009F, U+FFFE or a lone surrogate
+- **THEN** a `spec:` problem names the string's path and the code point; a tab, a newline and
+  ordinary non-ASCII text such as `°` and `≈` give none
 
 #### Scenario: Similar PR number is not a leak
 
@@ -875,14 +903,17 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
 
 #### Scenario: Dash read as a minus
 
-- **WHEN** a Key reads `falls to –1.2` (U+2013), or `falls to $-$1.2`
-- **THEN** a `numbers:` problem naming the item and the Key is returned; `42.6–90.5`, `−1.2`
-  (U+2212) and `wait – then` give none
+- **WHEN** a Key reads `falls to –1.2` (U+2013), `falls to – 1.2`, `falls to ‑1.2` (U+2011),
+  `falls to —1.2` (U+2014), `falls to $-$1.2` or `falls to $C_L = -$1.2`
+- **THEN** a `numbers:` problem naming the item and the Key is returned; `42.6–90.5`,
+  `42.6 – 90.5`, `−1.2` (U+2212), `wait – then` and `the drift — then 12 seeds` give none
 
 #### Scenario: Empty parts that the deck cannot draw
 
 - **WHEN** a label line has no words, a Next bullet is `- ` alone, `## Next` has no bullets, an
-  Also part is empty (`a; ; b`), a line holds U+0007, or a link has empty text (`[](url)`)
+  Also part is empty (`a; ; b`), a line holds U+0007, a link has empty text (`[](url)`), a
+  title has no claim, or any of these holds only invisible characters (U+200B, U+FEFF, U+00AD
+  and the like)
 - **THEN** a problem naming the place is returned for each, so no such report reaches the deck
   helper
 
@@ -1776,6 +1807,12 @@ name is in the vault helper.
 
 - **WHEN** `report.md` has a Result of 31 words
 - **THEN** `build_plan` raises a `ValueError` containing the lint problem
+
+#### Scenario: Plan string a slide cannot hold
+
+- **WHEN** the lint is bypassed, and a report line or a SPEC caption holds U+0007 or U+FFFF
+- **THEN** `build_plan` raises a `ValueError` naming the code point, as a last refusal, so a
+  gap in the lint is an error and never a pptx that is not well formed
 
 #### Scenario: Image references rejected
 

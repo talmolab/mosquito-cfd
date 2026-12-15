@@ -843,8 +843,31 @@ def test_slide_numbers_known_answers():
         ([".7", "$C_L = .7$", "0.7"], ["0.7"]),
         (["−.5", "-.5"], ["-0.5"]),
         (["v1.2.3"], []),
+        (
+            [
+                "$C_L = -1.2$",
+                "$C_L = - 1.2$",
+                "$C_L = {-}1.2$",
+                "$C_L = { - }1.2$",
+                r"$C_L = -\,1.2$",
+                r"$C_L = -\; 1.2$",
+                r"$C_L \approx - 1.2$",
+                r"$(-\,1.2)$",
+                "$- 1.2$",
+            ],
+            ["-1.2"],
+        ),
+        (["$a - 1.2$", "$x) - 1.2$", "$2 - 1.2$"], None),
     ]
-    split = {"1,2": ["1", "2"], "1, 101": ["1", "101"], "1,1010": ["1", "1010"]}
+    split = {
+        "1,2": ["1", "2"],
+        "1, 101": ["1", "101"],
+        "1,1010": ["1", "1010"],
+        # A minus after an operand is subtraction: the number keeps no sign.
+        "$a - 1.2$": ["1.2"],
+        "$x) - 1.2$": ["1.2"],
+        "$2 - 1.2$": ["2", "1.2"],
+    }
     for texts, expected in table:
         for text in texts:
             want = split[text] if expected is None else expected
@@ -861,6 +884,16 @@ def test_slide_numbers_known_answers():
         "Lift falls to $-$1.2 here.",
         "Lift falls to $+$1.2 here.",
         "Lift falls to \u2013.5 here.",
+        "Lift falls to \u20101.2 here.",
+        "Lift falls to \u20111.2 here.",
+        "Lift falls to \u20141.2 here.",
+        "Lift falls to \u27961.2 here.",
+        "Lift falls to \ufe581.2 here.",
+        "Lift falls to \u02d71.2 here.",
+        "Lift falls to \u2013 1.2 here.",
+        "Lift falls to \u2011 1.2 here.",
+        "Lift falls to $C_L = -$1.2 here.",
+        "Lift falls to $C_L = +$ 1.2 here.",
     ],
 )
 def test_ambiguous_sign_before_a_digit(line):
@@ -868,7 +901,7 @@ def test_ambiguous_sign_before_a_digit(line):
     problems = _lint_item(
         key=line, scope="One scope line.", result="1.2 and .5 and -1.2."
     )
-    assert _has(problems, "'Item' Key", "sign"), problems
+    assert _has(problems, "numbers:", "'Item' Key", "sign"), problems
 
 
 @pytest.mark.parametrize(
@@ -877,6 +910,10 @@ def test_ambiguous_sign_before_a_digit(line):
         "Range 42.6\u201390.5 here.",
         "Lift falls to \u22121.2 here.",
         "Wait \u2013 then.",
+        "Range 42.6 \u2013 90.5 here.",
+        "Range 42.6\u00a0\u2013 90.5 here.",
+        "The drift \u2014 then 12 seeds.",
+        "The drift \u2014 12 seeds later.",
     ],
 )
 def test_range_dash_and_true_minus_accepted(line):
@@ -957,6 +994,67 @@ def test_empty_label_is_a_problem(kwargs, label):
     assert _has(problems, "Item", f"'**{label}:**' is empty"), problems
 
 
+INVISIBLE = [
+    "\u200b",
+    "\ufeff",
+    "\u2060",
+    "\u00ad",
+    "\u200d",
+    "\u200e",
+    "\u180e",
+    "\u200b \u00a0\u2060",
+]
+
+
+@pytest.mark.parametrize("blank", INVISIBLE)
+@pytest.mark.parametrize("place", ["key", "plain", "next", "also", "claim"])
+def test_invisible_only_text_is_empty(blank, place):
+    """Text made only of invisible characters draws nothing, so it counts as empty."""
+    if place == "key":
+        problems = _lint_item(key=blank)
+        assert _has(problems, "Item", "'**Key:**' is empty"), problems
+    elif place == "plain":
+        problems = _lint_item(plain=blank)
+        assert _has(problems, "Item", "'**In plain terms:**' is empty"), problems
+    elif place == "next":
+        problems = _lint(_report([_item("Item")], bullets=(blank, "Next step.")))
+        assert _has(problems, "Next bullet 1", "empty"), problems
+    elif place == "also":
+        problems = _lint(_report([_item("Item")], also=f"One part here; {blank}; two"))
+        assert _has(problems, "Also part 2", "empty"), problems
+    else:
+        problems = _lint(_report([_item(blank)]))
+        assert _has(problems, "grammar:", "empty claim"), problems
+
+
+@pytest.mark.parametrize("blank", INVISIBLE)
+def test_invisible_link_text_is_a_problem(blank):
+    """A link whose text is only invisible characters cannot be seen or clicked."""
+    problems = _lint_item(key=f"See [{blank}](https://x.org/a) now.")
+    assert _has(problems, "link with empty text"), problems
+
+
+def test_empty_claim_is_a_problem():
+    """A '### ' title with no claim is a problem."""
+    problems = _lint(_report([_item("")]))
+    assert _has(problems, "grammar:", "empty claim"), problems
+
+
+@pytest.mark.parametrize(
+    "text", ["x\u200by", "\u00adRe", "$k$", "19.5°", "→", "—", "?"]
+)
+def test_visible_text_with_invisible_characters_counts(text):
+    """One visible letter, digit, symbol or punctuation mark is enough."""
+    assert wr.count_words(text) == 1
+    problems = _lint_item(key=f"See [{text}](https://x.org/a) now.")
+    assert not _has(problems, "link with empty text"), problems
+
+
+def test_invisible_tokens_are_not_words():
+    """A token made only of invisible characters adds no word."""
+    assert wr.count_words("one \u200b two \ufeff\u2060 three") == 3
+
+
 def test_empty_next_bullet_is_a_problem():
     """An empty '- ' bullet is a problem (the deck helper cannot draw it)."""
     problems = _lint(_report([_item("Item")], bullets=("", "Next step.")))
@@ -988,6 +1086,10 @@ def test_empty_also_part_is_a_problem():
         "\x85",
         "\u2028",
         "\u2029",
+        "\x80",
+        "\x9f",
+        "\ufffe",
+        "\uffff",
     ],
 )
 def test_control_character_is_a_problem(char):
@@ -1000,6 +1102,67 @@ def test_tab_is_not_a_control_character_problem():
     """A tab is allowed."""
     problems = _lint_item(why="A\treason.")
     assert not _has(problems, "U+0009"), problems
+
+
+@pytest.mark.parametrize(
+    "place",
+    ["title", "key", "next", "also"],
+)
+def test_non_xml_character_in_each_part_is_a_problem(place):
+    """U+FFFF in a title, a label, a Next bullet or an Also part names the line."""
+    bad = "\uffff"
+    if place == "title":
+        md = _report([_item(f"Lift{bad} peaks twice")])
+    elif place == "key":
+        md = _report([_item("Item", key=f"Lift peaks{bad} twice per beat.")])
+    elif place == "next":
+        md = _report([_item("Item")], bullets=(f"Decide the{bad} boundary.",))
+    else:
+        md = _report([_item("Item")], also=f"One part{bad} here; another part")
+    row = next(i for i, line in enumerate(md.split("\n"), 1) if bad in line)
+    problems = _lint(md)
+    assert _has(problems, "grammar:", f"line {row}", "U+FFFF"), problems
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ("figures", 0, "caption"),
+        ("no_figure", 0, "reason"),
+        ("excluded_prs", 0, "title"),
+        ("excluded_prs", 1, "reason"),
+        ("references", 0, "ref"),
+        ("references", 1, "sources", 0, "path"),
+        ("report_date",),
+    ],
+)
+@pytest.mark.parametrize("char", ["\x07", "\x1b", "\x9f", "\ufffe", "\ud800"])
+def test_non_xml_character_in_a_spec_string_is_a_problem(path, char):
+    """Every spec string reaches the deck or its notes: one that XML cannot hold is refused."""
+    spec = _good_spec()
+    parent = spec
+    for key in path[:-1]:
+        parent = parent[key]
+    parent[path[-1]] = f"{parent[path[-1]]}{char}"
+    where = "".join(f"[{k}]" if isinstance(k, int) else f".{k}" for k in path)
+    problems = wr.lint_report(_good_md(), spec)
+    assert _has(problems, "spec:", where.lstrip("."), f"U+{ord(char):04X}"), problems
+
+
+def test_non_xml_character_in_a_spec_key_is_a_problem():
+    """A key is a string too: an unknown key holding U+0007 is named."""
+    spec = _good_spec()
+    spec["figures"][0]["note\x07"] = "x"
+    problems = wr.lint_report(_good_md(), spec)
+    assert _has(problems, "spec:", "figures[0]", "U+0007"), problems
+
+
+def test_clean_spec_strings_give_no_spec_problem():
+    """Tabs, newlines and ordinary non-ASCII in spec strings are allowed."""
+    spec = _good_spec()
+    spec["excluded_prs"][0]["reason"] = "tab\there, newline\nthere, 19.5° and Re ≈ 118"
+    problems = wr.lint_report(_good_md(), spec)
+    assert not _has(problems, "spec:"), problems
 
 
 @pytest.mark.parametrize(

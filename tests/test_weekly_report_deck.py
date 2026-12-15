@@ -297,6 +297,23 @@ def test_lint_failure_blocks_the_plan(tmp_path):
         deck.build_plan(folder, _spec(), window=WINDOW)
 
 
+@pytest.mark.parametrize("char", ["\x07", "\uffff"])
+@pytest.mark.parametrize("where", ["report", "spec"])
+def test_plan_refuses_a_string_xml_cannot_hold(tmp_path, monkeypatch, where, char):
+    """A last refusal: with the lint bypassed, a plan string XML cannot hold is still an error."""
+    monkeypatch.setattr(wr, "lint_report", lambda *args: [])
+    md = (GOOD / "report.md").read_text(encoding="utf-8")
+    spec = _spec()
+    if where == "report":
+        old = "**Conclusion:** The curve is synthetic"
+        assert old in md
+        md = md.replace(old, f"**Conclusion:** The{char} curve is synthetic")
+    else:
+        spec["figures"][0]["caption"] += char
+    with pytest.raises(ValueError, match=re.escape(f"U+{ord(char):04X}")):
+        _plan(tmp_path, md=md, spec=spec)
+
+
 @pytest.mark.parametrize(
     ("ref", "error"),
     [

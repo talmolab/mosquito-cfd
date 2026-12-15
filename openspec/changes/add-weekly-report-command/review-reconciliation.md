@@ -1178,7 +1178,7 @@ important items in this round and to record the suggestions as follow-ups.
 
 Not fixed in this change; recorded here for a follow-up issue.
 
-- Lint: refuse C1 controls (U+0080–U+009F); join digit groups split by NBSP; refuse
+- Lint (C1 controls are refused by 8.12b): join digit groups split by NBSP; refuse
   reference-style links; false positives on `Node 22.17.1`, ISO dates and `PR #231` in traced
   lines.
 - Helper: `checkPlan` checks less than its comment says (`links` not an array, non-string
@@ -1195,7 +1195,6 @@ Not fixed in this change; recorded here for a follow-up issue.
 - Messages: print widths to 3 decimals.
 - Spec: the CLI `deck` steps still name `write_plan` before the images; the `cmd_deck` comment
   "a refused deck writes nothing" holds only before Node runs.
-- Tests: `## Next ` with a trailing space; a span just over the inner panel width; a
-  `1,1,101` known-answers row; a compare case changing only letter case; the `numbers:` prefix in
-  `test_ambiguous_sign_before_a_digit`; the entry name in the refused-deck test; the identifier
+- Tests (the `numbers:` prefix is asserted since 8.12c): `## Next ` with a trailing space; a span just over the inner panel width; a
+  `1,1,101` known-answers row; a compare case changing only letter case; the entry name in the refused-deck test; the identifier
   guard scans decoded JSON strings.
