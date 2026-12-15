@@ -24,6 +24,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from mosquito_cfd.benchmarks import boundary_pilot as bp
@@ -38,7 +39,7 @@ from mosquito_cfd.force_surrogate.constants import CHORD, DT, R_GYRATION, SPAN
 from mosquito_cfd.force_surrogate.dataset import deduplicate_init_iter_rows
 from mosquito_cfd.force_surrogate.metadata_capture import read_dt_series_from_run_log
 from mosquito_cfd.force_surrogate.normalization import compute_force_reference
-from mosquito_cfd.force_surrogate.settling import FORCE_COLUMNS
+from mosquito_cfd.force_surrogate.settling import FORCE_COLUMNS, RunVerdict
 
 GATED_MODULE = "mosquito_cfd.benchmarks.production_settling"
 
@@ -1286,3 +1287,932 @@ def frozen_problems(
         *pins_problems(root, source=source),
         *ps.protected_problems(root, manifest, protected_text, table),
     ]
+
+
+# --------------------------------------------------------------------------- coefficient table
+# Spec requirement "Study report and data products are reproducible": the table holds every run
+# but the probe; with raw CSVs present the writer checks them against the records and the table.
+
+TABLE_COLUMNS: tuple[str, ...] = ("run", "time", "phase", "wingbeat", *bp.COEFFICIENTS)
+COEFFICIENTS_FILE = "production_coefficients.parquet"
+REPORT_FILE = "production_report.json"
+FIGURE_FILE = "production_settling_figure.png"
+DECISION_FILE = "DECISION.md"
+
+
+def _table_rows(table: Sequence[ps.RunRow]) -> list[ps.RunRow]:
+    """The rows whose coefficients the table holds: every row but the probe (C5 only)."""
+    return [r for r in table if r.role != ps.ROLE_PROBE]
+
+
+def _records_by_run(records: Mapping[str, Mapping]) -> dict[str, Mapping]:
+    return {
+        rec["run"]: rec
+        for rec in records.values()
+        if isinstance(rec, Mapping) and isinstance(rec.get("run"), str)
+    }
+
+
+def coefficient_table(
+    raw_dir: Path | str,
+    records: Mapping[str, Mapping],
+    *,
+    repo_root: Path | str,
+    table: Sequence[ps.RunRow],
+) -> pd.DataFrame:
+    """``production_coefficients.parquet``: every row of each recorded run but the probe.
+
+    Each run's coefficients are ``boundary_pilot.coefficient_frame`` of
+    ``<raw_dir>/<run>/IB_Particle_1.csv`` with the run's deck, from the bytes whose sha256 is
+    checked against the record (:func:`raw_coefficients`).
+
+    Raises:
+        ValueError: Naming the run, when a recorded run's CSV is missing, its sha256 is not the
+            record's, or it does not parse; or when no run of the table has a record.
+    """
+    coefficients = raw_coefficients(raw_dir, repo_root=repo_root, table=table)
+    by_run = _records_by_run(records)
+    frames = []
+    for row in _table_rows(table):
+        rec = by_run.get(row.run)
+        if rec is None:
+            continue
+        if not (Path(raw_dir) / row.run / CSV_NAME).is_file():
+            raise ValueError(f"run {row.run}: {CSV_NAME} is not in the raw directory")
+        try:
+            frame = coefficients(row, rec)
+        except (OSError, ValueError, KeyError) as exc:
+            raise ValueError(f"run {row.run}: {type(exc).__name__}: {exc}") from exc
+        frames.append(frame.assign(run=row.run)[list(TABLE_COLUMNS)])
+    if not frames:
+        raise ValueError("no run of the table has a record")
+    return pd.concat(frames, ignore_index=True)
+
+
+def table_problems(coefficients: pd.DataFrame, table: Sequence[ps.RunRow]) -> list[str]:
+    """What is wrong with a coefficient table: its columns, a run not in the table, the probe."""
+    out = []
+    columns = list(coefficients.columns)
+    if columns != list(TABLE_COLUMNS):
+        extra = [c for c in columns if c not in TABLE_COLUMNS]
+        missing = [c for c in TABLE_COLUMNS if c not in columns]
+        out.append(
+            f"the columns are {columns}, not {list(TABLE_COLUMNS)} "
+            f"(extra {extra}, missing {missing})"
+        )
+    if "run" not in coefficients.columns:
+        return out
+    rows = {r.run: r for r in table}
+    for run in sorted(set(coefficients["run"].astype(str))):
+        row = rows.get(run)
+        if row is None:
+            out.append(f"run {run} is not a run of the table")
+        elif row.role == ps.ROLE_PROBE:
+            out.append(f"the probe {run} has rows; the table holds no row of the probe")
+    return out
+
+
+def table_coefficients(coefficients: pd.DataFrame) -> Coefficients:
+    """The loader's ``coefficients`` argument, reading each run's rows from the table."""
+    groups = {
+        str(run): frame.drop(columns="run").reset_index(drop=True)
+        for run, frame in coefficients.groupby("run", sort=False)
+    }
+
+    def rows(row: ps.RunRow, record: Mapping) -> pd.DataFrame:
+        frame = groups.get(row.run)
+        if frame is None:
+            raise ValueError(f"the coefficient table has no rows of {row.run}")
+        return frame.copy()
+
+    return rows
+
+
+def check_raw(
+    coefficients: pd.DataFrame,
+    records: Mapping[str, Mapping],
+    raw_dir: Path | str,
+    *,
+    repo_root: Path | str,
+    table: Sequence[ps.RunRow],
+) -> list[str]:
+    """Check the table against the raw CSVs that are present (spec: "Raw data disagrees").
+
+    For each table run whose ``<raw_dir>/<run>/IB_Particle_1.csv`` exists: its sha256 against
+    its record, then the table's rows against the CSV-derived coefficients, bit for bit (NaN
+    equal to NaN). Each problem names the run, and the first differing row.
+    """
+    out: list[str] = []
+    by_run = _records_by_run(records)
+    rows = {r.run: r for r in table}
+    coefficients_of = raw_coefficients(raw_dir, repo_root=repo_root, table=table)
+    for run in sorted(set(coefficients["run"].astype(str))):
+        csv = Path(raw_dir) / run / CSV_NAME
+        if not csv.is_file():
+            continue
+        rec, row = by_run.get(run), rows.get(run)
+        if rec is None or row is None:
+            out.append(f"{run}: no record (or no table row) for this table run")
+            continue
+        if _sha256(csv.read_bytes()) != rec["force_csv_sha256"]:
+            out.append(f"{run}: the raw CSV's sha256 is not the record's")
+            continue
+        try:
+            derived = coefficients_of(row, rec).reset_index(drop=True)
+        except (OSError, ValueError, KeyError) as exc:
+            out.append(f"{run}: the raw CSV does not give coefficients ({exc})")
+            continue
+        held = coefficients[coefficients["run"] == run].reset_index(drop=True)
+        if len(held) != len(derived):
+            out.append(
+                f"{run}: the table has {len(held)} rows, the CSV gives {len(derived)}"
+            )
+            continue
+        for column in TABLE_COLUMNS[1:]:
+            a = held[column].to_numpy(dtype=float)
+            b = derived[column].to_numpy(dtype=float)
+            bad = np.flatnonzero(~((a == b) | (np.isnan(a) & np.isnan(b))))
+            if len(bad):
+                out.append(
+                    f"{run}: table row {int(bad[0])} ({column}) differs from the CSV"
+                )
+                break
+    return out
+
+
+# --------------------------------------------------------------------------- reported items
+# Spec requirement "Study report and data products are reproducible", the reported items. Runs
+# are selected by role and kinematics (``rows_of``), never by name.
+
+NOT_NEEDED = "not_needed"
+BOX = "box"
+NOT_BOX = "not_box"
+UNATTRIBUTED = "unattributed"
+#: The correlation leaves out beat 2: the change from beat 1 carries the start-up transient
+#: that every box shares.
+FIRST_CHANGE_BEAT = 3
+#: The pilot's label of a sensitivity cell (no fallback cells: ε* = K · d1 + D_noise).
+SENSITIVITY_REASON = "sensitivity"
+#: The prefix of #192's coarse run names in ``examples/settling_check/settling_report.json``.
+ISSUE_192_GRID = "coarse"
+
+
+def _beats_of(state: ps.RunState | None) -> tuple[pd.DataFrame, ...] | None:
+    if state is None or not state.study.admissible:
+        return None
+    return state.study.beats
+
+
+def _settled(state: ps.RunState | None) -> bool | None:
+    """Settled, unsettled, or ``None`` for a run that is missing or inadmissible."""
+    if _beats_of(state) is None or state.study.verdict is None:
+        return None
+    return ps.is_settled(state.study.verdict)
+
+
+def _far_field_rows(table: Sequence[ps.RunRow]) -> dict[str, ps.RunRow | None] | None:
+    """The production, reference and reference_3 rows of the reference_3 kinematics."""
+    found = ps.rows_of(table, ps.ROLE_REFERENCE_3)
+    if not found:
+        return None
+    k = found[0].kinematics
+
+    def one(role: str) -> ps.RunRow | None:
+        rows = ps.rows_of(table, role, k)
+        return rows[0] if rows else None
+
+    return {
+        ps.ROLE_PRODUCTION: one(ps.ROLE_PRODUCTION),
+        ps.ROLE_REFERENCE: one(ps.ROLE_REFERENCE),
+        ps.ROLE_REFERENCE_3: found[0],
+    }
+
+
+def attribution(
+    table: Sequence[ps.RunRow], states: Mapping[str, ps.RunState]
+) -> dict | None:
+    """The attribution of the reference_3 kinematics' drift, from its P, R and R3 runs.
+
+    ``not_needed`` when P is settled; ``unattributed`` when P or R3 is missing or inadmissible
+    (S43); ``box`` when R3 is settled; ``not_box`` when R and R3 are both unsettled;
+    ``unattributed`` otherwise. ``None`` for a table without a reference_3 row.
+    """
+    rows = _far_field_rows(table)
+    if rows is None:
+        return None
+    settled = {
+        role: None if row is None else _settled(states.get(row.run))
+        for role, row in rows.items()
+    }
+    p, r, r3 = (
+        settled[ps.ROLE_PRODUCTION],
+        settled[ps.ROLE_REFERENCE],
+        settled[ps.ROLE_REFERENCE_3],
+    )
+    if p is True:
+        label = NOT_NEEDED
+    elif p is None or r3 is None:
+        label = UNATTRIBUTED
+    elif r3:
+        label = BOX
+    elif r is False:
+        label = NOT_BOX
+    else:
+        label = UNATTRIBUTED
+    return {
+        "kinematics": rows[ps.ROLE_REFERENCE_3].kinematics,
+        "label": label,
+        "runs": {role: None if row is None else row.run for role, row in rows.items()},
+    }
+
+
+def _normalised_changes(
+    beats: Sequence[pd.DataFrame], coefficient: str
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Per beat b from ``FIRST_CHANGE_BEAT``: its phases and Δ(b, c) over its RMS.
+
+    Δ(b, c) is beat b's series minus beat b − 1's interpolated at beat b's phases (periodic in
+    phase, as ``settling._dist`` does), over the rows with phase ≥ ``PHASE_START``. A beat with
+    zero RMS gives zeros.
+    """
+    out = []
+    for b in range(FIRST_CHANGE_BEAT, len(beats) + 1):
+        current, previous = beats[b - 1], beats[b - 2]
+        phase = current["phase"].to_numpy(dtype=float)
+        keep = phase >= bp.PHASE_START
+        values = current[coefficient].to_numpy(dtype=float)[keep]
+        before = np.interp(
+            phase[keep],
+            previous["phase"].to_numpy(dtype=float),
+            previous[coefficient].to_numpy(dtype=float),
+            period=1.0,
+        )
+        delta = values - before
+        rms = float(np.sqrt(np.mean(delta**2))) if delta.size else 0.0
+        out.append((phase[keep], delta / rms if rms > 0 else np.zeros_like(delta)))
+    return out
+
+
+def change_correlation(
+    production: Sequence[pd.DataFrame],
+    reference_3: Sequence[pd.DataFrame],
+    coefficient: str,
+) -> float | None:
+    """Pearson's r of the normalised beat-to-beat changes of P and R3 in one coefficient.
+
+    Each run's Δ(b, c) for b = 3..``STUDY_BEATS`` (:func:`_normalised_changes`), concatenated;
+    R3's is interpolated at P's phases. ``None`` when either has zero variance.
+    """
+    x_parts, y_parts = [], []
+    for (p_phase, p_change), (r_phase, r_change) in zip(
+        _normalised_changes(production, coefficient),
+        _normalised_changes(reference_3, coefficient),
+        strict=True,
+    ):
+        x_parts.append(p_change)
+        y_parts.append(np.interp(p_phase, r_phase, r_change, period=1.0))
+    if not x_parts:
+        return None
+    x, y = np.concatenate(x_parts), np.concatenate(y_parts)
+    x, y = x - x.mean(), y - y.mean()
+    sxx, syy = float(np.sum(x * x)), float(np.sum(y * y))
+    if sxx == 0.0 or syy == 0.0:
+        return None
+    return float(np.sum(x * y) / math.sqrt(sxx * syy))
+
+
+def correlations(
+    table: Sequence[ps.RunRow], states: Mapping[str, ps.RunState]
+) -> dict | None:
+    """The correlation per coefficient for the reference_3 kinematics (``None``: no such row).
+
+    Every value is ``None`` when P or R3 is missing or inadmissible.
+    """
+    rows = _far_field_rows(table)
+    if rows is None:
+        return None
+    p_row = rows[ps.ROLE_PRODUCTION]
+    p = None if p_row is None else _beats_of(states.get(p_row.run))
+    r3 = _beats_of(states.get(rows[ps.ROLE_REFERENCE_3].run))
+    return {
+        "kinematics": rows[ps.ROLE_REFERENCE_3].kinematics,
+        "values": {
+            c: None if p is None or r3 is None else change_correlation(p, r3, c)
+            for c in bp.COEFFICIENTS
+        },
+    }
+
+
+def _distance_cells(
+    run: Sequence[pd.DataFrame] | None, reference: Sequence[pd.DataFrame] | None
+) -> dict[ps.Key, float]:
+    """``boundary_pilot.distance`` per (b, c), peak from ``reference``; +inf when unusable."""
+    if run is None or reference is None:
+        return dict.fromkeys(ps.STUDY_KEYS, math.inf)
+    run_beats, reference_beats = list(run), list(reference)
+    return {
+        (b, c): bp.distance(run_beats, reference_beats, b, c) for b, c in ps.STUDY_KEYS
+    }
+
+
+def far_field_distances(
+    table: Sequence[ps.RunRow], states: Mapping[str, ps.RunState]
+) -> dict | None:
+    """``D(R, R3)`` and ``D(P, R3)`` per (b, c) for the reference_3 kinematics, R3's peak."""
+    rows = _far_field_rows(table)
+    if rows is None:
+        return None
+
+    def beats(role: str) -> Sequence[pd.DataFrame] | None:
+        row = rows[role]
+        return None if row is None else _beats_of(states.get(row.run))
+
+    r3 = beats(ps.ROLE_REFERENCE_3)
+    return {
+        "kinematics": rows[ps.ROLE_REFERENCE_3].kinematics,
+        "D_R_R3": _distance_cells(beats(ps.ROLE_REFERENCE), r3),
+        "D_P_R3": _distance_cells(beats(ps.ROLE_PRODUCTION), r3),
+    }
+
+
+def reference_adequacy(
+    cells: Mapping[ps.Key, ps.Cell],
+    *,
+    thresholds: bp.Thresholds = bp.DEFAULT_THRESHOLDS,
+) -> dict:
+    """R's adequacy: ε* ≤ ``REFERENCE_FRACTION`` · τ_c per (b, c), and the first failing beat.
+
+    A non-finite ε* fails. ``first_failing_beat`` is ``None`` when every cell passes.
+    """
+    passes = {
+        key: bool(
+            math.isfinite(cells[key].epsilon)
+            and cells[key].epsilon <= bp.REFERENCE_FRACTION * thresholds.tau(key[1])
+        )
+        for key in ps.STUDY_KEYS
+    }
+    failing = [key[0] for key, ok in passes.items() if not ok]
+    return {"passes": passes, "first_failing_beat": min(failing) if failing else None}
+
+
+def _largest(values: Sequence[float]) -> float:
+    """The largest value, or +inf when any is not finite (whatever the order) or none is given."""
+    if not values or not all(math.isfinite(v) for v in values):
+        return math.inf
+    return max(values)
+
+
+def sensitivity_verdicts(
+    table: Sequence[ps.RunRow],
+    distances: ps.Distances,
+    n_star: int | None,
+    *,
+    thresholds: bp.Thresholds = bp.DEFAULT_THRESHOLDS,
+) -> dict[float, dict[str, str | None]]:
+    """For each K of ``SENSITIVITY_K``, the box verdict per production kinematics through N*.
+
+    ε* = K · d1 + D_noise at every (b, c), with no fallback cells; +inf when d1 or D_noise is
+    not finite. A kinematics without a reference_2 run takes the larger of the others' d1 (+inf
+    if any is not finite). Every verdict is ``None`` when N* is null.
+    """
+    with_reference_2 = ps.kinematics_of(table, ps.ROLE_REFERENCE_2)
+    out: dict[float, dict[str, str | None]] = {}
+    for big_k in ps.SENSITIVITY_K:
+        verdicts: dict[str, str | None] = {}
+        for k in ps.kinematics_of(table, ps.ROLE_PRODUCTION):
+            if n_star is None:
+                verdicts[k] = None
+                continue
+            cells = {}
+            for key in ps.STUDY_KEYS:
+                if k in with_reference_2:
+                    d1 = distances.d1[k][key]
+                else:
+                    d1 = _largest([distances.d1[o][key] for o in with_reference_2])
+                noise = distances.d_noise[key]
+                finite = math.isfinite(d1) and math.isfinite(noise)
+                epsilon = float(big_k) * d1 + noise if finite else math.inf
+                cells[key] = ps.Cell(float(big_k), SENSITIVITY_REASON, epsilon, None)
+            verdicts[k] = ps.box_verdict(
+                distances.d_p[k], cells, through=n_star, thresholds=thresholds
+            )
+        out[big_k] = verdicts
+    return out
+
+
+def last_holds_beat(
+    d_p: Mapping[ps.Key, float],
+    cells: Mapping[ps.Key, ps.Cell],
+    *,
+    thresholds: bp.Thresholds = bp.DEFAULT_THRESHOLDS,
+) -> int:
+    """The last beat B through which the box verdict is ``holds`` (0 when beat 1 fails it)."""
+    last = 0
+    for through in range(1, ps.STUDY_BEATS + 1):
+        verdict = ps.box_verdict(d_p, cells, through=through, thresholds=thresholds)
+        if verdict != ps.HOLDS:
+            break
+        last = through
+    return last
+
+
+def mean_cf_z(beats: Sequence[pd.DataFrame]) -> dict[int, float]:
+    """Mean CF_z over every row of each beat (as #192's ``mean_cf_z``), by beat from 1."""
+    return {
+        b: float(beat["CF_z"].to_numpy(dtype=float).mean())
+        for b, beat in enumerate(beats, start=1)
+    }
+
+
+def cut_verdict(run: str, frame: pd.DataFrame, f_star: float) -> RunVerdict:
+    """The 8-beat cut: ``evaluate_run`` of the first ``SETTLING_CUT_BEATS`` beats only."""
+    return ps.settle_verdict(run, frame, f_star=f_star, beats=ps.SETTLING_CUT_BEATS)
+
+
+# --------------------------------------------------------------------------- the report
+
+REPORT_SCHEMA_VERSION = 1
+REPORT_KEYS: tuple[str, ...] = (
+    "schema_version",
+    "outcome",
+    "thresholds",
+    "runs",
+    "refused_records",
+    "distances",
+    "cells",
+    "verdicts_all_beats",
+    "last_holds_beat",
+    "settling_cut",
+    "attribution",
+    "correlation",
+    "far_field_distances",
+    "adequacy",
+    "sensitivity",
+    "mean_cf_z",
+    "field_change",
+    "flags",
+)
+report_differences = bpr.report_differences
+
+
+def _per_beat(values: Mapping[ps.Key, object], convert=_finite_or_none) -> dict:
+    return {
+        str(b): {c: convert(values[(b, c)]) for c in bp.COEFFICIENTS}
+        for b in range(1, ps.STUDY_BEATS + 1)
+    }
+
+
+def _cell_json(cell: ps.Cell) -> dict:
+    return {
+        "K": None if cell.k is None else float(cell.k),
+        "reason": cell.reason,
+        "epsilon": _finite_or_none(cell.epsilon),
+        "fallback": cell.fallback,
+        "borrowed": bool(cell.borrowed),
+    }
+
+
+def decision_json(decision: settling.Decision | None) -> dict | None:
+    """A ``Decision`` as JSON (``None`` stays ``None``)."""
+    if decision is None:
+        return None
+    return {
+        "action": decision.action,
+        "n_star": None if decision.n_star is None else int(decision.n_star),
+        "run": decision.run,
+        "beat": None if decision.beat is None else int(decision.beat),
+        "target": decision.target,
+        "reason": decision.reason,
+    }
+
+
+def verdict_json(verdict: RunVerdict) -> dict:
+    """A ``RunVerdict`` as JSON, with its own ``decide_beat_count`` action and reason."""
+    decision = ps.settle_decision(verdict)
+    return {
+        "n_star": None if verdict.n_star is None else int(verdict.n_star),
+        "contracting": bool(verdict.contracting),
+        "max_noise": _finite_or_none(verdict.max_noise),
+        "noise_target": verdict.noise_target,
+        "passes": {str(int(n)): bool(ok) for n, ok in sorted(verdict.passes.items())},
+        "binding_beat": None
+        if verdict.binding_beat is None
+        else int(verdict.binding_beat),
+        "binding_target": verdict.binding_target,
+        "action": decision.action,
+        "reason": decision.reason,
+    }
+
+
+def _relative(text: str | None, root: Path) -> str | None:
+    """``text`` with the checkout's absolute path removed (a reason can carry one)."""
+    if text is None:
+        return None
+    for spelling in sorted(
+        {str(root.resolve()), str(root), root.resolve().as_posix(), root.as_posix()},
+        key=len,
+        reverse=True,
+    ):
+        if spelling not in (".", ""):
+            text = text.replace(spelling + "/", "").replace(spelling + "\\", "")
+            text = text.replace(spelling, ".")
+    return text
+
+
+def _settling_report(root: Path) -> Mapping:
+    return json.loads((root / ps.SETTLING_REPORT).read_text(encoding="utf-8"))
+
+
+def _guarded_verdict(
+    compute: Callable[[], RunVerdict],
+) -> tuple[dict | None, str | None]:
+    """A verdict's JSON, or the reason it could not be computed."""
+    try:
+        return verdict_json(compute()), None
+    except MemoryError:
+        raise
+    except Exception as exc:  # a reported item, never a crash of the report
+        return None, f"{type(exc).__name__}: {exc}"
+
+
+def build_report(
+    coefficients: pd.DataFrame,
+    records: Mapping[str, Mapping],
+    *,
+    repo_root: Path | str,
+    is_ancestor: Callable[[str, str], bool],
+    table: Sequence[ps.RunRow] = ps.RUN_TABLE,
+    f_star: Callable[[ps.RunRow], float] | None = None,
+    manifest: Mapping | None = None,
+    current: Mapping | None = None,
+    deviations_text: str | None = None,
+    python_minor: str | None = None,
+    settling_report: Mapping | None = None,
+    thresholds: bp.Thresholds = bp.DEFAULT_THRESHOLDS,
+) -> dict:
+    """``production_report.json``, from the coefficient table and the records alone.
+
+    The records are checked (:func:`record_problems`); a refused record makes its run
+    inadmissible, with the reasons, and is listed under ``refused_records``. Each run's state
+    comes from the record loader (:func:`run_states`) with its rows of the table, and the
+    outcome from ``production_settling.outcome``. No raw CSV, plotfile or C5 reference is
+    read: the C5 status is the one each record stores.
+
+    Args:
+        coefficients: The coefficient table (``TABLE_COLUMNS``; no row of the probe).
+        records: The records, keyed by file name.
+        repo_root: The checkout (manifest, base decks, workflow file, #192's report).
+        is_ancestor: ``(a, b) -> bool`` for the "history" refusal (injected: CI clones
+            shallow).
+        table: The run table.
+        f_star: Each run's f* (default: read from its base deck; the fixture gives 10, S42).
+        manifest: As :func:`record_problems`.
+        current: As :func:`record_problems`.
+        deviations_text: As :func:`record_problems`.
+        python_minor: As :func:`record_problems`.
+        settling_report: #192's ``settling_report.json`` (default: the committed file).
+        thresholds: τ per coefficient.
+
+    Raises:
+        RunTableError: If the run table is refused.
+        ValueError: If the coefficient table has the wrong columns, a run not in the table,
+            or rows of the probe.
+    """
+    root = Path(repo_root)
+    ps.validate_run_table(table)
+    problems = table_problems(coefficients, table)
+    if problems:
+        raise ValueError("the coefficient table is refused: " + "; ".join(problems))
+    refused = record_problems(
+        records,
+        table=table,
+        repo_root=root,
+        is_ancestor=is_ancestor,
+        manifest=manifest,
+        current=current,
+        deviations_text=deviations_text,
+        python_minor=python_minor,
+    )
+    rows_of_table = table_coefficients(coefficients)
+    states = run_states(
+        table,
+        records,
+        refused,
+        repo_root=root,
+        coefficients=rows_of_table,
+        f_star=f_star,
+    )
+    result = ps.outcome(table, states, thresholds=thresholds)
+    decision = result.decision
+    n_star = (
+        int(decision.n_star)
+        if decision is not None and decision.action != ps.STOP
+        else None
+    )
+    studies = {name: s.study for name, s in states.items()}
+    distances = ps.study_distances(table, studies)
+    cells = ps.error_cells(table, distances)
+    production = ps.kinematics_of(table, ps.ROLE_PRODUCTION)
+    coarse = (
+        _settling_report(root) if settling_report is None else settling_report
+    ).get("runs", {})
+
+    def frame_of(row: ps.RunRow) -> pd.DataFrame:
+        return rows_of_table(row, {})
+
+    runs: dict[str, dict] = {}
+    for row in table:
+        state = states.get(row.run)
+        study = None if state is None else state.study
+        record = None if study is None else study.record
+        if study is None:
+            presence, reason = "missing", ps.MISSING
+        else:
+            refused_here = record is None and str(study.reason).startswith("record:")
+            presence = "refused" if refused_here else "present"
+            reason = study.reason
+        admissible = bool(study is not None and study.admissible)
+        entry = {
+            "role": row.role,
+            "kinematics": row.kinematics,
+            "settle_beats": row.settle_beats,
+            "record": presence,
+            "admissible": admissible,
+            "reason": _relative(reason, root),
+            "f_star": None if study is None else study.f_star,
+            "c5": None
+            if record is None or record.get("c5") is None
+            else {k: v for k, v in record["c5"].items()},
+            "dt_observations": None if record is None else record["dt_observations"],
+            "dt_problem": None if record is None else record["dt_problem"],
+            "settling": None,
+            "settling_study_beats": None,
+        }
+        if admissible and row.role != ps.ROLE_PROBE and study.verdict is not None:
+            entry["settling"] = verdict_json(study.verdict)
+            if row.settle_beats < ps.STUDY_BEATS:
+                entry["settling_study_beats"], _ = _guarded_verdict(
+                    lambda row=row, study=study: ps.settle_verdict(
+                        row.run,
+                        frame_of(row),
+                        f_star=study.f_star,
+                        beats=ps.STUDY_BEATS,
+                    )
+                )
+        runs[row.run] = entry
+
+    settling_cut = {}
+    for row in table:
+        if row.role not in (ps.ROLE_PRODUCTION, ps.ROLE_REFERENCE):
+            continue
+        study = studies.get(row.run)
+        verdict, reason = None, runs[row.run]["reason"]
+        if study is not None and study.admissible:
+            verdict, reason = _guarded_verdict(
+                lambda row=row, study=study: cut_verdict(
+                    row.run, frame_of(row), study.f_star
+                )
+            )
+        settling_cut[row.run] = {
+            "settling": verdict,
+            "reason": reason,
+            "issue_192_n_star": coarse.get(
+                f"{ISSUE_192_GRID}_{row.kinematics}", {}
+            ).get("n_star"),
+        }
+
+    verdicts_all = ps.box_verdicts(
+        table, distances, cells, through=ps.STUDY_BEATS, thresholds=thresholds
+    )
+    far = far_field_distances(table, states)
+    loaded = {
+        row.run: studies[row.run].record
+        for row in table
+        if row.run in studies and studies[row.run].record is not None
+    }
+    return {
+        "schema_version": REPORT_SCHEMA_VERSION,
+        "outcome": {
+            "outcome": result.outcome,
+            "n": result.n,
+            "n_star": n_star,
+            "decision": decision_json(decision),
+            "verdicts": dict(result.verdicts),
+            "n_star_run": dict(result.n_star_run),
+            "far_field": {
+                k: None
+                if d is None
+                else {"run": ps.far_field_row(table, k).run, **decision_json(d)}
+                for k, d in result.far_field.items()
+            },
+        },
+        "thresholds": {
+            "tau_force": thresholds.force,
+            "tau_moment": thresholds.moment,
+            "reference_fraction": bp.REFERENCE_FRACTION,
+            "phase_start": bp.PHASE_START,
+            "k_min": bp.K_MIN,
+            "k_max": bp.K_MAX,
+            "k_floor_borrowed": ps.K_FLOOR_BORROWED,
+            "sensitivity_k": list(ps.SENSITIVITY_K),
+            "noise_flag_fraction": ps.NOISE_FLAG_FRACTION,
+        },
+        "runs": runs,
+        "refused_records": {
+            name: [_relative(r, root) for r in reasons]
+            for name, reasons in sorted(refused.items())
+        },
+        "distances": {
+            "D_P": {k: _per_beat(v) for k, v in distances.d_p.items()},
+            "d1": {k: _per_beat(v) for k, v in distances.d1.items()},
+            "d2": _per_beat(distances.d2),
+            "D_noise": _per_beat(distances.d_noise),
+            "reference_3_kinematics": distances.reference_3_kinematics,
+            "unusable": {
+                run: _relative(reason, root)
+                for run, reason in sorted(distances.unusable.items())
+            },
+        },
+        "cells": {k: _per_beat(v, _cell_json) for k, v in cells.items()},
+        "verdicts_all_beats": dict(verdicts_all),
+        "last_holds_beat": {
+            k: last_holds_beat(distances.d_p[k], cells[k], thresholds=thresholds)
+            for k in production
+        },
+        "settling_cut": settling_cut,
+        "attribution": attribution(table, states),
+        "correlation": correlations(table, states),
+        "far_field_distances": None
+        if far is None
+        else {
+            "kinematics": far["kinematics"],
+            "D_R_R3": _per_beat(far["D_R_R3"]),
+            "D_P_R3": _per_beat(far["D_P_R3"]),
+        },
+        "adequacy": {
+            k: {
+                "first_failing_beat": a["first_failing_beat"],
+                "passes": _per_beat(a["passes"], bool),
+            }
+            for k, a in (
+                (k, reference_adequacy(v, thresholds=thresholds))
+                for k, v in cells.items()
+            )
+        },
+        "sensitivity": [
+            {"K": float(big_k), "verdicts": verdicts}
+            for big_k, verdicts in sensitivity_verdicts(
+                table, distances, n_star, thresholds=thresholds
+            ).items()
+        ],
+        "mean_cf_z": {
+            row.run: {str(b): v for b, v in mean_cf_z(studies[row.run].beats).items()}
+            for row in _table_rows(table)
+            if row.run in studies and studies[row.run].admissible
+        },
+        "field_change": {
+            row.run: loaded[row.run]["field_change"]
+            for row in ps.rows_of(table, ps.ROLE_PRODUCTION)
+            if row.run in loaded
+        },
+        "flags": {
+            "dt": [
+                run
+                for run, record in loaded.items()
+                if ps.dt_flag(record["dt_observations"])
+            ],
+            "noise": [
+                {
+                    "beat": b,
+                    "coefficient": c,
+                    "D_noise": _finite_or_none(distances.d_noise[(b, c)]),
+                }
+                for b, c in ps.noise_flags(distances.d_noise, thresholds=thresholds)
+            ],
+        },
+    }
+
+
+# --------------------------------------------------------------------------- figure
+# Every figure is written with ``<stem>_metrics.json`` and ``<stem>_run_metadata.json`` (spec
+# requirement "Study report and data products are reproducible").
+
+FAR_FIELD_PANEL = "far field"
+FIGURE_SIZE = (12, 4.5)  # inches
+FIGURE_DPI = 120
+#: D below this is drawn at it (the axis is logarithmic and D can be exactly 0).
+LOG_FLOOR = 1e-6
+_RENDERERS = (
+    "src/mosquito_cfd/benchmarks/production_settling_report.py",
+    "src/mosquito_cfd/benchmarks/production_settling.py",
+)
+
+
+def _worst(per_beat: Mapping[str, Mapping[str, float | None]]) -> list[float | None]:
+    """Per beat, the largest value over the coefficients; ``None`` if any is null."""
+    out = []
+    for b in range(1, ps.STUDY_BEATS + 1):
+        row = list(per_beat[str(b)].values())
+        out.append(None if any(v is None for v in row) else max(row))
+    return out
+
+
+def figure_lines(report: Mapping) -> list[dict]:
+    """The plotted lines.
+
+    Per production kinematics: the worst ``D_P`` over the coefficients per beat, and the worst
+    ``D_P + ε*``. For the reference_3 kinematics, a ``far field`` panel with the worst
+    ``D(R, R3)`` and ``D(P, R3)``.
+    """
+    beats = list(range(1, ps.STUDY_BEATS + 1))
+    lines = []
+    for k, d_p in report["distances"]["D_P"].items():
+        cells = report["cells"][k]
+        bound = {
+            str(b): {
+                c: None
+                if d_p[str(b)][c] is None or cells[str(b)][c]["epsilon"] is None
+                else d_p[str(b)][c] + cells[str(b)][c]["epsilon"]
+                for c in bp.COEFFICIENTS
+            }
+            for b in beats
+        }
+        lines.append(
+            {"panel": k, "series": "D_P", "beats": beats, "values": _worst(d_p)}
+        )
+        lines.append(
+            {"panel": k, "series": "D_P + eps", "beats": beats, "values": _worst(bound)}
+        )
+    far = report.get("far_field_distances")
+    if far is not None:
+        for series, key in (("D(R, R3)", "D_R_R3"), ("D(P, R3)", "D_P_R3")):
+            lines.append(
+                {
+                    "panel": FAR_FIELD_PANEL,
+                    "series": series,
+                    "beats": beats,
+                    "values": _worst(far[key]),
+                }
+            )
+    return lines
+
+
+def render_figure(report: Mapping):
+    """Per production kinematics the worst D_P and D_P + ε* against τ; then the far field."""
+    from matplotlib.figure import Figure
+
+    lines = figure_lines(report)
+    panels = list(dict.fromkeys(x["panel"] for x in lines))
+    figure = Figure(figsize=FIGURE_SIZE, layout="constrained")
+    axes = figure.subplots(1, len(panels), sharey=True, squeeze=False)[0]
+    for ax, panel in zip(axes, panels, strict=True):
+        for line in (x for x in lines if x["panel"] == panel):
+            y = [np.nan if v is None else max(v, LOG_FLOOR) for v in line["values"]]
+            ax.plot(line["beats"], y, marker="o", ms=3, label=line["series"])
+        ax.axhline(bp.TAU_FORCE, color="k", ls="--", lw=1)
+        ax.set_yscale("log")
+        ax.set_xlabel("beat")
+        ax.set_title(f"{panel} (dashed: τ)", fontsize=9)
+        ax.legend(fontsize=7, loc="upper right")
+    axes[0].set_ylabel("worst over CF_x..CF_mz")
+    figure.suptitle(
+        f"Production box settling: {report['outcome']['outcome']}", fontsize=10
+    )
+    return figure
+
+
+def write_figure(
+    report: Mapping,
+    out: Path | str,
+    *,
+    repo_root: Path | str,
+    git_commit: str,
+    timestamp: str | None = None,
+) -> dict[str, Path]:
+    """Write the figure with its ``<stem>_metrics.json`` and ``<stem>_run_metadata.json``."""
+    out = Path(out)
+    render_figure(report).savefig(out, dpi=FIGURE_DPI)
+    metrics_path = out.with_name(f"{out.stem}_metrics.json")
+    meta_path = out.with_name(f"{out.stem}_run_metadata.json")
+    write_json(
+        metrics_path,
+        {
+            "lines": figure_lines(report),
+            "tau_force": bp.TAU_FORCE,
+            "tau_moment": bp.TAU_MOMENT,
+            "outcome": report["outcome"]["outcome"],
+        },
+    )
+    write_json(
+        meta_path,
+        {
+            "git_commit": git_commit,
+            "report_sha256": _sha256(bpr.canonical_json(report).encode("utf-8")),
+            "png_sha256": _sha256(out.read_bytes()),
+            "renderer_sha256": {
+                rel: _sha256((Path(repo_root) / rel).read_bytes()) for rel in _RENDERERS
+            },
+            "timestamp": timestamp or datetime.now(UTC).isoformat(timespec="seconds"),
+        },
+    )
+    return {"png": out, "metrics": metrics_path, "run_metadata": meta_path}
