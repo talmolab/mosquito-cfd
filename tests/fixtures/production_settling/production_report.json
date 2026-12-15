@@ -115,7 +115,8 @@
         "action": "regenerate",
         "reason": "N* = 6, set by P_s35 (beat 5, CF_mz, blocked the count below N*)"
       },
-      "settling_study_beats": null
+      "settling_study_beats": null,
+      "settling_study_beats_reason": null
     },
     "P_s45": {
       "role": "production",
@@ -160,7 +161,8 @@
         "action": "regenerate",
         "reason": "N* = 5 = MIN_BEATS, no lower count is evaluated; worst at beat 5 is CF_x in P_s45"
       },
-      "settling_study_beats": null
+      "settling_study_beats": null,
+      "settling_study_beats_reason": null
     },
     "P_s55": {
       "role": "production",
@@ -213,7 +215,8 @@
         "action": "regenerate",
         "reason": "N* = 6, set by P_s55 (beat 5, CF_my, blocked the count below N*)"
       },
-      "settling_study_beats": null
+      "settling_study_beats": null,
+      "settling_study_beats_reason": null
     },
     "R_s35": {
       "role": "reference",
@@ -258,7 +261,8 @@
         "action": "regenerate",
         "reason": "N* = 6, set by R_s35 (beat 5, CF_mz, blocked the count below N*)"
       },
-      "settling_study_beats": null
+      "settling_study_beats": null,
+      "settling_study_beats_reason": null
     },
     "R_s45": {
       "role": "reference",
@@ -303,7 +307,8 @@
         "action": "regenerate",
         "reason": "N* = 5 = MIN_BEATS, no lower count is evaluated; worst at beat 5 is CF_x in R_s45"
       },
-      "settling_study_beats": null
+      "settling_study_beats": null,
+      "settling_study_beats_reason": null
     },
     "R_s55": {
       "role": "reference",
@@ -356,7 +361,8 @@
         "action": "regenerate",
         "reason": "N* = 6, set by R_s55 (beat 5, CF_my, blocked the count below N*)"
       },
-      "settling_study_beats": null
+      "settling_study_beats": null,
+      "settling_study_beats_reason": null
     },
     "R2_s35": {
       "role": "reference_2",
@@ -401,7 +407,8 @@
         "action": "regenerate",
         "reason": "N* = 6, set by R2_s35 (beat 5, CF_mz, blocked the count below N*)"
       },
-      "settling_study_beats": null
+      "settling_study_beats": null,
+      "settling_study_beats_reason": null
     },
     "R2_s45": {
       "role": "reference_2",
@@ -466,7 +473,8 @@
         "binding_target": "CF_x",
         "action": "regenerate",
         "reason": "N* = 5 = MIN_BEATS, no lower count is evaluated; worst at beat 5 is CF_x in R2_s45"
-      }
+      },
+      "settling_study_beats_reason": null
     },
     "R2_s55": {
       "role": "reference_2",
@@ -519,7 +527,8 @@
         "action": "regenerate",
         "reason": "N* = 6, set by R2_s55 (beat 5, CF_my, blocked the count below N*)"
       },
-      "settling_study_beats": null
+      "settling_study_beats": null,
+      "settling_study_beats_reason": null
     },
     "R3_s55": {
       "role": "reference_3",
@@ -572,7 +581,8 @@
         "action": "regenerate",
         "reason": "N* = 6, set by R3_s55 (beat 5, CF_my, blocked the count below N*)"
       },
-      "settling_study_beats": null
+      "settling_study_beats": null,
+      "settling_study_beats_reason": null
     },
     "C3_s55": {
       "role": "noise",
@@ -617,7 +627,8 @@
         "action": "regenerate",
         "reason": "N* = 6, set by C3_s55 (beat 5, CF_my, blocked the count below N*)"
       },
-      "settling_study_beats": null
+      "settling_study_beats": null,
+      "settling_study_beats_reason": null
     },
     "probe_P_s55": {
       "role": "probe",
@@ -647,10 +658,74 @@
       },
       "dt_problem": null,
       "settling": null,
-      "settling_study_beats": null
+      "settling_study_beats": null,
+      "settling_study_beats_reason": null
     }
   },
   "refused_records": {},
+  "inputs": {
+    "records": {
+      "C3_s55": "a61f3bb27e27b009766dc4758f15dfcb43628e80160639326732aaad390fce49",
+      "P_s35": "be5b7dcbf9fdd84dfde8f7026a3db5a23bd5f47630758792d1f67af2f191a43f",
+      "P_s45": "30cdf632b2da8940c184f1c64c35ed7620fdf951c1f3bf0b9f500014aac9562f",
+      "P_s55": "5bae982d304f9e7aa323d66a6a41967ec8372a353f0cabd36b8efaf5517c090b",
+      "R2_s35": "db92402c1808eaad30864afb54f66f935fbd6a01392bf8976e8128630580a15b",
+      "R2_s45": "1892a0f8f23aa8766e03ec9020233edaa102567bc5baca55b2b1a8b56199f894",
+      "R2_s55": "852e1e009dbeff9f711ede76232b0a242a6dda6071e680530ff7210538294a33",
+      "R3_s55": "d4545e5dc28a9c1de38df69e73afee49c298a2698102e9b6a6a2032029176706",
+      "R_s35": "fb720d4f92ea2e192b9e2f90131cf3f743bd474d79b417ac56a6580f943dfa89",
+      "R_s45": "b659b5088b72c040f449b62518d9fe13a0fd6a7013032fcd24a9bcb08bf1d93c",
+      "R_s55": "072598b642ece192f3bf3c133b9e3f34bfc82ec4632578456768151040a78b21",
+      "probe_P_s55": "c0f2a6d756e0c26fc6f9047acf6d96d6b5c0fed26bcd2e5829baabe2f5743bd0"
+    },
+    "runs": {
+      "C3_s55": {
+        "force_csv_sha256": "1f9ecf9f4b6005adc05b3922460c341027b0feb4767ded51e55d1a8129df872e",
+        "rows": 3200
+      },
+      "P_s35": {
+        "force_csv_sha256": "1f9ecf9f4b6005adc05b3922460c341027b0feb4767ded51e55d1a8129df872e",
+        "rows": 3200
+      },
+      "P_s45": {
+        "force_csv_sha256": "1f9ecf9f4b6005adc05b3922460c341027b0feb4767ded51e55d1a8129df872e",
+        "rows": 3200
+      },
+      "P_s55": {
+        "force_csv_sha256": "630c7b22202e6de65f735a7e84d3900791cf4fcd6f2dafba66065603ffa07803",
+        "rows": 3200
+      },
+      "R2_s35": {
+        "force_csv_sha256": "1f9ecf9f4b6005adc05b3922460c341027b0feb4767ded51e55d1a8129df872e",
+        "rows": 3200
+      },
+      "R2_s45": {
+        "force_csv_sha256": "1f9ecf9f4b6005adc05b3922460c341027b0feb4767ded51e55d1a8129df872e",
+        "rows": 3200
+      },
+      "R2_s55": {
+        "force_csv_sha256": "630c7b22202e6de65f735a7e84d3900791cf4fcd6f2dafba66065603ffa07803",
+        "rows": 3200
+      },
+      "R3_s55": {
+        "force_csv_sha256": "630c7b22202e6de65f735a7e84d3900791cf4fcd6f2dafba66065603ffa07803",
+        "rows": 3200
+      },
+      "R_s35": {
+        "force_csv_sha256": "1f9ecf9f4b6005adc05b3922460c341027b0feb4767ded51e55d1a8129df872e",
+        "rows": 3200
+      },
+      "R_s45": {
+        "force_csv_sha256": "1f9ecf9f4b6005adc05b3922460c341027b0feb4767ded51e55d1a8129df872e",
+        "rows": 3200
+      },
+      "R_s55": {
+        "force_csv_sha256": "630c7b22202e6de65f735a7e84d3900791cf4fcd6f2dafba66065603ffa07803",
+        "rows": 3200
+      }
+    },
+    "table_sha256": "8ab02e60e7e3579792de3b7f540510d6f4f5d2f57e07c7210183c45bf449268a"
+  },
   "distances": {
     "D_P": {
       "s35_f085_p30": {
