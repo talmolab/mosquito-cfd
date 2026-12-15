@@ -2212,3 +2212,214 @@ def write_figure(
         },
     )
     return {"png": out, "metrics": metrics_path, "run_metadata": meta_path}
+
+
+# --------------------------------------------------------------------------- decision record
+# Spec requirement "The study decision is recorded". DECISION.md holds a block generated from
+# production_report.json between these markers, then one section per required statement.
+
+DECISION_START = "<!-- production-decision:start -->"
+DECISION_END = "<!-- production-decision:end -->"
+DECISION_TITLE = "# Production-box settling: decision"
+
+
+def decision_headings(table: Sequence[ps.RunRow]) -> tuple[tuple[str, str], ...]:
+    """The required headings of DECISION.md, each with the prompt the template puts under it.
+
+    Kinematics and run names come from ``table`` (by role), never from literals.
+    """
+    k3 = ps.rows_of(table, ps.ROLE_REFERENCE_3)[0].kinematics
+    production = ps.kinematics_of(table, ps.ROLE_PRODUCTION)
+    borrowers = [k for k in production if k != k3]
+
+    def run(role: str, k: str) -> str:
+        return ps.rows_of(table, role, k)[0].run
+
+    roles = (ps.ROLE_PRODUCTION, ps.ROLE_REFERENCE, ps.ROLE_REFERENCE_3)
+    far = "; ".join(f"{k}: {ps.far_field_row(table, k).run}" for k in borrowers)
+    short = "; ".join(
+        f"{r.run} is judged on its first {r.settle_beats} beats, so for N* of "
+        f"{r.settle_beats} or more its check reduces to settling within {r.settle_beats} beats"
+        for k in borrowers
+        for r in ps.rows_of(table, ps.ROLE_REFERENCE_2, k)
+        if r.settle_beats < ps.STUDY_BEATS
+    )
+    return (
+        (
+            f"Attribution of the {k3} drift",
+            f"The attribution label, what {', '.join(run(r, k3) for r in roles)} show, and "
+            "the correlation per coefficient.",
+        ),
+        (
+            "The 8-beat comparison with #192",
+            "Each run's 8-beat N* beside #192's coarse N*, and why they agree or differ.",
+        ),
+        (
+            "R's adequacy and the K sensitivity",
+            "The first beat where R's epsilon* exceeds REFERENCE_FRACTION times tau, and the "
+            f"box verdicts for K = {', '.join(f'{x:g}' for x in ps.SENSITIVITY_K)}.",
+        ),
+        (
+            f"K measured on {k3}, borrowed by {' and '.join(borrowers)}",
+            f"K was measured on {k3} only; {' and '.join(borrowers)} borrow it with a floor "
+            f"of {ps.K_FLOOR_BORROWED}, each with its own d1.",
+        ),
+        (
+            f"What box_assisted can and cannot show for {' and '.join(borrowers)}",
+            f"Their far-field runs ({far}) are not reference_3 runs"
+            + (f"; {short}." if short else "."),
+        ),
+        (
+            "Limits",
+            f"Coarse grid; {len(production)} configurations at one nu*; one wing; fields "
+            "reported only.",
+        ),
+        (
+            "Effect on the regeneration change, #192 and #204",
+            "What this decision changes for the corpus regeneration change, #192 and #204.",
+        ),
+    )
+
+
+DECISION_HEADINGS = decision_headings(ps.RUN_TABLE)
+_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+def _value(value: object) -> str:
+    return "none" if value is None else str(value)
+
+
+def decision_block(report: Mapping) -> str:
+    """The generated part of DECISION.md, from ``production_report.json`` alone.
+
+    It holds the outcome, N, the settling action, the box verdict and the last ``holds`` beat
+    per kinematics, and ``N*_run`` per run.
+    """
+    outcome = report["outcome"]
+    decision = outcome["decision"]
+    lines = [
+        DECISION_START,
+        "```",
+        f"outcome = {outcome['outcome']}",
+        f"N = {_value(outcome['n'])}",
+        f"settling action = {_value(None if decision is None else decision['action'])}",
+    ]
+    lines += [f"box verdict {k} = {_value(v)}" for k, v in outcome["verdicts"].items()]
+    lines += [
+        f"last holds beat {k} = {b}" for k, b in report["last_holds_beat"].items()
+    ]
+    lines += [f"N*_run {run} = {_value(n)}" for run, n in outcome["n_star_run"].items()]
+    lines += ["```", DECISION_END]
+    return "\n".join(lines) + "\n"
+
+
+def _region_bounds(text: str) -> tuple[int, int]:
+    """Start and end (after the end marker's newline) of the generated block.
+
+    Raises:
+        ValueError: Unless there is exactly one start and one end marker, in that order, and
+            the end marker ends its line.
+    """
+    if text.count(DECISION_START) != 1 or text.count(DECISION_END) != 1:
+        raise ValueError(
+            "DECISION.md needs exactly one pair of production-decision markers"
+        )
+    start, end = text.index(DECISION_START), text.index(DECISION_END)
+    if end < start:
+        raise ValueError(
+            "the production-decision end marker comes before the start marker"
+        )
+    after = end + len(DECISION_END)
+    if text[after : after + 1] != "\n":
+        raise ValueError("the production-decision end marker must end its line")
+    return start, after + 1
+
+
+def decision_region(text: str) -> str:
+    """The text from ``DECISION_START`` through ``DECISION_END`` and its newline.
+
+    Raises:
+        ValueError: See ``_region_bounds``.
+    """
+    start, end = _region_bounds(text)
+    return text[start:end]
+
+
+def decision_template(report: Mapping) -> str:
+    """A new DECISION.md: the title, the generated block, then each heading with its prompt."""
+    parts = [DECISION_TITLE, "", decision_block(report).rstrip("\n")]
+    for heading, prompt in DECISION_HEADINGS:
+        parts += ["", f"## {heading}", "", f"<!-- {prompt} -->"]
+    return "\n".join(parts) + "\n"
+
+
+def _section_problems(text: str) -> list[str]:
+    """A required heading that is missing, or whose section holds no statement.
+
+    A section runs from its heading line to the next line starting ``## `` or ``# `` (or the
+    end of the file); it holds no statement when nothing but whitespace and HTML comments is
+    left in it.
+    """
+    lines = text.split("\n")
+    out = []
+    for heading, _ in DECISION_HEADINGS:
+        found = [i for i, line in enumerate(lines) if line == f"## {heading}"]
+        if not found:
+            out.append(f"the heading '## {heading}' is missing")
+            continue
+        body = []
+        for line in lines[found[0] + 1 :]:
+            if line.startswith(("## ", "# ")):
+                break
+            body.append(line)
+        if not _COMMENT.sub("", "\n".join(body)).strip():
+            out.append(f"the section '## {heading}' holds no statement")
+    return out
+
+
+def decision_problems(text: str, report: Mapping) -> list[str]:
+    """Everything ``decision --check`` refuses in DECISION.md's ``text``, against ``report``.
+
+    The block's markers; each line of the block that is not the report's (naming both); each
+    required heading that is missing or whose section holds no statement (naming it).
+    """
+    out = []
+    try:
+        region = decision_region(text)
+    except ValueError as exc:
+        out.append(str(exc))
+    else:
+        want = decision_block(report).split("\n")
+        got = region.split("\n")
+        for line in got:
+            if line not in want:
+                out.append(f"the block's line `{line}` is not the report's")
+        for line in want:
+            if line not in got:
+                out.append(f"the block lacks the report's line `{line}`")
+        if not out and got != want:
+            out.append("the block's lines are not in the report's order")
+    return out + _section_problems(text)
+
+
+def write_decision(path: Path | str, report: Mapping) -> str:
+    """Write DECISION.md: the template when it does not exist, otherwise only the block.
+
+    Returns:
+        ``"template"``, ``"changed"`` or ``"unchanged"``.
+
+    Raises:
+        ValueError: If an existing file's markers are malformed.
+    """
+    path = Path(path)
+    new = decision_block(report)
+    if not path.exists():
+        path.write_bytes(decision_template(report).encode("utf-8"))
+        return "template"
+    text = path.read_text(encoding="utf-8")
+    start, end = _region_bounds(text)
+    if text[start:end] == new:
+        return "unchanged"
+    updated = text[:start] + new + text[end:]
+    path.write_bytes(updated.encode("utf-8"))
+    return "changed"
