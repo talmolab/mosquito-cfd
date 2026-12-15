@@ -294,8 +294,9 @@ All of these are my calls, for the user to correct.
     fallback is taken after all. The fallback's Melis half waits on stage 0b too: the Melis
     supplement and code scale the robot with different constants
     (`melis_robot_scaling_disagreement`), and the scaling in the data files, the force frame, the
-    force unit and the commanded camber are unresolved (`melis_robot_scaling_in_data_files`,
-    `melis_robot_force_frame`, `melis_robot_force_unit`, `melis_robot_commanded_camber`). So no
+    force unit, the commanded camber and the source of the wing's outline are unresolved
+    (`melis_robot_scaling_in_data_files`, `melis_robot_force_frame`, `melis_robot_force_unit`,
+    `melis_robot_commanded_camber`, `melis_robot_wing_planform`). So no
     Melis run is used, and the least-cambered runs are not chosen, until stage 0b has settled
     these. If the Melis runs also stay unusable, stage 3 compares against the published wing CFD
     alone and says so; the van Veen data are in hand with force traces

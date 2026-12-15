@@ -17,6 +17,7 @@ import hashlib
 import math
 import os
 import re
+import signal
 import subprocess
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -3191,6 +3192,10 @@ def second_read_problems(
 def quote_at_line(text: str, n: int, quote: str) -> list[str]:
     """Report a quote that is not contained in line ``n`` of ``text``.
 
+    Lines are numbered as ``str.splitlines`` splits them, so a form feed, a lone carriage return
+    or a line separator also ends a line. This is for downloaded text read as a document; code
+    in a clone is numbered as git numbers it (see ``code_quote_problems``).
+
     Args:
         text: The text of the file.
         n: The 1-based line number.
@@ -3219,6 +3224,58 @@ _GIT_LOCATION_VARIABLES = (
 # Seconds one object read may take; an object store on an unreachable share would otherwise
 # hang the check.
 GIT_READ_TIMEOUT = 60
+# The program run for a read, with any arguments before git's own; tests stand another in.
+_GIT_COMMAND: tuple[str, ...] = ("git",)
+# Seconds to wait for a killed read's output pipes to close.
+_KILL_WAIT = 5
+# A commit object's first line: the tree it records.
+_COMMIT_TREE_LINE = re.compile(rb"tree [0-9a-f]{40}")
+
+
+def _run_git(
+    command: list[str], repo: Path, environment: dict[str, str], what: str
+) -> tuple[int, bytes, bytes]:
+    """Run one git read and return its exit status, output and error output.
+
+    When the time is up the whole process tree is killed: on Windows the git on the PATH can
+    be a launcher whose child holds the output pipes, and killing the launcher alone would
+    leave the read waiting on them.
+
+    Raises:
+        _ReadError: When git cannot be run or does not finish in time.
+    """
+    windows = os.name == "nt"
+    try:
+        process = subprocess.Popen(
+            command,
+            cwd=repo,
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=not windows,
+        )
+    except OSError as error:
+        raise _ReadError(f"cannot run git: {error}") from None
+    try:
+        stdout, stderr = process.communicate(timeout=GIT_READ_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        if windows:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                capture_output=True,
+                check=False,
+            )
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+        try:
+            process.communicate(timeout=_KILL_WAIT)
+        except subprocess.TimeoutExpired:
+            pass
+        raise _ReadError(
+            f"git did not finish reading the {what} in {GIT_READ_TIMEOUT} s"
+        ) from None
+    return process.returncode, stdout, stderr
 
 
 def _object(repo: Path, kind: str, oid: str) -> bytes:
@@ -3242,43 +3299,35 @@ def _object(repo: Path, kind: str, oid: str) -> bytes:
     # The first two are options to git itself: a git older than 2.45 does not know
     # --no-lazy-fetch and exits with an error, which is reported with the quote. Variables that
     # name another repository (set by a git hook, for one) are dropped, so the clone is read.
+    # The repository is named outright (--git-dir), so a clone whose .git is not a repository is
+    # reported rather than read from a repository in a folder above it.
     environment = {
         name: value
         for name, value in os.environ.items()
         if name not in _GIT_LOCATION_VARIABLES
     }
-    try:
-        done = subprocess.run(
-            [
-                "git",
-                "--no-lazy-fetch",
-                "--no-replace-objects",
-                "--no-optional-locks",
-                "-c",
-                f"safe.directory={Path(repo).resolve().as_posix()}",
-                "-c",
-                "core.fsmonitor=false",
-                "cat-file",
-                kind,
-                oid,
-            ],
-            cwd=repo,
-            env=environment,
-            capture_output=True,
-            check=False,
-            timeout=GIT_READ_TIMEOUT,
-        )
-    except subprocess.TimeoutExpired:
-        raise _ReadError(
-            f"git did not finish reading the {kind} {oid} in {GIT_READ_TIMEOUT} s"
-        ) from None
-    if done.returncode != 0:
-        lines = done.stderr.decode("utf-8", errors="replace").strip().splitlines()
+    command = [
+        *_GIT_COMMAND,
+        f"--git-dir={(Path(repo) / '.git').resolve().as_posix()}",
+        "--no-lazy-fetch",
+        "--no-replace-objects",
+        "--no-optional-locks",
+        "-c",
+        f"safe.directory={Path(repo).resolve().as_posix()}",
+        "-c",
+        "core.fsmonitor=false",
+        "cat-file",
+        kind,
+        oid,
+    ]
+    returncode, stdout, stderr = _run_git(command, repo, environment, f"{kind} {oid}")
+    if returncode != 0:
+        lines = stderr.decode("utf-8", errors="replace").strip().splitlines()
         # Git's warnings come first; its error is the last fatal line.
         fatal = [line for line in lines if line.startswith("fatal: ")]
         reason = fatal[-1] if fatal else (lines[-1] if lines else "")
-        raise _ReadError(reason or f"git exited with {done.returncode}")
-    data = done.stdout
+        raise _ReadError(reason or f"git exited with {returncode}")
+    data = stdout
     if hashlib.sha1(f"{kind} {len(data)}\0".encode() + data).hexdigest() != oid:
         raise _ReadError(f"the {kind} {oid} does not match its name")
     return data
@@ -3287,21 +3336,34 @@ def _object(repo: Path, kind: str, oid: str) -> bytes:
 def _tree_entries(data: bytes) -> dict[str, tuple[bytes, str]]:
     """Map each name in a tree object to its mode and object name.
 
+    Git looks a name up on the assumption that the tree follows its rules: names in git's order
+    (a tree's name compared as if it ended in "/"), none empty, "." or "..". A tree that breaks
+    one could be read differently by git and here, so it is refused. An empty name sorts before
+    every other, so the order check refuses it.
+
     Raises:
-        _ReadError: When the tree is malformed or names one entry twice (git would read the
-            first, so the tree is refused rather than read either way).
+        _ReadError: When the tree is malformed, names one entry twice, has a name git does not
+            allow, or is out of git's order.
     """
     entries = {}
+    previous = b""
     at = 0
     while at < len(data):
         space = data.find(b" ", at)
         nul = data.find(b"\0", space + 1) if space >= 0 else -1
         if space < 0 or nul < 0 or nul + 21 > len(data):
             raise _ReadError("a tree on the path is malformed")
-        name = data[space + 1 : nul].decode("utf-8", errors="surrogateescape")
+        mode, raw = data[at:space], data[space + 1 : nul]
+        name = raw.decode("utf-8", errors="surrogateescape")
         if name in entries:
             raise _ReadError(f"a tree on the path names {name!r} twice")
-        entries[name] = (data[at:space], data[nul + 1 : nul + 21].hex())
+        if raw in (b".", b".."):
+            raise _ReadError(f"a tree on the path has the name {name!r}")
+        key = raw + b"/" if mode == b"40000" else raw
+        if key <= previous:
+            raise _ReadError(f"a tree on the path is out of order at {name!r}")
+        previous = key
+        entries[name] = (mode, data[nul + 1 : nul + 21].hex())
         at = nul + 21
     return entries
 
@@ -3314,7 +3376,9 @@ def _show(repo: Path, commit: str, path: str) -> list[str]:
     """
     # A commit object, checked against its name, starts with "tree <name>".
     head = _object(repo, "commit", commit).split(b"\n", 1)[0]
-    oid = head[5:].decode("ascii", errors="replace")
+    if _COMMIT_TREE_LINE.fullmatch(head) is None:
+        raise _ReadError(f"the commit {commit} names no tree")
+    oid = head[5:].decode("ascii")
     parts = path.split("/")
     for index, part in enumerate(parts):
         entry = _tree_entries(_object(repo, "tree", oid)).get(part)

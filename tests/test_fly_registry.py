@@ -17,6 +17,8 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import sys
+import time
 import zipfile
 import zlib
 from pathlib import Path
@@ -928,6 +930,11 @@ def test_a_statement_in_a_git_source_names_no_member():
         "statement demo_code_statement: a member is given but file 'a/model.xml' is not "
         "an archive"
     ]
+    # A statement read as not stated cites no line, but its member is still refused.
+    unstated = _code_statement(
+        reading="not stated", quote="", locator="a/model.xml", member="stray.h5"
+    )
+    assert _check(statements=[_species(), unstated]) == problems
 
 
 def test_a_value_s_file_is_checked_against_its_prompt():
@@ -1881,20 +1888,119 @@ def test_the_read_ignores_a_repository_named_in_the_environment(
     assert reg.code_quote_problems(repo, commit, quotes) == []
 
 
-def test_a_read_that_does_not_finish_is_reported(clone, monkeypatch):
+# A stand-in for git that starts a child holding the output pipes and then waits, as the
+# launcher git.exe on Windows does. The child marks that it started and, if it is not killed,
+# that it outlived the read.
+HANGING_GIT = """
+import pathlib, subprocess, sys, time
+here = pathlib.Path(__file__).parent
+child = "import pathlib, sys, time; d = pathlib.Path(sys.argv[1]); "
+child += "(d / 'started').touch(); time.sleep(4); (d / 'outlived').touch()"
+subprocess.Popen([sys.executable, "-I", "-c", child, str(here)])
+time.sleep(4)
+"""
+# A stand-in for git that prints only warnings and fails.
+WARNING_GIT = """
+import sys
+sys.stderr.write("warning: first\\nwarning: last\\n")
+sys.exit(1)
+"""
+
+
+def _fake_git(monkeypatch, tmp_path, source: str) -> None:
+    script = tmp_path / "fake_git.py"
+    script.write_text(source, encoding="utf-8")
+    monkeypatch.setattr(reg, "_GIT_COMMAND", (sys.executable, "-I", str(script)))
+
+
+def test_a_read_that_does_not_finish_is_reported(clone, monkeypatch, tmp_path):
     repo, commit = clone
-    seen = {}
-
-    def hang(args, **kwargs):
-        seen.update(kwargs)
-        raise subprocess.TimeoutExpired(args, kwargs.get("timeout"))
-
-    monkeypatch.setattr(reg.subprocess, "run", hang)
+    _fake_git(monkeypatch, tmp_path, HANGING_GIT)
+    monkeypatch.setattr(reg, "GIT_READ_TIMEOUT", 2)
+    started = time.monotonic()
     problems = reg.code_quote_problems(
         repo, commit, [("x", "a/model.xml:2", SHORT_LINE)]
     )
+    assert time.monotonic() - started < 30
     assert len(problems) == 1 and "did not finish" in problems[0]
-    assert isinstance(seen.get("timeout"), (int, float)) and seen["timeout"] > 0
+    # The whole tree was killed: the child started, and is gone before it could finish.
+    time.sleep(max(0.0, started + 7 - time.monotonic()))
+    assert (tmp_path / "started").exists()
+    assert not (tmp_path / "outlived").exists()
+
+
+def test_a_failure_with_only_warnings_gives_the_last(clone, monkeypatch, tmp_path):
+    repo, commit = clone
+    _fake_git(monkeypatch, tmp_path, WARNING_GIT)
+    (problem,) = reg.code_quote_problems(
+        repo, commit, [("x", "a/model.xml:2", SHORT_LINE)]
+    )
+    assert problem.endswith(": warning: last")
+
+
+def test_a_missing_git_is_reported_not_raised(clone, monkeypatch):
+    repo, commit = clone
+    monkeypatch.setattr(reg, "_GIT_COMMAND", ("no-such-git-program-anywhere",))
+    problems = reg.code_quote_problems(
+        repo, commit, [("x", "a/model.xml:2", SHORT_LINE)]
+    )
+    assert len(problems) == 1 and "cannot run git" in problems[0]
+
+
+def test_a_tree_git_would_read_otherwise_is_refused(clone):
+    # Git looks names up in sorted order and refuses empty names; the check refuses a tree
+    # that breaks either rule rather than read it differently from git.
+    repo, _ = clone
+    blob = _write_object(repo, "blob", b"<mujoco>\n")
+    sub = _write_object(repo, "tree", _tree_bytes(("100644", "f", blob)))
+    for entries, locator in (
+        ((("100644", "b", blob), ("100644", "a", blob)), "a:1"),
+        ((("100644", "", blob),), "d/:1"),
+        # An empty name first, then the file quoted: only the order check refuses it.
+        ((("100644", "", blob), ("100644", "a", blob)), "a:1"),
+        ((("40000", "d", sub), ("100644", "", blob)), "f:1"),
+        ((("100644", "..", blob),), "..:1"),
+        ((("100644", ".", blob),), ".:1"),
+        # A tree sorts as if its name ended in "/": "d" (a tree) after "d.x".
+        ((("40000", "d", sub), ("100644", "d.x", blob)), "d.x:1"),
+    ):
+        commit = _commit_of(repo, _tree_bytes(*entries))
+        problems = reg.code_quote_problems(repo, commit, [("x", locator, "<mujoco>")])
+        assert len(problems) == 1 and "cannot read" in problems[0], (entries, problems)
+    # In git's order a tree named "d" comes after a file named "d.x".
+    commit = _commit_of(repo, _tree_bytes(("100644", "d.x", blob), ("40000", "d", sub)))
+    quotes = [("x", "d.x:1", "<mujoco>"), ("y", "d/f:1", "<mujoco>")]
+    assert reg.code_quote_problems(repo, commit, quotes) == []
+
+
+def test_a_path_with_an_empty_part_is_refused(clone):
+    repo, commit = clone
+    for locator in ("a//model.xml:2", "/a/model.xml:2", "a/model.xml/:2"):
+        problems = reg.code_quote_problems(repo, commit, [("x", locator, SHORT_LINE)])
+        assert len(problems) == 1, (locator, problems)
+
+
+def test_a_commit_s_tree_line_must_name_a_tree(clone):
+    repo, _ = clone
+    for head in (b"tree --textconv", b"tree " + b"1" * 39, b"parent " + b"1" * 40):
+        commit = _write_object(repo, "commit", head + b"\n\nmade\n")
+        problems = reg.code_quote_problems(
+            repo, commit, [("x", "a/model.xml:2", SHORT_LINE)]
+        )
+        assert len(problems) == 1 and "names no tree" in problems[0], (head, problems)
+
+
+def test_the_clone_s_own_repository_is_read(clone):
+    # A clone whose .git is not a repository is reported, not read from a repository above.
+    repo, commit = clone
+    inner = repo / "inner"
+    (inner / ".git").mkdir(parents=True)
+    # Positive control: plain git in the inner folder finds the repository above.
+    assert "mujoco" in _git(inner, "show", f"{commit}:a/model.xml")
+    problems = reg.code_quote_problems(
+        inner, commit, [("x", "a/model.xml:2", SHORT_LINE)]
+    )
+    assert len(problems) == 1 and "cannot read" in problems[0]
 
 
 def test_a_clone_cannot_forge_an_object_through_alternates(clone, tmp_path):
@@ -1977,13 +2083,13 @@ def test_the_read_refuses_lazy_fetch_and_replace_refs_by_option(clone, monkeypat
     # an error, so the quote is reported rather than read without the guard.
     repo, commit = clone
     calls = []
-    real_run = subprocess.run
+    real_popen = subprocess.Popen
 
     def spy(args, **kwargs):
         calls.append(args)
-        return real_run(args, **kwargs)
+        return real_popen(args, **kwargs)
 
-    monkeypatch.setattr(reg.subprocess, "run", spy)
+    monkeypatch.setattr(reg.subprocess, "Popen", spy)
     assert (
         reg.code_quote_problems(repo, commit, [("x", "a/model.xml:2", SHORT_LINE)])
         == []

@@ -415,7 +415,7 @@
         }
       ],
       "commit": "",
-      "note": "CaltechAUTHORS states the rights as 'Other': 'No commercial reproduction, distribution, display or performance rights in this work are provided.' The saccade study the flybody flight clips cite (vaxenburg_2025_paper, reference 6). The record and the journal page list only the article and its supplementary PDF: no data deposit is named."
+      "note": "CaltechAUTHORS states the rights as 'Other': 'No commercial reproduction, distribution, display or performance rights in this work are provided.' The saccade study the flybody flight clips cite (vaxenburg_2025_paper, reference 6); its flies are D. hydei. The record and the journal page list only the article and its supplementary PDF: no data deposit is named."
     },
     {
       "id": "fmech_code",
@@ -427,7 +427,7 @@
       "retrieved": "2026-12-14",
       "files": [],
       "commit": "1fedded724094075d222c618f2e6e744a091a34b",
-      "note": "The default branch's head, fetched shallowly over HTTPS. GitHub reports the licence from COPYING.LESSER. Holds the wing kinematics file its default configuration names (fmech/data/yan_1.txt); nothing in it is run."
+      "note": "The default branch's head, fetched shallowly over HTTPS. GitHub reports LGPL-3.0; the README names the GNU Lesser General Public License and COPYING.LESSER holds its text. Holds the wing kinematics file its default configuration names (fmech/data/yan_1.txt); nothing in it is run."
     },
     {
       "id": "dickson_2008_paper",
@@ -498,7 +498,7 @@
         }
       ],
       "commit": "",
-      "note": "CaltechAUTHORS states the rights as 'Other': 'No commercial reproduction, distribution, display or performance rights in this work are provided.' Hovering D. melanogaster wing and body kinematics replayed on a dynamically scaled robot (added at the user's request, 2026-12-14)."
+      "note": "CaltechAUTHORS states the rights as 'Other': 'No commercial reproduction, distribution, display or performance rights in this work are provided.' Hovering D. melanogaster wing and body kinematics replayed on a dynamically scaled robot (added at the user's request, 2026-12-14). vaxenburg_2025_paper cites it (reference 43) for the D. melanogaster wing-beat frequency its wing pattern generator is centred on."
     },
     {
       "id": "berman_wang_2007_paper",
@@ -506,7 +506,7 @@
       "citation": "Berman, G. J., & Wang, Z. J. (2007). Energy-minimizing kinematics in hovering insect flight. Journal of Fluid Mechanics, 582, 153-168. https://doi.org/10.1017/S0022112007006209",
       "doi": "10.1017/S0022112007006209",
       "licence": "none stated",
-      "landing_url": "https://dragonfly.tam.cornell.edu/publications/2007_JFM_Berman_Wang.pdf",
+      "landing_url": "https://dragonfly.tam.cornell.edu/publications.html",
       "retrieved": "2026-12-14",
       "files": [
         {
@@ -519,7 +519,7 @@
         }
       ],
       "commit": "",
-      "note": "The authors' group's copy of the journal article (added at the user's request, 2026-12-14). The page states no licence."
+      "note": "The authors' group's copy of the journal article, linked from the group's publications page (added at the user's request, 2026-12-14). The page states no licence."
     },
     {
       "id": "elzinga_2012_paper",
