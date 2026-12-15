@@ -167,15 +167,18 @@
   {
    "id": "flybody_wingbeat_pattern_data_in_hand",
    "question": "Is the baseline wingbeat pattern itself in hand?",
-   "answer": "Yes: the flight-imitation zip holds wing_pattern_fmech.npy, a single float32 array of three columns, beside the trajectory file; the code plays it at `flybody_wingbeat_frequency_code`. The pattern is the one the paper describes (`flybody_wpg_pattern_source`).",
+   "answer": "Yes: the flight-imitation zip holds wing_pattern_fmech.npy, a single float32 array of three columns, beside the trajectory file; the code plays it at `flybody_wingbeat_frequency_code`. The pattern is the one the paper describes (`flybody_wpg_pattern_source`). fmech's default configuration takes its baseline kinematics from a data file it names (`fmech_default_wing_kinematics_file`).",
    "status": "confirmed",
-   "note": "The array is the file's only node, at '/', which a finding may not cite; the member is named in the answer instead. A check by hand in this pull request's review, not a committed test, found the array to be the fmech file named by that configuration (fmech/data/yan_1.txt at the pinned commit) converted from degrees to radians: its first column is the file's first, its second the file's third negated, and its third the file's second negated plus a constant of about 42.5 degrees. Stage 0b's flybody loader makes this a test; the offset matters to stage 1.",
+   "note": "The array is the file's only node, at '/', which a finding may not cite; the member is named in the answer instead. A check by hand during stage 0a's review, not a committed test, found the array to be the file fmech's default configuration names (fmech/data/yan_1.txt at the pinned commit) converted from degrees to radians: its first column is the file's first, its second the file's third negated, and its third the file's second negated plus a constant of about 42.5 degrees. Stage 0b's flybody loader makes this a test; the offset matters to stage 1.",
    "evidence": [
     {
      "statement": "flybody_wpg_pattern_source"
     },
     {
      "registry": "flybody_wingbeat_frequency_code"
+    },
+    {
+     "statement": "fmech_default_wing_kinematics_file"
     }
    ]
   },

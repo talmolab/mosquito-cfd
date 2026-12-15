@@ -583,7 +583,12 @@ by reproduction.
   provenance finding cites the chain; the fmech search names the whole repository and was
   read again. The re-review of those fixes added the saccade study's sequence count, a
   value, beside the saccade set's size, and a check by hand that the flybody pattern is the
-  fmech file converted, recorded in its finding's note for stage 0b to make a test.
+  fmech file converted, recorded in its finding's note for stage 0b to make a test. The count's
+  first blind read gave the counted things ("flight sequences") as its unit, which the answer
+  help allows (the unit is what is printed directly after the number) but the registry does not
+  (a count has no unit); its description was reworded to say the counted things are not a unit,
+  and a fresh reader agreed. The reworded description names the field that was in dispute, so
+  that field's agreement is not independent.
 - [x] 12.6 The design gains "Data still to find" (what each missing item blocks and what
   proceeds without it); the handover goes in the PR description; 11.8 is ticked; the follow-up
   issues are filed.
