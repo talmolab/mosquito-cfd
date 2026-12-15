@@ -1055,8 +1055,12 @@ def format_deviations(entries: Sequence[Mapping]) -> str:
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
-def _deviation_problem(entry: Mapping) -> str | None:
-    """What is wrong with one deviation entry, or ``None``."""
+def _deviation_problem(entry: Mapping, *, nullable: bool = False) -> str | None:
+    """What is wrong with one deviation entry, or ``None``.
+
+    With ``nullable`` (``deviations.json``), an old sha256 may be null (a definition pinned
+    after the freeze) and a new one null (a definition no longer pinned), but not both.
+    """
     for key in entry:
         if key not in DEVIATION_FIELDS:
             return f"unexpected field {key}"
@@ -1072,20 +1076,27 @@ def _deviation_problem(entry: Mapping) -> str | None:
                 return (
                     f"pr {value!r} is not a pull request number (an int of at least 1)"
                 )
+        elif value is None and nullable:
+            continue
         elif not isinstance(value, str) or not _SHA256.fullmatch(value):
             return f"{key} {value!r} is not 64 lowercase hex digits"
+    if entry["old_sha256"] is None and entry["new_sha256"] is None:
+        return "old_sha256 and new_sha256 are both null"
     return None
 
 
-def parse_deviations(text: str, name: str) -> list[dict]:
+def parse_deviations(text: str, name: str, *, nullable: bool = False) -> list[dict]:
     """The entries of a deviation file, checked for fields and layout.
+
+    ``nullable`` is for ``deviations.json``: an entry's old or new sha256 may be null, not
+    both (a definition pinned after the freeze, or no longer pinned).
 
     Raises:
         ProtectedFilesError: If ``text`` is not a JSON array of objects; an entry lacks a
             field of :data:`DEVIATION_FIELDS`, has another field, or has a malformed one (path
-            and reason non-blank strings, the sha256s 64 lowercase hex digits, pr an int of at
-            least 1); the file is not written one entry per line; or the entries are not sorted
-            by path.
+            and reason non-blank strings, the sha256s 64 lowercase hex digits or, with
+            ``nullable``, one of them null, pr an int of at least 1); the file is not written
+            one entry per line; or the entries are not sorted by path.
     """
     try:
         entries = json.loads(text)
@@ -1094,7 +1105,7 @@ def parse_deviations(text: str, name: str) -> list[dict]:
     if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
         raise ProtectedFilesError(f"{name}: not a JSON array of objects")
     for i, entry in enumerate(entries):
-        problem = _deviation_problem(entry)
+        problem = _deviation_problem(entry, nullable=nullable)
         if problem:
             raise ProtectedFilesError(f"{name}: entry {i}: {problem}")
     if text != format_deviations(entries):
@@ -1106,13 +1117,14 @@ def parse_deviations(text: str, name: str) -> list[dict]:
 
 
 def chain_accepts(
-    entries: Sequence[Mapping], path: str, anchor: str, current: str
+    entries: Sequence[Mapping], path: str, anchor: str | None, current: str | None
 ) -> bool:
     """Whether ``entries`` for ``path`` lead from ``anchor`` to exactly ``current``.
 
     With no entry for ``path``, only ``anchor == current`` is accepted. Otherwise the first
     entry's old sha256 is the anchor, each later entry's old sha256 is the previous entry's new
-    one, and the last entry's new sha256 is ``current``.
+    one, and the last entry's new sha256 is ``current``. A null anchor or current value is a
+    path not pinned at that end (``deviations.json`` only).
     """
     chain = [e for e in entries if e["path"] == path]
     if not chain:
@@ -2110,8 +2122,9 @@ def check_dt_series(dt_series: Sequence[float]) -> None:
     """Refuse a ``run.log`` dt series the study cannot observe.
 
     The whole series, the final (possibly clamped) step included, must be finite, and it must
-    have at least two steps (``compute_dt_observations`` excludes the last one). ``build_run``'s
-    timing check calls it on the record's series (it returns ``None``).
+    have at least two steps (``compute_dt_observations`` excludes the last one). ``record``
+    calls it on the series of the run's ``run.log`` and stores the reason it raises as the
+    record's ``dt_problem`` (S23); the loader's timing check raises with that reason.
 
     Raises:
         ValueError: If the series is too short, or a dt is not finite.
@@ -2151,3 +2164,138 @@ def noise_flags(
         for key in STUDY_KEYS
         if not d_noise[key] <= NOISE_FLAG_FRACTION * thresholds.tau(key[1])
     ]
+
+
+# --------------------------------------------------------------------------- pins
+# Spec requirement "Study records and pins". Every record carries ``gated_sha256`` (the SHA-256
+# of these two files) and ``dependency_sha256`` (``boundary_pilot_report.dependency_hashes`` of
+# the pin tuples below). The tuples close over every ``mosquito_cfd`` function, class and module
+# constant this module uses, directly or through a pinned definition; the closure check
+# (``production_settling_report.closure_problems``) enforces it. ``boundary_pilot.
+# coefficient_frame`` is pinned as well, though this module only receives its output: the record
+# loader builds every run's coefficients with it.
+
+GATED_FILES: tuple[str, ...] = (
+    f"{STUDY_DIR}/PREREGISTRATION.md",
+    "src/mosquito_cfd/benchmarks/production_settling.py",
+)
+PINNED_FUNCTIONS: tuple[str, ...] = (
+    "mosquito_cfd._json_loader:load_json_clear_error",
+    "mosquito_cfd.benchmarks.boundary_pilot:_coordinate",
+    "mosquito_cfd.benchmarks.boundary_pilot:_deck_items",
+    "mosquito_cfd.benchmarks.boundary_pilot:_ints",
+    "mosquito_cfd.benchmarks.boundary_pilot:beat_rows",
+    "mosquito_cfd.benchmarks.boundary_pilot:box_deck_values",
+    "mosquito_cfd.benchmarks.boundary_pilot:coefficient_frame",
+    "mosquito_cfd.benchmarks.boundary_pilot:config_for_deck",
+    "mosquito_cfd.benchmarks.boundary_pilot:distance",
+    "mosquito_cfd.benchmarks.boundary_pilot:error_budget",
+    "mosquito_cfd.benchmarks.boundary_pilot:gate",
+    "mosquito_cfd.benchmarks.boundary_pilot:gate_phases",
+    "mosquito_cfd.benchmarks.boundary_pilot:pose",
+    "mosquito_cfd.benchmarks.boundary_pilot:posed_extent",
+    "mosquito_cfd.benchmarks.boundary_pilot:rest_markers",
+    "mosquito_cfd.benchmarks.wing_kinematics:_rx",
+    "mosquito_cfd.benchmarks.wing_kinematics:_ry",
+    "mosquito_cfd.benchmarks.wing_kinematics:_rz",
+    "mosquito_cfd.benchmarks.wing_kinematics:euler_angles",
+    "mosquito_cfd.benchmarks.wing_kinematics:rotation_matrix",
+    "mosquito_cfd.force_surrogate.dataset:_check_numeric_columns",
+    "mosquito_cfd.force_surrogate.dataset:_extract_config",
+    "mosquito_cfd.force_surrogate.dataset:_moment_origin",
+    "mosquito_cfd.force_surrogate.dataset:_read_hinge",
+    "mosquito_cfd.force_surrogate.dataset:_resolve_deck",
+    "mosquito_cfd.force_surrogate.dataset:_verify_deck_sha256",
+    "mosquito_cfd.force_surrogate.dataset:deduplicate_init_iter_rows",
+    "mosquito_cfd.force_surrogate.geometry_guard:read_deck_value",
+    "mosquito_cfd.force_surrogate.metadata_capture:compute_dt_observations",
+    "mosquito_cfd.force_surrogate.metadata_capture:read_dt_series_from_run_log",
+    "mosquito_cfd.force_surrogate.normalization:compute_force_coefficients",
+    "mosquito_cfd.force_surrogate.normalization:compute_force_reference",
+    "mosquito_cfd.force_surrogate.normalization:compute_moment_coefficient",
+    "mosquito_cfd.force_surrogate.normalization:compute_moment_reference",
+    "mosquito_cfd.force_surrogate.normalization:force_on_wing",
+    "mosquito_cfd.force_surrogate.normalization:shift_moment_reference",
+    "mosquito_cfd.force_surrogate.settling:_check_columns",
+    "mosquito_cfd.force_surrogate.settling:_dist",
+    "mosquito_cfd.force_surrogate.settling:_split_beats",
+    "mosquito_cfd.force_surrogate.settling:compare_force_csv",
+    "mosquito_cfd.force_surrogate.settling:decide_beat_count",
+    "mosquito_cfd.force_surrogate.settling:drop_clamped_rows",
+    "mosquito_cfd.force_surrogate.settling:evaluate_run",
+    "mosquito_cfd.force_surrogate.settling:jitter",
+    "mosquito_cfd.force_surrogate.settling:n_star_from_passes",
+    "mosquito_cfd.force_surrogate.settling:noisiest_target",
+    "mosquito_cfd.force_surrogate.settling:print_unit",
+    "mosquito_cfd.force_surrogate.settling:settling_metrics",
+    "mosquito_cfd.force_surrogate.settling:tail_bound",
+    "mosquito_cfd.geometry.vertex_io:read_vertex_file",
+)
+PINNED_CLASSES: tuple[str, ...] = (
+    "mosquito_cfd.benchmarks.boundary_pilot:Box",
+    "mosquito_cfd.benchmarks.boundary_pilot:GateRefused",
+    "mosquito_cfd.benchmarks.boundary_pilot:Kinematics",
+    "mosquito_cfd.benchmarks.boundary_pilot:Thresholds",
+    "mosquito_cfd.benchmarks.boundary_pilot:UndeclaredKeyError",
+    "mosquito_cfd.force_surrogate.dataset:ConfigExtractionError",
+    "mosquito_cfd.force_surrogate.normalization:ForceCoefficients",
+    "mosquito_cfd.force_surrogate.normalization:ForceReference",
+    "mosquito_cfd.force_surrogate.normalization:MomentCoefficients",
+    "mosquito_cfd.force_surrogate.normalization:MomentReference",
+    "mosquito_cfd.force_surrogate.settling:Decision",
+    "mosquito_cfd.force_surrogate.settling:ForceComparison",
+    "mosquito_cfd.force_surrogate.settling:RunSettling",
+    "mosquito_cfd.force_surrogate.settling:RunVerdict",
+    "mosquito_cfd.force_surrogate.settling:SettlingDataError",
+    "mosquito_cfd.force_surrogate.settling:TailBound",
+    "mosquito_cfd.force_surrogate.settling:TargetSettling",
+)
+PINNED_CONSTANTS: tuple[str, ...] = (
+    "mosquito_cfd.benchmarks.boundary_pilot:ARENA_BYTES",
+    "mosquito_cfd.benchmarks.boundary_pilot:BOXES",
+    "mosquito_cfd.benchmarks.boundary_pilot:CENTRE",
+    "mosquito_cfd.benchmarks.boundary_pilot:COEFFICIENTS",
+    "mosquito_cfd.benchmarks.boundary_pilot:DEFAULT_THRESHOLDS",
+    "mosquito_cfd.benchmarks.boundary_pilot:DOESNT_MATTER",
+    "mosquito_cfd.benchmarks.boundary_pilot:FORCE_COEFFICIENTS",
+    "mosquito_cfd.benchmarks.boundary_pilot:GATE_CELLS",
+    "mosquito_cfd.benchmarks.boundary_pilot:GATE_PHASES_PER_BEAT",
+    "mosquito_cfd.benchmarks.boundary_pilot:GRID_SPACING",
+    "mosquito_cfd.benchmarks.boundary_pilot:HINGE",
+    "mosquito_cfd.benchmarks.boundary_pilot:INCONCLUSIVE",
+    "mosquito_cfd.benchmarks.boundary_pilot:K_MAX",
+    "mosquito_cfd.benchmarks.boundary_pilot:K_MIN",
+    "mosquito_cfd.benchmarks.boundary_pilot:MATTERS",
+    "mosquito_cfd.benchmarks.boundary_pilot:MOMENT_COEFFICIENTS",
+    "mosquito_cfd.benchmarks.boundary_pilot:PHASE_START",
+    "mosquito_cfd.benchmarks.boundary_pilot:PILOT_DIR",
+    "mosquito_cfd.benchmarks.boundary_pilot:REVERSAL_PHASES",
+    "mosquito_cfd.benchmarks.boundary_pilot:STEP_HEADROOM",
+    "mosquito_cfd.benchmarks.boundary_pilot:TAU_FORCE",
+    "mosquito_cfd.benchmarks.boundary_pilot:TAU_MOMENT",
+    "mosquito_cfd.benchmarks.boundary_pilot:TAU_VV_CHORD",
+    "mosquito_cfd.benchmarks.boundary_pilot:TAU_VV_NORMAL",
+    "mosquito_cfd.benchmarks.boundary_pilot:WING_VERTEX",
+    "mosquito_cfd.benchmarks.boundary_pilot:_AXES",
+    "mosquito_cfd.force_surrogate.constants:CHORD",
+    "mosquito_cfd.force_surrogate.constants:DT",
+    "mosquito_cfd.force_surrogate.constants:RHO",
+    "mosquito_cfd.force_surrogate.constants:R_GYRATION",
+    "mosquito_cfd.force_surrogate.constants:SPAN",
+    "mosquito_cfd.force_surrogate.dataset:_REQUIRED_CSV_COLUMNS",
+    "mosquito_cfd.force_surrogate.metadata_capture:_STEP_DT_RE",
+    "mosquito_cfd.force_surrogate.settling:AT_FLOOR_FACTOR",
+    "mosquito_cfd.force_surrogate.settling:CLAMP_SLACK",
+    "mosquito_cfd.force_surrogate.settling:COMPARE_PRINT_UNITS",
+    "mosquito_cfd.force_surrogate.settling:COMPARE_RELATIVE_TO_COLUMN",
+    "mosquito_cfd.force_surrogate.settling:COMPLETE_FRACTION",
+    "mosquito_cfd.force_surrogate.settling:COST_APPROVAL_ABOVE",
+    "mosquito_cfd.force_surrogate.settling:FIRST_RATIO_BEAT",
+    "mosquito_cfd.force_surrogate.settling:FORCE_COLUMNS",
+    "mosquito_cfd.force_surrogate.settling:MAX_NOISE",
+    "mosquito_cfd.force_surrogate.settling:MIN_BEATS",
+    "mosquito_cfd.force_surrogate.settling:NOISE_FACTOR",
+    "mosquito_cfd.force_surrogate.settling:SETTLED_TOLERANCE",
+    "mosquito_cfd.force_surrogate.settling:TARGETS",
+    "mosquito_cfd.force_surrogate.settling:_REQUIRED",
+)

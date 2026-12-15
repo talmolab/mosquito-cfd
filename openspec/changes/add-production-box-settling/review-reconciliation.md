@@ -407,3 +407,51 @@ A second re-review (2026-12-14) reproduced S20 at the pre-fix code and at the fi
 | S21 | S20's text named the wrong steps and the wrong function. `_differences`' docstring said each side holds every step below `n` exactly once, which a row before step 0 contradicts: a run's step −1 can pair with the reference's step −2. `c5_control`'s Raises gave the rarer cause of the alignment error and left out `compare_force_csv`'s `IndexError` for a one-row reference. | S20 corrected. The docstring says the rows are paired by position after sorting by step, as in `compare_force_csv`. The Raises section names the length mismatch and the `IndexError`. | `_differences`, `c5_control` |
 
 Left for later: `compare_force_csv` reads the run CSV and `c5_control` reads it again for the numbers, so a file changed between the reads would be judged and measured on different bytes. The reference avoids this by parsing the bytes it hashed; `compare_force_csv` takes only a path and `settling.py` is gated by #192. PR 1c's record hashes the run CSV; it should check that hash against the bytes C5 read.
+
+## PR 1c decisions (2026-12-14)
+
+The user decided S22 and S23 (2026-12-14). S24 closes the two items left open by PR 1b-ii.
+
+| # | question | decision | where |
+|---|---|---|---|
+| S22 | The spec anchored every chain at its first entry, and for the "changed code" refusal it named the record's own pin as the anchor. Read literally, a run recorded after a first fix (its pin is that fix's new sha256) is refused as soon as a second fix is added. | A record's chain is the part that starts at the entry whose old sha256 is its pin. The pins test still checks the whole chain from `pins.json`. "Mixed pins" uses the same rule. A record whose pin is no entry's old sha256 is accepted only when its pin equals the value it is compared with. | spec "Study records and pins" (sentence and scenario bullet) |
+| S23 | "Each record SHALL hold the dt observations of its `run.log`": the whole series or a summary? | A summary: `compute_dt_observations`' fields, the number of steps, and `dt_problem` (the reason `check_dt_series` refused the series). The fields are null exactly when `dt_problem` is set. The loader's timing check raises with `dt_problem`. | `production_settling_report` record fields |
+| S24 | PR 1b-ii left two items for PR 1c. `c5_control` raises on a missing or garbled run CSV. It also reads the run CSV twice (S21), so a file changed between the two reads would be judged on one set of bytes and measured on another. | `record` reads the run CSV once and hashes those bytes. It refuses the run, naming it, when the bytes do not parse as a force CSV. C5 then runs on a private copy of exactly those bytes, so both of C5's reads see the hashed bytes. | `production_settling_report.build_record` |
+
+Implementation notes (2026-12-14). The code goes beyond the spec text in these places; the spec now says so.
+
+| # | gap | resolution | where |
+|---|---|---|---|
+| S25 | `canonical_json` refuses dataclass constants (`BOXES`, `DEFAULT_THRESHOLDS`), so the pinned constants could not be hashed as written. | A pinned constant is hashed as canonical JSON with each dataclass written as its qualified name and its fields; a test checks that a changed field changes the hash. | `production_settling_report.constant_hash`; spec "Study records and pins" (pins bullet) |
+| S26 | C5 and the loader turn a force CSV into coefficients with `boundary_pilot:coefficient_frame`, which the gated module does not call, so the closure alone left it unpinned. | `coefficient_frame` and its dependencies are added to the pin tuples, and a test checks it stays pinned. | `production_settling.PINNED_*`; spec pins bullet |
+| S27 | The pilot's `record` defaulted the IAMReX label to `docker/build-args.env`, which makes the "IAMReX" refusal compare the file with itself. | `--iamrex-label` is required; the label is the image's, given by the operator, never read from the tree. | `build_record`, `scripts/production_settling.py record`; spec refusal table |
+| S28 | The spec's refusal table had no row for a record filed under another run's name, or for provenance whose HEAD is not the start commit or not on `origin/main`; "unknown run" did not say that role and kinematics must match; "GPU" did not cover a host that differs from the row's. | Two rows added ("name", "provenance"), and the "unknown run" and "GPU" rows say what the code checks. | spec refusal table |
+| S29 | The spec did not say what happens when the checks refuse `deviations.json` itself. | No difference is accepted, and each "changed code" and "mixed pins" reason names why the file was refused. | `record_problems`; spec "Study records and pins" |
+
+## PR 1c review (2026-12-14)
+
+The pre-push review (five reviewers) asked for changes. The user decided S30 to S33 (2026-12-14).
+
+| # | finding | resolution | where |
+|---|---|---|---|
+| S30 | The record hashed the study deck from the repository tree, so "wrong deck" could not fire, and a stale deck copied to the run's host would pass. | The deck the command names SHALL be in the run directory under its file name; the record hashes that copy, and "wrong deck" compares it with the manifest. A cluster run's `run_metadata.json` SHALL hold the deck's sha256. | `build_record`; spec "Study records and pins" |
+| S31 | After the freeze a deviation entry needed two 64-hex values, so a definition the closure check requires after a fix (or one no longer pinned) could never be accepted. | In `deviations.json` an old sha256 may be null (newly pinned) and a new one null (no longer pinned), not both. `protected_deviations.json` keeps 64-hex values. | `production_settling.parse_deviations` (gated); spec |
+| S32 | `read_dt_series_from_run_log` decides `dt_problem`, and so admissibility, but was neither pinned nor protected. | Pinned, with what it uses. | `production_settling.PINNED_*` |
+| S33 | The decks read `wing.vertex` from the run directory, and the record did not hash it. | The record holds its sha256; a new "geometry" refusal compares it with the manifest's `wing_vertex`. | `build_record`, `record_problems`; spec refusal table |
+| S34 | A garbled run CSV (a non-numeric field, a line cut short, no row) passed `_read_force_csv`, so C5 raised on it or a record was accepted. | Refused, naming the run and the file, before C5: every field a number (`nan` is one), every line as many fields as the header, a final newline, at least one row. | `_read_force_csv` |
+| S35 | The pins, C5 and the dt summary come from the imported `mosquito_cfd`, and `gated_sha256` from `--repo-root`; another checkout's venv would mix them silently. | `record`, `pins` and the record checks refuse unless every pinned module is imported from the checkout's `src`. | `current_pins` |
+| S36 | `run.log` was read three times (parse, dt series, hash). | Read once; the dt series is read from a private copy of the hashed bytes, as for the CSV (S24). | `build_record` |
+| S37 | Several inputs raised a traceback instead of a refusal: a renamed pinned definition, a pin value that is not a sha256, a record that is not an object, `launch.json` without `start_commit`, `run_metadata.json` that is not an object or whose command is not a list of strings, a pilot record without `force_csv_sha256`. | Each is refused naming the reason; field checks cover the values inside the pin, header, command and override fields. | `record_field_problems`, `build_record`, `dependency_hashes` |
+| S38 | The C5 block did not name its reference, and nothing checked its status against its numbers. | The block holds `reference_sha256`; a `passed` or `failed` status that disagrees with `max_tolerance_fraction` (at most 1 exactly when C5 passes) is a field problem. | `record_field_problems` |
+| S39 | The loader dropped the reasons of a record whose `run` field is not a string (it counted as missing). | Such a record is grouped by its file name, so its run is inadmissible with the reasons. | `run_states` |
+| S40 | `check_dt_series`' docstring said the timing check reads the record's series; under S23 the record holds no series. | Docstring corrected before the freeze. | `production_settling.check_dt_series` |
+
+Also: the closure check parses each module once per call; the deviation-file refusal tests assert their reasons; "unknown run" is tested with a changed role and kinematics. Seven tests first appeared in feat commits (`66af8e0`, `1817bbb`) rather than red test commits; test fixes in this round are `test:` commits. Left as is: the image digest and IAMReX label are given by the operator (the section 7 runbook pastes `docker image inspect`); a run with no `Run time` line still gets a record (a crashed run's record shows it inadmissible).
+
+A re-review of the fix (2026-12-14) reproduced S30 to S39 before and after it, and found:
+
+| # | finding | resolution | where |
+|---|---|---|---|
+| S41 | A cluster `run_metadata.json` with `deck_sha256` null was accepted (`run_one_config` writes null when the deck path did not exist). The R3 workflow runs the repository deck and puts no copy in the run directory, so S30's copy rule would refuse every real cluster run; on gh-04 the command named the repository mount, not a run-directory copy. Also: an empty CSV field read as NaN, and C5 could still raise a `ValueError` (an extra row before step 0). | A cluster record takes the deck sha256 its `run_metadata.json` holds, which must be a sha256; an `a5000` record hashes the deck copy in the run directory, and task 7.3 runs the solver on that copy. Only `nan` tokens are read as NaN. A C5 `ValueError` is refused like its `IndexError` and `KeyError`. | `build_record`, `_command`, `_read_force_csv`, `_c5_block`; spec; tasks 7.3 |
+
+Left as is: a trailing blank line in a run CSV is refused (IAMReX does not write one), and a record missing a pinned key passes once a `None -> X` entry exists for that key (only a hand-edited record could do this).

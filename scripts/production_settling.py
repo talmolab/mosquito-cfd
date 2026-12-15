@@ -5,7 +5,13 @@ Subcommands:
   from the committed manifest, never recomputed);
 - ``decks --check``: exit non-zero when a regeneration differs from the committed files, or a deck
   is missing, extra or outside its directory;
-- ``protected --init``: write the manifest's ``protected_files`` section once.
+- ``protected --init``: write the manifest's ``protected_files`` section once;
+- ``launch --records-dir DIR``: check the launch checkout and write ``DIR/launch.json`` (``DIR``
+  must be outside the repository);
+- ``record --run RUN --run-dir RUN_DIR --records-dir DIR ...``: write ``DIR/<run>.json`` from the
+  run directory (C5 runs here), after checking it with the records already in ``DIR``;
+- ``pins``: exit non-zero when ``pins.json`` differs from the tree without a ``deviations.json``
+  chain; ``pins --write`` rewrites it (before the freeze only).
 
 The rules are the spec capability ``production-box-settling``; see
 ``examples/production_settling/README.md``.
@@ -14,11 +20,13 @@ The rules are the spec capability ``production-box-settling``; see
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 from mosquito_cfd.benchmarks import production_settling as ps
+from mosquito_cfd.benchmarks import production_settling_report as rep
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -73,6 +81,110 @@ def cmd_protected(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_launch(args: argparse.Namespace) -> int:
+    """Check the launch checkout and write ``launch.json`` outside the repository."""
+    try:
+        state = rep.launch(args.repo_root, args.records_dir)
+    except (ValueError, OSError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
+    print(f"launch.json written: start commit {state['start_commit']}")
+    return 0
+
+
+def _records_in(folder: Path) -> dict[str, dict]:
+    """The records already written in ``folder`` (every ``<run>.json`` but ``launch*.json``).
+
+    Raises:
+        ValueError: Naming the file, if one is not JSON.
+    """
+    out = {}
+    for path in sorted(folder.glob("*.json")):
+        if path.name.startswith("launch"):
+            continue
+        try:
+            out[path.stem] = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise ValueError(f"{path.name} is not JSON ({exc})") from exc
+    return out
+
+
+def cmd_record(args: argparse.Namespace) -> int:
+    """Write one run's record outside the repository, after checking it with the others."""
+    root, folder = Path(args.repo_root), Path(args.records_dir)
+    target = folder / f"{args.run}.json"
+    if target.exists():
+        print(
+            f"refused: {target.name} exists; records are never overwritten",
+            file=sys.stderr,
+        )
+        return 1
+    launch_path = folder / "launch.json"
+    if not launch_path.is_file():
+        print(
+            f"refused: no launch.json in {folder}; run `launch` first", file=sys.stderr
+        )
+        return 1
+    try:
+        launch = json.loads(launch_path.read_text(encoding="utf-8"))
+        record = rep.build_record(
+            run=args.run,
+            run_dir=args.run_dir,
+            launch=launch,
+            repo_root=root,
+            gpu_model=args.gpu_model,
+            image_digest=args.image_digest,
+            iamrex_label=args.iamrex_label,
+            reference_csv=args.reference_csv,
+            workflow_name=args.workflow_name,
+        )
+        refused = rep.record_problems(
+            {**_records_in(folder), args.run: record},
+            table=ps.RUN_TABLE,
+            repo_root=root,
+            is_ancestor=rep.git_is_ancestor(root),
+        )
+    except (ValueError, OSError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
+    if args.run in refused:
+        for reason in refused[args.run]:
+            print(f"refused: {reason}", file=sys.stderr)
+        return 1
+    for name, reasons in sorted(refused.items()):
+        for reason in reasons:
+            print(f"warning: {name}: {reason}", file=sys.stderr)
+    rep.write_json(target, record)
+    c5 = record["c5"]
+    status = f"; C5 {c5['status']}" if c5 else ""
+    print(f"wrote {target.name}{status}")
+    return 0
+
+
+def cmd_pins(args: argparse.Namespace) -> int:
+    """Compare ``pins.json`` with the tree, or with ``--write`` rewrite it."""
+    root = Path(args.repo_root)
+    try:
+        if args.write:
+            document = rep.write_pins(root)
+            print(
+                f"wrote {rep.PINS}: {len(document['gated_sha256'])} gated files, "
+                f"{len(document['dependency_sha256'])} pinned definitions "
+                f"(Python {document['python_minor']})"
+            )
+            return 0
+        problems = rep.pins_problems(root)
+    except (ValueError, OSError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
+    for problem in problems:
+        print(f"drift: {problem}", file=sys.stderr)
+    if problems:
+        return 1
+    print(f"{rep.PINS} matches the tree")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The argument parser."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -87,6 +199,31 @@ def build_parser() -> argparse.ArgumentParser:
     protected.add_argument("--init", action="store_true", required=True)
     protected.add_argument("--repo-root", default=str(REPO), help=argparse.SUPPRESS)
     protected.set_defaults(func=cmd_protected)
+    launch = sub.add_parser("launch", help="check the checkout and write launch.json")
+    launch.add_argument("--records-dir", required=True, help="outside the repository")
+    launch.add_argument("--repo-root", default=str(REPO), help=argparse.SUPPRESS)
+    launch.set_defaults(func=cmd_launch)
+    record = sub.add_parser(
+        "record", help="write one run's record (outside the repository)"
+    )
+    record.add_argument("--run", required=True, help="the run's name in the run table")
+    record.add_argument("--run-dir", required=True, help="the run's output directory")
+    record.add_argument("--records-dir", required=True, help="holds launch.json")
+    record.add_argument("--gpu-model", required=True, help="nvidia-smi's model string")
+    record.add_argument("--image-digest", required=True, help="sha256:<digest>")
+    record.add_argument(
+        "--iamrex-label",
+        required=True,
+        help="docker image inspect label com.mosquito-cfd.iamrex-commit",
+    )
+    record.add_argument("--reference-csv", default=None, help="the C5 reference CSV")
+    record.add_argument("--workflow-name", default=None, help="Argo name (a40 run)")
+    record.add_argument("--repo-root", default=str(REPO), help=argparse.SUPPRESS)
+    record.set_defaults(func=cmd_record)
+    pins = sub.add_parser("pins", help="compare (or --write) pins.json with the tree")
+    pins.add_argument("--write", action="store_true", help="rewrite pins.json")
+    pins.add_argument("--repo-root", default=str(REPO), help=argparse.SUPPRESS)
+    pins.set_defaults(func=cmd_pins)
     return parser
 
 
