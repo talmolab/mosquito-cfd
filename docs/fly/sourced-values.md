@@ -184,7 +184,7 @@ can miss cases, such as a value in another unit or a unit not directly after its
 
 #### Possible restatements
 
-- `openspec/changes/add-fly-data-inventory/specs/fly-data-inventory/spec.md` line 1300: `flybody_physics_timestep_paper`
-- `openspec/changes/add-fly-data-inventory/specs/fly-data-inventory/spec.md` line 1612: `flybody_flight_median_orientation_error`
-- `openspec/changes/add-fly-data-inventory/specs/fly-data-inventory/spec.md` line 1631: `flybody_flight_median_orientation_error`
+- `openspec/specs/fly-data-inventory/spec.md` line 1303: `flybody_physics_timestep_paper`
+- `openspec/specs/fly-data-inventory/spec.md` line 1615: `flybody_flight_median_orientation_error`
+- `openspec/specs/fly-data-inventory/spec.md` line 1634: `flybody_flight_median_orientation_error`
 <!-- fly:review end -->

@@ -45,6 +45,7 @@ DOCUMENT_GLOBS = (
     "docs/fly/**/*.md",
     "docs/superpowers/specs/*fly*.md",
     "openspec/changes/add-fly-*/**/*.md",
+    "openspec/specs/fly-*/**/*.md",
 )
 FINDING_FIELDS = ("answer", "note")
 
