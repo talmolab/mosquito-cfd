@@ -24,7 +24,7 @@ GPU-accelerated CFD simulations of mosquito flight aerodynamics using IAMReX (Im
 mosquito-cfd/
 ├── src/mosquito_cfd/         # Python utilities
 │   ├── geometry/             # Wing planform generation (parametric + vertex I/O)
-│   ├── benchmarks/           # Benchmark runner and metadata capture
+│   ├── benchmarks/           # Benchmark runner, metadata capture, boundary pilot and production settling study
 │   ├── force_surrogate/      # Track B force-surrogate prep (normalization, sweep, dataset, train)
 │   ├── visualization/        # Video and figure builders (viz group; see "Visualization Tooling")
 │   ├── field_surrogate/      # Stage-2 field reader (snapshot, corpus, DoMINO adapter)
@@ -41,6 +41,8 @@ mosquito-cfd/
 │   ├── prelim_sweep/         # Force-surrogate kinematic sweep corpus + dataset contract
 │   ├── fly_data/             # Fruit fly data records: sources manifest, inventories, findings (no downloaded data)
 │   ├── mosquito_reference/   # Mosquito reference pilot: pre-registration, decks, protected files, cluster workflow (see its README)
+│   ├── boundary_pilot/       # Boundary-model pilot: decks, records, report, figures and DECISION.md (#247, #248)
+│   ├── production_settling/  # Production-box settling study: pre-registration, decks, pins, records, report (#204; see its README)
 │   └── settling_check/       # 8-beat settling runs that set the corpus beat count (#192; see its PREREGISTRATION.md)
 ├── cluster/argo/             # Argo Workflows for cluster-side sweep orchestration (production)
 │   ├── workflow-templates/   # Single-config WorkflowTemplate (one A40 pod = one mpirun)
@@ -57,7 +59,7 @@ mosquito-cfd/
 
 - **IAMReX Integration**: External CFD solver using immersed-boundary methods with adaptive mesh refinement
 - **Wing Geometry**: Parametric planform generation (rectangular or elliptic) via `geometry/` package (`generate-wing-planform` CLI); the committed wing is an ellipse, not a digitized mosquito wing
-- **Benchmarks & Metadata**: Benchmark runner and reproducibility metadata capture via `benchmarks/` package (git, docker image, hardware, timing, outputs)
+- **Benchmarks & Metadata**: Benchmark runner and reproducibility metadata capture via `benchmarks/` package (git, docker image, hardware, timing, outputs); it also holds the boundary pilot (`boundary_pilot.py`, `boundary_pilot_report.py`) and the production-box settling study (`production_settling.py`, gated; `production_settling_report.py`), driven by `scripts/boundary_pilot.py` and `scripts/production_settling.py`
 - **Docker Infrastructure**: Reproducible build environments with pinned dependency versions
 
 ## Technology Stack
