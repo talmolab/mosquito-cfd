@@ -850,7 +850,7 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
   - **8f, command.** On a copy of the command file, deleting each new anchor ("each click add one
     line", "figure's labels", "`no_figure` entry", "Step 3's file list", `**Terms:**`, "result
     PRs") and reintroducing `**Symbols:**` each fail `tests/test_weekly_report_command.py`.
-- [ ] 8.11 Round-13 fixes (review-reconciliation.md, Round 13). Each commit writes its tests
+- [x] 8.11 Round-13 fixes (review-reconciliation.md, Round 13). Each commit writes its tests
   first and watches them fail, updates the spec in the same commit, and records its mutation
   list in the PR description.
   - [x] 8.11a Identities read at run time (`968ce0a`).
@@ -872,6 +872,21 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     state); `metadata` checks it, records its tool versions and refuses a changed helper.
   - [x] 8.11h Opt-in end-to-end test (`tests/test_weekly_report_e2e.py`, run with
     `WEEKLY_REPORT_DECK_STYLE`) and a Calibri math test (skipped without Calibri).
+- [ ] 8.12 Round-14 fixes (review-reconciliation.md, Round 14). Same rules as 8.11.
+  - [ ] 8.12a Merge `main`; resolve `openspec/project.md`; CI green.
+  - [ ] 8.12b One XML-character check: lint for report lines and every spec string that
+    reaches the plan; a last refusal in `build_plan`.
+  - [ ] 8.12c `slide_numbers` signs: spaces, braces and thin spaces between a sign and a digit
+    in math; more dash characters; a dash and space before a digit; a math span ending in a sign
+    before a digit.
+  - [ ] 8.12d One "has a visible character" test for labels, bullets, parts and link text.
+  - [ ] 8.12e Atomic image swap: old images moved aside and restored on failure.
+  - [ ] 8.12f Build stamp records the spec's sha256 and the mosquito-cfd commit and dirty
+    state; `metadata` refuses a change in either.
+  - [ ] 8.12g Deck check: pictures mapped to shapes by media hash; title, closing title,
+    byline, footer and link text compared; fonts required to be Calibri. Helper names the byline
+    and footer shapes (vault commit, after the user approves its diff); recapture `observed.json`.
+  - [ ] 8.12h Helper awaits `extraSlides` (vault commit, after the user approves its diff).
 - [ ] 8.10 Review. Run `/review-pr` rounds on #257 as before, and give the reviewers the vault
   helper's path and commit to review with the repo code. Blocking findings in the helper block
   marking #257 ready, like the repo code.

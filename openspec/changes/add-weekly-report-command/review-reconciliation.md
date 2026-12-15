@@ -1122,3 +1122,80 @@ the branch.
 | R13-I13 | The helper's own temp file is left on a Node timeout. | 8.11e. |
 | R13-I14 | `entrance` type check had no killing test. | 8.11f. |
 | R13-I15 | Nothing runs the real helper, the check script or Calibri math. | 8.11h: opt-in end-to-end test; skip-if-absent Calibri test. |
+
+### SUGGESTIONS: follow-ups
+
+Not fixed in this change; recorded here for a follow-up issue. Items that round 14 found again
+are listed under Round 14.
+
+- One `resolve_text_font()` in place of four font checks; refuse `calibril.ttf`; record the
+  versions of `calibrib.ttf` and `calibrii.ttf`.
+- Stale comments: `Untitled=0` in the check script and the spec; the helper's `addBuilds`
+  comment; the duplicate `f: 0.305` in the helper.
+- Type hints on `meeting_date`, `_wrapped`, `_laid_out`, `_plan_lines` and the inner `line()`;
+  a top-level `date` import; one copy each of `_PNG_MAGIC` and `_ISO_DATE`.
+- Refuse `--preview DIR` inside the report folder.
+- `_build_deck`: re-raise `KeyboardInterrupt` rather than turning it into a `CliError`.
+- `_helper_dir`: use `_run_git` (timeout, UTF-8).
+- `hide_calibri`: key on `request.path.name`.
+- Trace numbers in Equation and Terms math, Also parts and Next bullets, or say in the spec that
+  they are not traced; `$1.2^{2}$` traces as 1.2.
+- Link URLs: require `https?://` with no spaces or `(`; a URL holding `)` is cut.
+- One read-back capture of a URL with a `#fragment`.
+- RECAPTURE: say to normalise `observed.json` to LF.
+
+## Round 14: narrow re-review of the round-13 fixes (2026-12-15)
+
+`/review-pr` on #257 at `5df3a80`, narrow: the fix commits 8.11a–h (`968ce0a`..`5df3a80`) and
+the vault helper at `7b8ea60`. Five reviewers; each fix was re-checked by reproducing its
+round-13 input against the fixed code, with the real helper under Node 22 and PowerPoint.
+Posted as pullrequestreview-6357984701. The user chose (2026-12-15) to fix the blocking and
+important items in this round and to record the suggestions as follow-ups.
+
+- **Verdict: REQUEST_CHANGES**, 2 blocking, 6 important.
+- Closed: R13-B2, B4, I2, I4, I5, I6, I7, I8, I11, I13, I14. Partly closed: R13-B1, B3, I1, I3,
+  I9, I10, I12, I15 (carried on below).
+
+### BLOCKING
+
+| ID | Finding | Where addressed |
+|---|---|---|
+| R14-B1 | No CI since 2026-12-10: the branch conflicts with `main` in `openspec/project.md`, and GitHub runs no `pull_request` workflow on a conflicting PR. | 8.12a: merge `main`. |
+| R14-B2 | Characters that are not legal XML pass the lint and give a pptx that is not well formed: U+FFFE / U+FFFF in `report.md`, and any control character in spec strings. | 8.12b: one XML-character check in the lint for report lines and spec strings, and again in `build_plan`. |
+
+### IMPORTANT
+
+| ID | Finding | Where addressed |
+|---|---|---|
+| R14-I1 | The deck check does not tie pictures to shapes; title, closing title, byline, footer and link text are unchecked; `fonts: []` fails open. | 8.12g (helper names the byline and footer shapes: vault commit). |
+| R14-I2 | `build.json` stamps neither the spec nor the mosquito-cfd commit that built the deck. | 8.12f. |
+| R14-I3 | The image swap in `write_math_images` is not atomic. | 8.12e. |
+| R14-I4 | Helper: an `async` `extraSlides` loses its slides. | 8.12h (vault commit). |
+| R14-I5 | `slide_numbers` still loses the sign: spaced or braced minus in math, more dash characters, a dash and space before a digit. | 8.12c. |
+| R14-I6 | Text made only of invisible characters counts as present (labels, bullets, parts, link text). | 8.12d. |
+
+### SUGGESTIONS: follow-ups
+
+Not fixed in this change; recorded here for a follow-up issue.
+
+- Lint: refuse C1 controls (U+0080–U+009F); join digit groups split by NBSP; refuse
+  reference-style links; false positives on `Node 22.17.1`, ISO dates and `PR #231` in traced
+  lines.
+- Helper: `checkPlan` checks less than its comment says (`links` not an array, non-string
+  `figure.file`, missing `report_date`); `Object.hasOwn` in place of `in`; pass `extraSlides` a
+  context (plan, style, next page number); guard `runs[0]` in `bullets()`; `addBuilds` skips
+  slides with no builds before reading them.
+- Build: verify the helper path at run time rather than parsing `make_deck.js`;
+  `_NODE_ERROR_LINE` requires `Error:` and drops the `Node.js vNN` trailer; enforce the timeout
+  through a `.cmd` shim (kill the tree, or require `node.exe`); one source for package
+  versions; tie `NODE_MAJOR` to the helper's `engines`; drop `NODE_OPTIONS`; the
+  PowerPoint-timeout message names the leftover `.report-*.pptx` to delete.
+- Stamp: `type(schema_version) is int`; refuse unknown keys; record a sha256 of
+  `house_style.js`; one `schema_version` constant; derive `_TOOL_VERSION_KEYS`.
+- Messages: print widths to 3 decimals.
+- Spec: the CLI `deck` steps still name `write_plan` before the images; the `cmd_deck` comment
+  "a refused deck writes nothing" holds only before Node runs.
+- Tests: `## Next ` with a trailing space; a span just over the inner panel width; a
+  `1,1,101` known-answers row; a compare case changing only letter case; the `numbers:` prefix in
+  `test_ambiguous_sign_before_a_digit`; the entry name in the refused-deck test; the identifier
+  guard scans decoded JSON strings.
