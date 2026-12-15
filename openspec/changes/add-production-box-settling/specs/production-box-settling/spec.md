@@ -705,13 +705,18 @@ SHALL refuse a file in another layout.
 ### Requirement: Study report and data products are reproducible
 
 `examples/production_settling/production_coefficients.parquet` SHALL hold, for every run other
-than the probe, the columns `run`, `time`, `phase`, `wingbeat` and the six coefficients.
+than the probe, the columns `run`, `time`, `phase`, `wingbeat` and the six coefficients. The
+writer SHALL refuse a table that lacks the columns, has a run outside the run table or a row of the
+probe, or has no rows of a recorded run other than the probe, naming the run.
 
 `production_report.json` SHALL regenerate from the table and the records, equal as parsed JSON
 within 1e-12 relative or 1e-15 absolute, with every non-finite value written as null. It SHALL
 contain:
 - the outcome and everything it rests on: settling results and decision, and every `D_P`, d1,
   d2, `D_noise`, K with its reason, ε\* and verdict;
+- its inputs: the sha256 of each record (of its canonical JSON), each table run's
+  `force_csv_sha256` from its record and its row count in the table, and the sha256 of the
+  table's data;
 - the reported items below.
 
 The reported items are:
@@ -728,13 +733,15 @@ The reported items are:
   - `unattributed` otherwise, or when P or R3 is missing or inadmissible (with no admissible P
     there is no drift to attribute);
 - the correlation of the beat-to-beat change of P and R3 of that kinematics, for each
-  coefficient c. For a run, Δ(b, c) is beat b's c series minus beat b − 1's c series interpolated
-  at beat b's phases (periodic in phase, as `settling._dist` does), over the rows with phase ≥
-  `PHASE_START`, for b = 3..`STUDY_BEATS`. Beat 2 is left out because the change from beat 1
-  carries the start-up transient that every box shares. Each Δ(b, c) is divided by its RMS over
-  beat b (a beat with zero RMS gives zeros), the beats are concatenated, R3's series is
-  interpolated at P's phases, and the value is Pearson's r of the two (null when either has zero
-  variance);
+  coefficient c. For a run, Δ(b, c) is, at each row of beat b with phase ≥ `PHASE_START`, beat
+  b's c value minus beat b − 1's c series interpolated at that phase, for b = 3..`STUDY_BEATS`.
+  The interpolation uses only beat b − 1's rows with phase ≥ `PHASE_START`; it is linear and not
+  periodic, and a phase beyond the first or last of those rows takes that row's value. Beat 2 is
+  left out because the change from beat 1 carries the start-up transient that every box shares.
+  Each Δ(b, c) is divided by its RMS over beat b (a beat with zero RMS gives zeros), the beats are
+  concatenated, R3's Δ of each beat is interpolated at P's phases of the same beat in the same
+  way, and the value is Pearson's r of the two (null when either has zero variance). No row with
+  phase < `PHASE_START` enters the value;
 - the box verdict per k through all `STUDY_BEATS`, and the last beat through which it is `holds`
   (0 when beat 1 fails it);
 - `D(R, R3)` and `D(P, R3)` per beat for that kinematics, each with R3's peak;
@@ -752,7 +759,9 @@ The report SHALL read only the coefficient table and the records, never a plotfi
 take each run's f\* as an argument, read from the run's base deck by default.
 
 With raw CSVs present, the writer SHALL check each CSV's sha256 against its record and the table
-against the CSV-derived coefficients. Every figure SHALL be written with `<stem>_metrics.json` and
+against the CSV-derived coefficients; it SHALL refuse a raw directory that does not exist, and say
+how many CSVs it checked. A configuration missing from #192's `settling_report.json` SHALL be
+refused, not reported as unsettled. Every figure SHALL be written with `<stem>_metrics.json` and
 `<stem>_run_metadata.json` sidecars.
 
 #### Scenario: Report regenerates and matches hand-computed values
@@ -789,7 +798,8 @@ against the CSV-derived coefficients. Every figure SHALL be written with `<stem>
   3–16, the correlation is −1 (about −0.87 if beat 2 were included, near 1 if the beats were not
   normalised)
 - **AND** when the two runs' changes differ only in rows with phase < `PHASE_START`, the
-  correlation equals that of the same runs with those rows made equal
+  correlation equals that of the same runs with those rows made equal, also when each beat is
+  sampled at different phases
 - **AND** the attribution and correlation, run on the synthetic run table with the module's own
   table raising on access, select the runs by role
 - **AND** the 8-beat cut of a 16-beat fixture whose beats 9–16 carry a large drift equals
