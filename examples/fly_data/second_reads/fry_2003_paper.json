@@ -1,0 +1,25 @@
+{
+ "reads": {
+  "fry_2003_recorded_flight": {
+   "answer": {
+    "quote": "To study the aerodynamics of active flight maneuvers, we captured free-flight saccades of the fruit fly, Drosophila melanogaster, using infrared three-dimensional (3D) high-speed video (Fig. 1A) (6).",
+    "reading": "free-flight saccades of D. melanogaster"
+   },
+   "prompt": {
+    "file": "science.1081944.pdf",
+    "locator": "page 2, middle column, paragraph beginning 'To study the aerodynamics of active flight maneuvers'",
+    "member": "",
+    "name": "fry_2003_recorded_flight",
+    "options": [
+     "free-flight saccades of D. melanogaster",
+     "hovering flight of D. melanogaster",
+     "tethered flight",
+     "not stated"
+    ],
+    "question": "What flight did the study film to record the wing kinematics?"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "fry_2003_paper"
+}

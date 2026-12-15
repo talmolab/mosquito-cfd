@@ -287,6 +287,25 @@
     "name": "flybody_physics_timestep_paper"
    }
   },
+  "flybody_reference_wing_angles_use": {
+   "answer": {
+    "quote": "Training aimed to match the model's CoM trajectory and orientation to reference flight data; however, reference wing angles were used only for evaluation, not for training.",
+    "reading": "only for evaluation, not for training"
+   },
+   "prompt": {
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 6, right column, paragraph beginning 'Our flight controller design was inspired', sentence beginning 'Training aimed to match'",
+    "member": "",
+    "name": "flybody_reference_wing_angles_use",
+    "options": [
+     "only for evaluation, not for training",
+     "as a training target",
+     "both for training and for evaluation",
+     "not stated"
+    ],
+    "question": "What does the paper say the reference flight data's wing angles were used for?"
+   }
+  },
   "flybody_wing_fluid_size_x_code#unit": {
    "answer": {
     "convention": "",
@@ -336,6 +355,25 @@
     "file": "41586_2025_9029_MOESM1_ESM.pdf",
     "locator": "page 3, section 1.1, item 3",
     "name": "flybody_wing_fluid_size_z_code"
+   }
+  },
+  "flybody_wing_trajectory_comparison": {
+   "answer": {
+    "quote": "The model achieved CoM trajectory matching using qualitatively similar wing trajectories, although with slight differences in wing-beat frequency (Fig. 2e). ... Given that the two species have different baseline wing-beat frequencies (218Hz for D. melanogaster and 192Hz for D. hydei), we did not attempt a direct quantitative comparison.",
+    "reading": "qualitatively, without a direct quantitative comparison"
+   },
+   "prompt": {
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 7, left column, paragraph beginning 'The model fly was trained to match the target CoM trajectories'",
+    "member": "",
+    "name": "flybody_wing_trajectory_comparison",
+    "options": [
+     "qualitatively, without a direct quantitative comparison",
+     "with a direct quantitative comparison",
+     "it does not compare them",
+     "not stated"
+    ],
+    "question": "How does the paper compare the model fly's wing trajectories with those of real flies?"
    }
   },
   "flybody_wingbeat_frequency_code#unit": {

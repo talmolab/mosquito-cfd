@@ -2324,6 +2324,290 @@ _STATEMENTS = (
             "L4 and L5; it does not say where the outline comes from either."
         ),
     ),
+    DocumentStatement(
+        name="flybody_reference_wing_angles_use",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        question=(
+            "What does the paper say the reference flight data's wing angles were used "
+            "for?"
+        ),
+        options=(
+            "only for evaluation, not for training",
+            "as a training target",
+            "both for training and for evaluation",
+            NOT_STATED,
+        ),
+        reading="only for evaluation, not for training",
+        locator=(
+            "page 6, right column, paragraph beginning 'Our flight controller design "
+            "was inspired', sentence beginning 'Training aimed to match'"
+        ),
+        quote=(
+            "Training aimed to match the model's CoM trajectory and orientation to "
+            "reference flight data; however, reference wing angles were used only for "
+            "evaluation, not for training."
+        ),
+    ),
+    DocumentStatement(
+        name="flybody_wing_trajectory_comparison",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        question=(
+            "How does the paper compare the model fly's wing trajectories with those "
+            "of real flies?"
+        ),
+        options=(
+            "qualitatively, without a direct quantitative comparison",
+            "with a direct quantitative comparison",
+            "it does not compare them",
+            NOT_STATED,
+        ),
+        reading="qualitatively, without a direct quantitative comparison",
+        locator=(
+            "page 7, left column, paragraph beginning 'The model fly was trained to "
+            "match the target CoM trajectories'"
+        ),
+        quote="we did not attempt a direct quantitative comparison.",
+        note=(
+            "The paragraph cites Fig. 2e and gives the reason: the two species' "
+            "baseline wing-beat frequencies differ (218 Hz D. melanogaster, 192 Hz D. "
+            "hydei)."
+        ),
+    ),
+    DocumentStatement(
+        name="muijres_2015_species",
+        source_id="muijres_2015_paper",
+        file="864.full.pdf",
+        question="Which fly species were filmed in the experiments?",
+        options=(
+            "D. hydei",
+            "D. melanogaster",
+            "both D. hydei and D. melanogaster",
+            NOT_STATED,
+        ),
+        reading="D. hydei",
+        locator=(
+            "page 9, Materials and Methods, Animals and experimental setup, first "
+            "paragraph"
+        ),
+        quote=(
+            "D. hydei, from a laboratory stock reared on a 14 h:10 h light:dark cycle."
+        ),
+    ),
+    DocumentStatement(
+        name="muijres_2015_methods_as_muijres_2014",
+        source_id="muijres_2015_paper",
+        file="864.full.pdf",
+        question=(
+            "How does the article relate its methods to those of Muijres et al. 2014 "
+            "(the looming-evasion study)?"
+        ),
+        options=(
+            "identical to those of that study",
+            "modified from those of that study",
+            "not related to that study",
+            NOT_STATED,
+        ),
+        reading="identical to those of that study",
+        locator=(
+            "page 9, Materials and Methods, Animals and experimental setup, first "
+            "paragraph, first sentence"
+        ),
+        quote=(
+            "The methods used in this study were identical to those described in "
+            "detail elsewhere (Muijres et al., 2014)"
+        ),
+    ),
+    DocumentStatement(
+        name="muijres_2015_data_deposit",
+        source_id="muijres_2015_paper",
+        file="864.full.pdf",
+        question="Does the article name a public deposit of its flight data?",
+        options=("a public deposit is named", NOT_STATED),
+        reading=NOT_STATED,
+        locator=(
+            "pages 1 to 12, searched for a data availability statement or a named data "
+            "deposit (the Acknowledgements, Competing interests, Funding and "
+            "Supplementary material sections included)"
+        ),
+        note=(
+            "The supplement (JEB114280.pdf) holds figures only. Neither the "
+            "CaltechAUTHORS record nor the journal page lists a data file."
+        ),
+    ),
+    DocumentStatement(
+        name="dickson_2010_robot_wing_planform",
+        source_id="dickson_2010_paper",
+        file="Dickson2010p11194J_Exp_Biol.pdf",
+        question=(
+            "What is the outline (planform) of the robotic model's wings based on?"
+        ),
+        options=(
+            "a D. melanogaster wing",
+            "a D. hydei wing",
+            "a generic geometric shape",
+            NOT_STATED,
+        ),
+        reading="a D. melanogaster wing",
+        locator=(
+            "page 3, left column, paragraph beginning 'The wings were immersed in', "
+            "sentence beginning 'The isometrically enlarged wings'"
+        ),
+        quote=(
+            "The isometrically enlarged wings of the robotic model were based on the "
+            "planform of a Drosophila melanogaster wing."
+        ),
+        note=(
+            "muijres_2014_paper cites this paper (its reference 29) for its robot; the "
+            "2014 flies are D. hydei."
+        ),
+    ),
+    DocumentStatement(
+        name="dickson_2010_robot_torque_sensor",
+        source_id="dickson_2010_paper",
+        file="Dickson2010p11194J_Exp_Biol.pdf",
+        question="What does the robot's force or torque sensor measure?",
+        options=(
+            "the yaw torque only",
+            "forces and torques about several axes",
+            NOT_STATED,
+        ),
+        reading="the yaw torque only",
+        locator=(
+            "page 3, left column, paragraph beginning 'The wings were immersed in', "
+            "sentence beginning 'A torque sensor'"
+        ),
+        quote=(
+            "mounted on the base plate of the wing assembly measured the yaw torque "
+            "produced by the rotating and flapping wings."
+        ),
+        note=(
+            "So this set-up does not describe the force and torque sensor behind "
+            "Database S1's three force and three torque components; the reference "
+            "point and the inertial and gravity subtraction stay open."
+        ),
+    ),
+    DocumentStatement(
+        name="elzinga_2012_robot_torque_sensor",
+        source_id="elzinga_2012_paper",
+        file="PMC3367806.pdf",
+        question="What does the robot's force or torque sensor measure?",
+        options=(
+            "the yaw torque only",
+            "forces and torques about several axes",
+            NOT_STATED,
+        ),
+        reading="the yaw torque only",
+        locator=(
+            "page 2, right column, section 2.1 Robotic fly apparatus, last sentence of "
+            "the paragraph"
+        ),
+        quote=(
+            "mounted axially between the shaft and base plate measured yaw torque in "
+            "the body frame."
+        ),
+        note="muijres_2014_paper cites this paper (its reference 25) for its robot.",
+    ),
+    DocumentStatement(
+        name="fmech_default_wing_kinematics_file",
+        source_id="fmech_code",
+        file="fmech/data/default_config.txt",
+        question=(
+            "Where does the default configuration take the baseline wing kinematics "
+            "from?"
+        ),
+        options=(
+            "a data file it names",
+            "a formula or function that generates them",
+            NOT_STATED,
+        ),
+        reading="a data file it names",
+        locator="fmech/data/default_config.txt:45",
+        quote="wing_kine_file = 'yan_1.txt'",
+        note=(
+            "The file is fmech/data/yan_1.txt, listed as package data in setup.py; "
+            "fmech/sim_util.py reads its angles as degrees."
+        ),
+    ),
+    DocumentStatement(
+        name="fmech_wing_kinematics_origin",
+        source_id="fmech_code",
+        file="fmech/data/default_config.txt",
+        question=(
+            "Where does the repository say the wing kinematics in yan_1.txt were "
+            "recorded (species and flight)?"
+        ),
+        options=(
+            "hovering D. melanogaster",
+            "free-flight saccades of D. melanogaster",
+            "another recording",
+            NOT_STATED,
+        ),
+        reading=NOT_STATED,
+        locator=(
+            "README, setup.py, fmech/data/default_config.txt and the reader in "
+            "fmech/sim_util.py, searched for where yan_1.txt was recorded"
+        ),
+        note="sim_util.py says only that the file's angles are in degrees.",
+    ),
+    DocumentStatement(
+        name="dickson_2008_baseline_kinematics_source",
+        source_id="dickson_2008_paper",
+        file="Dickson2008p8677Aiaa_J.pdf",
+        question=(
+            "What does the paper say the baseline wing kinematics of its simulations "
+            "are normally created from?"
+        ),
+        options=(
+            "kinematics digitized from high-speed video of free-flying insects",
+            "kinematics of tethered flight",
+            "an artificial pattern",
+            NOT_STATED,
+        ),
+        reading="kinematics digitized from high-speed video of free-flying insects",
+        locator=(
+            "page 8, left column, section 1. Baseline Wing Kinematics and Deformation "
+            "Modes, first paragraph"
+        ),
+        quote=(
+            "Normally, kinematics digitized from high-speed video sequences of free "
+            "flying insects are used to create baseline wing kinematics for "
+            "simulations [23]."
+        ),
+        note=(
+            "Reference 23 is Fry, Sayaman and Dickinson 2003, Science 300, 495-498 "
+            "(fry_2003_paper). Page 8 of the PDF is journal page 2157."
+        ),
+    ),
+    DocumentStatement(
+        name="fry_2003_recorded_flight",
+        source_id="fry_2003_paper",
+        file="science.1081944.pdf",
+        question="What flight did the study film to record the wing kinematics?",
+        options=(
+            "free-flight saccades of D. melanogaster",
+            "hovering flight of D. melanogaster",
+            "tethered flight",
+            NOT_STATED,
+        ),
+        reading="free-flight saccades of D. melanogaster",
+        locator=(
+            "page 2, middle column, paragraph beginning 'To study the aerodynamics of "
+            "active flight maneuvers'"
+        ),
+        quote=(
+            "we captured free-flight saccades of the fruit fly, Drosophila "
+            "melanogaster, using infrared three-dimensional (3D) high-speed video"
+        ),
+        note=(
+            "vaxenburg_2025_paper says the baseline pattern follows a recorded pattern "
+            "of a hovering D. melanogaster (flybody_wpg_pattern_source), citing "
+            "dickson_2008_paper, which cites this paper for its baseline kinematics in "
+            "general. Which recording yan_1.txt holds is not stated "
+            "(fmech_wing_kinematics_origin)."
+        ),
+    ),
 )
 STATEMENTS: dict[str, DocumentStatement] = by_name(_STATEMENTS)
 # A printed total -> the entries that are its printed parts.

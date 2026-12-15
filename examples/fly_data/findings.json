@@ -4,7 +4,7 @@
   {
    "id": "flybody_clips_have_wing_angles",
    "question": "Does the flybody flight-imitation set hold wing angles for its trajectories?",
-   "answer": "No. Each trajectory holds `/trajectories/<n>/com_qpos` (seven columns: position and orientation quaternion), `/trajectories/<n>/com_qvel` (six columns) and `/trajectories/<n>/trajectory_type`; no field holds a wing angle. The paper's methods agree (`flybody_clip_contents`).",
+   "answer": "No. Each trajectory holds `/trajectories/<n>/com_qpos` (seven columns: position and orientation quaternion), `/trajectories/<n>/com_qvel` (six columns) and `/trajectories/<n>/trajectory_type`; no field holds a wing angle. The paper's methods agree (`flybody_clip_contents`). The paper used its reference wing angles only for evaluation, not for training (`flybody_reference_wing_angles_use`), and compares the model's wing trajectories with real flies' qualitatively, without a direct quantitative comparison (`flybody_wing_trajectory_comparison`).",
    "status": "refuted",
    "note": "The paper's Results say the datasets captured the CoM and wing kinematics; the file and the Methods sentence say body only (see the statement's note).",
    "evidence": [
@@ -34,6 +34,12 @@
     },
     {
      "statement": "flybody_clip_contents"
+    },
+    {
+     "statement": "flybody_reference_wing_angles_use"
+    },
+    {
+     "statement": "flybody_wing_trajectory_comparison"
     }
    ]
   },
@@ -83,9 +89,9 @@
   {
    "id": "flybody_clips_map_to_muijres_sequences",
    "question": "Does each flybody flight trajectory map to a named Muijres 2014 Database S1 sequence, so that the recorded wing motion of a test clip can be looked up?",
-   "answer": "Not from the records. The paper names only the source studies, not the sequence behind each trajectory (`flybody_clips_muijres_mapping`). The file splits its trajectories into evasion and saccade sets, each with a reflected copy (`/trajectory_type_indices/evasion_original`, `/trajectory_type_indices/saccade_original`); the evasion originals are as many as the Database S1 sequences (`/settings_variables/seq`), which fits a one-to-one mapping but does not show it. Nothing in hand matches the saccade set, and no field names a source sequence.",
+   "answer": "Not from the records. The paper names only the source studies, not the sequence behind each trajectory (`flybody_clips_muijres_mapping`). The file splits its trajectories into evasion and saccade sets, each with a reflected copy (`/trajectory_type_indices/evasion_original`, `/trajectory_type_indices/saccade_original`); the evasion originals are as many as the Database S1 sequences (`/settings_variables/seq`), which fits a one-to-one mapping but does not show it. The saccade set's source study is in hand (muijres_2015_paper): its flies are D. hydei (`muijres_2015_species`) and its methods are those of the 2014 study (`muijres_2015_methods_as_muijres_2014`), but it names no public deposit of its flight data (`muijres_2015_data_deposit`), so nothing in hand matches the saccade set. No field names a source sequence.",
    "status": "unresolved",
-   "note": "This gate finding is held open, not failed (user, 2026-12-14): the design's fallback is taken only if the match below fails. A stage 0b loader settles it by matching each evasion_original trajectory's com_qpos against the Database S1 body positions (`/body_data/pos`), allowing for the resampling and frame change. The saccade trajectories need their own source study, which is not in hand.",
+   "note": "This gate finding is held open, not failed (user, 2026-12-14): the design's fallback is taken only if the match below fails. A stage 0b loader settles it by matching each evasion_original trajectory's com_qpos against the Database S1 body positions (`/body_data/pos`), allowing for the resampling and frame change. The saccade trajectories' recorded wing motion is not in hand: their study names no data deposit, so only the evasion set can be matched.",
    "evidence": [
     {
      "statement": "flybody_clips_muijres_mapping"
@@ -113,6 +119,15 @@
       "path": "/settings_variables/seq",
       "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
      }
+    },
+    {
+     "statement": "muijres_2015_species"
+    },
+    {
+     "statement": "muijres_2015_methods_as_muijres_2014"
+    },
+    {
+     "statement": "muijres_2015_data_deposit"
     }
    ]
   },
@@ -474,9 +489,9 @@
   {
    "id": "muijres_s1_force_reference_point",
    "question": "About which point are the Database S1 torques taken?",
-   "answer": "Not stated: the torques are about the body axes, with no origin given (`muijres_2014_s1_force_reference_point`). The body model's centre of gravity in body coordinates is the zero vector (`/body_model/cg_b`), which suggests the axes meet at the centre of gravity but does not say the torques are taken there (`/robotForcesTorques/ForceModulations/Mx_norm_all`).",
+   "answer": "Not stated: the torques are about the body axes, with no origin given (`muijres_2014_s1_force_reference_point`). The body model's centre of gravity in body coordinates is the zero vector (`/body_model/cg_b`), which suggests the axes meet at the centre of gravity but does not say the torques are taken there (`/robotForcesTorques/ForceModulations/Mx_norm_all`). The robot papers the article cites (refs 25 and 29) each describe a sensor that measures the yaw torque only (`elzinga_2012_robot_torque_sensor`, `dickson_2010_robot_torque_sensor`), not the sensor behind the three force and three torque components of Database S1, so neither settles this.",
    "status": "unresolved",
-   "note": "Refs 25 and 29 of the article (the robot's methods) may state it; otherwise a stage 0b loader that reproduces a published torque from the kinematics settles it.",
+   "note": "A stage 0b loader that reproduces a published torque from the kinematics settles it. The forces do not depend on this point; only the torques do.",
    "evidence": [
     {
      "statement": "muijres_2014_s1_force_reference_point"
@@ -496,27 +511,39 @@
       "path": "/robotForcesTorques/ForceModulations/Mx_norm_all",
       "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
      }
+    },
+    {
+     "statement": "elzinga_2012_robot_torque_sensor"
+    },
+    {
+     "statement": "dickson_2010_robot_torque_sensor"
     }
    ]
   },
   {
    "id": "muijres_s1_force_inertial_and_gravity_subtraction",
    "question": "Were the robot wing's inertial and gravitational forces removed from the Database S1 traces?",
-   "answer": "Not stated in the article or the supplement (`muijres_2014_s1_inertial_and_gravity_subtraction`).",
+   "answer": "Not stated in the article or the supplement (`muijres_2014_s1_inertial_and_gravity_subtraction`). The robot papers the article cites (refs 25 and 29) each describe a sensor that measures the yaw torque only (`elzinga_2012_robot_torque_sensor`, `dickson_2010_robot_torque_sensor`), not the sensor behind the three force and three torque components of Database S1, so neither settles this.",
    "status": "unresolved",
-   "note": "Refs 25 and 29 of the article (the robot's methods) are not in hand and would settle it.",
+   "note": "A stage 0b loader settles it, or the authors.",
    "evidence": [
     {
      "statement": "muijres_2014_s1_inertial_and_gravity_subtraction"
+    },
+    {
+     "statement": "elzinga_2012_robot_torque_sensor"
+    },
+    {
+     "statement": "dickson_2010_robot_torque_sensor"
     }
    ]
   },
   {
    "id": "muijres_s1_force_scaling",
    "question": "How are the Database S1 robot forces scaled to the fly?",
-   "answer": "Forces are divided by fly weight and torques by fly weight times wing length (`muijres_2014_s1_force_scaling`). The file holds the fly's mass, gravity and wing length the normalisation needs (`/settings_variables/Mfly`, `/settings_variables/g`, `/settings_variables/Lwing`).",
+   "answer": "Forces are divided by fly weight and torques by fly weight times wing length (`muijres_2014_s1_force_scaling`). The file holds the fly's mass, gravity and wing length the normalisation needs (`/settings_variables/Mfly`, `/settings_variables/g`, `/settings_variables/Lwing`). Its wing lengths differ in unit, by inference from the inventory's value ranges, not from the source: `/settings_variables/Lwing` reads as metres, `/wing_model/length` and `/wing_data/wing_length_LnR` as millimetres.",
    "status": "confirmed",
-   "note": "The robot-to-fly dynamic scaling before the normalisation cannot be redone from the article: the robot's wing length, frequency and fluid are printed only in refs 25 and 29 (muijres_2014_robot_wing_length and the other robot entries have no value). Which wing length the torques use, the single setting or the per-sequence lengths, is for the stage 0b loader to confirm.",
+   "note": "The robot-to-fly dynamic scaling before the normalisation cannot be redone from the article: the robot's wing length, frequency and fluid are printed only in refs 25 and 29, now in hand (muijres_2014_robot_wing_length and the other robot entries have no value; reading them is for stage 0b). Which wing length the torques use, the single setting or the per-sequence lengths, is for the stage 0b loader to confirm; a factor of a thousand between their units goes straight into de-normalising the torques, so the loader tests the unit of each before using it.",
    "evidence": [
     {
      "statement": "muijres_2014_s1_force_scaling"
@@ -542,6 +569,22 @@
       "source_id": "muijres_2014_s1",
       "file": "1248955s1.zip",
       "path": "/settings_variables/Lwing",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_model/length",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_data/wing_length_LnR",
       "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
      }
     }
@@ -578,9 +621,9 @@
   {
    "id": "muijres_s1_angle_definitions",
    "question": "How are the Database S1 wing angles defined (reference, sign, zero)?",
-   "answer": "Partly: the angles are taken relative to a stroke plane through the two hinges at a fixed angle to the body axis (`muijres_2014_s1_angle_definitions`), and the file holds that angle and the stroke-plane rotation (`/settings_variables/strokeplane_angle`, `/body_model/R_strk`). The signs and zero positions are drawn in a figure, not written, and the file does not state the angle unit of `/wing_data/stroke_L`.",
+   "answer": "Partly: the angles are taken relative to a stroke plane through the two hinges at a fixed angle to the body axis (`muijres_2014_s1_angle_definitions`), and the file holds that angle and the stroke-plane rotation (`/settings_variables/strokeplane_angle`, `/body_model/R_strk`). The signs and zero positions are drawn in a figure, not written, and the file does not state the angle unit of `/wing_data/stroke_L`. The file mixes angle units, by inference from the inventory's value ranges, not from the source: `/wing_data/stroke_L` and `/wing_data/pitch_L` read as radians, `/robotForcesTorques/ForceModulations/stroke` and `/settings_variables/strokeplane_angle` as degrees; and the stroke-plane angle is negative where the supplement prints it without a sign.",
    "status": "unresolved",
-   "note": "A stage 0b loader settles the signs, zeros and unit by reproducing a published wing-angle trace.",
+   "note": "A stage 0b loader settles the signs, zeros and unit by reproducing a published wing-angle trace, testing the unit and sign of each angle.",
    "evidence": [
     {
      "statement": "muijres_2014_s1_angle_definitions"
@@ -606,6 +649,22 @@
       "source_id": "muijres_2014_s1",
       "file": "1248955s1.zip",
       "path": "/wing_data/stroke_L",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/wing_data/pitch_L",
+      "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
+     }
+    },
+    {
+     "inventory": {
+      "source_id": "muijres_2014_s1",
+      "file": "1248955s1.zip",
+      "path": "/robotForcesTorques/ForceModulations/stroke",
       "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
      }
     }
@@ -767,9 +826,9 @@
   {
    "id": "muijres_robot_wing_outline",
    "question": "Is the outline of the robot wing used for the Muijres 2014 forces in Database S1, or must it be taken from the papers?",
-   "answer": "Database S1 holds a wing outline at fly scale (`/wing_model/x_mod_L`, `/wing_model/y_mod_L`, `/wing_model/chords_L`, `/wing_model/length`), but nothing says whether it is the robot wing's outline, and the article does not describe the robot wing (`muijres_2014_robot_planform_definition`).",
+   "answer": "Database S1 holds a wing outline at fly scale (`/wing_model/x_mod_L`, `/wing_model/y_mod_L`, `/wing_model/chords_L`, `/wing_model/length`), but nothing says whether it is the robot wing's outline, and the article does not describe the robot wing (`muijres_2014_robot_planform_definition`). Ref 29 of the article (dickson_2010_paper) bases its robot's wings on the planform of a D. melanogaster wing (`dickson_2010_robot_wing_planform`), while the 2014 flies are D. hydei; whether the 2014 robot used that wing is not stated.",
    "status": "unresolved",
-   "note": "Refs 25 and 29 of the article describe the robot and are not in hand; comparing their wing outline with the /wing_model outline settles it.",
+   "note": "Comparing the /wing_model outline with a D. melanogaster outline is for stage 0b.",
    "evidence": [
     {
      "inventory": {
@@ -805,21 +864,27 @@
     },
     {
      "statement": "muijres_2014_robot_planform_definition"
+    },
+    {
+     "statement": "dickson_2010_robot_wing_planform"
     }
    ]
   },
   {
    "id": "muijres_robot_wing_planform",
    "question": "How is the Muijres 2014 robot wing's planform defined, and at what size?",
-   "answer": "The article does not describe the robot wing and refers to earlier work by citation only (`muijres_2014_robot_planform_definition`); its size is not printed either (`muijres_2014_robot_wing_length`).",
+   "answer": "The article does not describe the robot wing and refers to earlier work by citation only (`muijres_2014_robot_planform_definition`); its size is not printed either (`muijres_2014_robot_wing_length`). Ref 29 of the article (dickson_2010_paper) bases its robot's wings on the planform of a D. melanogaster wing (`dickson_2010_robot_wing_planform`), while the 2014 flies are D. hydei; whether the 2014 robot used that wing is not stated.",
    "status": "unresolved",
-   "note": "Refs 25 and 29 of the article, not in hand, would settle it.",
+   "note": "Reading the robot's wing size from refs 25 and 29 is for stage 0b.",
    "evidence": [
     {
      "statement": "muijres_2014_robot_planform_definition"
     },
     {
      "registry": "muijres_2014_robot_wing_length"
+    },
+    {
+     "statement": "dickson_2010_robot_wing_planform"
     }
    ]
   },

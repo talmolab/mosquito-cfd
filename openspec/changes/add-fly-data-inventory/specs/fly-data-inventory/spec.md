@@ -1657,8 +1657,10 @@ parser is not reused.
 
 A git source SHALL be cloned to its directory under `FLY_DATA_ROOT` at the manifest's commit, and
 read object by object with `git cat-file`, from the pinned commit through its trees to the
-file; no code from it is run. The read names the clone's resolved
-path, and only that path, as a `safe.directory`, so a clone on a share owned by another account is
+file; no code from it is run. The read names the clone's `.git` as git's repository, so a
+clone whose `.git` is not a repository is reported rather than read from a repository in
+a folder above it, and names the clone's resolved path, and only that path, as a
+`safe.directory`, so a clone on a share owned by another account is
 read rather than refused for "dubious ownership". Because the clone's own configuration, refs and
 objects are then trusted, and another account can write them, the read SHALL pass
 `--no-lazy-fetch` and `--no-replace-objects` to git itself, so no transport or upload-pack command
@@ -1666,10 +1668,15 @@ the clone names is run to fetch a missing object, and no replace ref makes the p
 other content; and, since git does not check an object's hash when it reads one, the check SHALL
 hash every object it reads and report a quote whose commit, tree or file object does not match
 its name, so content put under an object's name (in the object file, or in a store named in
-`objects/info/alternates`) is not quoted. The path SHALL lead through trees to a regular file;
-a malformed tree, or one naming an entry twice, is reported rather than read. Lines are numbered
+`objects/info/alternates`) is not quoted. The commit's first line SHALL name its tree, and the path SHALL lead through trees to a
+regular file; a malformed tree, one naming an entry twice, one with an empty, `.` or `..`
+name, or one out of git's order (a tree's name compared as if it ended in `/`) is
+reported rather than read, since git, which assumes that order, could read it otherwise. Lines are numbered
 as git numbers them: only a newline ends one. Variables in the environment that name another
-repository or object store are not passed to git, and each read has a time limit. A git older
+repository or object store are not passed to git, and each read has a time limit; when it
+runs out, the whole process tree of the read is killed (on Windows the `git` found first
+can be a launcher whose child holds the output), and a git that cannot be started is
+reported. A git older
 than 2.45 does not know `--no-lazy-fetch` and exits with an error; a quote that cannot be read is
 reported with git's error (its last `fatal:` line, not a warning). (A general
 `protocol.allow=never` is not enough: the clone's own `protocol.<name>.allow` overrides it.) A `FlyValue`, `FieldUnit` or
@@ -1742,11 +1749,16 @@ quote and unit quote from a git source.
 
 - **GIVEN** a synthetic git repository, a commit it does not hold, and paths that name a
   directory, run through a file, name a symbolic link, or do not exist; commits whose tree is
-  malformed or names a file twice; a warning from git before its error; and a read that does not
-  finish in time
+  malformed or names a file twice; trees with an empty, `.` or `..` name or out of git's
+  order; a commit whose first line names no tree; a clone whose `.git` is an empty folder
+  inside another repository; a warning from git before its error, and only warnings; a git
+  that cannot be started; and a read that does not finish in time, through a stand-in git
+  whose child holds the output
 - **WHEN** the code-quote check reads a quote there
 - **THEN** it reports each quote once as not readable, with git's error (not its warning) for
-  the missing commit, and the check does not raise
+  the missing commit, and the check does not raise; the stand-in's child is gone before it
+  could finish, and a tree in git's order with a file after a tree of a shorter name is
+  read
 
 #### Scenario: A missing clone fails when the data root is set
 

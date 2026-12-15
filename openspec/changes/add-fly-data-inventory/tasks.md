@@ -537,8 +537,12 @@ by reproduction.
   failed read gives git's error. The third version's re-review added: a tree pointed at another
   whole blob, a malformed tree or one naming a file twice is reported, not raised or read either
   way; lines are numbered as git numbers them; variables naming another repository are dropped;
-  each read has a time limit.) `SOURCED` and `STATEMENTS` are keyed by `by_name`, which refuses a
-  repeated name.
+  each read has a time limit. The fourth version's re-review added: when the time is up, the
+  read's whole process tree is killed, since on Windows the `git` found first can be a
+  launcher whose child holds the output; git is given the clone's `.git` outright; a git that
+  cannot be started is reported; the commit's tree line and git's tree rules (order, no
+  empty, `.` or `..` name) are checked.) `SOURCED` and `STATEMENTS` are keyed by `by_name`,
+  which refuses a repeated name.
 - [x] 12.2 The findings check: cases for a finding's unknown keys, a missing note, a not-stated
   statement and a no-value entry under both confirmed and refuted, missing inventory evidence
   keys and evidence that is not an object, with messages naming the finding, and a `schema` that
@@ -562,10 +566,15 @@ by reproduction.
   file's size and SHA-256 were recomputed on the share before entry; their inventories were
   written with `python -I -m mosquito_cfd.fly.inventory <ids>`. `EXPECTED_SOURCE_IDS` names all
   nine.
-- [ ] 12.5 Statements, with second reads: the flybody evaluation sentences (review item 8); the
+- [x] 12.5 Statements, with second reads: the flybody evaluation sentences (review item 8); the
   saccade study's data; the robot methods from `elzinga_2012_paper` and `dickson_2010_paper`
   for the unresolved Database S1 robot findings; the baseline wing pattern's provenance. Notes:
-  the Database S1 unit cues (item 9).
+  the Database S1 unit cues (item 9). Each statement had a blind second read, which agreed;
+  three were reworded and read again by a fresh reader after a first read disagreed (a
+  question that its options did not fit, a page given by the journal's number, an option
+  that the text could not decide). The robot findings stay unresolved: both robot papers
+  describe a yaw-torque sensor only, and the robot wing of ref 29 is a D. melanogaster
+  planform; the unit cues are inferences from value ranges, which the findings say.
 - [ ] 12.6 The design gains "Data still to find" (what each missing item blocks and what
   proceeds without it); the handover goes in the PR description; 11.8 is ticked; the follow-up
   issues are filed.
