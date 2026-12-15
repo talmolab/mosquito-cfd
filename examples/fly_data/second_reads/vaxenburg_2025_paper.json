@@ -1,0 +1,521 @@
+{
+ "reads": {
+  "drosophila_body_inertia_xx": {
+   "answer": "no number printed there",
+   "prompt": {
+    "description": "a printed value of the body's moment of inertia",
+    "file": "41586_2025_9029_MOESM1_ESM.pdf",
+    "locator": "page 3, section 1.1, item 4",
+    "name": "drosophila_body_inertia_xx"
+   }
+  },
+  "drosophila_body_inertia_yy": {
+   "answer": "no number printed there",
+   "prompt": {
+    "description": "a printed value of the body's moment of inertia",
+    "file": "41586_2025_9029_MOESM1_ESM.pdf",
+    "locator": "page 3, section 1.1, item 4",
+    "name": "drosophila_body_inertia_yy"
+   }
+  },
+  "drosophila_body_inertia_zz": {
+   "answer": "no number printed there",
+   "prompt": {
+    "description": "a printed value of the body's moment of inertia",
+    "file": "41586_2025_9029_MOESM1_ESM.pdf",
+    "locator": "page 3, section 1.1, item 4",
+    "name": "drosophila_body_inertia_zz"
+   }
+  },
+  "flybody_2025_figshare_species": {
+   "answer": {
+    "quote": "We trained a steerable flight controller (Fig. 2a) using imitation learning on high-speed videography data of freely flying Drosophila hydei performing spontaneous saccades6 and forced evasion manoeuvres5.",
+    "reading": "D. hydei"
+   },
+   "prompt": {
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 6, section Flight, first paragraph",
+    "member": "",
+    "name": "flybody_2025_figshare_species",
+    "options": [
+     "D. melanogaster",
+     "D. hydei",
+     "Drosophila, species not named",
+     "fruit fly, genus not named",
+     "another species",
+     "not stated"
+    ],
+    "question": "Which species are the flies whose flights the flight-imitation data come from?"
+   }
+  },
+  "flybody_body_mass_paper": {
+   "answer": {
+    "convention": "",
+    "n": 52,
+    "n_of": "animals",
+    "qualifier": "=",
+    "quote": "fly total 0.983",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.983"
+   },
+   "prompt": {
+    "description": "the total mass of the fly in the table of empirical body-part masses, and how many flies it is averaged over",
+    "file": "41586_2025_9029_MOESM1_ESM.pdf",
+    "locator": "page 13, Supplementary Table 1, row fly total",
+    "name": "flybody_body_mass_paper"
+   }
+  },
+  "flybody_body_mass_paper#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "Mass (mg)",
+    "units_stated": [
+     "mg"
+    ]
+   },
+   "prompt": {
+    "file": "41586_2025_9029_MOESM1_ESM.pdf",
+    "locator": "page 13, Supplementary Table 1, column header of the mass column",
+    "name": "flybody_body_mass_paper"
+   }
+  },
+  "flybody_clip_contents": {
+   "answer": {
+    "quote": "The trajectories contain a fly's Cartesian CoM position and body orientation represented as a quaternion.",
+    "reading": "body position and orientation only"
+   },
+   "prompt": {
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 11, Methods, paragraph Reference flight data, second sentence",
+    "member": "",
+    "name": "flybody_clip_contents",
+    "options": [
+     "body position and orientation only",
+     "body position, orientation and wing angles",
+     "wing angles only",
+     "not stated"
+    ],
+    "question": "What does the Methods paragraph on the reference flight data say each trajectory contains?"
+   }
+  },
+  "flybody_clips_muijres_mapping": {
+   "answer": {
+    "quote": "We started with 44 trajectories of spontaneous turns (saccades)6 and 92 trajectories of evasion manoeuvres5 in response to visual looming stimuli.",
+    "reading": "only the source studies are named, not the sequence of each trajectory"
+   },
+   "prompt": {
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 11, Methods, paragraph Reference flight data, fourth sentence",
+    "member": "",
+    "name": "flybody_clips_muijres_mapping",
+    "options": [
+     "each trajectory is matched to a named sequence or file",
+     "only the source studies are named, not the sequence of each trajectory",
+     "not stated"
+    ],
+    "question": "Does the paper say which recorded sequence each flight trajectory comes from?"
+   }
+  },
+  "flybody_control_timestep_code#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "control_timestep 2×10⁻⁴ s",
+    "units_stated": [
+     "s"
+    ]
+   },
+   "prompt": {
+    "file": "41586_2025_9029_MOESM1_ESM.pdf",
+    "locator": "page 19, Supplementary Table 15, row control_timestep",
+    "name": "flybody_control_timestep_code"
+   }
+  },
+  "flybody_control_timestep_paper": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "We simulated flight at 0.05-ms physics time steps and 0.2-ms control time steps (Supplementary Table 15).",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "ms",
+    "value_text": "0.2"
+   },
+   "prompt": {
+    "description": "the control time step of the flight simulation",
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 12, Methods, paragraph Reference flight data, last sentence",
+    "name": "flybody_control_timestep_paper"
+   }
+  },
+  "flybody_flight_clips_test": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "To assess controller performance, we evaluated the trained model on a test set of 56 CoM trajectories.",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "56"
+   },
+   "prompt": {
+    "description": "how many CoM trajectories the test set held",
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 6, section Flight, fourth paragraph, last sentence",
+    "name": "flybody_flight_clips_test"
+   }
+  },
+  "flybody_flight_clips_total": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "These datasets contained 272 individual flight trajectories (around 53 s in total) that captured the CoM and wing kinematics during various manoeuvres",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "272"
+   },
+   "prompt": {
+    "description": "how many flight trajectories the flight datasets contained",
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 6, section Flight, first paragraph",
+    "name": "flybody_flight_clips_total"
+   }
+  },
+  "flybody_flight_clips_train": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "A single controller network was trained to imitate all 216 trajectories from the training set, enabling stable flight and generalization to new trajectories (Fig. 2).",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "216"
+   },
+   "prompt": {
+    "description": "how many trajectories the training set held",
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 6, section Flight, first paragraph, last sentence",
+    "name": "flybody_flight_clips_train"
+   }
+  },
+  "flybody_flight_median_orientation_error": {
+   "answer": {
+    "convention": "error magnitude",
+    "n": null,
+    "n_of": "",
+    "qualifier": "<",
+    "quote": "The model fly accurately tracked the target CoM trajectory, with a median position error of 0.25 mm and a median orientation error of less than 5° (Fig. 2h)",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "°",
+    "value_text": "5"
+   },
+   "prompt": {
+    "description": "the median orientation error of the trained flight controller on the test set",
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 7, section Flight, first sentence of the page",
+    "name": "flybody_flight_median_orientation_error"
+   }
+  },
+  "flybody_flight_median_position_error": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "The model fly accurately tracked the target CoM trajectory, with a median position error of 0.25 mm and a median orientation error of less than 5° (Fig. 2h)",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "mm",
+    "value_text": "0.25"
+   },
+   "prompt": {
+    "description": "the median position error of the trained flight controller on the test set",
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 7, section Flight, first sentence of the page",
+    "name": "flybody_flight_median_position_error"
+   }
+  },
+  "flybody_physics_timestep_code#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "physics_timestep 5×10⁻⁵ s",
+    "units_stated": [
+     "s"
+    ]
+   },
+   "prompt": {
+    "file": "41586_2025_9029_MOESM1_ESM.pdf",
+    "locator": "page 19, Supplementary Table 15, row physics_timestep",
+    "name": "flybody_physics_timestep_code"
+   }
+  },
+  "flybody_physics_timestep_paper": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "We simulated flight at 0.05-ms physics time steps and 0.2-ms control time steps (Supplementary Table 15).",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "ms",
+    "value_text": "0.05"
+   },
+   "prompt": {
+    "description": "the physics time step of the flight simulation",
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 12, Methods, paragraph Reference flight data, last sentence",
+    "name": "flybody_physics_timestep_paper"
+   }
+  },
+  "flybody_reference_wing_angles_use": {
+   "answer": {
+    "quote": "Training aimed to match the model's CoM trajectory and orientation to reference flight data; however, reference wing angles were used only for evaluation, not for training.",
+    "reading": "only for evaluation, not for training"
+   },
+   "prompt": {
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 6, right column, paragraph beginning 'Our flight controller design was inspired', sentence beginning 'Training aimed to match'",
+    "member": "",
+    "name": "flybody_reference_wing_angles_use",
+    "options": [
+     "only for evaluation, not for training",
+     "as a training target",
+     "both for training and for evaluation",
+     "not stated"
+    ],
+    "question": "What does the paper say the reference flight data's wing angles were used for?"
+   }
+  },
+  "flybody_wing_fluid_size_x_code#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "Model units were chosen to be CGS, for better numerical precision. Note that in MKS, some values are extremely small, for example the inertia of a tarsus link is on the order of 1 × 10⁻²⁰ kg m², while in CGS is 1 × 10⁻¹³ g cm².",
+    "units_stated": [
+     "CGS",
+     "MKS",
+     "kg m²",
+     "g cm²"
+    ]
+   },
+   "prompt": {
+    "file": "41586_2025_9029_MOESM1_ESM.pdf",
+    "locator": "page 3, section 1.1, item 3",
+    "name": "flybody_wing_fluid_size_x_code"
+   }
+  },
+  "flybody_wing_fluid_size_y_code#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "Model units were chosen to be CGS, for better numerical precision. Note that in MKS, some values are extremely small, for example the inertia of a tarsus link is on the order of 1 × 10⁻²⁰ kg m², while in CGS is 1 × 10⁻¹³ g cm².",
+    "units_stated": [
+     "CGS",
+     "MKS",
+     "kg m²",
+     "g cm²"
+    ]
+   },
+   "prompt": {
+    "file": "41586_2025_9029_MOESM1_ESM.pdf",
+    "locator": "page 3, section 1.1, item 3",
+    "name": "flybody_wing_fluid_size_y_code"
+   }
+  },
+  "flybody_wing_fluid_size_z_code#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "Model units were chosen to be CGS, for better numerical precision. Note that in MKS, some values are extremely small, for example the inertia of a tarsus link is on the order of 1 × 10⁻²⁰ kg m², while in CGS is 1 × 10⁻¹³ g cm².",
+    "units_stated": [
+     "CGS",
+     "MKS",
+     "kg m²",
+     "g cm²"
+    ]
+   },
+   "prompt": {
+    "file": "41586_2025_9029_MOESM1_ESM.pdf",
+    "locator": "page 3, section 1.1, item 3",
+    "name": "flybody_wing_fluid_size_z_code"
+   }
+  },
+  "flybody_wing_trajectory_comparison": {
+   "answer": {
+    "quote": "The model achieved CoM trajectory matching using qualitatively similar wing trajectories, although with slight differences in wing-beat frequency (Fig. 2e). ... Given that the two species have different baseline wing-beat frequencies (218Hz for D. melanogaster and 192Hz for D. hydei), we did not attempt a direct quantitative comparison.",
+    "reading": "qualitatively, without a direct quantitative comparison"
+   },
+   "prompt": {
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 7, left column, paragraph beginning 'The model fly was trained to match the target CoM trajectories'",
+    "member": "",
+    "name": "flybody_wing_trajectory_comparison",
+    "options": [
+     "qualitatively, without a direct quantitative comparison",
+     "with a direct quantitative comparison",
+     "it does not compare them",
+     "not stated"
+    ],
+    "question": "How does the paper compare the model fly's wing trajectories with those of real flies?"
+   }
+  },
+  "flybody_wingbeat_frequency_code#unit": {
+   "answer": {
+    "convention": "cycles per second",
+    "quote": "base_freq 218 Hz",
+    "units_stated": [
+     "Hz"
+    ]
+   },
+   "prompt": {
+    "file": "41586_2025_9029_MOESM1_ESM.pdf",
+    "locator": "page 21, Supplementary Table 21, row base_freq",
+    "name": "flybody_wingbeat_frequency_code"
+   }
+  },
+  "flybody_wingbeat_frequency_paper": {
+   "answer": {
+    "convention": "cycles per second",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "In our setting, the wing-beat frequency was allowed to vary within a 10% range centred at 218 Hz, the D. melanogaster average frequency",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "Hz",
+    "value_text": "218"
+   },
+   "prompt": {
+    "description": "the centre frequency about which the wing-beat pattern generator may vary the wing-beat frequency",
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 11, Methods, paragraph WPG, second paragraph",
+    "name": "flybody_wingbeat_frequency_paper"
+   }
+  },
+  "flybody_wpg_pattern_source": {
+   "answer": {
+    "quote": "The baseline trajectory closely follows a previously recorded wing pattern of a hovering D. melanogaster43.",
+    "reading": "a recorded wing pattern of hovering D. melanogaster"
+   },
+   "prompt": {
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 11, Methods, paragraph WPG, first paragraph",
+    "member": "",
+    "name": "flybody_wpg_pattern_source",
+    "options": [
+     "a recorded wing pattern of hovering D. melanogaster",
+     "a recorded wing pattern of D. hydei",
+     "a synthetic or fitted pattern",
+     "not stated"
+    ],
+    "question": "What does the paper say the baseline wing pattern of the wing-beat pattern generator follows?"
+   }
+  },
+  "flybody_wpg_results_citations": {
+   "answer": {
+    "quote": "The WPG produced a baseline, mirror-symmetric wing-beat pattern (Methods) derived from hovering D. melanogaster wing kinematics13,43 (Fig. 2a).",
+    "reading": "more than one reference"
+   },
+   "prompt": {
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 6, right column, paragraph beginning 'Our flight controller design was inspired', sentence beginning 'The WPG produced a baseline'",
+    "member": "",
+    "name": "flybody_wpg_results_citations",
+    "options": [
+     "one reference",
+     "more than one reference",
+     "not stated"
+    ],
+    "question": "How many references does the Results text cite for the hovering wing kinematics that the baseline wing-beat pattern is derived from?"
+   }
+  },
+  "vnl_air_density_code#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "Model units were chosen to be CGS, for better numerical precision. Note that in MKS, some values are extremely small, for example the inertia of a tarsus link is on the order of 1 × 10⁻²⁰ kg m², while in CGS is 1 × 10⁻¹³ g cm².",
+    "units_stated": [
+     "CGS",
+     "MKS",
+     "kg m²",
+     "g cm²"
+    ]
+   },
+   "prompt": {
+    "file": "41586_2025_9029_MOESM1_ESM.pdf",
+    "locator": "page 3, section 1.1, item 3",
+    "name": "vnl_air_density_code"
+   }
+  },
+  "vnl_air_viscosity_code#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "Model units were chosen to be CGS, for better numerical precision. Note that in MKS, some values are extremely small, for example the inertia of a tarsus link is on the order of 1 × 10⁻²⁰ kg m², while in CGS is 1 × 10⁻¹³ g cm².",
+    "units_stated": [
+     "CGS",
+     "MKS",
+     "kg m²",
+     "g cm²"
+    ]
+   },
+   "prompt": {
+    "file": "41586_2025_9029_MOESM1_ESM.pdf",
+    "locator": "page 3, section 1.1, item 3",
+    "name": "vnl_air_viscosity_code"
+   }
+  },
+  "vnl_gravity_code#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "Model units were chosen to be CGS, for better numerical precision. Note that in MKS, some values are extremely small, for example the inertia of a tarsus link is on the order of 1 × 10⁻²⁰ kg m², while in CGS is 1 × 10⁻¹³ g cm².",
+    "units_stated": [
+     "CGS",
+     "MKS",
+     "kg m²",
+     "g cm²"
+    ]
+   },
+   "prompt": {
+    "file": "41586_2025_9029_MOESM1_ESM.pdf",
+    "locator": "page 3, section 1.1, item 3",
+    "name": "vnl_gravity_code"
+   }
+  },
+  "vnl_wing_inertial_mass_code#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "Model units were chosen to be CGS, for better numerical precision. Note that in MKS, some values are extremely small, for example the inertia of a tarsus link is on the order of 1 × 10⁻²⁰ kg m², while in CGS is 1 × 10⁻¹³ g cm².",
+    "units_stated": [
+     "CGS",
+     "MKS",
+     "kg m²",
+     "g cm²"
+    ]
+   },
+   "prompt": {
+    "file": "41586_2025_9029_MOESM1_ESM.pdf",
+    "locator": "page 3, section 1.1, item 3",
+    "name": "vnl_wing_inertial_mass_code"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "vaxenburg_2025_paper"
+}

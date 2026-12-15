@@ -1,0 +1,13 @@
+{
+ "files": [
+  {
+   "bytes": 513816,
+   "kind": "pdf",
+   "name": "FRYjeb05.pdf",
+   "sha256": "9ebb0346685e5cf85e48e6cbc5b566bd9fb2d9ad3fd6f1d26ca2bc09e4c6faaa"
+  }
+ ],
+ "schema": 1,
+ "source_id": "fry_2005_paper",
+ "tool": "mosquito_cfd.fly.inventory/1"
+}

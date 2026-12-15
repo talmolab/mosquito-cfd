@@ -1,0 +1,13 @@
+{
+ "files": [
+  {
+   "bytes": 452108,
+   "kind": "pdf",
+   "name": "2007_JFM_Berman_Wang.pdf",
+   "sha256": "92cdb139f3ac49897eb690c0eb66f89dfb6000c072d93d782ae871ea2267456b"
+  }
+ ],
+ "schema": 1,
+ "source_id": "berman_wang_2007_paper",
+ "tool": "mosquito_cfd.fly.inventory/1"
+}

@@ -1,0 +1,105 @@
+{
+ "reads": {
+  "melis_2024_code_robot_scaling": {
+   "answer": {
+    "quote": "self.n_robo = self.n_fly*(self.R_fly**2/self.R_robo**2)*(115/15.5)",
+    "reading": "Reynolds matching from the fly's wing length, wingbeat frequency and air viscosity and the robot's wing length and oil viscosity"
+   },
+   "prompt": {
+    "file": "melis_etal_robofly/robofly_analysis.py",
+    "locator": "melis_etal_robofly/robofly_analysis.py:27",
+    "member": "",
+    "name": "melis_2024_code_robot_scaling",
+    "options": [
+     "Reynolds matching from the fly's wing length, wingbeat frequency and air viscosity and the robot's wing length and oil viscosity",
+     "Reynolds matching from each recorded fly's own wing length and frequency",
+     "a robot frequency chosen without reference to fly values",
+     "not stated"
+    ],
+    "question": "What sets the robot's flapping frequency, and from which values?"
+   }
+  },
+  "melis_animal_air_kinematic_viscosity_code": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "self.n_robo = self.n_fly*(self.R_fly**2/self.R_robo**2)*(115/15.5)",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "15.5"
+   },
+   "prompt": {
+    "description": "the air viscosity in the robot frequency line",
+    "file": "melis_etal_robofly/robofly_analysis.py",
+    "locator": "melis_etal_robofly/robofly_analysis.py:27",
+    "name": "melis_animal_air_kinematic_viscosity_code"
+   }
+  },
+  "melis_reference_frequency_code": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "self.n_fly = 180.0",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "180.0"
+   },
+   "prompt": {
+    "description": "the fly wingbeat frequency constant used to scale the robot frequency",
+    "file": "melis_etal_robofly/robofly_analysis.py",
+    "locator": "melis_etal_robofly/robofly_analysis.py:26",
+    "name": "melis_reference_frequency_code"
+   }
+  },
+  "melis_robot_oil_viscosity_code": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "self.n_robo = self.n_fly*(self.R_fly**2/self.R_robo**2)*(115/15.5)",
+    "side": "robot",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "115"
+   },
+   "prompt": {
+    "description": "the oil viscosity in the robot frequency line",
+    "file": "melis_etal_robofly/robofly_analysis.py",
+    "locator": "melis_etal_robofly/robofly_analysis.py:27",
+    "name": "melis_robot_oil_viscosity_code"
+   }
+  },
+  "melis_robot_wing_length_code": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "self.R_robo = 250.0",
+    "side": "robot",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "250.0"
+   },
+   "prompt": {
+    "description": "the robot wing length constant of the analysis class",
+    "file": "melis_etal_robofly/robofly_analysis.py",
+    "locator": "melis_etal_robofly/robofly_analysis.py:25",
+    "name": "melis_robot_wing_length_code"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "melis_2024_robofly_code"
+}

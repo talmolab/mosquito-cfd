@@ -52,6 +52,10 @@ MORE_FORMS = [
     ("4.25 × 10⁺³", [4250.0]),
     (f"4.25 × 10^{MINUS}3", [float("4.25e-3")]),
     (f"4e{MINUS}07", [4e-07]),
+    # A middle dot as the multiplication sign, as the Melis supplement prints it.
+    ("115 · 10⁻⁶m²s⁻¹ at 22°C", [float("115e-6"), 22.0]),
+    ("4.25 ⋅ 10^-3", [float("4.25e-3")]),
+    ("3 · 10 boxes", [3.0, 10.0]),
     ("3 x 10 boxes", [3.0, 10.0]),
     ("2 x 100", [2.0, 100.0]),
     (f"1{NARROW}234{NARROW}567", [1234567.0]),

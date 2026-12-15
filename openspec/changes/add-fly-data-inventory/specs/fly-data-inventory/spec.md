@@ -780,8 +780,9 @@ each archive into a new directory under `scratch`, never beside the data, and de
 member, with member paths in POSIX form relative to the archive root. It SHALL return
 `{"schema": 1, "tool": ..., "source_id": ..., "files": [...]}` with `files` and `members` sorted
 by name and, per described file or member, a `structure` signature: the SHA-256 of the sorted
-lines `path|node|dtype|ndim|units`, where `units` lists the node's unit-like attributes, so files
-that differ only in length share a signature. A `paper` source's files SHALL carry only name,
+lines `path|node|dtype|ndim|units`, where `units` lists the node's unit-like attributes and
+`ndim` is the length of `shape`, or of `shape_min` on a grouped node, so files that differ only
+in length share a signature. A `paper` source's files SHALL carry only name,
 bytes, sha256 and kind; a `git` source SHALL give `files: []`.
 
 #### Scenario: Files and members are listed
@@ -831,6 +832,152 @@ bytes, sha256 and kind; a `git` source SHALL give `files: []`.
   and two that differ in one `units` attribute
 - **WHEN** their signatures are computed
 - **THEN** the first two are equal, and the others differ
+
+### Requirement: Repeated siblings are grouped into one node
+
+`build_inventory` SHALL pass the node list of every described file and member through
+`group_repeats(nodes)` before computing its `structure` signature, so that an inventory grows with
+the kinds of thing a file holds, not with the number of recordings in it. Grouping SHALL read
+only the node list; it reads no data.
+
+A node's *name* is the last component of its path. Its *pattern* is the name with every maximal
+run of ASCII digits `0`-`9` replaced by `<n>`; a name holding no ASCII digit has no pattern and is
+never grouped. A node's *key* is every field of the node except `path`, `shape`, `shape_min`,
+`shape_max`, `stats`, `step_min`, `step_max`, `attrs` and `repeat`, together with its number of
+axes (the length of `shape` or `shape_min`, or `null`), the sorted names and values of its
+unit-like attributes, and the sorted list of each child's name and key, where a grouped child's
+name is its grouped name. A cell's element, whose path is the cell's path followed by `{<k>}`,
+is a child of the cell for grouping, so a cell's key covers what its element holds, and it is
+emitted at its cell's path followed by `{<k>}`. Lengths, statistics, steps and the values of
+attributes that are not unit-like are not part of the key; every other field is. Grouping SHALL
+raise `ValueError` for a path that is not absolute, has an empty component, names an element
+with no cell before it, or occurs twice.
+
+Working from the deepest nodes up, the children of each node SHALL be bucketed by (pattern, key).
+A bucket of at least `GROUP_MIN` (3) children SHALL be replaced by one node at
+`<parent path>/<pattern>`. When several such buckets of one parent share a pattern, they SHALL
+instead be replaced at `<parent path>/<pattern>~1`, `~2` and so on, numbered in the order of
+their keys (the key digests as text), so that parents holding the same set of layouts number them
+alike and can themselves be grouped; parents holding different sets may number one layout
+differently, and their keys then differ, so they are not merged. A bucket of fewer
+than `GROUP_MIN` children keeps its literal names. When any path a pattern's buckets would take
+is already the path of a sibling, all of that pattern's buckets are left as they are. When
+grouped nodes are merged, their children are matched by name, which their equal keys make
+one-to-one. The grouped node and each node beneath it stand for every node they
+replace and SHALL carry:
+- `repeat`: `{"count", "first", "last", "slots"}`, on the grouped node and on each grouped node
+  beneath it, where `count` is the number of nodes it stands for across every parent it was
+  merged from, `first` and `last` are the least and greatest of their names in code-point order,
+  and `slots` holds one entry per run of digits in the pattern, in order: the distinct digit
+  strings found there, as text, sorted by integer value and then as text, when there are at most
+  `MAX_SLOT_VALUES` (32) of them, else `{"distinct": <count>, "min": <text>, "max": <text>}` by
+  integer value;
+- `shape` when every replaced node has the same shape, else `shape_min` and `shape_max`, the
+  least and greatest length of each axis, and no `shape`;
+- `stats` when every replaced node has them: `min` the least finite `min` and `max` the greatest
+  finite `max` (`"none"` only when every replaced node gives `"none"`), and `nan` and `inf` the
+  sums of their counts;
+- `step_min` and `step_max`, the least and the greatest, only when every replaced node has them;
+- `attrs` holding only the attributes whose value is the same on every replaced node, and no
+  `attrs` when none is;
+- every other field as it is on the replaced nodes, which the key makes equal.
+
+A node with no record of its own (an ancestor no node describes) is grouped like a node whose
+only fields are its children, and is not emitted.
+
+Grouping SHALL be deterministic: the result does not depend on the order of the input nodes.
+`has_field` SHALL find a grouped node by its grouped path (the pattern path, with its `~<k>`
+number when it has one) only.
+
+#### Scenario: Numbered siblings with one layout become one node
+
+- **GIVEN** a node list with groups `/run_1`, `/run_2` and `/run_10`, each holding a `float64`
+  dataset `t` of shapes `[5]`, `[7]` and `[5]` with different statistics, and a dataset `/note`
+- **WHEN** `group_repeats` runs
+- **THEN** the result is `/`, `/note`, `/run_<n>` with `repeat` count `3`, first `run_1`, last
+  `run_2` and slots `[["1", "2", "10"]]`, and `/run_<n>/t` with `shape_min` `[5]`, `shape_max`
+  `[7]`, the least `min`, the greatest `max` and the summed `nan` and `inf` counts
+
+#### Scenario: Too few, or different, siblings are left alone
+
+- **GIVEN** two numbered sibling groups of one layout; three whose datasets differ in dtype; three
+  that differ in the number of axes; three that differ in a unit-like attribute name; three that
+  differ in a unit-like attribute value; three cells whose elements differ in dtype; three
+  `unreadable` nodes with different errors; three `member` nodes of different `bytes`; and three
+  names with no digit
+- **WHEN** `group_repeats` runs on each
+- **THEN** each node list is returned unchanged
+
+#### Scenario: A cell is grouped with its elements
+
+- **GIVEN** three cells `/c1` to `/c3`, each with an element `/c<k>{0}` of one dtype and
+  different lengths, and a dataset `/c<k>{0}{0}/v`
+- **WHEN** `group_repeats` runs
+- **THEN** the result is `/`, `/c<n>` with count `3`, `/c<n>{0}` and `/c<n>{0}{0}/v`
+
+#### Scenario: Paths grouping cannot place are refused
+
+- **GIVEN** a node list with a path twice, a relative path, or a path with a trailing slash
+- **WHEN** `group_repeats` runs
+- **THEN** it raises `ValueError` naming the path
+
+#### Scenario: Nested repeats are grouped from the bottom up
+
+- **GIVEN** three groups `/s_<k>`, holding three, four and five groups `m_<j>`, each holding one
+  dataset `x`
+- **WHEN** `group_repeats` runs
+- **THEN** the result holds `/s_<n>` with count `3`, `/s_<n>/m_<n>` with count `12` and
+  `/s_<n>/m_<n>/x`, and nothing else beneath `/`
+
+#### Scenario: Buckets that share a pattern are numbered by key
+
+- **GIVEN** three numbered `float64` datasets `a1` to `a3`, three numbered `int32` datasets `a4`
+  to `a6` and two numbered `uint8` datasets `a7` and `a8` under one group
+- **WHEN** `group_repeats` runs
+- **THEN** the result is `/`, `/a7`, `/a8`, `/a<n>~1` and `/a<n>~2`, one grouped node holding
+  `a1` to `a3` and the other `a4` to `a6`, and no node at `/a<n>`
+- **AND** with the dtypes of `a1` to `a3` and `a4` to `a6` swapped, each dtype keeps its number
+
+#### Scenario: Numbered buckets merge across parents
+
+- **GIVEN** three groups `/s1` to `/s3`, each holding `float64` datasets `f1` to `f3` and `int32`
+  datasets `f4` to `f6`
+- **WHEN** `group_repeats` runs
+- **THEN** the result is `/`, `/s<n>`, `/s<n>/f<n>~1` and `/s<n>/f<n>~2`, each `f<n>~<k>` with
+  count `9`
+
+#### Scenario: A numbered path that is already a sibling's name is not used
+
+- **GIVEN** the six datasets `a1` to `a6` of the first scenario and a sibling literally named
+  `a<n>~2`
+- **WHEN** `group_repeats` runs
+- **THEN** the node list is returned unchanged
+
+#### Scenario: Many slot values are summarised
+
+- **GIVEN** forty numbered sibling groups of one layout
+- **WHEN** `group_repeats` runs
+- **THEN** the slot is `{"distinct": 40, "min": ..., "max": ...}` with the least and greatest
+  digit strings by value
+
+#### Scenario: A pattern that is already a sibling's name is not used
+
+- **GIVEN** three numbered sibling groups `a1`, `a2`, `a3` and a sibling literally named `a<n>`
+- **WHEN** `group_repeats` runs
+- **THEN** the node list is returned unchanged
+
+#### Scenario: Attributes that differ are dropped, those that agree are kept
+
+- **GIVEN** three numbered datasets with the same `units` attribute and a different `label`
+  attribute
+- **WHEN** `group_repeats` runs
+- **THEN** the grouped node's `attrs` hold `units` and not `label`
+
+#### Scenario: Grouping does not depend on input order
+
+- **GIVEN** a node list and the same list reversed
+- **WHEN** `group_repeats` runs on each
+- **THEN** the two results are equal
 
 ### Requirement: Inventory text is canonical and deterministic
 
@@ -898,7 +1045,13 @@ Without the data, the suite SHALL check that:
 - every node is well formed: a known node type, shapes of non-negative integers, statistics that
   are exact integers without leading zeros or finite numbers that round-trip through `.17g`
   (never `nan`, `inf` or `-0`), integer counts, a text `path`, `dtype` and `link`, `attrs` an
-  object of text values, nodes sorted by path, and no path described twice;
+  object of text values, nodes sorted by path, and no path described twice; a `repeat` holding
+  exactly `count` (an integer of at least `GROUP_MIN`), text `first` and `last` with `first` not
+  after `last` in code-point order, and `slots` (a non-empty list whose entries are non-empty
+  lists of at most `MAX_SLOT_VALUES` digit strings, or `{distinct, min, max}` objects with
+  `distinct` above `MAX_SLOT_VALUES`); and
+  `shape_min` with `shape_max` only together, without `shape`, as lists of non-negative integers
+  of one length with each minimum at most its maximum;
 - the document is well formed: exactly the top-level keys, an integer `schema`, `files` a list
   of objects with integer sizes, each file and member carrying exactly its keys and a kind of
   `FILE_KINDS`, and `members` a list of objects with text paths, sorted by path.
@@ -962,7 +1115,11 @@ their consistency, not their origin.
 #### Scenario: Malformed nodes are caught
 
 - **GIVEN** a node with an unknown type, a negative shape entry, `min` `"1.0000001x"`, a float
-  `nan` count, or nodes out of order
+  `nan` count, or nodes out of order; or a grouped node with a `repeat` count below `GROUP_MIN`,
+  a `repeat` missing `slots`, a `repeat` with no slot, a slot listing more than
+  `MAX_SLOT_VALUES` values, a `repeat` whose `first` comes after its `last`, `shape_min` without
+  `shape_max`, `shape_min` beside `shape`, or a
+  `shape_min` entry above its `shape_max`
 - **WHEN** the check runs
 - **THEN** it reports each
 
@@ -988,6 +1145,21 @@ encoded or written: the inventories are written under temporary names and rename
 only when every one was written. A source id given twice is written once. `build_inventory` SHALL raise
 `ValueError` naming the file for an archive `safe_extract` refuses, and the rebuild SHALL report
 it as a problem of that source.
+
+With `--ungrouped`, the command SHALL build each inventory without `group_repeats`
+(`build_inventory(..., grouped=False)`), so every node of every file is listed, and SHALL write
+them, every one or none, to `<FLY_DATA_ROOT>/_inventory_full/` and never to the committed
+inventory directory. These full inventories are for planning loaders; they are not committed, are
+not checked by the consistency check, and can be rebuilt from the data at any time.
+
+#### Scenario: The command line writes full inventories beside the data
+
+- **GIVEN** a synthetic manifest and data root whose one file holds three numbered groups of one
+  layout, with the inventory directory patched to a temporary directory
+- **WHEN** the command runs with `--all --ungrouped`
+- **THEN** it exits 0, `<root>/_inventory_full/<id>.json` lists each numbered group by its own
+  path, the committed inventory directory is not created, and a run without the flag writes the
+  grouped inventory there
 
 #### Scenario: Fields are found where they are
 
@@ -1066,7 +1238,9 @@ can feed it a bad list.
 ### Requirement: Fly sourced values carry a source, a locator and their meaning
 
 The module `mosquito_cfd.fly.registry` SHALL hold every fly literature and code value in one
-registry, `SOURCED`, keyed by entry name. Construction of a frozen `FlyValue` checks the form of
+registry, `SOURCED`, keyed by entry name. `SOURCED` and `STATEMENTS` SHALL be keyed from their
+entry lists by `by_name`, which raises `ValueError` for a name entered twice, so a later entry
+cannot silently replace an earlier one that the checks would then never see. Construction of a frozen `FlyValue` checks the form of
 its own fields only and SHALL raise `ValueError` for any breach of:
 - `name`, fully matching `[a-z0-9_]+`;
 - `quantity`, a key of `QUANTITIES`, the controlled vocabulary of what is measured. It keeps
@@ -1077,11 +1251,14 @@ its own fields only and SHALL raise `ValueError` for any breach of:
 - `value`, a finite number (not a bool) or `None`; `value_high` for a range; `qualifier` in
   {`=`, `≈`, `<`, `≤`, `>`, `≥`, `range`}, where `range` requires a `value_high` greater than
   `value` and any other qualifier forbids it;
+- `file`, the source's file the value is read from (for a git source, the repository path its
+  `path:line` locator names), never empty, and `member`, the member when that file is an archive;
 - `unit` and `unit_basis` in {`printed`, `implied by unit system`, `documented elsewhere`}. When
-  the basis is not `printed`, `unit_source_id` (fully matching `[a-z0-9_]+`), `unit_locator` and
-  `unit_quote` (verbatim, non-empty, at most 240 characters) SHALL say where the unit or the unit
-  system is stated. An empty unit is allowed only with basis `printed` for a dimensionless
-  quantity. A non-empty unit SHALL be one the alias table `UNIT_ALIASES` knows, and its
+  the basis is not `printed`, `unit_source_id` (fully matching `[a-z0-9_]+`), `unit_file` (never
+  empty), `unit_member`, `unit_locator` and `unit_quote` (verbatim, non-empty, at most 240
+  characters) SHALL say where the unit or the unit system is stated; with basis `printed`,
+  `unit_file` and `unit_member` SHALL be empty. An empty unit is allowed only with basis
+  `printed` for a dimensionless quantity. A non-empty unit SHALL be one the alias table `UNIT_ALIASES` knows, and its
   dimension SHALL be the quantity's. In that comparison of dimensions only, an angle counts as
   dimensionless, so an angular and a cyclic frequency unit have one dimension; an entry whose
   quantity is an angle still needs a unit and a convention, and angular and cyclic units still never alias;
@@ -1126,7 +1303,8 @@ its own fields only and SHALL raise `ValueError` for any breach of:
   unit directly after the value, or directly after the entry's spread or upper bound in one
   of two forms only: the value, `±`, the spread, the unit; or the value, the upper bound, the
   unit; in both with no other number between the value and the unit. Directly after means with nothing between
-  or with one space, no-break space or thin space between. A unit is whole where it is not
+  or with one space, no-break space, thin space or hyphen between (the hyphen of a compound such as
+  `0.05-ms time steps`). A unit is whole where it is not
   directly preceded by a letter and not directly followed by a letter or a digit; this is the
   meaning of "whole" for a unit everywhere in this capability. A range's quote SHALL contain
   both bounds;
@@ -1147,6 +1325,11 @@ For `SOURCED` it SHALL report:
   `FIELD_UNITS` and `STATEMENTS`;
 - a `source_id` or `unit_source_id` that is not a manifest source; `effective` `not applicable`
   for an entry from a git source, or anything else for an entry from another source;
+- a `file` or `unit_file` that is not a file of its source in the manifest; for a git source, one
+  that differs from the path its locator names; an archive with no member, a member that is not
+  in the archive's inventory, or a member given for a file that is not an archive (any file of a
+  git source, which holds no archives; this holds for statements too); and, in a text file, a
+  locator not of the form `line <n>`;
 - a conflict group with fewer than two members, or whose members all have equal values and
   units;
 - through `TOTALS`, which maps an entry that is a printed total to the entries that are its
@@ -1165,6 +1348,13 @@ nothing").
 `None`, when the qualifier is not `=`, when `effective` is neither `in effect` nor
 `not applicable`, or when the entry belongs to a conflict group that has no resolution or whose
 resolution chose another member.
+
+#### Scenario: A name entered twice is refused
+
+- **GIVEN** a list holding one sourced value twice
+- **WHEN** `by_name` keys it
+- **THEN** it raises `ValueError` naming the entry; and the committed `SOURCED` and `STATEMENTS`
+  have as many entries as their entry lists
 
 #### Scenario: A locator that names more than a page is accepted
 
@@ -1220,12 +1410,13 @@ resolution chose another member.
 #### Scenario: The quote holds the value with its unit
 
 - **GIVEN** a printed unit `furlong`, a value `-0.7525`, and quotes `length -0.7525 furlong`,
-  `-0.7525furlong`, `-0.7525 furlong` with a no-break space, `-0.7525 widgets, 3 furlong`,
+  `-0.7525furlong`, `-0.7525 furlong` with a no-break space, `at -0.7525-furlong steps`,
+  `-0.7525 widgets, 3 furlong`,
   `-0.7525 furlongs` and `-0.7525 furlong2`; the same entry with spread `0.125` and the quote
   `-0.7525 ± 0.125 furlong`; and a range from `-3.5` to `-2.5` with the quote
   `from -3.5 to -2.5 furlong`
 - **WHEN** each entry is constructed
-- **THEN** the first three are accepted, the next three refused, and the spread and range
+- **THEN** the first four are accepted, the next three refused, and the spread and range
   entries accepted
 
 #### Scenario: An unknown value with a note is allowed
@@ -1295,25 +1486,36 @@ SHALL be either `no number printed there` or a record with `value_text`, `unit`,
 `convention`, `side`, `spread`, `spread_kind`, `n`, `n_of`, `quote` and, for a list element,
 `position`, the 0-based position of the value within the printed list, and `list_length`, the
 number of members the printed list has. `n`, `position` and `list_length` SHALL be integers: a
-float or a bool that equals the entry's count is reported as differing. A `#unit` read is given the entry name, the unit's
-source file and the unit locator, and answers with `units_stated` (a list of strings, the units
-printed at the locator) and `quote`.
+float or a bool that equals the entry's count is reported as differing. The rendered prompt SHALL
+say that the unit is the one printed directly after the number (empty otherwise, even when a column
+header, a comment or another page gives one), that the convention is given only for a unit printed
+there, and that a printed list is several numbers of one attribute printed together, not a
+sentence or parenthesis naming several different quantities. A `#unit` read is given the entry
+name, the unit's source file and the unit locator, and answers with `units_stated` (a list of
+strings, the units printed at the locator, a power-of-ten factor printed with a unit included),
+`convention` and `quote`: the convention of a value whose unit is not printed beside it is read
+where the unit is printed.
 
 The checks SHALL be functions over an explicit registry and explicit reads, and SHALL report:
 - an entry with no recorded read, a missing `#unit` read, or a read for no entry;
+- a prompt whose `name`, `file` or locator differs from the entry's (for a `#unit` read, its
+  `unit_file` and `unit_locator`);
 - for an entry with a value: a `value_text` that does not hold exactly one number (two for a
   range) equal to the value (and upper bound); for basis `printed`, a unit that differs after
   normalisation by an explicit alias table in which angular and cyclic units never alias; for
-  another basis, a read unit that is not empty; a qualifier, convention, spread, spread kind, `n`
-  or `n_of` that differs, or, for an entry whose subject is `robot`, a side that differs; for a
+  another basis, a read unit that is not empty; for basis `printed`, a convention that differs,
+  and for another basis, a read convention that is not empty; a qualifier, spread, spread kind,
+  `n` or `n_of` that differs, or, for an entry whose subject is `robot`, a side that differs; for a
   list element, a read quote whose numbers do not contain the entry's printed list
   (`numbers_in(quote)[list_start:list_start + of_length]`) as a contiguous run, a `position`
   other than `element - list_start`, or a `list_length` other than `of_length`; otherwise a read
   quote that does not contain the value;
-- for a `#unit` read: a quote that shares no run of eight words with `unit_quote` (or, for a
+- for a `#unit` read: an answer that does not hold exactly `units_stated`, `convention` and
+  `quote`; a convention other than the entry's; a quote that shares no run of eight words with `unit_quote` (or, for a
   `unit_quote` under eight words, is not equal to it) after whitespace and hyphenation are
   normalised; for basis `implied by unit system`, a base unit of the entry's unit missing from
-  `units_stated`, where the base units are the parts left when the unit is split on `/`, `*`,
+  `units_stated` (a string of `units_stated` that, in capitals, names a unit system of the table
+  `UNIT_SYSTEMS`, `CGS` for cm, g and s, `SI` or `MKS` for m, kg and s, states that system's base units), where the base units are the parts left when the unit is split on `/`, `*`,
   `·`, spaces, `^`, signs and digits and the empty parts are dropped, and both those parts and
   each string of `units_stated` are normalised by the alias table before they are compared; for
   basis `documented elsewhere`, `units_stated` that is not one string equal to the unit after
@@ -1335,6 +1537,15 @@ review (see "Heuristic checks list items for review and fail nothing").
 - **GIVEN** an entry in `ms` and a read in `s`, and an entry in `Hz` and a read in `rad/s`
 - **WHEN** the check runs
 - **THEN** it reports both, while `°` against `deg` is not reported
+
+#### Scenario: A convention away from its value is read with its unit
+
+- **GIVEN** an entry of `-317.25` `Hz`, convention `cycles per second`, whose unit is documented
+  elsewhere
+- **WHEN** the check runs on a value read with an empty convention and a unit read with
+  `cycles per second`, then on a value read giving `cycles per second`, a unit read giving
+  `angular` or an empty convention, and a unit read with no `convention` field
+- **THEN** the first pair reports nothing, and each of the others is reported
 
 #### Scenario: Other fields read differently are reported
 
@@ -1369,6 +1580,15 @@ review (see "Heuristic checks list items for review and fail nothing").
 - **THEN** it reports nothing for the first, for each spelling variant, for the `1/furlong`
   entry and for the `widgets` read, and the entry for each of the others
 
+#### Scenario: A named unit system states its base units
+
+- **GIVEN** the entry with basis `implied by unit system` and unit `widget/furlong^3`, a table
+  `UNIT_SYSTEMS` patched to hold `WF` for `widget` and `furlong`, and `#unit` reads stating
+  `WF`, `wf` and `XY`; then the entry with basis `documented elsewhere` and a read stating `WF`
+- **WHEN** the reads are compared
+- **THEN** it reports nothing for `WF` and `wf`, and reports the `XY` read and the documented
+  entry's read
+
 #### Scenario: An unknown value must be read as unknown
 
 - **GIVEN** an entry with `value=None` whose read reports a number
@@ -1399,8 +1619,8 @@ of any script, one of the unit marks `°`, `%`, `‰`, `′`, `″`, or a closin
 `}` (`5°–10°` is 5 and 10, `(2)–(3)` is 2 and 3). After anything else, such as white space,
 an opening bracket, a comparison sign, a quotation mark, Markdown emphasis or code marks, a
 table bar or another dash, it is a minus (`**–3**` is −3); decimals with or without a leading or trailing digit; exponent forms
-`e`, `× 10^n`, `x 10^n` and `× 10` followed by superscript digits and sign, each parsed as the
-equivalent `e` literal, with an en dash accepted as the exponent's minus; a comma followed by exactly three digits, or a thin or narrow no-break
+`e`, `× 10^n`, `x 10^n` and `× 10` followed by superscript digits and sign, with a middle dot
+(`·` or `⋅`) accepted in place of `×` (`115 · 10⁻⁶` is 1.15e-4), each parsed as the equivalent `e` literal, with an en dash accepted as the exponent's minus; a comma followed by exactly three digits, or a thin or narrow no-break
 space followed by exactly three digits, as a thousands separator; any other comma or space as a
 separator. On text holding only unsigned plain decimals it SHALL agree with
 `tests/_spec_claims.number_tokens`, which is sign-blind and does not read exponents, so that
@@ -1436,7 +1656,31 @@ parser is not reused.
 ### Requirement: Code-sourced values cite the line in effect
 
 A git source SHALL be cloned to its directory under `FLY_DATA_ROOT` at the manifest's commit, and
-read with `git show <commit>:<path>`; no code from it is run. A `FlyValue`, `FieldUnit` or
+read object by object with `git cat-file`, from the pinned commit through its trees to the
+file; no code from it is run. The read names the clone's `.git` as git's repository, so a
+clone whose `.git` is not a repository is reported rather than read from a repository in
+a folder above it; and since git checks the ownership only of a repository it finds itself, a
+clone on a share owned by another account is read rather than refused for "dubious ownership".
+Because the clone's own configuration, refs and
+objects are then trusted, and another account can write them, the read SHALL pass
+`--no-lazy-fetch` and `--no-replace-objects` to git itself, so no transport or upload-pack command
+the clone names is run to fetch a missing object, and no replace ref makes the pinned commit show
+other content; and, since git does not check an object's hash when it reads one, the check SHALL
+hash every object it reads and report a quote whose commit, tree or file object does not match
+its name, so content put under an object's name (in the object file, or in a store named in
+`objects/info/alternates`) is not quoted. The commit's first line SHALL name its tree, and the path SHALL lead through trees to a
+regular file, each entry's kind read from its mode as git reads it (octal digits, so a
+zero-padded mode is the same kind); a malformed tree, one naming an entry twice, one with an empty, `.` or `..`
+name, or one out of git's order (a tree's name compared as if it ended in `/`) is
+reported rather than read, since git, which assumes that order, could read it otherwise. Lines are numbered
+as git numbers them: only a newline ends one. Variables in the environment that name another
+repository or object store are not passed to git, and each read has a time limit; when it
+runs out, the whole process tree of the read is killed (on Windows the `git` found first
+can be a launcher whose child holds the output), and a git that cannot be started is
+reported. A git older
+than 2.45 does not know `--no-lazy-fetch` and exits with an error; a quote that cannot be read is
+reported with git's error (its last `fatal:` line, not a warning). (A general
+`protocol.allow=never` is not enough: the clone's own `protocol.<name>.allow` overrides it.) A `FlyValue`, `FieldUnit` or
 statement whose source (for a `FlyValue`'s unit, its `unit_source_id`; for a `FieldUnit`, its
 `doc_source_id`) is a git source SHALL have a `path:line` locator and a quote that is that line
 stripped of surrounding whitespace or, when the stripped line is longer than the 240-character
@@ -1461,6 +1705,61 @@ quote and unit quote from a git source.
   long line; a 240-character substring of the long line
 - **WHEN** the code-quote check runs
 - **THEN** it reports the second and third and not the first and fourth
+
+#### Scenario: A clone configured to fetch through a command runs nothing
+
+- **GIVEN** a synthetic git repository configured as a partial clone whose promisor remote names
+  an upload-pack command that writes a marker file, which also allows the `file` transport, and
+  a commit it does not hold
+- **WHEN** the code-quote check reads a quote at that commit
+- **THEN** it reports the quote, and the marker is not written, although a plain `git show` of
+  that commit writes it
+
+#### Scenario: A clone cannot replace what its commit holds
+
+- **GIVEN** a synthetic git repository with a replace ref swapping the quoted file's blob for
+  another, so a plain `git show` of the commit shows the other content
+- **WHEN** the code-quote check reads the quote at that commit
+- **THEN** it reports nothing; and every read passes `--no-lazy-fetch` and
+  `--no-replace-objects` to git before the command
+
+#### Scenario: Lines are numbered as git numbers them
+
+- **GIVEN** a file whose first line holds a form feed, a lone carriage return and a line
+  separator, and whose second ends in a carriage return and a newline
+- **WHEN** the code-quote check reads quotes of lines 1, 2 and 3
+- **THEN** lines 1 and 2 match, and line 3 is reported as not in the file
+
+#### Scenario: A repository named in the environment is not read
+
+- **GIVEN** `GIT_DIR`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY` and `GIT_WORK_TREE` naming
+  another repository
+- **WHEN** the code-quote check reads a quote of the clone
+- **THEN** it reads the clone and reports nothing
+
+#### Scenario: A clone cannot forge an object under its name
+
+- **GIVEN** a synthetic git repository whose quoted file's blob, a tree on its path, or its
+  commit has other content written under the same object name, in the object file or in a store
+  named in `objects/info/alternates`, so a plain `git show` of the file shows the forged blob;
+  including a tree rewritten to name another blob that is itself whole
+- **WHEN** the code-quote check reads the quote at that commit
+- **THEN** it reports the quote, and reports nothing once the object is restored
+
+#### Scenario: A quote that cannot be read gives the reason
+
+- **GIVEN** a synthetic git repository, a commit it does not hold, and paths that name a
+  directory, run through a file, name a symbolic link, or do not exist; commits whose tree is
+  malformed or names a file twice; trees with an empty, `.` or `..` name or out of git's
+  order; a commit whose first line names no tree; a clone whose `.git` is an empty folder
+  inside another repository; a warning from git before its error, and only warnings; a git
+  that cannot be started; and a read that does not finish in time, through a stand-in git
+  whose child holds the output
+- **WHEN** the code-quote check reads a quote there
+- **THEN** it reports each quote once as not readable, with git's error (not its warning) for
+  the missing commit, and the check does not raise; the stand-in's child is gone before it
+  could finish; a tree in git's order with a file after a tree of a shorter name is read, as is
+  one with zero-padded modes, and a mode that is not octal digits is reported as malformed
 
 #### Scenario: A missing clone fails when the data root is set
 
@@ -1568,7 +1867,8 @@ for any breach of:
 - `question`, one line saying what the statement answers;
 - `options`, a tuple of at least two short answers that includes `not stated`, and `reading`, one
   of `options`; `numbers_in` of `reading` and of each option SHALL be empty, since a number a
-  finding needs is a `FlyValue`;
+  finding needs is a `FlyValue`; and no option SHALL hold `;`, which separates the options in the
+  rendered prompt;
 - when `reading` is not `not stated`: `locator` under the `FlyValue` locator rule (one sentence,
   table cell, line or equation, a page alone refused) and `quote` verbatim, non-empty, at most
   240 characters;
@@ -1602,7 +1902,7 @@ second read is the only control, and the inventory page says so.
 - **GIVEN** a valid statement changed in one field, each case parametrised: a name `Bad-Name`; a
   source id `Bad-Id`; a locator `p. 12` with a reading other than `not stated`; a `reading` not
   in `options`; `options` without `not stated`, or with one option; a number in `reading` or in an
-  option; an empty or 241-character quote with a reading other than `not stated`; a non-empty
+  option; an option holding `;`; an empty or 241-character quote with a reading other than `not stated`; a non-empty
   quote with reading `not stated`; kind `secondary` with an empty note
 - **WHEN** it is constructed
 - **THEN** each case raises `ValueError` naming its field
@@ -1912,7 +2212,8 @@ inside such spans.
 A scan line SHALL be a hit for a registry entry when `numbers_in` finds a number in it equal to
 the entry's value or upper bound and, in the same scan line:
 - for an entry with basis `printed` and a unit, the unit appears directly after that number,
-  normalised through the alias table, with or without a space, a no-break or thin space between;
+  normalised through the alias table, with nothing, a space, a no-break or thin space, or a hyphen
+  between;
 - for an entry with an empty unit, one of its quantity's keywords appears;
 - for an entry whose basis is not `printed`, its unit appears directly after that number as in
   the first bullet, or one of its quantity's keywords appears.
@@ -1932,7 +2233,7 @@ Until then the design's own values appear as items in the `review` block.
 - **GIVEN** entries of `-317.25` `Hz`, `-1234.5` `fps`, `-12.125` `mm` and `4.25e-17` `kg`, and
   fly documents holding `-317.25Hz`, `-317.25 Hz` with a no-break space, `-317.250 Hz`,
   `-317.25` and `Hz` split across a wrapped line, `-317.25 hertz`, `-1,234.5 fps`, `−12.125 mm`
-  with a Unicode minus, `4.25E-17 kg` and `4.25 × 10⁻¹⁷ kg`
+  with a Unicode minus, `-12.125-mm`, `4.25E-17 kg` and `4.25 × 10⁻¹⁷ kg`
 - **WHEN** the scan runs
 - **THEN** each line is a hit
 
@@ -2047,7 +2348,17 @@ SHALL name entries with a value, and its statement evidence SHALL name statement
 is not `not stated`. An `unresolved` finding SHALL have a non-empty note saying what would settle
 it. Each answer SHALL name every evidence item it cites in backticks: the path, entry name or
 statement name. Answers come from the committed inventories, the registry and the statements,
-not from opening the data by hand.
+not from opening the data by hand. A finding with a key outside these six, or without a `note`,
+is reported, as is a `schema` that is not the integer 1 (a bool is not).
+
+Five findings are the stage 0 gate: `muijres_s1_force_sets_exist`, `muijres_s1_force_scaling`,
+`paired_wing_body_free_flight`, `flybody_clips_map_to_muijres_sequences` and
+`melis_robot_scaling_disagreement`. Their statuses SHALL be the ones the user accepted on 2026-12-14, pinned
+in `tests/test_fly_findings.py`: the first, second, third and fifth `confirmed`, and
+`flybody_clips_map_to_muijres_sequences` `unresolved`, held open, not failed, by the user
+(2026-12-14); a gate finding that is not `confirmed` SHALL say so in its note. The design's gate
+section, which ends at the next rule or heading, SHALL name each gate finding in backticks, and
+the list item that names the open one SHALL say that it is held open, not failed.
 
 #### Scenario: The findings cover exactly the required questions
 
@@ -2058,18 +2369,20 @@ not from opening the data by hand.
 #### Scenario: Status and text are required
 
 - **GIVEN** a finding with status `maybe`, an empty question or answer, a `confirmed` finding
-  with no evidence, and an `unresolved` finding with an empty note
+  with no evidence, an `unresolved` finding with an empty note, a finding with an unknown key,
+  and a finding without a note
 - **WHEN** the check runs
-- **THEN** it reports each
+- **THEN** it reports each, naming the finding
 
 #### Scenario: Evidence points at something that exists
 
 - **GIVEN** inventory evidence naming a missing field, evidence naming `/`, archive evidence with
-  no member, registry evidence naming an unknown entry or one with `value=None` on a
-  `confirmed` finding, statement evidence naming an unknown statement or one read as
-  `not stated` on a `refuted` finding, an item with two kinds, no kind, or an unknown key
+  no member, inventory evidence that is not an object, lacks a key or has an unknown key,
+  registry evidence naming an unknown entry or one with `value=None`, statement evidence naming
+  an unknown statement or one read as `not stated` (the last two on a `confirmed` and on a
+  `refuted` finding), an item with two kinds, no kind, or an unknown key
 - **WHEN** the check runs
-- **THEN** it reports each
+- **THEN** it reports each, naming the finding and the evidence item
 
 #### Scenario: Answers name their evidence in backticks
 
@@ -2077,6 +2390,14 @@ not from opening the data by hand.
   without backticks, and one citing a statement named in backticks
 - **WHEN** the check runs
 - **THEN** it reports the first two and not the third
+
+#### Scenario: The gate findings have the accepted statuses
+
+- **GIVEN** the committed findings and the design
+- **WHEN** the gate test runs
+- **THEN** each gate finding has its pinned status, the unresolved one's note says it is held
+  open, not failed, and the design's gate section names all five and says the open one is held
+  open
 
 #### Scenario: The committed findings pass
 

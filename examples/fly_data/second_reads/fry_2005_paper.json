@@ -1,0 +1,25 @@
+{
+ "reads": {
+  "fry_2005_recorded_flight": {
+   "answer": {
+    "quote": "Using 3D infrared high-speed video, we captured the continuous wing and body kinematics of free-flying fruit flies, Drosophila melanogaster, during hovering and slow forward flight.",
+    "reading": "hovering and slow forward free flight of D. melanogaster"
+   },
+   "prompt": {
+    "file": "FRYjeb05.pdf",
+    "locator": "page 1, Summary, first sentence",
+    "member": "",
+    "name": "fry_2005_recorded_flight",
+    "options": [
+     "free-flight saccades of D. melanogaster",
+     "hovering and slow forward free flight of D. melanogaster",
+     "tethered flight only",
+     "not stated"
+    ],
+    "question": "What flight did the study film to record the wing kinematics?"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "fry_2005_paper"
+}

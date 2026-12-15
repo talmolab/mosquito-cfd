@@ -7,7 +7,9 @@ implementation. Where a stage's OpenSpec change and this file disagree, the chan
 
 Evidence labels used here: **read** means taken from a paper, repository source or repository
 landing page on 2026-12-08. **Not run** means nothing was executed. Nothing in this document has
-been run.
+been run. Since stage 0 (`add-fly-data-inventory`), each paper value is named here by its entry in
+the fly registry, whose value, unit and locator are on `docs/fly/sourced-values.md`, and each
+answered question by its finding id in `examples/fly_data/findings.json`.
 
 ## Intent
 
@@ -29,15 +31,19 @@ way it comes out.
 **Why the fly.** It is the only animal for which all of these are public (read):
 
 - A hand-tuned baseline: the `flybody` flight model (Vaxenburg et al. 2025, Nature,
-  doi:10.1038/s41586-025-09029-4) uses MuJoCo's ellipsoid fluid model on each wing with
-  coefficients `[1.0, 0.5, 1.5, 1.7, 1.0]`, tuned until hovering was stable.
-- Real free-flight trajectories: 272 body-pose clips of *Drosophila hydei* from Muijres et al.
-  2014 and 2015, packaged by flybody (figshare doi:10.25378/janelia.25309105, GPL 3.0+).
-- Measured forces for those wingbeats: the robotic-wing data in Muijres et al. 2014 (Science
-  344:172, Database S1, journal supplement) and in Melis, Siwanowicz & Dickinson 2024 (CaltechDATA
-  doi:10.22002/aypcy-ck464, CC0; 84 robot runs with a cambered wing, meaning one that is curved
-  along its chord instead of flat; the robot bends its wing by a commanded amount during the
-  stroke).
+  doi:10.1038/s41586-025-09029-4) uses MuJoCo's ellipsoid fluid model on each wing with five
+  coefficients (`flybody_fluidcoef_blunt_drag_code`, `flybody_fluidcoef_slender_drag_code`,
+  `flybody_fluidcoef_angular_drag_code`, `flybody_fluidcoef_kutta_lift_code`,
+  `flybody_fluidcoef_magnus_lift_code`), tuned until hovering was stable.
+- Real free-flight trajectories: body-pose clips of *Drosophila hydei* from Muijres et al. 2014
+  and 2015 (`flybody_flight_clips_total`, half of them mirrored copies), packaged by flybody
+  (figshare doi:10.25378/janelia.25309105, GPL 3.0+).
+- Measured robot forces for fly wingbeats: the robotic-wing data in Muijres et al. 2014 (Science
+  344:172, Database S1, journal supplement), for modulated model wingbeats rather than the clips'
+  own (`muijres_s1_force_set_count`), and in Melis, Siwanowicz & Dickinson 2024 (CaltechDATA
+  doi:10.22002/aypcy-ck464, CC0; robot runs of one wing, `melis_robot_run_count`). The Melis
+  robot wing is made of hinged panels; whether the runs record a commanded camber is open
+  (`melis_robot_commanded_camber`).
 
 ## Goals
 
@@ -86,17 +92,19 @@ These would make the project a failure even if every piece runs.
   already defaults to `mujoco_impl="warp"`.
 - **Platform.** The pinned JAX CUDA extras are Linux-only and Warp needs an NVIDIA GPU, so the
   loop work runs on Linux or WSL2 (read).
-- **Rate.** flybody flight uses a 0.05 ms physics step, about 92 steps per wingbeat (read). A
-  per-step surrogate is evaluated twice per physics step, once per wing.
+- **Rate.** flybody flight's physics step (`flybody_physics_timestep_paper`) gives about 92 steps
+  per wingbeat at its wingbeat frequency (`flybody_wingbeat_frequency_paper`). A per-step
+  surrogate is evaluated twice per physics step, once per wing.
 - **Versions.** The stack pins MuJoCo and MJX 3.11.0 and Warp 1.14.0; upstream is at 4.1 and
   MuJoCo Playground has moved its main line to PyTorch (read). This design stays on the pinned
   versions.
 - **The fly model as cloned.** `fruitfly_fast.xml` in `vnl-playground` (`c154805`) has the wing
   meshes, the wing fluid and inertial geoms and the air density and viscosity, but the six wing
   joints are commented out and there are no wing actuators, no wingbeat pattern generator and no
-  flight task. The `wing-fluid` default carries no ellipsoid coefficients. The existing fly
-  imitation task steps at `sim_dt=0.0002`, four times coarser than flybody's flight step, so
-  flight needs its own finer substep loop. Units are centimetre-gram-second.
+  flight task. The wing fluid geoms set no fluid shape, so MuJoCo's ellipsoid model is off for
+  the wings (`vnl_wing_fluidshape_code`). The existing fly imitation task's step
+  (`vnl_fly_imitation_sim_dt_code`) is four times flybody's flight step, so flight needs its own
+  finer substep loop. Units are centimetre-gram-second (`vnl_gravity_code`).
 - **The solver.** Our IAMReX fork takes three sinusoidal wingbeat parameters and one elliptical
   wing. Time-series kinematics is the pending #142 work, which is moving to the upstream parallel
   variant through a collaboration that has not yet replied.
@@ -141,7 +149,8 @@ One track, all in this repository. Trade-off: whether the surrogate's inputs and
 loop is discovered last, when changing them means regenerating runs.
 
 **C. First surrogate from measured robot forces, no CFD.** Fastest route to a fly flying on a
-learned force model. Trade-off: 84 runs of one wing in still fluid with no body motion is thin,
+learned force model. Trade-off: the Melis runs (`melis_robot_run_count`) of one wing in still
+fluid with no body motion are thin,
 and it skips the CFD-to-surrogate method this project exists to prove.
 
 **Chosen: A** (user, 2026-12-08). The claim rests on the surrogate being fast enough for the loop
@@ -210,8 +219,9 @@ tests". Stage 0 is split in two OpenSpec changes:
 **Stage 1. Flight task on Warp (`vnl-playground`).** Port flybody's flight imitation task:
 restore the wing joints and actuators, the wingbeat pattern generator, the reward and the
 reference clips, with the built-in ellipsoid fluid model and flybody's coefficients. Done when a
-trained controller tracks the flybody test clips with errors comparable to the paper's (median
-position error 0.25 mm, median orientation error under 5°), with the tolerance on "comparable"
+trained controller tracks the flybody test clips with errors comparable to the paper's
+(`flybody_flight_median_position_error`, `flybody_flight_median_orientation_error`), with the
+tolerance on "comparable"
 fixed in the stage's proposal, and the walking tasks still pass.
 
 **Stage 2. Injection path, parity and speed (`vnl-playground`).** Add the per-step injection
@@ -234,7 +244,8 @@ example, evaluating at the control rate, or predicting a stretch of the force tr
 kinematics with all three angles; the fly wing from the mesh; the domain and boundary choice;
 the mapping between the fly's physical units and the solver's dimensionless ones through the
 Reynolds number and reduced frequency. Replay the Muijres 2014 steady and manoeuvre wingbeats and
-compare forces and moments with the robot measurements. Thresholds, the components graded and the
+compare forces with the robot measurements, and moments too if stage 0b resolves the point the
+torques are taken about (see the stage 0 gate below). Thresholds, the components graded and the
 beats compared are fixed before the runs. How time-series kinematics reaches the solver (the
 upstream route chosen for #142, or a narrower change in our fork) is decided in this stage's
 proposal.
@@ -268,10 +279,37 @@ All of these are my calls, for the user to correct.
 - **Stage 0 is a gate, with fallbacks.**
   - If Database S1 has no usable robot force traces, stage 3 validates against the Melis runs
     with the least commanded camber and against published fruit fly wing CFD (van Veen et al.
-    2019, doi:10.1098/rsif.2019.0118, whose download is also to be confirmed), and says plainly
-    that the measured comparison is weaker.
+    2019, doi:10.1098/rsif.2019.0118), and says plainly that the measured comparison is weaker.
+    **Outcome:** Database S1 holds robot force and torque traces (`muijres_s1_force_sets_exist`),
+    divided by fly weight and by fly weight times wing length (`muijres_s1_force_scaling`). The
+    traces are present and normalised, so this fallback is not taken now, but they are not yet
+    usable in stage 3. Using the forces waits on stage 0b: whether the robot wing's own inertial
+    and gravitational forces were removed, the wing-angle definitions, and the robot's wing
+    outline are unresolved (`muijres_s1_force_inertial_and_gravity_subtraction`,
+    `muijres_s1_angle_definitions`, `muijres_robot_wing_outline`), and the robot's operating
+    point is still to be recomputed from the robot papers. The torques also wait on the point
+    they are taken about (`muijres_s1_force_reference_point`). If only the torque reference point
+    stays unresolved after stage 0b, stage 3 compares forces only and says so. If the
+    subtraction, the angle definitions, the outline or the operating point stays unresolved, this
+    fallback is taken after all. The fallback's Melis half waits on stage 0b too: the Melis
+    supplement and code scale the robot with different constants
+    (`melis_robot_scaling_disagreement`), and the scaling in the data files, the force frame, the
+    force unit, the commanded camber and the source of the wing's outline are unresolved
+    (`melis_robot_scaling_in_data_files`, `melis_robot_force_frame`, `melis_robot_force_unit`,
+    `melis_robot_commanded_camber`, `melis_robot_wing_planform`). So no
+    Melis run is used, and the least-cambered runs are not chosen, until stage 0b has settled
+    these. If the Melis runs also stay unusable, stage 3 compares against the published wing CFD
+    alone and says so; the van Veen data are in hand with force traces
+    (`van_veen_2019_available`, `van_veen_2019_force_traces`).
   - If no source pairs wing and body kinematics for the test clips, stage 6 drops the wing-motion
-    comparison and the realism bonus is reported as untested.
+    comparison and the realism bonus is reported as untested. **Outcome:** Database S1 and
+    Whitehead et al. 2022 pair wing and body kinematics in free flight
+    (`paired_wing_body_free_flight`), but which Database S1 sequence each flybody clip comes from
+    is not stated (`flybody_clips_map_to_muijres_sequences`). The gate is held open, not failed
+    (user, 2026-12-14): stage 0b (`add-fly-data-loaders`) matches each evasion clip to its
+    Database S1 sequence; the wing-motion comparison stays for the evasion clips if the match
+    holds, and this fallback is taken only if it fails. The saccade clips' source data are not in
+    hand, so they have no recorded wing motion to compare against.
 - **Stage 1 is not a hard gate at paper-level error.** A stable fly that tracks the clips, with
   its errors reported, unblocks stage 2. Stage 6 compares against whatever baseline stage 1
   achieved under the same training setup.
@@ -355,11 +393,6 @@ what `openspec/specs/mosquito-flight-scale/spec.md` already enforces for the mos
 - Each stage's proposal lists its tests before its tasks, and implementation is test-first.
 - Each guard is run against a seeded error to show it fails, not only read.
 
-**This document's own numbers are not yet verified.** Every paper value here (flybody's
-coefficients, step sizes, clip counts and errors; dataset sizes and run counts) was read once on
-2026-12-08 and carries no locator. None may be copied into a proposal. Stage 0 enters each into
-the registry under the rules above, and this file is corrected where they differ.
-
 ### Where things live
 
 - **Proposals.** Every stage's OpenSpec change lives in this repository, including the two
@@ -402,6 +435,35 @@ edited.
 - **Separate worktrees.** The fly work is done in its own git worktree on its own branches, and
   does not edit files owned by the mosquito work.
 
+## Corrections from stage 0
+
+Stage 0 (`add-fly-data-inventory`) entered every paper value this document quoted into the fly
+registry, each with a locator and a second read. The numbers themselves matched: flybody's five
+fluid coefficients, its physics step, its clip count, its two median tracking errors, the
+imitation task's step and the Melis run count. What changed is what some of them describe, and
+one claim:
+
+- **The flybody clips.** The total (`flybody_flight_clips_total`) counts four sets: evasion and
+  saccade trajectories, each with a mirrored copy. Half the clips are reflections, not separate
+  flights. The clips hold body position and orientation only, no wing angles
+  (`flybody_clips_have_wing_angles`).
+- **The Muijres 2014 forces.** This document said Database S1 had measured forces "for those
+  wingbeats", meaning the clips'. It has robot forces for modulated model wingbeats in three
+  series, not for the recorded sequences (`muijres_s1_force_sets_exist`,
+  `muijres_s1_force_set_count`). Stage 3 replays those wingbeats.
+- **The Melis robot wing.** This document called it cambered, bent by a commanded amount. The
+  supplement describes panels joined by hinge lines; whether the runs record a commanded camber
+  is open (`melis_robot_commanded_camber`), so "the Melis runs with the least commanded camber"
+  in the stage 0 fallback cannot yet be chosen.
+- **The Melis scaling disagreement.** This document named wing radius, wingbeat frequency and
+  viscosity. The wing length, the reference frequency and the air's viscosity differ between the
+  supplement and the code; the oil's viscosity agrees (`melis_robot_scaling_disagreement`).
+- **The fly model's wing fluid.** This document said the wing fluid default carries no ellipsoid
+  coefficients. It sets no fluid shape at all, so the ellipsoid model is off for the wings until
+  stage 1 sets it (`vnl_wing_fluidshape_code`).
+- **The van Veen download** is in hand, with force traces (`van_veen_2019_available`,
+  `van_veen_2019_force_traces`).
+
 ## Decided by the user
 
 - Fruit fly first, as a proving ground for a method meant for other animals (2026-12-08).
@@ -429,15 +491,91 @@ edited.
 
 - That a JAX network writing `xfrc_applied` every step works under `jit`, `vmap` and `scan` with
   the Warp backend. The fields are wired through in source; not run.
-- Whether the flybody flight zip contains wing angles, and the source of flybody's baseline
-  wingbeat pattern.
-- The contents of Muijres 2014 Database S1 beyond its supplement description, including how many
-  wingbeat sets have robot forces.
-- Whether the robot wing outline used for the Muijres 2014 forces is in Database S1 or has to be
-  taken from the paper.
-- A disagreement in the Melis robot scaling constants between the supplement text and the
-  analysis code (wing radius, wingbeat frequency, viscosity).
-- Whether two candidate deposits hold wing and body kinematics together in free flight: Maya et
-  al. 2023 (supplement) and Whitehead et al. 2022 (Cornell eCommons doi:10.7298/6jdx-1j29).
 - Whether MJX-JAX silently falls back to the inertia-box model when given ellipsoid parameters.
-- Drosophila body inertia values from primary sources.
+- Which Database S1 sequence each flybody clip comes from, and the clips' length unit
+  (`flybody_clips_map_to_muijres_sequences`, `flybody_clip_scale`). Stage 0b settles both.
+- Whether the wing outline in Database S1 is the robot's, and how the Muijres 2014 robot wing is
+  defined (`muijres_robot_wing_outline`, `muijres_robot_wing_planform`). The article's refs 25
+  and 29 are in hand; ref 29 bases its robot wing on a *D. melanogaster* planform
+  (`dickson_2010_robot_wing_planform`), and whether the 2014 robot used it is not stated.
+- About which point the Database S1 torques are taken, whether the robot wing's inertial and
+  gravitational forces were removed, and the signs and zeros of its wing angles
+  (`muijres_s1_force_reference_point`, `muijres_s1_force_inertial_and_gravity_subtraction`,
+  `muijres_s1_angle_definitions`).
+- The Melis robot wing's outline, whether its runs record their scaling constants and camber,
+  and the frame and unit of its forces (`melis_robot_wing_planform`,
+  `melis_robot_scaling_in_data_files`, `melis_robot_commanded_camber`,
+  `melis_robot_force_frame`, `melis_robot_force_unit`). Stage 0b settles the last four from the
+  robot code.
+- Drosophila body inertia values from primary sources (`drosophila_body_inertia_source`).
+
+Resolved in stage 0, each by its finding:
+
+- The flybody flight zip holds no wing angles (`flybody_clips_have_wing_angles`); its clips are
+  *D. hydei* (`flybody_clip_species`); the baseline wingbeat pattern is a recorded pattern of
+  hovering *D. melanogaster* and is in hand (`flybody_wingbeat_pattern_source`,
+  `flybody_wingbeat_pattern_data_in_hand`).
+- Database S1 holds body and wing kinematics for each sequence and robot forces for three
+  series of modulated wingbeats, normalised by body weight (`muijres_s1_body_kinematics`,
+  `muijres_s1_wing_kinematics`, `muijres_s1_sequence_count`, `muijres_s1_force_sets_exist`,
+  `muijres_s1_force_set_count`, `muijres_s1_force_frame`, `muijres_s1_force_unit`,
+  `muijres_s1_force_scaling`, `muijres_s1_filtering_and_averaging`, `muijres_s1_wing_side`,
+  `muijres_s1_time_base`); it gives one body mass for all sequences
+  (`muijres_s1_body_mass_per_sequence`).
+- The Melis supplement and code disagree on their scaling constants
+  (`melis_robot_scaling_disagreement`).
+- Database S1 and Whitehead et al. 2022 (Cornell eCommons doi:10.7298/6jdx-1j29) hold wing and
+  body kinematics together in free flight; the Maya et al. 2023 sources in hand are PDFs with no
+  kinematics files (`paired_wing_body_free_flight`).
+- The van Veen et al. 2019 deposit is in hand, with force traces (`van_veen_2019_available`,
+  `van_veen_2019_force_traces`).
+
+## Data still to find
+
+What stage 0 could not get, what each item holds up, and what goes ahead without it. Asking an
+author for data is the user's decision; none of these items blocks stage 0b. Sources in
+hand but not yet read for their numbers (the robot papers' wing size, frequency and oil, and the
+hovering studies `fry_2005_paper` and `berman_wang_2007_paper`) are stage 0b's and stage 3's
+work, not listed here.
+
+- **The Melis et al. 2024 main text** (`melis_2024_nature_main_text`, not obtained: the journal
+  copy needs a subscription; the preprint `melis_2024_preprint` and the supplement are in hand).
+  Holds up: checking the preprint's wording and figures against the published article. Goes
+  ahead without it: every Melis value and statement in the registry comes from the
+  supplementary files (the supplement and the reporting summary) or the robot code, not
+  from the main text.
+- **The recording behind flybody's baseline wing pattern.** The paper calls it hovering
+  *D. melanogaster* kinematics and cites `dickson_2008_paper` and `fry_2005_paper`, a study of
+  hovering flight that is in hand (`flybody_wpg_results_citations`, `fry_2005_recorded_flight`);
+  the pattern in hand matches, by a check by hand, the file the fmech code names
+  (`fmech_default_wing_kinematics_file`, `flybody_wingbeat_pattern_data_in_hand`), converted to
+  radians with two columns swapped and negated and one offset by a constant; but no source says
+  which recording the file holds (`fmech_wing_kinematics_origin`,
+  `flybody_wingbeat_pattern_source`). Holds up: saying in stage 1 which flight the pattern is.
+  Goes ahead without it: stage 1 plays the pattern as flybody does, and the pattern itself is in
+  hand (`flybody_wingbeat_pattern_data_in_hand`).
+- **The saccade study's wing data.** Muijres et al. 2015 is in hand but names no data deposit
+  (`muijres_2015_data_deposit`); only its authors could provide it. Holds up: comparing wing
+  motion for flybody's saccade clips, part of stage 6's realism bonus. Goes ahead without it:
+  the evasion clips through Database S1 (`flybody_clips_map_to_muijres_sequences`), the
+  surrogate pipeline of stages 1 to 5, and the speed claim.
+- **The wing angles behind the flybody paper's Fig. 2e.** The paper compares its model's wing
+  motion with real flies' only qualitatively (`flybody_wing_trajectory_comparison`), and its
+  clips hold no wing angles (`flybody_clips_have_wing_angles`); only its authors could provide
+  them. Holds up: only the fallback, if stage 0b cannot match the evasion clips to Database S1.
+  Goes ahead without it: everything else; the gate stays held open until that match runs.
+- **The Melis robot wing's outline** (`melis_robot_wing_planform`), from the authors or the
+  robot's design files. Holds up: the Melis half of the stage 3 fallback, with the other open
+  Melis findings. Goes ahead without it: the fallback compares against the van Veen CFD alone.
+- **A primary measurement of the fly's body inertia** (`drosophila_body_inertia_source`), for
+  a literature search. Holds up: calling the model's body inertia measured. Goes ahead without
+  it: stage 1 compiles the flybody model and uses the values MuJoCo computes from its mesh and
+  masses.
+- **The force and torque sensor behind Database S1.** Refs 25 and 29 of Muijres et al. 2014 are
+  in hand, but each describes a sensor that measures the yaw torque only
+  (`elzinga_2012_robot_torque_sensor`, `dickson_2010_robot_torque_sensor`), so the reference
+  point of the torques and the removal of the wing's inertial and gravitational forces are still
+  open (`muijres_s1_force_reference_point`,
+  `muijres_s1_force_inertial_and_gravity_subtraction`). Holds up: the torques, and the forces
+  until the subtraction is settled. Goes ahead without it: a stage 0b loader that reproduces a
+  published force or torque from the kinematics can settle both; the authors could too.

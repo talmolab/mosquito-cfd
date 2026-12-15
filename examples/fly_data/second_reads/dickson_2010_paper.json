@@ -1,0 +1,43 @@
+{
+ "reads": {
+  "dickson_2010_robot_torque_sensor": {
+   "answer": {
+    "quote": "A torque sensor (TQ202-25Z; Omega Engineering, Stamford, CT, USA) mounted on the base plate of the wing assembly measured the yaw torque produced by the rotating and flapping wings.",
+    "reading": "the yaw torque only"
+   },
+   "prompt": {
+    "file": "Dickson2010p11194J_Exp_Biol.pdf",
+    "locator": "page 3, left column, paragraph beginning 'The wings were immersed in', sentence beginning 'A torque sensor'",
+    "member": "",
+    "name": "dickson_2010_robot_torque_sensor",
+    "options": [
+     "the yaw torque only",
+     "forces and torques about several axes",
+     "not stated"
+    ],
+    "question": "What does the robot's force or torque sensor measure?"
+   }
+  },
+  "dickson_2010_robot_wing_planform": {
+   "answer": {
+    "quote": "The isometrically enlarged wings of the robotic model were based on the planform of a Drosophila melanogaster wing.",
+    "reading": "a D. melanogaster wing"
+   },
+   "prompt": {
+    "file": "Dickson2010p11194J_Exp_Biol.pdf",
+    "locator": "page 3, left column, paragraph beginning 'The wings were immersed in', sentence beginning 'The isometrically enlarged wings'",
+    "member": "",
+    "name": "dickson_2010_robot_wing_planform",
+    "options": [
+     "a D. melanogaster wing",
+     "a D. hydei wing",
+     "a generic geometric shape",
+     "not stated"
+    ],
+    "question": "What is the outline (planform) of the robotic model's wings based on?"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "dickson_2010_paper"
+}

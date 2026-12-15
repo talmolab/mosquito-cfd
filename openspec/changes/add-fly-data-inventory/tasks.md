@@ -309,40 +309,95 @@ and enter what it shows.
 | `van_veen_2019` | dataset | fruit fly wing CFD (stage 3 fallback) | figshare collection doi:10.6084/m9.figshare.c.4526372 |
 | `whitehead_2022` | dataset | candidate paired wing and body kinematics | doi:10.7298/6jdx-1j29 |
 | `maya_2023` | dataset | candidate paired wing and body kinematics | the paper's supplement |
+| `melis_2024_preprint` | paper | bioRxiv v3, for the species statement until the Nature main text is obtained (added 2026-12-11, task 9.4i) | doi:10.1101/2023.06.29.547116 |
+| `van_veen_2019_paper` | paper | the main article, for the species statement (added 2026-12-11, task 9.4i) | doi:10.1098/rsif.2019.0118 |
+| `muijres_2015_paper` | paper | the saccade study the flybody clips cite (added 2026-12-14, task 12.4) | doi:10.1242/jeb.114280 |
+| `fmech_code` | git | `willdickson/fmech`, the source of flybody's baseline wing pattern (added 2026-12-14, task 12.4) | GitHub |
+| `dickson_2008_paper` | paper | the paper of `fmech_code` (added 2026-12-14, task 12.4) | doi:10.2514/1.29862 |
+| `fry_2003_paper` | paper | the source `dickson_2008_paper` gives for its baseline kinematics (added 2026-12-14, task 12.4) | doi:10.1126/science.1081944 |
+| `fry_2005_paper` | paper | hovering kinematics replayed on a robot (added at the user's request 2026-12-14, task 12.4) | doi:10.1242/jeb.01612 |
+| `berman_wang_2007_paper` | paper | energy-minimising hovering kinematics (added at the user's request 2026-12-14, task 12.4) | doi:10.1017/S0022112007006209 |
+| `elzinga_2012_paper` | paper | the Muijres 2014 robot's methods, its reference 25 (added 2026-12-14, task 12.4) | doi:10.1098/rsif.2011.0699 |
+| `dickson_2010_paper` | paper | the Muijres 2014 robot's methods, its reference 29 (added 2026-12-14, task 12.4) | doi:10.1242/jeb.042978 |
 
-- [ ] 8.1 Confirm the lab share is mounted and has space; if not, stop and tell the user (no silent
+The Melis 2024 Nature main text is recorded as `melis_2024_nature_main_text` in `not_obtained`
+(task 12.4): it is behind the publisher's login, and the user has only the bioRxiv version.
+
+- [x] 8.1 Confirm the lab share is mounted and has space; if not, stop and tell the user (no silent
   local fallback). Open each landing page and list its files with sizes. If the total exceeds
   30 GB or any file exceeds 10 GB, stop and report before downloading. A source behind a login,
   form or payment is not worked around: it goes in the manifest's `not_obtained` list with the
   reason.
-- [ ] 8.2 Set `FLY_DATA_ROOT` to the share's `fly-proving-ground` folder. Create each source's
+- [x] 8.2 Set `FLY_DATA_ROOT` to the share's `fly-proving-ground` folder. Create each source's
   empty directory. Download each file with `curl -L --fail -o <name> <url>`. Clone each git source
   into its directory and check out the recorded commit (shallow fetch of that commit). Open,
   extract or run nothing.
-- [ ] 8.3 Compute each file's SHA-256 and size; compare the publisher's checksum where one is
+- [x] 8.3 Compute each file's SHA-256 and size; compare the publisher's checksum where one is
   printed. A mismatch means one re-download; a second mismatch stops the task. Where none is
   published, say so in the checksum note.
-- [ ] 8.4 Fill `examples/fly_data/sources.json` (licence exactly as stated, retrieval date, full
+- [x] 8.4 Fill `examples/fly_data/sources.json` (licence exactly as stated, retrieval date, full
   commits, the `not_obtained` records). Set `EXPECTED_SOURCE_IDS` in
   `tests/test_fly_inventory.py` to every id in the table above.
-- [ ] 8.5 Run the sources tests with `FLY_DATA_ROOT` set; the data-gated checksum test runs and
+- [x] 8.5 Run the sources tests with `FLY_DATA_ROOT` set; the data-gated checksum test runs and
   passes. Run `tests/_fly_blocks.py`.
-- [ ] 8.6 Gate. Commit `chore(fly): record fly data sources with checksums and licences`.
+- [x] 8.6 Gate. Commit `chore(fly): record fly data sources with checksums and licences`.
 
 ### 9. Generate and commit the inventories
 
-- [ ] 9.1 Run `uv run --frozen --group viz --group fly python -I -m mosquito_cfd.fly.inventory --all`;
+- [x] 9.1 Run `uv run --frozen --group viz --group fly python -I -m mosquito_cfd.fly.inventory --all`;
   expect one inventory per manifest source and exit 0. An `unreadable` node or a describer error
   on a real file is a finding: add a failing test in `tests/test_fly_describe.py` reproducing the
   construct with a synthetic file, fix the describer, re-run.
-- [ ] 9.2 Repeat the build into a scratch directory and compare with `git diff --no-index`; expect
+- [x] 9.2 Repeat the build into a scratch directory and compare with `git diff --no-index`; expect
   no difference.
-- [ ] 9.3 With `FLY_DATA_ROOT` set, the inventory tests' rebuild test runs, passes, and reports a
+- [x] 9.3 With `FLY_DATA_ROOT` set, the inventory tests' rebuild test runs, passes, and reports a
   count equal to the number of committed inventories; the git-head test passes. Repeat once from
   WSL against the same share.
-- [ ] 9.4 If any inventory exceeds `MAX_TRACKED_BYTES`, the tracked-files check fails: stop and
-  report. Grouping would move into the JSON schema, a change for the user to see.
-- [ ] 9.5 Run `tests/_fly_blocks.py`. Gate. If a tree-scanning guard fires on an inventory, stop
+- [x] 9.4 If any inventory exceeds `MAX_TRACKED_BYTES`, the tracked-files check fails: stop and
+  report. Grouping would move into the JSON schema, a change for the user to see. (It fired on
+  the first build; the user chose grouping, 2026-12-10: tasks 9.4a to 9.4e.)
+- [x] 9.4a Tests first, in `tests/test_fly_inventory.py`: one test per scenario of "Repeated
+  siblings are grouped into one node", on synthetic node lists; the new cases of "Malformed nodes
+  are caught"; a `build_inventory` test whose HDF5 file holds three numbered groups of one layout
+  and asserts one grouped node with its signature recomputed from the grouped nodes; and a
+  `has_field` case for a pattern path. Run them and see each fail for the stated reason
+  (`group_repeats` missing, the malformed cases reporting nothing).
+- [x] 9.4b Implement `group_repeats`, `GROUP_MIN` and `MAX_SLOT_VALUES` in
+  `src/mosquito_cfd/fly/inventory.py`, call it from `build_inventory` before the signature, and
+  extend the node checks. Expect the new tests and the whole fly suite to pass; the golden
+  inventory is unchanged unless its fixture holds numbered siblings (then regenerate it and say
+  why in the PR body).
+- [x] 9.4c Mutation: drop the key's dtype term, then the `GROUP_MIN` check, then the sum of
+  `nan` counts, then the `shape_min` check in the node checks; each time a named test fails;
+  restore from saved bytes.
+- [x] 9.4d Re-review the fix by reproduction (a fresh reader with the spec and the diff), and
+  answer each finding before going on.
+- [x] 9.4e Re-run 9.1 to 9.4 on the real data.
+- [x] 9.4f Groups 8 and 9 are one commit: once the manifest lists sources, the consistency
+  check fails until their inventories exist, so the 8.6 commit alone cannot pass the gate. The
+  registry also requires a `<source_id>_species` statement for every dataset source, so that
+  commit also holds those statements and their second reads, taken from group 10 ahead of the
+  rest (user, 2026-12-11).
+- [x] 9.4g The first grouped build left Melis over the cap: two buckets of one parent shared a
+  pattern and the first rule left both alone. The user chose (2026-12-11) to number such buckets
+  `~1`, `~2` by key. Tests first (the shared-pattern, across-parents and numbered-sibling-name
+  scenarios), seen to fail; implement; mutate the key ordering, the single-bucket bare pattern,
+  and the sibling-name check on numbered paths; then 9.4d and 9.4e again.
+- [x] 9.4h Answer the 9.4d re-review (2026-12-11), tests first: a cell's element `{<k>}` becomes
+  a child of its cell for grouping (cells holding different element layouts were merged);
+  unit-like attribute values join the key (units that differed were dropped silently); paths
+  that are relative, have an empty component, or occur twice are refused; `repeat` must have a
+  slot, no listed slot above `MAX_SLOT_VALUES`, and `first` not after `last`; the spec states
+  that `~k` numbers agree only across parents holding the same set of layouts. Left as specified:
+  an ancestor with no record is not emitted, so its `repeat` is not either (describers emit every
+  group); `elements` stays in the key. Mutate each fix; then 9.4e again.
+- [x] 9.4i Two papers join the manifest for the species statements (user, 2026-12-11):
+  `van_veen_2019_paper` (the main article; the supplement says only "fruit fly") and
+  `melis_2024_preprint` (bioRxiv v3, used until the Nature main text is obtained). The van Veen
+  statement now reads D. hydei from the article; the Melis statement reads "Drosophila, species
+  not named" from the preprint, with the melanogaster genotypes in its note (user's choice). Both
+  get fresh second reads; then 9.4e again.
+- [x] 9.5 Run `tests/_fly_blocks.py`. Gate. If a tree-scanning guard fires on an inventory, stop
   and report. Commit `chore(fly): add generated inventories of the fly datasets`.
 
 ### 10. Enter and second-read the sourced values and statements
@@ -394,23 +449,23 @@ Statements to make (`DocumentStatement`, no numbers):
 
 Units the files do not state but their documentation does go in `FIELD_UNITS`.
 
-- [ ] 10.0 Tests first: set `REQUIRED_NAMES` to the entry and statement names above (the names
+- [x] 10.0 Tests first: set `REQUIRED_NAMES` to the entry and statement names above (the names
   in `SOURCED`, `FIELD_UNITS` and `STATEMENTS` together must equal it) and fill `TOTALS` for each
   printed total with its printed parts; run the registry tests and see the required-names and
   species-statement tests fail (entries missing). Field-unit names are added to `REQUIRED_NAMES`
   as each is found in 10.1, before its entry.
-- [ ] 10.1 First read: for each entry and statement, open the source, find it, and draft it with
+- [x] 10.1 First read: for each entry and statement, open the source, find it, and draft it with
   every field and a verbatim quote, in a scratch file outside the repository.
-- [ ] 10.2 Write each entry's second-read prompt (name, one-line description or question and
+- [x] 10.2 Write each entry's second-read prompt (name, one-line description or question and
   options, source file, locator; a `#unit` prompt for each entry whose unit is not printed) into
   `examples/fly_data/second_reads/<source_id>.json`. One fresh reader per source is dispatched
   with only those prompts; record each raw answer beside its prompt.
-- [ ] 10.3 Where a read disagrees, reopen the source at the locator. Do not pick one: fix the
+- [x] 10.3 Where a read disagrees, reopen the source at the locator. Do not pick one: fix the
   locator, or the value, and repeat the second read for that entry. A read that `numbers_in`
   misparses becomes a `tests/test_fly_numbers.py` case first.
-- [ ] 10.4 Add the entries to `SOURCED`, the documented units to `FIELD_UNITS` and the statements
+- [x] 10.4 Add the entries to `SOURCED`, the documented units to `FIELD_UNITS` and the statements
   to `STATEMENTS`, and any `CONFLICT_RESOLUTIONS` with the finding or entry that justifies each.
-- [ ] 10.5 Run the registry tests with `FLY_DATA_ROOT` set; the code-quote and text-line tests run
+- [x] 10.5 Run the registry tests with `FLY_DATA_ROOT` set; the code-quote and text-line tests run
   and pass. Mutation: change one committed statement read's `reading` to another option; the
   statement-read test fails; restore. Run `tests/_fly_blocks.py` and read the `review` block.
   A pair listed there that does disagree gets a conflict group. A prompt listed there is
@@ -418,39 +473,122 @@ Units the files do not state but their documentation does go in `FIELD_UNITS`.
   the word, such as a column header), it stays listed. The design's values stay listed until
   group 11. Copy the remaining items into the PR description, each with one line saying what it
   is.
-- [ ] 10.6 Gate. Commit `chore(fly): enter sourced fly values with locators and second reads`.
+- [x] 10.6 Gate. Commit `chore(fly): enter sourced fly values with locators and second reads`.
 
 ### 11. Findings, design corrections and handover
 
-- [ ] 11.1 Write `tests/test_fly_findings.py` (spec: "Findings cite inventory fields, registry
+- [x] 11.1 Write `tests/test_fly_findings.py` (spec: "Findings cite inventory fields, registry
   entries or statements that exist"): `REQUIRED_IDS` mirrors the spec's list; one test per
   scenario, on synthetic findings, plus one on the committed file. Expect failure (ids missing).
-- [ ] 11.2 Answer each question in `examples/fly_data/findings.json` from the committed
+- [x] 11.2 Answer each question in `examples/fly_data/findings.json` from the committed
   inventories, the registry and the statements, naming each cited field, entry or statement in
   backticks in the answer. An answer that needs array contents is `unresolved` with a note naming
   what will settle it (a stage 0b loader). Do not open the data by hand. These five are the stage
-  0 gate and may not be left `unresolved` without the handover reporting a gate failure:
+  0 gate; one left `unresolved` is reported in the handover, and the user decides whether it
+  fails the gate or is held open:
   `muijres_s1_force_sets_exist`, `muijres_s1_force_scaling`, `paired_wing_body_free_flight`,
-  `flybody_clips_map_to_muijres_sequences`, `melis_robot_scaling_disagreement`.
-- [ ] 11.3 Expect the findings tests to pass. Mutation: change one evidence path by a character;
+  `flybody_clips_map_to_muijres_sequences`, `melis_robot_scaling_disagreement`. The user held
+  `flybody_clips_map_to_muijres_sequences` open, not failed (2026-12-14): stage 0b matches each
+  evasion clip to its Database S1 sequence, and the design's fallback is taken only if that
+  fails. Its note says so, and `tests/test_fly_findings.py` pins each gate finding's status.
+- [x] 11.3 Expect the findings tests to pass. Mutation: change one evidence path by a character;
   the evidence test fails; restore.
-- [ ] 11.4 Gate. Commit `feat(fly): findings test and answers`.
-- [ ] 11.5 Write the tests for the spec scenario "The design is corrected". Expect failure.
-- [ ] 11.6 Correct the design: replace each literature value with a pointer to
+- [x] 11.4 Gate. Commit `feat(fly): findings test and answers`.
+- [x] 11.5 Write the tests for the spec scenario "The design is corrected". Expect failure.
+- [x] 11.6 Correct the design: replace each literature value with a pointer to
   `docs/fly/sourced-values.md` by entry name; delete the "not yet verified" paragraph; list every
   value that differed from the design under "Corrections from stage 0"; move each resolved item
   out of "Not yet confirmed" with its finding id. Extend the `docs/CHANGELOG.md` entry. Render
   `tests/_fly_blocks.py`; expect pass, and expect the `review` block to list no possible
   restatement in the design. One that remains is either fixed in the design or named in the
   handover.
-- [ ] 11.7 With `FLY_DATA_ROOT` set, the fly tests pass once under Linux (WSL) and once on Windows.
+- [x] 11.7 With `FLY_DATA_ROOT` set, the fly tests pass once under Linux (WSL) and once on Windows.
   `openspec validate add-fly-data-inventory --strict`. Tick the PR 3 groups here; the ticks go in
   this commit. Gate. Commit `docs(fly): correct the design from verified values`.
-- [ ] 11.8 Hand over to the user, in this order: the stage 0 gate (the five findings above; if one
-  is refuted or unresolved, name the design's fallback and ask whether to take it); every value
+- [x] 11.8 Hand over to the user, in this order: the stage 0 gate (the five findings above, with
+  the statuses the user accepted on 2026-12-14: `flybody_clips_map_to_muijres_sequences` held
+  open, not failed, so no fallback is taken now, and the Database S1 forces present but waiting
+  on stage 0b before stage 3 uses them); every value
   that differed from the design; every unresolved finding and every source not obtained; every
   item left in the `review` block; a
   proposed loader list for `add-fly-data-loaders`, each naming the inventory fields it reads and
   the published quantity that would confirm its conventions, including the recomputation of each
   robot's scaling from its registry entries. Ask before pushing; run `/review-pr` once the pull
   request is open. After it merges, archive the change in its own PR.
+
+### 12. Answer the review of PR #275 (user, 2026-12-14)
+
+The user chose to fix review items 1 to 10 in this pull request, to file the slow review-block
+test and the move of the findings check into `src/` as follow-up issues, to add the flybody
+evaluation sentences as statements (item 8, option A), and to fetch the sources the review and
+the gate pointed to. Each step is tests first, mutated, and gated; each fix commit is re-reviewed
+by reproduction.
+
+- [x] 12.1 The CI failure: the owned-clone test isolates itself from the runner's system and
+  global git configuration (a configuration trusting every directory reproduces "DID NOT
+  RAISE"); it also clears configuration given in the environment. The code-quote read passes
+  `--no-lazy-fetch` and `--no-replace-objects` to git, shown by a partial clone whose upload-pack
+  command writes a marker and which allows the `file` transport, and by a replace ref that swaps
+  the quoted blob. (The first version used `GIT_NO_LAZY_FETCH` and `protocol.allow=never`; its
+  re-review showed the clone's `protocol.file.allow` overrides the latter and that a replace ref
+  could forge the quote. The second version's re-review showed that content written under an
+  object's name, in the object file or through alternates, still forges it: the read now takes
+  each object with `git cat-file` and checks its hash, from the commit down to the file, and a
+  failed read gives git's error. The third version's re-review added: a tree pointed at another
+  whole blob, a malformed tree or one naming a file twice is reported, not raised or read either
+  way; lines are numbered as git numbers them; variables naming another repository are dropped;
+  each read has a time limit. The fourth version's re-review added: when the time is up, the
+  read's whole process tree is killed, since on Windows the `git` found first can be a
+  launcher whose child holds the output; git is given the clone's `.git` outright; a git that
+  cannot be started is reported; the commit's tree line and git's tree rules (order, no
+  empty, `.` or `..` name) are checked. The fifth version's re-review added: modes are read
+  as git reads them, as octal digits, so a zero-padded mode is no longer refused; and the
+  `safe.directory` option was dropped, since git does not check the ownership of a repository
+  it is given outright.) `SOURCED` and `STATEMENTS` are keyed by `by_name`,
+  which refuses a repeated name.
+- [x] 12.2 The findings check: cases for a finding's unknown keys, a missing note, a not-stated
+  statement and a no-value entry under both confirmed and refuted, missing inventory evidence
+  keys and evidence that is not an object, with messages naming the finding, and a `schema` that
+  is a bool; each gate finding's status is pinned by `gate_problems`, and only
+  `flybody_clips_map_to_muijres_sequences` may be unresolved, with its held-open decision (user,
+  2026-12-14) in its note and in 11.2. The design's gate section names all five gate findings
+  and says the force traces are present and normalised but wait on stage 0b before stage 3 uses
+  them, the torques also on their reference point (review item 10, corrected after the fix's
+  re-review).
+- [x] 12.3 Every `FlyValue` names its `file` (and `member` for an archive), and its `unit_file`
+  (and `unit_member`) when the unit is not printed with it; a git entry's file is the path its
+  locator names, as for statements. The registry check compares them with the manifest and the
+  inventories, the second-read check with each prompt, and the values page shows a File column.
+  The files of entries built one by one were filled from the committed second-read prompts by a
+  script; those built by helpers or sharing a unit dict were filled by hand, and the reads
+  confirm them. Its re-review added: a member on a file of a git source is reported (for
+  statements too), and tests for a unit's archive member and a value's text-file locator.
+- [x] 12.4 New sources: `muijres_2015_paper`, `fmech_code`, `dickson_2008_paper`,
+  `fry_2003_paper`, `fry_2005_paper`, `berman_wang_2007_paper`, `elzinga_2012_paper`,
+  `dickson_2010_paper`; and a `not_obtained` record for the Melis 2024 Nature main text. Each
+  file's size and SHA-256 were recomputed on the share before entry; their inventories were
+  written with `python -I -m mosquito_cfd.fly.inventory <ids>`. `EXPECTED_SOURCE_IDS` names all
+  nine.
+- [x] 12.5 Statements, with second reads: the flybody evaluation sentences (review item 8); the
+  saccade study's data; the robot methods from `elzinga_2012_paper` and `dickson_2010_paper`
+  for the unresolved Database S1 robot findings; the baseline wing pattern's provenance. Notes:
+  the Database S1 unit cues (item 9). Each statement had a blind second read, which agreed;
+  three were reworded and read again by a fresh reader after a first read disagreed (a
+  question that its options did not fit, a page given by the journal's number, an option
+  that the text could not decide). The robot findings stay unresolved: both robot papers
+  describe a yaw-torque sensor only, and the robot wing of ref 29 is a D. melanogaster
+  planform; the unit cues are inferences from value ranges, which the findings say. Its
+  re-review added: the Results text cites `fry_2005_paper`, a hovering study, beside
+  `dickson_2008_paper` for the baseline pattern, so two statements were added and the
+  provenance finding cites the chain; the fmech search names the whole repository and was
+  read again. The re-review of those fixes added the saccade study's sequence count, a
+  value, beside the saccade set's size, and a check by hand that the flybody pattern is the
+  fmech file converted, recorded in its finding's note for stage 0b to make a test. The count's
+  first blind read gave the counted things ("flight sequences") as its unit, which the answer
+  help allows (the unit is what is printed directly after the number) but the registry does not
+  (a count has no unit); its description was reworded to say the counted things are not a unit,
+  and a fresh reader agreed. The reworded description names the field that was in dispute, so
+  that field's agreement is not independent.
+- [x] 12.6 The design gains "Data still to find" (what each missing item blocks and what
+  proceeds without it); the handover goes in the PR description; 11.8 is ticked; the follow-up
+  issues are filed.

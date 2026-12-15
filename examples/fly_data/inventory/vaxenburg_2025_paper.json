@@ -1,0 +1,31 @@
+{
+ "files": [
+  {
+   "bytes": 759993,
+   "kind": "pdf",
+   "name": "41586_2025_9029_MOESM1_ESM.pdf",
+   "sha256": "0d5be379080045ad61c070c4e4f887ee800d82c05770f7276ce10dba77d714b9"
+  },
+  {
+   "bytes": 1412556,
+   "kind": "pdf",
+   "name": "41586_2025_9029_MOESM2_ESM.pdf",
+   "sha256": "0018c8ff19aa6653fc53591e0f4c7a03f71be83ea70ac9005cfea778f0ec0a15"
+  },
+  {
+   "bytes": 1448221,
+   "kind": "pdf",
+   "name": "41586_2025_9029_MOESM3_ESM.pdf",
+   "sha256": "6187150e66c8893c89f6fd4b57d30be85a8d5c1604b9098f44c49ba947a2c235"
+  },
+  {
+   "bytes": 23065733,
+   "kind": "pdf",
+   "name": "s41586-025-09029-4.pdf",
+   "sha256": "97448428f8037c0ff6b5e7ad643bb6e6c127b4d8220be4b9c810c6aa3042301e"
+  }
+ ],
+ "schema": 1,
+ "source_id": "vaxenburg_2025_paper",
+ "tool": "mosquito_cfd.fly.inventory/1"
+}

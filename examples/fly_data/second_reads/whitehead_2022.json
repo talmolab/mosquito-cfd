@@ -1,0 +1,27 @@
+{
+ "reads": {
+  "whitehead_2022_species": {
+   "answer": {
+    "quote": "# Title: Data for \"Neuromuscular embodiment of feedback control elements in Drosophila flight\"",
+    "reading": "Drosophila, species not named"
+   },
+   "prompt": {
+    "file": "WhiteheadEtAl_2022.zip",
+    "locator": "line 11",
+    "member": "WhiteheadEtAl_2022_readme.txt",
+    "name": "whitehead_2022_species",
+    "options": [
+     "D. melanogaster",
+     "D. hydei",
+     "Drosophila, species not named",
+     "fruit fly, genus not named",
+     "another species",
+     "not stated"
+    ],
+    "question": "Which species does the data of this deposit come from?"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "whitehead_2022"
+}

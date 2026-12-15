@@ -1,0 +1,19 @@
+{
+ "files": [
+  {
+   "bytes": 2334122,
+   "kind": "pdf",
+   "name": "864.full.pdf",
+   "sha256": "9749a4607089bd22fd71fd27543f46211c856e7116190cdc507fcf11d6c514ba"
+  },
+  {
+   "bytes": 1028937,
+   "kind": "pdf",
+   "name": "JEB114280.pdf",
+   "sha256": "85c84528f9c8948ad4137b60be24994c2b4bb51c5e7ad820006521a9feacca49"
+  }
+ ],
+ "schema": 1,
+ "source_id": "muijres_2015_paper",
+ "tool": "mosquito_cfd.fly.inventory/1"
+}

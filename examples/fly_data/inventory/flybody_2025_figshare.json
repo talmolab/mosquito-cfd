@@ -1,0 +1,200 @@
+{
+ "files": [
+  {
+   "bytes": 12880076,
+   "kind": "zip",
+   "members": [
+    {
+     "kind": "hdf5",
+     "nodes": [
+      {
+       "node": "group",
+       "path": "/"
+      },
+      {
+       "dtype": "object",
+       "node": "dataset",
+       "path": "/data_source_refs",
+       "shape": [
+        2
+       ]
+      },
+      {
+       "dtype": "float64",
+       "node": "dataset",
+       "path": "/timestep_seconds",
+       "shape": [],
+       "stats": {
+        "inf": 0,
+        "max": "0.00020000000000000001",
+        "min": "0.00020000000000000001",
+        "nan": 0
+       }
+      },
+      {
+       "node": "group",
+       "path": "/trajectories"
+      },
+      {
+       "node": "group",
+       "path": "/trajectories/<n>",
+       "repeat": {
+        "count": 272,
+        "first": "000",
+        "last": "271",
+        "slots": [
+         {
+          "distinct": 272,
+          "max": "271",
+          "min": "000"
+         }
+        ]
+       }
+      },
+      {
+       "dtype": "float32",
+       "node": "dataset",
+       "path": "/trajectories/<n>/com_qpos",
+       "shape_max": [
+        2881,
+        7
+       ],
+       "shape_min": [
+        269,
+        7
+       ],
+       "stats": {
+        "inf": 0,
+        "max": "4.0699367523193359",
+        "min": "-3.2017197608947754",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "float32",
+       "node": "dataset",
+       "path": "/trajectories/<n>/com_qvel",
+       "shape_max": [
+        2881,
+        6
+       ],
+       "shape_min": [
+        269,
+        6
+       ],
+       "stats": {
+        "inf": 0,
+        "max": "156.90315246582031",
+        "min": "-156.90315246582031",
+        "nan": 0
+       }
+      },
+      {
+       "dtype": "object",
+       "node": "dataset",
+       "path": "/trajectories/<n>/trajectory_type",
+       "shape": []
+      },
+      {
+       "node": "group",
+       "path": "/trajectory_type_indices"
+      },
+      {
+       "dtype": "int64",
+       "node": "dataset",
+       "path": "/trajectory_type_indices/evasion_original",
+       "shape": [
+        92
+       ],
+       "stats": {
+        "inf": 0,
+        "max": "91",
+        "min": "0",
+        "nan": 0
+       },
+       "step_max": "1",
+       "step_min": "1"
+      },
+      {
+       "dtype": "int64",
+       "node": "dataset",
+       "path": "/trajectory_type_indices/evasion_reflected",
+       "shape": [
+        92
+       ],
+       "stats": {
+        "inf": 0,
+        "max": "183",
+        "min": "92",
+        "nan": 0
+       },
+       "step_max": "1",
+       "step_min": "1"
+      },
+      {
+       "dtype": "int64",
+       "node": "dataset",
+       "path": "/trajectory_type_indices/saccade_original",
+       "shape": [
+        44
+       ],
+       "stats": {
+        "inf": 0,
+        "max": "227",
+        "min": "184",
+        "nan": 0
+       },
+       "step_max": "1",
+       "step_min": "1"
+      },
+      {
+       "dtype": "int64",
+       "node": "dataset",
+       "path": "/trajectory_type_indices/saccade_reflected",
+       "shape": [
+        44
+       ],
+       "stats": {
+        "inf": 0,
+        "max": "271",
+        "min": "228",
+        "nan": 0
+       },
+       "step_max": "1",
+       "step_min": "1"
+      }
+     ],
+     "path": "flight-dataset_saccade-evasion_augmented.hdf5",
+     "structure": "cad75f8949dce641d12b54b207f9dc1a5a65f5fa4947855a77e05f977840c0ad"
+    },
+    {
+     "kind": "npy",
+     "nodes": [
+      {
+       "dtype": "float32",
+       "node": "dataset",
+       "path": "/",
+       "shape": [
+        500,
+        3
+       ],
+       "stats": {
+        "inf": 0,
+        "max": "2.1506085395812988",
+        "min": "-0.8353915810585022",
+        "nan": 0
+       }
+      }
+     ],
+     "path": "wing_pattern_fmech.npy",
+     "structure": "73c0c52782cd26165c135823e445a95c4732781ae882aeba32c18e67b6e262a5"
+    }
+   ],
+   "name": "datasets_flight-imitation.zip",
+   "sha256": "0d152331e38f2ca6bb1f3286c2500eab49b5ccef93c51a9cc9cff9bb6cd368d0"
+  }
+ ],
+ "schema": 1,
+ "source_id": "flybody_2025_figshare",
+ "tool": "mosquito_cfd.fly.inventory/1"
+}

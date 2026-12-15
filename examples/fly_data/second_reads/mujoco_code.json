@@ -1,0 +1,144 @@
+{
+ "reads": {
+  "mujoco_fluidcoef_default_angular_drag_code": {
+   "answer": {
+    "convention": "",
+    "list_length": 5,
+    "n": null,
+    "n_of": "",
+    "position": 2,
+    "qualifier": "=",
+    "quote": ":at:`fluidcoef`: :at-val:`real(5), \"0.5 0.25 1.5 1.0 1.0\"`",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "1.5"
+   },
+   "prompt": {
+    "description": "the documented default angular drag coefficient in the default list of the fluidcoef attribute",
+    "file": "doc/XMLreference.rst",
+    "locator": "doc/XMLreference.rst:2895",
+    "name": "mujoco_fluidcoef_default_angular_drag_code"
+   }
+  },
+  "mujoco_fluidcoef_default_blunt_drag_code": {
+   "answer": {
+    "convention": "",
+    "list_length": 5,
+    "n": null,
+    "n_of": "",
+    "position": 0,
+    "qualifier": "=",
+    "quote": ":at:`fluidcoef`: :at-val:`real(5), \"0.5 0.25 1.5 1.0 1.0\"`",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.5"
+   },
+   "prompt": {
+    "description": "the documented default blunt drag coefficient in the default list of the fluidcoef attribute",
+    "file": "doc/XMLreference.rst",
+    "locator": "doc/XMLreference.rst:2895",
+    "name": "mujoco_fluidcoef_default_blunt_drag_code"
+   }
+  },
+  "mujoco_fluidcoef_default_kutta_lift_code": {
+   "answer": {
+    "convention": "",
+    "list_length": 5,
+    "n": null,
+    "n_of": "",
+    "position": 3,
+    "qualifier": "=",
+    "quote": ":at:`fluidcoef`: :at-val:`real(5), \"0.5 0.25 1.5 1.0 1.0\"`",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "1.0"
+   },
+   "prompt": {
+    "description": "the documented default kutta lift coefficient in the default list of the fluidcoef attribute",
+    "file": "doc/XMLreference.rst",
+    "locator": "doc/XMLreference.rst:2895",
+    "name": "mujoco_fluidcoef_default_kutta_lift_code"
+   }
+  },
+  "mujoco_fluidcoef_default_magnus_lift_code": {
+   "answer": {
+    "convention": "",
+    "list_length": 5,
+    "n": null,
+    "n_of": "",
+    "position": 4,
+    "qualifier": "=",
+    "quote": ":at:`fluidcoef`: :at-val:`real(5), \"0.5 0.25 1.5 1.0 1.0\"`",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "1.0"
+   },
+   "prompt": {
+    "description": "the documented default magnus lift coefficient in the default list of the fluidcoef attribute",
+    "file": "doc/XMLreference.rst",
+    "locator": "doc/XMLreference.rst:2895",
+    "name": "mujoco_fluidcoef_default_magnus_lift_code"
+   }
+  },
+  "mujoco_fluidcoef_default_slender_drag_code": {
+   "answer": {
+    "convention": "",
+    "list_length": 5,
+    "n": null,
+    "n_of": "",
+    "position": 1,
+    "qualifier": "=",
+    "quote": ":at:`fluidcoef`: :at-val:`real(5), \"0.5 0.25 1.5 1.0 1.0\"`",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.25"
+   },
+   "prompt": {
+    "description": "the documented default slender drag coefficient in the default list of the fluidcoef attribute",
+    "file": "doc/XMLreference.rst",
+    "locator": "doc/XMLreference.rst:2895",
+    "name": "mujoco_fluidcoef_default_slender_drag_code"
+   }
+  },
+  "vnl_fly_imitation_sim_dt_code#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "Simulation time step in seconds. This is the single most important parameter affecting the speed-accuracy trade-off",
+    "units_stated": [
+     "seconds"
+    ]
+   },
+   "prompt": {
+    "file": "doc/XMLreference.rst",
+    "locator": "doc/XMLreference.rst:312",
+    "name": "vnl_fly_imitation_sim_dt_code"
+   }
+  },
+  "vnl_fly_model_timestep_code#unit": {
+   "answer": {
+    "convention": "",
+    "quote": "Simulation time step in seconds. This is the single most important parameter affecting the speed-accuracy trade-off",
+    "units_stated": [
+     "seconds"
+    ]
+   },
+   "prompt": {
+    "file": "doc/XMLreference.rst",
+    "locator": "doc/XMLreference.rst:312",
+    "name": "vnl_fly_model_timestep_code"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "mujoco_code"
+}

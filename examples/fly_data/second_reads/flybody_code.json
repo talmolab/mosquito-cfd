@@ -1,0 +1,251 @@
+{
+ "reads": {
+  "flybody_control_timestep_code": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "_FLY_CONTROL_TIMESTEP = 2e-4",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "2e-4"
+   },
+   "prompt": {
+    "description": "the flight control time step constant",
+    "file": "flybody/tasks/constants.py",
+    "locator": "flybody/tasks/constants.py:16",
+    "name": "flybody_control_timestep_code"
+   }
+  },
+  "flybody_fluidcoef_angular_drag_code": {
+   "answer": {
+    "convention": "",
+    "list_length": 5,
+    "n": null,
+    "n_of": "",
+    "position": 2,
+    "qualifier": "=",
+    "quote": "'fluidcoef': [1.0, 0.5, 1.5, 1.7, 1.0],",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "1.5"
+   },
+   "prompt": {
+    "description": "the angular drag member of the fluidcoef list of the flight wing parameters",
+    "file": "flybody/tasks/constants.py",
+    "locator": "flybody/tasks/constants.py:28",
+    "name": "flybody_fluidcoef_angular_drag_code"
+   }
+  },
+  "flybody_fluidcoef_blunt_drag_code": {
+   "answer": {
+    "convention": "",
+    "list_length": 5,
+    "n": null,
+    "n_of": "",
+    "position": 0,
+    "qualifier": "=",
+    "quote": "'fluidcoef': [1.0, 0.5, 1.5, 1.7, 1.0],",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "1.0"
+   },
+   "prompt": {
+    "description": "the blunt drag member of the fluidcoef list of the flight wing parameters",
+    "file": "flybody/tasks/constants.py",
+    "locator": "flybody/tasks/constants.py:28",
+    "name": "flybody_fluidcoef_blunt_drag_code"
+   }
+  },
+  "flybody_fluidcoef_kutta_lift_code": {
+   "answer": {
+    "convention": "",
+    "list_length": 5,
+    "n": null,
+    "n_of": "",
+    "position": 3,
+    "qualifier": "=",
+    "quote": "'fluidcoef': [1.0, 0.5, 1.5, 1.7, 1.0],",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "1.7"
+   },
+   "prompt": {
+    "description": "the kutta lift member of the fluidcoef list of the flight wing parameters",
+    "file": "flybody/tasks/constants.py",
+    "locator": "flybody/tasks/constants.py:28",
+    "name": "flybody_fluidcoef_kutta_lift_code"
+   }
+  },
+  "flybody_fluidcoef_magnus_lift_code": {
+   "answer": {
+    "convention": "",
+    "list_length": 5,
+    "n": null,
+    "n_of": "",
+    "position": 4,
+    "qualifier": "=",
+    "quote": "'fluidcoef': [1.0, 0.5, 1.5, 1.7, 1.0],",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "1.0"
+   },
+   "prompt": {
+    "description": "the magnus lift member of the fluidcoef list of the flight wing parameters",
+    "file": "flybody/tasks/constants.py",
+    "locator": "flybody/tasks/constants.py:28",
+    "name": "flybody_fluidcoef_magnus_lift_code"
+   }
+  },
+  "flybody_fluidcoef_slender_drag_code": {
+   "answer": {
+    "convention": "",
+    "list_length": 5,
+    "n": null,
+    "n_of": "",
+    "position": 1,
+    "qualifier": "=",
+    "quote": "'fluidcoef': [1.0, 0.5, 1.5, 1.7, 1.0],",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.5"
+   },
+   "prompt": {
+    "description": "the slender drag member of the fluidcoef list of the flight wing parameters",
+    "file": "flybody/tasks/constants.py",
+    "locator": "flybody/tasks/constants.py:28",
+    "name": "flybody_fluidcoef_slender_drag_code"
+   }
+  },
+  "flybody_fluidshape_code": {
+   "answer": "no number printed there",
+   "prompt": {
+    "description": "a number on the line that sets the wing geoms' fluid shape",
+    "file": "flybody/tasks/base.py",
+    "locator": "flybody/tasks/base.py:321",
+    "name": "flybody_fluidshape_code"
+   }
+  },
+  "flybody_physics_timestep_code": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "_FLY_PHYSICS_TIMESTEP = 5e-5",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "5e-5"
+   },
+   "prompt": {
+    "description": "the flight physics time step constant",
+    "file": "flybody/tasks/constants.py",
+    "locator": "flybody/tasks/constants.py:17",
+    "name": "flybody_physics_timestep_code"
+   }
+  },
+  "flybody_wing_fluid_size_x_code": {
+   "answer": {
+    "convention": "",
+    "list_length": 3,
+    "n": null,
+    "n_of": "",
+    "position": 0,
+    "qualifier": "=",
+    "quote": "size=\"0.0005 0.0551 0.114\"",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.0005"
+   },
+   "prompt": {
+    "description": "the x member of the size list of the left wing's fluid geom",
+    "file": "flybody/fruitfly/assets/fruitfly.xml",
+    "locator": "flybody/fruitfly/assets/fruitfly.xml:388",
+    "name": "flybody_wing_fluid_size_x_code"
+   }
+  },
+  "flybody_wing_fluid_size_y_code": {
+   "answer": {
+    "convention": "",
+    "list_length": 3,
+    "n": null,
+    "n_of": "",
+    "position": 1,
+    "qualifier": "=",
+    "quote": "size=\"0.0005 0.0551 0.114\"",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.0551"
+   },
+   "prompt": {
+    "description": "the y member of the size list of the left wing's fluid geom",
+    "file": "flybody/fruitfly/assets/fruitfly.xml",
+    "locator": "flybody/fruitfly/assets/fruitfly.xml:388",
+    "name": "flybody_wing_fluid_size_y_code"
+   }
+  },
+  "flybody_wing_fluid_size_z_code": {
+   "answer": {
+    "convention": "",
+    "list_length": 3,
+    "n": null,
+    "n_of": "",
+    "position": 2,
+    "qualifier": "=",
+    "quote": "size=\"0.0005 0.0551 0.114\"",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.114"
+   },
+   "prompt": {
+    "description": "the z member of the size list of the left wing's fluid geom",
+    "file": "flybody/fruitfly/assets/fruitfly.xml",
+    "locator": "flybody/fruitfly/assets/fruitfly.xml:388",
+    "name": "flybody_wing_fluid_size_z_code"
+   }
+  },
+  "flybody_wingbeat_frequency_code": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "'base_freq': 218.,",
+    "side": "not applicable",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "218."
+   },
+   "prompt": {
+    "description": "the base frequency of the flight wing parameters",
+    "file": "flybody/tasks/constants.py",
+    "locator": "flybody/tasks/constants.py:24",
+    "name": "flybody_wingbeat_frequency_code"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "flybody_code"
+}

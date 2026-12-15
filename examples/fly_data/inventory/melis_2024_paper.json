@@ -1,0 +1,19 @@
+{
+ "files": [
+  {
+   "bytes": 1368745,
+   "kind": "pdf",
+   "name": "41586_2024_7293_MOESM1_ESM.pdf",
+   "sha256": "c888765cebbfd26594bc5fdf13514a86c126e59b695c627fdd1059699070a51d"
+  },
+  {
+   "bytes": 2751662,
+   "kind": "pdf",
+   "name": "41586_2024_7293_MOESM2_ESM.pdf",
+   "sha256": "7017c0b19864c38e15673097b35d73cbc9e6da3b2ed854e2ee9edde84292e5e6"
+  }
+ ],
+ "schema": 1,
+ "source_id": "melis_2024_paper",
+ "tool": "mosquito_cfd.fly.inventory/1"
+}
