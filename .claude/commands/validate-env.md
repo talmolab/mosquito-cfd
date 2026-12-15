@@ -132,7 +132,7 @@ The Python version is automatically managed by uv based on the `.python-version`
 
 ### Dependency Sync Check
 ```bash
-uv sync --frozen
+uv sync --frozen --group viz --group fly
 uv tree
 # Should show all dependencies installed from uv.lock
 ```

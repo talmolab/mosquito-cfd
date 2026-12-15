@@ -1,0 +1,13 @@
+{
+ "files": [
+  {
+   "bytes": 1143646,
+   "kind": "pdf",
+   "name": "PMC3367806.pdf",
+   "sha256": "25616ada2d050dd3546ff5944276985bee6b4f5af0187f6d0f6e5d0822419458"
+  }
+ ],
+ "schema": 1,
+ "source_id": "elzinga_2012_paper",
+ "tool": "mosquito_cfd.fly.inventory/1"
+}

@@ -1,0 +1,13 @@
+{
+ "files": [
+  {
+   "bytes": 6519427,
+   "kind": "pdf",
+   "name": "2023.06.29.547116v3.full.pdf",
+   "sha256": "9011e7169a24b80a34943ccd932615ae4359e9fdc5cdedb064b0edada2b2a686"
+  }
+ ],
+ "schema": 1,
+ "source_id": "melis_2024_preprint",
+ "tool": "mosquito_cfd.fly.inventory/1"
+}

@@ -9,6 +9,8 @@ GPU-accelerated CFD simulations of mosquito flight aerodynamics using [IAMReX](h
 
 Prototype simulations for the APEX supercomputing proposal. The target species is the malaria mosquito *Anopheles coluzzii*. The flapping-wing forces are checked against the quasi-steady force model of [van Veen et al. (2022)](https://doi.org/10.1017/jfm.2022.31).
 
+A fruit fly proving ground (`docs/fly/`, `mosquito_cfd.fly`) tests the surrogate-in-the-loop method on public fly data before it is applied to the mosquito; see `docs/superpowers/specs/2026-12-08-fly-surrogate-in-the-loop-design.md`.
+
 ## Quick Start
 
 ### Using Docker (Recommended)

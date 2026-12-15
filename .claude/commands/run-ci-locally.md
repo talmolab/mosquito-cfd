@@ -125,12 +125,12 @@ Docker-based CI.
 ### "Module not found"
 ```bash
 # Sync dependencies (frozen, matches CI)
-uv sync --frozen
+uv sync --frozen --group viz --group fly
 ```
 
 ### "Tests fail locally but pass in CI"
 - Check Python version: `uv run python --version` (should be 3.11)
-- Check dependencies are synced: `uv sync --frozen`
+- Check dependencies are synced: `uv sync --frozen --group viz --group fly`
 - Try running on a clean install: `uv sync --reinstall`
 
 ## Related Commands

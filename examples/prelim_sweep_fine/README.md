@@ -15,7 +15,7 @@ How this grid compares with real *Anopheles coluzzii* flight is in
 
 | File | Contents |
 |---|---|
-| `inputs/inputs.3d.s{φ₀}_f{f*×100}_p{α₀}` | 27 decks (same naming as the coarse corpus). |
+| `inputs/inputs.3d.s{φ₀}_f{f*×100}_p{α₀}` | 27 decks (same naming as the coarse corpus). Their domain and boundary conditions are in the [boundary model](../../docs/coordinate-convention.md#boundary-model). |
 | `sweep_manifest.json` / `sweep_manifest.units.json` | Per-config kinematics, `reynolds`, `max_step`/`stop_time`, `plot_int`, `init_iter`, **`cfl`**, train/holdout `split`. |
 | `sweep_provenance.json` | git commit, base-inputs SHA256, `field_capture` policy, `timestep_policy` (this corpus's `ns.cfl`), `supersession_history` (superseded prior cluster runs — see below), and `cluster_run` (recorded post-run checks, e.g. CC-F1). |
 | `run_metadata_<config>.json` | Per-config run-observed metadata (27 files) — see "Run-observed metadata" below. |

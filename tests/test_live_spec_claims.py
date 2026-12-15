@@ -128,6 +128,34 @@ def test_delta_replaces_drops_and_appends(tmp_path):
     assert "Beta body." not in text and "Delta body." in text
 
 
+def test_effective_spec_of_an_added_capability(tmp_path):
+    """A capability with no live spec.md that an active change ADDs to reads as an empty live
+    spec; with no such change it raises FileNotFoundError (decide-boundary-model task 1.0)."""
+    specs = tmp_path / "specs"
+    specs.mkdir()
+    changes = tmp_path / "changes"
+    delta_dir = changes / "chg" / "specs" / "new-cap"
+    delta_dir.mkdir(parents=True)
+    (delta_dir / "spec.md").write_text(
+        "## ADDED Requirements\n\n" + _block("Fresh", "Fresh body."), encoding="utf-8"
+    )
+    eff = sc.effective_spec("new-cap", specs_dir=specs, changes_dir=changes)
+    assert eff == {"Fresh": [("chg", _block("Fresh", "Fresh body.").rstrip("\n"))]}
+    assert "Fresh body." in sc.effective_text(
+        "new-cap", specs_dir=specs, changes_dir=changes
+    )
+    # A MODIFIED requirement still needs a live one, even for a new capability.
+    (delta_dir / "spec.md").write_text(
+        "## MODIFIED Requirements\n\n" + _block("Fresh", "x"), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="absent from the live"):
+        sc.effective_spec("new-cap", specs_dir=specs, changes_dir=changes)
+    # Neither a live spec nor an active change: the capability does not exist.
+    (delta_dir / "spec.md").unlink()
+    with pytest.raises(FileNotFoundError):
+        sc.effective_spec("new-cap", specs_dir=specs, changes_dir=changes)
+
+
 def test_archive_non_directories_and_other_capabilities_are_ignored(tmp_path):
     specs, changes = _tree(tmp_path, {})
     archived = changes / "archive" / "2026-01-01-old" / "specs" / "cap"

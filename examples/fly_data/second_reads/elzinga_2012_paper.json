@@ -1,0 +1,24 @@
+{
+ "reads": {
+  "elzinga_2012_robot_torque_sensor": {
+   "answer": {
+    "quote": "A torque sensor (TQ202-25Z, Omega Engineering, Stamford, CT, USA; full-scale range of 0.175 N-m, accuracy of 0.2% full-scale output) mounted axially between the shaft and base plate measured yaw torque in the body frame.",
+    "reading": "the yaw torque only"
+   },
+   "prompt": {
+    "file": "PMC3367806.pdf",
+    "locator": "page 2, right column, section 2.1 Robotic fly apparatus, last sentence of the paragraph",
+    "member": "",
+    "name": "elzinga_2012_robot_torque_sensor",
+    "options": [
+     "the yaw torque only",
+     "forces and torques about several axes",
+     "not stated"
+    ],
+    "question": "What does the robot's force or torque sensor measure?"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "elzinga_2012_paper"
+}

@@ -1,0 +1,35 @@
+{
+  "git_commit": "8df2df55cf913116d6e12b1cd0292fdbcb4d0f93",
+  "report_sha256": "0a5fdc42735d7d81d8968ce5390827c77c15ce0fa6400a67c0aa1baeceebfc22",
+  "plotfiles": {
+    "R_s55": "R_s55/plt06957",
+    "R2_s55": "R2_s55/plt06957",
+    "R3_s55": "R3_s55/plt06957",
+    "CUR_WALL_s55": "CUR_WALL_s55/plt06957",
+    "CUR_OUT_s55": "CUR_OUT_s55/plt06957",
+    "Y_PER_s55": "Y_PER_s55/plt06957",
+    "Y_HALF_s55": "Y_HALF_s55/plt06957",
+    "Z_WALL_s55": "Z_WALL_s55/plt06957",
+    "Z_OUT_s55": "Z_OUT_s55/plt06957",
+    "X_TIGHT_s55": "X_TIGHT_s55/plt06957",
+    "CONFIRM_s55": "CONFIRM_s55/plt06957",
+    "R_val": "R_val/plt08000",
+    "R2_val": "R2_val/plt08000",
+    "R3_val": "R3_val/plt08000",
+    "CUR_WALL_val": "CUR_WALL_val/plt08000",
+    "CUR_OUT_val": "CUR_OUT_val/plt08000",
+    "Y_PER_val": "Y_PER_val/plt08000",
+    "Y_HALF_val": "Y_HALF_val/plt08000",
+    "Z_WALL_val": "Z_WALL_val/plt08000",
+    "Z_OUT_val": "Z_OUT_val/plt08000",
+    "X_TIGHT_val": "X_TIGHT_val/plt08000",
+    "CONFIRM_val": "CONFIRM_val/plt08000"
+  },
+  "png_sha256": "fb311275cec583bdabdc1b26e161f21c2407b334ab3ed1484f40930c4d9032ef",
+  "renderer_sha256": {
+    "src/mosquito_cfd/benchmarks/boundary_pilot_report.py": "b1a82218468110be12f116b5f1b8e9193bc752ab2e76e31c52fdfa3da57036b6",
+    "src/mosquito_cfd/benchmarks/boundary_pilot.py": "faae6caab839915e140f1a2af5f265438821d55ffafd37e85b55ebf54dc26185",
+    "src/mosquito_cfd/field_surrogate/snapshot.py": "5553539aa7313f5925433b50d47373333074a4cfaac7a1836288dfd4e75fafb2"
+  },
+  "timestamp": "2026-12-09T20:50:45+00:00"
+}

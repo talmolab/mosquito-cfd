@@ -1,0 +1,19 @@
+{
+ "files": [
+  {
+   "bytes": 103905,
+   "kind": "pdf",
+   "name": "Fry.SOM.pdf",
+   "sha256": "f64669298b9fa118c22156c6cfded624dbd351b3ce8cd7df3e6c59ac89333e18"
+  },
+  {
+   "bytes": 324103,
+   "kind": "pdf",
+   "name": "science.1081944.pdf",
+   "sha256": "ec2f84d95b683f85c61c6380aabcdc1b55aa2534df4a48e56623eee7d5928070"
+  }
+ ],
+ "schema": 1,
+ "source_id": "fry_2003_paper",
+ "tool": "mosquito_cfd.fly.inventory/1"
+}

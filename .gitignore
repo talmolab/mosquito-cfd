@@ -92,3 +92,14 @@ wandb/
 .coverage
 .coverage.*
 htmlcov/
+
+# Scratch of agent sessions
+.superpowers/
+# Fruit fly data inventory: downloaded data never lives in the repository
+examples/fly_data/**/*.pdf
+examples/fly_data/**/*.mat
+examples/fly_data/**/*.npy
+examples/fly_data/**/*.npz
+examples/fly_data/**/*.zip
+examples/fly_data/**/*.pkl
+examples/fly_data/**/*.h5

@@ -1,0 +1,9 @@
+[
+  {
+    "item": "examples/boundary_pilot/pilot_manifest.json",
+    "old_sha256": "1e105aaa1d97a10e0c6d37f3e564a10f3f3041748f98f30ee9f9b8cf9c6f3eae",
+    "new_sha256": "a3cdb941e1d171e2cca2c1f0130d5517396e437da83737a3c73d5ab9fbce1da4",
+    "reason": "Task 7.4a: `decks --confirm isolated,outflow_current,current` adds the CONFIRM_s55 and CONFIRM_val decks of the decided production box (64 x 96 x 64, outflow on every face), which matches no box already run, and the manifest's `confirm` key. The 22 pilot decks, the gated files and every pin are unchanged.",
+    "pr": "#260"
+  }
+]

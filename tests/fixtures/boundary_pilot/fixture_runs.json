@@ -1,0 +1,29 @@
+{
+  "description": "Synthetic boundary-pilot runs for tests/test_boundary_pilot_report.py. Each coefficient is amplitude * sin(2 pi phase + j) + offset * amplitude, so a run's D against R is its offset. Built by tests/_boundary_pilot_fixture.py.",
+  "amplitude": {"CF_x": 1.0, "CF_y": 0.5, "CF_z": 2.0, "CF_mx": 1.0, "CF_my": 0.6, "CF_mz": 1.2},
+  "runs": {
+    "R_s55": {},
+    "R_val": {"vv_peaks": {"normal": 2.0, "chord": 0.8}},
+    "R2_s55": {"offset": {"CF_x": 0.003, "CF_y": 0.003, "CF_z": 0.003, "CF_mx": 0.003, "CF_my": 0.003, "CF_mz": 0.003}},
+    "R2_val": {"offset": {"CF_x": 0.003, "CF_y": 0.003, "CF_z": 0.003, "CF_mx": 0.003, "CF_my": 0.003, "CF_mz": 0.003}, "vv_peaks": {"normal": 2.01, "chord": 0.804}},
+    "R3_s55": {"offset": {"CF_x": 0.0045, "CF_y": 0.0045, "CF_z": 0.0045, "CF_mx": 0.0045, "CF_my": 0.0045, "CF_mz": 0.0045}},
+    "R3_val": {"offset": {"CF_x": 0.0045, "CF_y": 0.0045, "CF_z": 0.0045, "CF_mx": 0.0045, "CF_my": 0.0045, "CF_mz": 0.0045}, "vv_peaks": {"normal": 2.0125, "chord": 0.805}},
+    "CUR_WALL_s55": {"offset": {"CF_x": 0.01, "CF_y": 0.01, "CF_z": 0.01, "CF_mx": 0.01, "CF_my": 0.01, "CF_mz": 0.01}, "controls": {"C1": {"passed": true, "n_compared": 3478, "failures": []}}},
+    "CUR_WALL_val": {"offset": {"CF_x": 0.01, "CF_y": 0.01, "CF_z": 0.01, "CF_mx": 0.01, "CF_my": 0.01, "CF_mz": 0.01}, "vv_peaks": {"normal": 2.02, "chord": 0.81}},
+    "C3_s55": {"kind": "control", "offset": {"CF_x": 0.0101, "CF_y": 0.0101, "CF_z": 0.0101, "CF_mx": 0.0101, "CF_my": 0.0101, "CF_mz": 0.0101}},
+    "C3_val": {"kind": "control", "offset": {"CF_x": 0.0101, "CF_y": 0.0101, "CF_z": 0.0101, "CF_mx": 0.0101, "CF_my": 0.0101, "CF_mz": 0.0101}, "vv_peaks": {"normal": 2.0202, "chord": 0.8101}},
+    "CUR_OUT_s55": {"offset": {"CF_z": 0.004}},
+    "CUR_OUT_val": {"offset": {"CF_z": 0.004}, "vv_peaks": {"normal": 2.03, "chord": 0.82}, "controls": {"C2": {"passed": true, "n_compared": 2000, "failures": []}}},
+    "Y_PER_s55": {"offset": {"CF_z": 0.03}, "dt_min": 0.00049, "dt_min_interior": 0.00049},
+    "Y_PER_val": {"vv_peaks": {"normal": 2.0, "chord": 0.8}},
+    "Y_HALF_s55": {"offset": {"CF_my": 0.005}},
+    "Y_HALF_val": {"offset": {"CF_my": 0.005}, "vv_peaks": {"normal": 2.04, "chord": 0.81}},
+    "Z_WALL_s55": {"offset": {"CF_x": 0.002}},
+    "Z_WALL_val": {"vv_peaks": {"normal": 2.01, "chord": 0.8}},
+    "Z_OUT_s55": {"offset": {"CF_z": 0.016}},
+    "Z_OUT_val": {"vv_peaks": {"normal": 2.0, "chord": 0.8}},
+    "X_TIGHT_s55": {"offset": {"CF_mx": 0.001}},
+    "X_TIGHT_val": {"vv_peaks": {"normal": 2.02, "chord": 0.8}, "dt_min": 0.00026, "dt_min_interior": 0.0005}
+  },
+  "c4_controls": {"C4": {"passed": true, "distances": {"CF_x": 0.0, "CF_y": 0.0, "CF_z": 0.0, "CF_mx": 0.0, "CF_my": 0.0, "CF_mz": 0.0}, "limits": {"CF_x": 0.0002, "CF_y": 0.0002, "CF_z": 0.0002, "CF_mx": 0.0002, "CF_my": 0.0002, "CF_mz": 0.0002}, "bit_level": {"passed": true, "n_compared": 400, "failures": []}}}
+}

@@ -153,19 +153,29 @@ def effective_spec(
     ``source`` is ``"live"`` or the change directory's name. A requirement modified or removed by
     two active changes keeps both variants; :func:`effective_block` refuses to pick one.
 
+    A capability with no live ``spec.md`` is read as an empty live spec when an active change
+    has a delta for it (a capability added by that change); otherwise it is unknown.
+
     Raises:
+        FileNotFoundError: no live ``spec.md`` and no active change has a delta for the
+            capability.
         ValueError: a MODIFIED/REMOVED name absent from the live spec, or an ADDED name already
             present (live or added by another change). The message names change and requirement.
         NotImplementedError: a delta has a RENAMED section.
     """
     specs_dir = SPECS_DIR if specs_dir is None else specs_dir
     changes_dir = CHANGES_DIR if changes_dir is None else changes_dir
-    live = requirement_blocks(
-        (specs_dir / capability / "spec.md").read_text(encoding="utf-8")
-    )
+    active = _active_changes(changes_dir, capability)
+    live_path = specs_dir / capability / "spec.md"
+    if live_path.is_file() or not active:
+        # No live spec and no active change: read anyway, so FileNotFoundError names the path.
+        live = requirement_blocks(live_path.read_text(encoding="utf-8"))
+    else:
+        # A capability an active change adds has no live spec until archive: it starts empty.
+        live = {}
     touched: dict[str, Variants] = {}
     added: dict[str, Variants] = {}
-    for change, path in _active_changes(changes_dir, capability):
+    for change, path in active:
         try:
             sections = delta_sections(path.read_text(encoding="utf-8"))
         except ValueError as err:

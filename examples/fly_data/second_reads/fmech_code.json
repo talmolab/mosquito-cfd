@@ -1,0 +1,43 @@
+{
+ "reads": {
+  "fmech_default_wing_kinematics_file": {
+   "answer": {
+    "quote": "wing_kine_file = 'yan_1.txt'",
+    "reading": "a data file it names"
+   },
+   "prompt": {
+    "file": "fmech/data/default_config.txt",
+    "locator": "fmech/data/default_config.txt:45",
+    "member": "",
+    "name": "fmech_default_wing_kinematics_file",
+    "options": [
+     "a data file it names",
+     "a formula or function that generates them",
+     "not stated"
+    ],
+    "question": "Where does the default configuration take the baseline wing kinematics from?"
+   }
+  },
+  "fmech_wing_kinematics_origin": {
+   "answer": {
+    "quote": "",
+    "reading": "not stated"
+   },
+   "prompt": {
+    "file": "fmech/data/default_config.txt",
+    "locator": "every file of the repository at the pinned commit, searched for where yan_1.txt was recorded",
+    "member": "",
+    "name": "fmech_wing_kinematics_origin",
+    "options": [
+     "hovering D. melanogaster",
+     "free-flight saccades of D. melanogaster",
+     "another recording",
+     "not stated"
+    ],
+    "question": "Where does the repository say the wing kinematics in yan_1.txt were recorded (species and flight)?"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "fmech_code"
+}

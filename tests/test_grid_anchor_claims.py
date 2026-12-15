@@ -19,6 +19,7 @@ import unicodedata
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
+import _flight_scale_blocks
 import _spec_claims
 import pytest
 
@@ -236,8 +237,98 @@ def fired(text: str) -> set[str]:
     return {name for name, _ in _hits(text)}
 
 
-def _violations(label: str, text: str, excused: Iterable[str] = ()) -> list[str]:
-    return [f"{label}: [{name}] {unit[:200]!r}" for name, unit in _hits(text, excused)]
+def _violations(
+    label: str,
+    text: str,
+    excused: Iterable[str] = (),
+    skipped: frozenset[str] = frozenset(),
+) -> list[str]:
+    return [
+        f"{label}: [{name}] {unit[:200]!r}"
+        for name, unit in _hits(text, excused)
+        if name not in skipped
+    ]
+
+
+# --------------------------------------------------------------------------------------------
+# The frequency-table exemption (add-mosquito-reference-point, design D4)
+# --------------------------------------------------------------------------------------------
+
+EXEMPT_PATH = "docs/mosquito-flight-scale.md"
+EXEMPT_RULE = "frequency"
+_EXEMPT_BEGIN = _flight_scale_blocks.begin("frequency")
+_EXEMPT_END = _flight_scale_blocks.end("frequency")
+_EXEMPTION = "frequency exemption"
+
+
+def exemption_segments(
+    path: str | None, text: str
+) -> tuple[list[str], list[tuple[str, frozenset[str]]]]:
+    """Malformed-exemption faults, and ``(segment, rules skipped)`` pairs covering ``text``.
+
+    Only the lines strictly between the one pair of whole-line ``frequency`` markers of
+    :data:`EXEMPT_PATH` skip :data:`EXEMPT_RULE`. The text is split at both marker lines, so
+    no scan unit runs across one. Any fault (a marker in another file, a marker that is not a
+    whole line, a second pair, a missing or misplaced marker) is reported and the whole file
+    is scanned with every rule: the exemption fails closed.
+    """
+    whole: list[tuple[str, frozenset[str]]] = [(text, frozenset())]
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    events: list[tuple[int, bool]] = []  # (line index, is_begin)
+    faults: list[str] = []
+    for i, line in enumerate(lines):
+        for marker, is_begin in ((_EXEMPT_BEGIN, True), (_EXEMPT_END, False)):
+            if marker in line:
+                if line != marker:
+                    faults.append("a marker is not a whole line")
+                # The scan's units join touching lines into one paragraph, so the line
+                # outside each marker must be blank (or absent) for the block to stay apart.
+                outside = i - 1 if is_begin else i + 1
+                if 0 <= outside < len(lines) and lines[outside].strip():
+                    faults.append("a line next to a marker is not blank")
+                events.append((i, is_begin))
+    if not events:
+        return [], whole
+    if path != EXEMPT_PATH:
+        return [f"a marker outside {EXEMPT_PATH}"], whole
+    pairs = []
+    open_at = None
+    for n, (i, is_begin) in enumerate(events):
+        if is_begin:
+            if open_at is not None:
+                faults.append("a begin marker has no end marker")
+            open_at = i
+        elif open_at is not None:
+            pairs.append((open_at, i))
+            open_at = None
+        elif any(b for _, b in events[n + 1 :]):
+            faults.append("an end marker comes before its begin marker")
+        else:
+            faults.append("an end marker has no begin marker")
+    if open_at is not None:
+        faults.append("a begin marker has no end marker")
+    if len(pairs) > 1:
+        faults.append("a second pair of markers")
+    if faults:
+        return list(dict.fromkeys(faults)), whole
+    start, stop = pairs[0]
+    # The marker lines themselves are fixed text and belong to no segment.
+    return [], [
+        ("\n".join(lines[:start]), frozenset()),
+        ("\n".join(lines[start + 1 : stop]), frozenset({EXEMPT_RULE})),
+        ("\n".join(lines[stop + 1 :]), frozenset()),
+    ]
+
+
+def _file_violations(
+    label: str, path: str | None, text: str, excused: Iterable[str]
+) -> list[str]:
+    """Every violation in one file's ``text``, with the frequency-table exemption applied."""
+    faults, segments = exemption_segments(path, text)
+    found = [f"{label}: [{_EXEMPTION}] {fault}" for fault in faults]
+    for segment, skipped in segments:
+        found.extend(_violations(label, segment, excused, skipped))
+    return found
 
 
 def scan(
@@ -269,7 +360,7 @@ def scan(
             found.append(f"{path}: cannot be read ({type(err).__name__})")
             continue
         excused = [phrase for file, phrase in allowlist if file == path]
-        found.extend(_violations(path, text, excused))
+        found.extend(_file_violations(path, path, text, excused))
         if scanned is not None:
             scanned.append(path)
     return found
@@ -306,7 +397,15 @@ def scan_specs(
         effective = _spec_claims.effective_text(
             capability, specs_dir=specs_dir, changes_dir=changes_dir
         )
-        found.extend(_violations(f"spec {capability}", effective + "\n\n" + preamble))
+        # A specification is never the page (path None), so a marker in one is a fault.
+        found.extend(
+            _file_violations(
+                f"spec {capability}",
+                None,
+                effective + "\n\n" + preamble,
+                (),
+            )
+        )
         if scanned is not None:
             scanned.append(capability)
     return found
@@ -354,13 +453,46 @@ def test_old_constant_names_are_gone():
         assert not hasattr(constants, OLD_PREFIX + suffix)
 
 
-def test_no_constant_is_named_after_a_species():
-    named = [
-        attr
-        for attr in dir(constants)
-        if any(word in attr.lower() for word in _SPECIES_NAMES)
+# The mosquito reference point (add-mosquito-reference-point, #201): the rounded matched point
+# of the Anopheles coluzzii comparison, so these names state a true source. Exactly these four.
+REFERENCE_POINT_NAMES = frozenset(
+    {
+        "MOSQUITO_REF_PHI_AMP_DEG",
+        "MOSQUITO_REF_NU_STAR",
+        "MOSQUITO_REF_F_STAR",
+        "MOSQUITO_REF_PITCH_AMP_DEG",
+    }
+)
+
+
+def species_named(names: Iterable[str]) -> list[str]:
+    """The names that carry a species word, other than the four reference-point names."""
+    return [
+        name
+        for name in names
+        if name not in REFERENCE_POINT_NAMES
+        and any(word in name.lower() for word in _SPECIES_NAMES)
     ]
-    assert named == []
+
+
+def test_no_constant_is_named_after_a_species():
+    assert species_named(dir(constants)) == []
+    # The exemption is used: all four reference-point names exist in the module.
+    assert REFERENCE_POINT_NAMES <= set(dir(constants))
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "MOSQUITO_REF_REYNOLDS",
+        "MOSQUITO_REF_NU_STAR_2",
+        "MOSQUITO_STROKE_AMP_DEG",
+        "COLUZZII_FREQUENCY",
+        "REF_MOSQUITO_NU_STAR",
+    ],
+)
+def test_only_the_four_reference_names_are_exempt(name):
+    assert species_named([*REFERENCE_POINT_NAMES, name]) == [name]
 
 
 # --------------------------------------------------------------------------------------------
@@ -469,6 +601,25 @@ def test_each_sentence_fires_only_its_rule(rule, text):
 
 def test_every_rule_has_a_sentence():
     assert set(_MUST_FIRE) == set(RULES)
+
+
+# Sentences for the frequency-table exemption (add-mosquito-reference-point, design D4). They
+# are defined here, the one file the scan excludes, and imported by test_grid_anchor_tree.py.
+CONVERTED_FREQUENCY = "At this length and fluid, f* = 1.0 is 579.06 Hz."
+EXEMPTION_SPECIES = "the aedes grid"
+EXEMPTION_ANCHOR = "a Biologically-Anchored grid"
+
+
+@pytest.mark.parametrize(
+    ("text", "rule"),
+    [
+        (CONVERTED_FREQUENCY, "frequency"),
+        (EXEMPTION_SPECIES, "species"),
+        (EXEMPTION_ANCHOR, "anchor"),
+    ],
+)
+def test_the_exemption_sentences_fire_only_their_rule(text, rule):
+    assert fired(text) == {rule}
 
 
 # The coarse corpus README's earlier note on the kinematics, as it stood.

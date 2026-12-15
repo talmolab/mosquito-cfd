@@ -24,10 +24,11 @@ GPU-accelerated CFD simulations of mosquito flight aerodynamics using IAMReX (Im
 mosquito-cfd/
 ├── src/mosquito_cfd/         # Python utilities
 │   ├── geometry/             # Wing planform generation (parametric + vertex I/O)
-│   ├── benchmarks/           # Benchmark runner and metadata capture
+│   ├── benchmarks/           # Benchmark runner, metadata capture, boundary pilot and production settling study
 │   ├── force_surrogate/      # Track B force-surrogate prep (normalization, sweep, dataset, train)
 │   ├── visualization/        # Video and figure builders (viz group; see "Visualization Tooling")
 │   ├── field_surrogate/      # Stage-2 field reader (snapshot, corpus, DoMINO adapter)
+│   ├── fly/                  # Fruit fly proving ground: data sources, inventories, sourced values (fly group)
 │   └── surrogate_bench/      # F3a comparison bench (splits, ridge, metrics, gate, runner; see "Surrogate Comparison Bench")
 ├── scripts/                  # Thin CLI drivers over the tested library (e.g. run_sweep.py, extract_forces.py)
 ├── docker/                   # Container infrastructure
@@ -38,6 +39,10 @@ mosquito-cfd/
 │   ├── flow_past_sphere/     # Classic CFD validation case
 │   ├── flapping_wing/        # Validated flapping-wing demo (generic sinusoidal kinematics, van Veen axis convention)
 │   ├── prelim_sweep/         # Force-surrogate kinematic sweep corpus + dataset contract
+│   ├── fly_data/             # Fruit fly data records: sources manifest, inventories, findings (no downloaded data)
+│   ├── mosquito_reference/   # Mosquito reference pilot: pre-registration, decks, protected files, cluster workflow (see its README)
+│   ├── boundary_pilot/       # Boundary-model pilot: decks, records, report, figures and DECISION.md (#247, #248)
+│   ├── production_settling/  # Production-box settling study: pre-registration, decks, pins, records, report (#204; see its README)
 │   └── settling_check/       # 8-beat settling runs that set the corpus beat count (#192; see its PREREGISTRATION.md)
 ├── cluster/argo/             # Argo Workflows for cluster-side sweep orchestration (production)
 │   ├── workflow-templates/   # Single-config WorkflowTemplate (one A40 pod = one mpirun)
@@ -54,7 +59,7 @@ mosquito-cfd/
 
 - **IAMReX Integration**: External CFD solver using immersed-boundary methods with adaptive mesh refinement
 - **Wing Geometry**: Parametric planform generation (rectangular or elliptic) via `geometry/` package (`generate-wing-planform` CLI); the committed wing is an ellipse, not a digitized mosquito wing
-- **Benchmarks & Metadata**: Benchmark runner and reproducibility metadata capture via `benchmarks/` package (git, docker image, hardware, timing, outputs)
+- **Benchmarks & Metadata**: Benchmark runner and reproducibility metadata capture via `benchmarks/` package (git, docker image, hardware, timing, outputs); it also holds the boundary pilot (`boundary_pilot.py`, `boundary_pilot_report.py`) and the production-box settling study (`production_settling.py`, gated; `production_settling_report.py`), driven by `scripts/boundary_pilot.py` and `scripts/production_settling.py`
 - **Docker Infrastructure**: Reproducible build environments with pinned dependency versions
 
 ## Technology Stack
@@ -75,9 +80,11 @@ mosquito-cfd/
   - `pandas>=3.0.0` - Data analysis
   - `yt>=4.4.2` - AMReX plot file visualization
   - `pyarrow>=18.0.0` - Parquet engine for the force-surrogate dataset
-  - Two optional dependency groups exist beyond the base set above: `train` (documented only in
-    `pyproject.toml`'s own comment, no dedicated section here) and `viz` (`scipy`,
-    `scikit-image`, `imageio-ffmpeg`; installed in CI — see "Visualization Tooling" below)
+  - Three optional dependency groups exist beyond the base set above: `train` (documented only in
+    `pyproject.toml`'s own comment, no dedicated section here), `viz` (`scipy`,
+    `scikit-image`, `imageio-ffmpeg`; installed in CI — see "Visualization Tooling" below) and
+    `fly` (`h5py`, `scipy`; reads the fruit fly data files for `mosquito_cfd.fly`; installed in CI)
+  - Local install, matching CI: `uv sync --frozen --group viz --group fly`
 - **Dev Dependencies**: the `dev` group under `[dependency-groups]` in `pyproject.toml`
   is the list (`uv sync` installs it). It is not copied here so it cannot go stale.
   Opt-in groups such as `train` are documented next to their definitions there.
@@ -166,6 +173,10 @@ mosquito-cfd/
   scaling-benchmark scope originally written for APEX still applies, just against H100 hardware
 - [ ] Multi-GPU / multi-node validation
 
+## Flapping-wing boundary model
+
+Decided (#247/#248, change `decide-boundary-model`): the production box is x [0, 8], y [-4, 8], z [0, 8], 64 × 96 × 64 cells at dx = 0.125: span isolated (not periodic), z faces open at the current positions, x faces at the current positions ([decision record](../examples/boundary_pilot/DECISION.md)); the current boundaries of every flapping-wing deck are in the [boundary model](../docs/coordinate-convention.md#boundary-model).
+
 ## Conventions
 
 ### Verification Principles
@@ -226,6 +237,10 @@ uv run generate-wing-planform --output wing.vertex
 | Windows (Z: drive) | `Z:\users\eberrigan\...` |
 | WSL | `/mnt/hpi_dev/users/eberrigan/...` |
 | Cluster | `/hpi/hpi_dev/users/eberrigan/...` |
+
+Downloaded fruit fly data lives in the folder `fly-proving-ground` on this share, beside the
+`mosquito-cfd` folder. The environment variable `FLY_DATA_ROOT` names it; it must be outside
+every git work tree.
 
 `Z:` = `\\multilab-na.ad.salk.edu\hpi_dev` (mapped network drive, Salk VPN required).
 Cluster data mounted on Windows via `Z:` is accessible for local Python analysis.
@@ -443,7 +458,7 @@ test asserts the recorded host, driver and versions first. See OpenSpec change
 kinematics preview) plus `src/mosquito_cfd/force_surrogate/comparison_figure.py`
 (the real-data coarse-vs-fine force-surrogate figures). All rendering/figure
 functions install via the optional `viz` dependency group (`scipy`, `scikit-image`,
-`imageio-ffmpeg`) — CI installs it (`uv sync --frozen --group viz`); a local dev-host checkout
+`imageio-ffmpeg`) — CI installs it (`uv sync --frozen --group viz --group fly`); a local dev-host checkout
 needs the same flag to import these modules. Thin `argparse` CLI drivers live in `scripts/`.
 
 See OpenSpec change `add-visualization-tooling` (`design.md` D3) for the two documented

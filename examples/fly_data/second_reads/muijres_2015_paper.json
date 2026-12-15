@@ -1,0 +1,81 @@
+{
+ "reads": {
+  "muijres_2015_data_deposit": {
+   "answer": {
+    "quote": "",
+    "reading": "not stated"
+   },
+   "prompt": {
+    "file": "864.full.pdf",
+    "locator": "pages 1 to 12, searched for a data availability statement or a named data deposit (the Acknowledgements, Competing interests, Funding and Supplementary material sections included)",
+    "member": "",
+    "name": "muijres_2015_data_deposit",
+    "options": [
+     "a public deposit is named",
+     "not stated"
+    ],
+    "question": "Does the article name a public deposit of its flight data?"
+   }
+  },
+  "muijres_2015_flight_sequence_count": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "We tracked a total of 44 flight sequences (Fig. 1, see Materials and methods)",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "44"
+   },
+   "prompt": {
+    "description": "how many flight sequences the study tracked, as a count (the counted things are not a unit)",
+    "file": "864.full.pdf",
+    "locator": "page 2, left column, section Results, first sentence",
+    "name": "muijres_2015_flight_sequence_count"
+   }
+  },
+  "muijres_2015_methods_as_muijres_2014": {
+   "answer": {
+    "quote": "The methods used in this study were identical to those described in detail elsewhere (Muijres et al., 2014) and are only briefly outlined here.",
+    "reading": "identical to those of that study"
+   },
+   "prompt": {
+    "file": "864.full.pdf",
+    "locator": "page 9, Materials and Methods, Animals and experimental setup, first paragraph, first sentence",
+    "member": "",
+    "name": "muijres_2015_methods_as_muijres_2014",
+    "options": [
+     "identical to those of that study",
+     "modified from those of that study",
+     "not related to that study",
+     "not stated"
+    ],
+    "question": "How does the article relate its methods to those of Muijres et al. 2014 (the looming-evasion study)?"
+   }
+  },
+  "muijres_2015_species": {
+   "answer": {
+    "quote": "Experiments were performed on 1–5 day old male and female D. hydei, from a laboratory stock reared on a 14 h:10 h light:dark cycle.",
+    "reading": "D. hydei"
+   },
+   "prompt": {
+    "file": "864.full.pdf",
+    "locator": "page 9, Materials and Methods, Animals and experimental setup, first paragraph",
+    "member": "",
+    "name": "muijres_2015_species",
+    "options": [
+     "D. hydei",
+     "D. melanogaster",
+     "both D. hydei and D. melanogaster",
+     "not stated"
+    ],
+    "question": "Which fly species were filmed in the experiments?"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "muijres_2015_paper"
+}

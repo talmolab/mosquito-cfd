@@ -131,11 +131,11 @@ nu* = V_mid / Re = 11.5 / 100 = 0.115 (r_mid = hinge-to-midspan = 1.5)
 
 ### Boundary Conditions
 
-| Direction | BC | Role (T2a convention) |
-|-----------|----|----|
-| x (lo/hi) | Pressure outflow | chord / streamwise |
-| y | Periodic | **span** (infinite-span model) |
-| z (lo/hi) | Pressure outflow | vertical / lift — **z wall→outflow** (was wall pre-T2a; span-tip no longer near a wall) |
+The domain and boundary conditions of this deck, and how they differ from the corpus decks, are
+described in the [boundary model](../../docs/coordinate-convention.md#boundary-model).
+The contrast baseline at the end of this file (`forces.csv`) ran with the old span-along-z wing,
+whose span ends faced the z walls, so that comparison changes the wing's orientation relative to
+the boundaries as well as the motion.
 
 ---
 
