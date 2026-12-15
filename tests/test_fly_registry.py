@@ -113,6 +113,7 @@ REQUIRED_NAMES: frozenset[str] = frozenset(
         "muijres_2014_s1_inertial_and_gravity_subtraction",
         "muijres_2014_s1_species",
         "muijres_2015_data_deposit",
+        "muijres_2015_flight_sequence_count",
         "muijres_2015_methods_as_muijres_2014",
         "muijres_2015_species",
         "mujoco_fluidcoef_default_angular_drag_code",
@@ -1687,7 +1688,7 @@ def test_a_clone_owned_by_another_account_is_still_read(clone, monkeypatch, tmp_
     monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
     with pytest.raises(subprocess.CalledProcessError):
         _git(repo, "show", f"{commit}:a/model.xml")
-    # A relative path must be resolved before git compares it with the clone.
+    # A relative clone path still reads: git is given the clone's .git resolved.
     monkeypatch.chdir(repo.parent)
     quotes = [("short exact", "a/model.xml:2", SHORT_LINE)]
     assert reg.code_quote_problems(Path(repo.name), commit, quotes) == []

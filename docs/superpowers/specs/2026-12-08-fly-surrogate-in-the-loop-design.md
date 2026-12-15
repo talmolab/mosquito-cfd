@@ -541,14 +541,16 @@ work, not listed here.
 - **The Melis et al. 2024 main text** (`melis_2024_nature_main_text`, not obtained: the journal
   copy needs a subscription; the preprint `melis_2024_preprint` and the supplement are in hand).
   Holds up: checking the preprint's wording and figures against the published article. Goes
-  ahead without it: every Melis value in the registry comes from the supplement or the robot
-  code, not from the main text.
+  ahead without it: every Melis value and statement in the registry comes from the
+  supplementary files (the supplement and the reporting summary) or the robot code, not
+  from the main text.
 - **The recording behind flybody's baseline wing pattern.** The paper calls it hovering
   *D. melanogaster* kinematics and cites `dickson_2008_paper` and `fry_2005_paper`, a study of
   hovering flight that is in hand (`flybody_wpg_results_citations`, `fry_2005_recorded_flight`);
-  the fmech code names the pattern's file (`fmech_default_wing_kinematics_file`) but no source
-  says which recording the file holds (`fmech_wing_kinematics_origin`,
-  `flybody_wingbeat_pattern_source`). Holds up: saying in stage 1 which flight the pattern is.
+  the pattern in hand matches, by a check by hand, the file the fmech code names
+  (`fmech_default_wing_kinematics_file`, `flybody_wingbeat_pattern_data_in_hand`), with two
+  columns negated and one offset by a constant, but no source says which recording the file
+  holds (`fmech_wing_kinematics_origin`, `flybody_wingbeat_pattern_source`). Holds up: saying in stage 1 which flight the pattern is.
   Goes ahead without it: stage 1 plays the pattern as flybody does, and the pattern itself is in
   hand (`flybody_wingbeat_pattern_data_in_hand`).
 - **The saccade study's wing data.** Muijres et al. 2015 is in hand but names no data deposit

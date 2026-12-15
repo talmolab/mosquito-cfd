@@ -89,9 +89,9 @@
   {
    "id": "flybody_clips_map_to_muijres_sequences",
    "question": "Does each flybody flight trajectory map to a named Muijres 2014 Database S1 sequence, so that the recorded wing motion of a test clip can be looked up?",
-   "answer": "Not from the records. The paper names only the source studies, not the sequence behind each trajectory (`flybody_clips_muijres_mapping`). The file splits its trajectories into evasion and saccade sets, each with a reflected copy (`/trajectory_type_indices/evasion_original`, `/trajectory_type_indices/saccade_original`); the evasion originals are as many as the Database S1 sequences (`/settings_variables/seq`), which fits a one-to-one mapping but does not show it. The saccade set's source study is in hand (muijres_2015_paper): its flies are D. hydei (`muijres_2015_species`) and its methods are those of the 2014 study (`muijres_2015_methods_as_muijres_2014`), but it names no public deposit of its flight data (`muijres_2015_data_deposit`), so nothing in hand matches the saccade set. No field names a source sequence.",
+   "answer": "Not from the records. The paper names only the source studies, not the sequence behind each trajectory (`flybody_clips_muijres_mapping`). The file splits its trajectories into evasion and saccade sets, each with a reflected copy (`/trajectory_type_indices/evasion_original`, `/trajectory_type_indices/saccade_original`); the evasion originals are as many as the Database S1 sequences (`/settings_variables/seq`), which fits a one-to-one mapping but does not show it. The saccade set's source study is in hand (muijres_2015_paper): its flies are D. hydei (`muijres_2015_species`) and its methods are those of the 2014 study (`muijres_2015_methods_as_muijres_2014`), but it names no public deposit of its flight data (`muijres_2015_data_deposit`), so nothing in hand matches the saccade set. The saccade originals are as many as the flight sequences that study tracked (`muijres_2015_flight_sequence_count`, `/trajectory_type_indices/saccade_original`), which fits a one-to-one mapping but does not show it. No field names a source sequence.",
    "status": "unresolved",
-   "note": "This gate finding is held open, not failed (user, 2026-12-14): the design's fallback is taken only if the match below fails. A stage 0b loader settles it by matching each evasion_original trajectory's com_qpos against the Database S1 body positions (`/body_data/pos`), allowing for the resampling and frame change. The saccade trajectories' recorded wing motion is not in hand: their study names no data deposit, so only the evasion set can be matched. The saccade originals may be as many as the flight sequences Muijres 2015 tracked; the stage 0b loader can count both.",
+   "note": "This gate finding is held open, not failed (user, 2026-12-14): the design's fallback is taken only if the match below fails. A stage 0b loader settles it by matching each evasion_original trajectory's com_qpos against the Database S1 body positions (`/body_data/pos`), allowing for the resampling and frame change. The saccade trajectories' recorded wing motion is not in hand: their study names no data deposit, so only the evasion set can be matched.",
    "evidence": [
     {
      "statement": "flybody_clips_muijres_mapping"
@@ -128,13 +128,16 @@
     },
     {
      "statement": "muijres_2015_data_deposit"
+    },
+    {
+     "registry": "muijres_2015_flight_sequence_count"
     }
    ]
   },
   {
    "id": "flybody_wingbeat_pattern_source",
    "question": "Where does flybody's baseline wingbeat pattern come from?",
-   "answer": "From a recorded wing pattern of hovering D. melanogaster (`flybody_wpg_pattern_source`), which the pattern generator plays at a set frequency (`flybody_wingbeat_frequency_paper`). The Results text cites more than one reference for those kinematics (`flybody_wpg_results_citations`): dickson_2008_paper and fry_2005_paper, a study that filmed hovering and slow forward free flight (`fry_2005_recorded_flight`). The fmech code the Methods name holds the pattern's file (`fmech_default_wing_kinematics_file`), and Dickson 2008 cites fry_2003_paper, a study of free-flight saccades, for baseline kinematics in general (`dickson_2008_baseline_kinematics_source`, `fry_2003_recorded_flight`).",
+   "answer": "The paper says: from a recorded wing pattern of hovering D. melanogaster (`flybody_wpg_pattern_source`), which the pattern generator plays at a set frequency (`flybody_wingbeat_frequency_paper`). The Results text cites more than one reference for those kinematics (`flybody_wpg_results_citations`): dickson_2008_paper and fry_2005_paper, a study that filmed hovering and slow forward free flight (`fry_2005_recorded_flight`). The fmech code the Methods cite takes its default baseline kinematics from a data file it names (`fmech_default_wing_kinematics_file`), and Dickson 2008 cites fry_2003_paper, a study of free-flight saccades, for baseline kinematics in general (`dickson_2008_baseline_kinematics_source`, `fry_2003_recorded_flight`).",
    "status": "confirmed",
    "note": "So the pattern is described as hovering kinematics and a hovering study is in hand, but no source says which recording the file holds: the fmech repository does not say where it was recorded (fmech_wing_kinematics_origin, read as not stated). The design lists it under data still to find.",
    "evidence": [
@@ -166,7 +169,7 @@
    "question": "Is the baseline wingbeat pattern itself in hand?",
    "answer": "Yes: the flight-imitation zip holds wing_pattern_fmech.npy, a single float32 array of three columns, beside the trajectory file; the code plays it at `flybody_wingbeat_frequency_code`. The pattern is the one the paper describes (`flybody_wpg_pattern_source`).",
    "status": "confirmed",
-   "note": "The array is the file's only node, at '/', which a finding may not cite; the member is named in the answer instead.",
+   "note": "The array is the file's only node, at '/', which a finding may not cite; the member is named in the answer instead. A check by hand in this pull request's review, not a committed test, found the array to be the fmech file named by that configuration (fmech/data/yan_1.txt at the pinned commit) converted from degrees to radians: its first column is the file's first, its second the file's third negated, and its third the file's second negated plus a constant of about 42.5 degrees. Stage 0b's flybody loader makes this a test; the offset matters to stage 1.",
    "evidence": [
     {
      "statement": "flybody_wpg_pattern_source"

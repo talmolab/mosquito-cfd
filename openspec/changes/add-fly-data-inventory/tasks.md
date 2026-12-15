@@ -581,7 +581,9 @@ by reproduction.
   re-review added: the Results text cites `fry_2005_paper`, a hovering study, beside
   `dickson_2008_paper` for the baseline pattern, so two statements were added and the
   provenance finding cites the chain; the fmech search names the whole repository and was
-  read again.
+  read again. The re-review of those fixes added the saccade study's sequence count, a
+  value, beside the saccade set's size, and a check by hand that the flybody pattern is the
+  fmech file converted, recorded in its finding's note for stage 0b to make a test.
 - [x] 12.6 The design gains "Data still to find" (what each missing item blocks and what
   proceeds without it); the handover goes in the PR description; 11.8 is ticked; the follow-up
   issues are filed.

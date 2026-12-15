@@ -121,6 +121,7 @@ def _quantities() -> dict[str, Quantity]:
         ),
         "fluid_shape_selector": ("dimensionless", ("fluidshape",)),
         "flight_clip_count": ("dimensionless", ("clips", "trajectories")),
+        "flight_sequence_count": ("dimensionless", ("sequences", "flights")),
         "wingbeat_count": ("dimensionless", ("wingbeats",)),
         "legendre_coefficient_count": ("dimensionless", ("coefficients", "legendre")),
         "robot_run_count": ("dimensionless", ("runs", "experiments")),
@@ -1212,6 +1213,23 @@ _SOURCED = (
         note=(
             "Methods (page 11, Reference flight data): 44 saccade and 92 evasion "
             "trajectories, doubled by mirroring."
+        ),
+    ),
+    FlyValue(
+        name="muijres_2015_flight_sequence_count",
+        quantity="flight_sequence_count",
+        value=44,
+        unit="",
+        subject="dataset",
+        species="D. hydei",
+        condition="dataset description",
+        source_id="muijres_2015_paper",
+        file="864.full.pdf",
+        locator="page 2, left column, section Results, first sentence",
+        quote="We tracked a total of 44 flight sequences",
+        note=(
+            "The saccade study the flybody flight clips cite (vaxenburg_2025_paper, "
+            "reference 6); it names no data deposit (muijres_2015_data_deposit)."
         ),
     ),
     FlyValue(
@@ -2370,7 +2388,7 @@ _STATEMENTS = (
         ),
         quote="we did not attempt a direct quantitative comparison.",
         note=(
-            "The paragraph's first sentence says the model matched the CoM "
+            "The paragraph's third sentence says the model matched the CoM "
             "trajectories using qualitatively similar wing trajectories. The paragraph "
             "cites Fig. 2e and gives the reason: the two species' baseline wing-beat "
             "frequencies differ (218 Hz D. melanogaster, 192 Hz D. hydei)."
@@ -3673,10 +3691,10 @@ def _tree_entries(data: bytes) -> dict[str, tuple[int, str]]:
     """Map each name in a tree object to its kind and object name.
 
     The kind is the mode's file-type bits, read as git reads them: octal digits, so a
-    zero-padded mode is the same kind. Git looks a name up on the assumption that the tree follows its rules: names in git's order
-    (a tree's name compared as if it ended in "/"), none empty, "." or "..". A tree that breaks
-    one could be read differently by git and here, so it is refused. An empty name sorts before
-    every other, so the order check refuses it.
+    zero-padded mode is the same kind. Git looks a name up on the assumption that the tree
+    follows its rules: names in git's order (a tree's name compared as if it ended in "/"), none
+    empty, "." or "..". A tree that breaks one could be read differently by git and here, so it
+    is refused. An empty name sorts before every other, so the order check refuses it.
 
     Raises:
         _ReadError: When the tree is malformed, names one entry twice, has a name git does not

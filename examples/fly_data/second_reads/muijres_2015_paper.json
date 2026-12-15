@@ -17,6 +17,26 @@
     "question": "Does the article name a public deposit of its flight data?"
    }
   },
+  "muijres_2015_flight_sequence_count": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "We tracked a total of 44 flight sequences (Fig. 1, see Materials and methods)",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "44"
+   },
+   "prompt": {
+    "description": "how many flight sequences the study tracked, as a count (the counted things are not a unit)",
+    "file": "864.full.pdf",
+    "locator": "page 2, left column, section Results, first sentence",
+    "name": "muijres_2015_flight_sequence_count"
+   }
+  },
   "muijres_2015_methods_as_muijres_2014": {
    "answer": {
     "quote": "The methods used in this study were identical to those described in detail elsewhere (Muijres et al., 2014) and are only briefly outlined here.",
