@@ -1349,8 +1349,16 @@ def coefficient_table(
     return pd.concat(frames, ignore_index=True)
 
 
-def table_problems(coefficients: pd.DataFrame, table: Sequence[ps.RunRow]) -> list[str]:
-    """What is wrong with a coefficient table: its columns, a run not in the table, the probe."""
+def table_problems(
+    coefficients: pd.DataFrame,
+    table: Sequence[ps.RunRow],
+    records: Mapping[str, Mapping] | None = None,
+) -> list[str]:
+    """What is wrong with a coefficient table.
+
+    Its columns, a run not in the run table, a row of the probe, and (given ``records``) a
+    recorded run other than the probe with no rows (S48).
+    """
     out = []
     columns = list(coefficients.columns)
     if columns != list(TABLE_COLUMNS):
@@ -1369,6 +1377,11 @@ def table_problems(coefficients: pd.DataFrame, table: Sequence[ps.RunRow]) -> li
             out.append(f"run {run} is not a run of the table")
         elif row.role == ps.ROLE_PROBE:
             out.append(f"the probe {run} has rows; the table holds no row of the probe")
+    present = set(coefficients["run"].astype(str))
+    for run, row in rows.items():
+        recorded = run in _records_by_run(records or {})
+        if recorded and row.role != ps.ROLE_PROBE and run not in present:
+            out.append(f"run {run} has a record but no rows in the table")
     return out
 
 
@@ -1524,30 +1537,44 @@ def attribution(
     }
 
 
+def _kept(beat: pd.DataFrame, coefficient: str) -> tuple[np.ndarray, np.ndarray]:
+    """A beat's phases and values over its rows with phase ≥ ``PHASE_START``."""
+    phase = beat["phase"].to_numpy(dtype=float)
+    keep = phase >= bp.PHASE_START
+    return phase[keep], beat[coefficient].to_numpy(dtype=float)[keep]
+
+
+def _interpolate(at: np.ndarray, phase: np.ndarray, values: np.ndarray) -> np.ndarray:
+    """Linear, not periodic; beyond the first or last node the node's value (S46).
+
+    Zeros when there is no node: no change can be read.
+    """
+    if phase.size == 0:
+        return np.zeros_like(at)
+    return np.interp(at, phase, values)
+
+
 def _normalised_changes(
     beats: Sequence[pd.DataFrame], coefficient: str
 ) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Per beat b from ``FIRST_CHANGE_BEAT``: its phases and Δ(b, c) over its RMS.
+    """Per beat b from ``FIRST_CHANGE_BEAT``: its kept phases and Δ(b, c) over its RMS.
 
-    Δ(b, c) is beat b's series minus beat b − 1's interpolated at beat b's phases (periodic in
-    phase, as ``settling._dist`` does), over the rows with phase ≥ ``PHASE_START``. A beat with
-    zero RMS gives zeros.
+    At each row of beat b with phase ≥ ``PHASE_START``, Δ(b, c) is its value minus beat
+    b − 1 interpolated there from beat b − 1's own rows with phase ≥ ``PHASE_START``
+    (:func:`_interpolate`), so no row below ``PHASE_START`` enters (S46). A beat with zero RMS
+    gives zeros.
     """
     out = []
     for b in range(FIRST_CHANGE_BEAT, len(beats) + 1):
-        current, previous = beats[b - 1], beats[b - 2]
-        phase = current["phase"].to_numpy(dtype=float)
-        keep = phase >= bp.PHASE_START
-        values = current[coefficient].to_numpy(dtype=float)[keep]
-        before = np.interp(
-            phase[keep],
-            previous["phase"].to_numpy(dtype=float),
-            previous[coefficient].to_numpy(dtype=float),
-            period=1.0,
-        )
+        phase, values = _kept(beats[b - 1], coefficient)
+        before_phase, before_values = _kept(beats[b - 2], coefficient)
+        if before_phase.size == 0:
+            before = values
+        else:
+            before = _interpolate(phase, before_phase, before_values)
         delta = values - before
         rms = float(np.sqrt(np.mean(delta**2))) if delta.size else 0.0
-        out.append((phase[keep], delta / rms if rms > 0 else np.zeros_like(delta)))
+        out.append((phase, delta / rms if rms > 0 else np.zeros_like(delta)))
     return out
 
 
@@ -1559,7 +1586,8 @@ def change_correlation(
     """Pearson's r of the normalised beat-to-beat changes of P and R3 in one coefficient.
 
     Each run's Δ(b, c) for b = 3..``STUDY_BEATS`` (:func:`_normalised_changes`), concatenated;
-    R3's is interpolated at P's phases. ``None`` when either has zero variance.
+    R3's Δ of each beat is interpolated at P's phases of the same beat, linear and not periodic
+    (:func:`_interpolate`). ``None`` when either has zero variance.
     """
     x_parts, y_parts = [], []
     for (p_phase, p_change), (r_phase, r_change) in zip(
@@ -1568,7 +1596,7 @@ def change_correlation(
         strict=True,
     ):
         x_parts.append(p_change)
-        y_parts.append(np.interp(p_phase, r_phase, r_change, period=1.0))
+        y_parts.append(_interpolate(p_phase, r_phase, r_change))
     if not x_parts:
         return None
     x, y = np.concatenate(x_parts), np.concatenate(y_parts)
@@ -1734,6 +1762,7 @@ REPORT_KEYS: tuple[str, ...] = (
     "thresholds",
     "runs",
     "refused_records",
+    "inputs",
     "distances",
     "cells",
     "verdicts_all_beats",
@@ -1804,15 +1833,59 @@ def _relative(text: str | None, root: Path) -> str | None:
     """``text`` with the checkout's absolute path removed (a reason can carry one)."""
     if text is None:
         return None
-    for spelling in sorted(
-        {str(root.resolve()), str(root), root.resolve().as_posix(), root.as_posix()},
-        key=len,
-        reverse=True,
+    spellings = set()
+    for base in (
+        str(root.resolve()),
+        str(root),
+        root.resolve().as_posix(),
+        root.as_posix(),
     ):
-        if spelling not in (".", ""):
-            text = text.replace(spelling + "/", "").replace(spelling + "\\", "")
-            text = text.replace(spelling, ".")
+        if base not in (".", ""):
+            # An OSError's message is a repr: a Windows path has its backslashes doubled.
+            spellings |= {base, base.replace("\\", "\\\\")}
+    for spelling in sorted(spellings, key=len, reverse=True):
+        for separator in ("/", "\\\\", "\\"):
+            text = text.replace(spelling + separator, "")
+        text = text.replace(spelling, ".")
     return text
+
+
+def table_sha256(coefficients: pd.DataFrame) -> str:
+    """The sha256 of a coefficient table's data (S47).
+
+    Column by column in ``TABLE_COLUMNS`` order: the column name and a newline, then the run
+    names joined by newlines (with a final newline, UTF-8) or the values as little-endian
+    float64. Row order counts; the parquet's own metadata does not.
+    """
+    digest = hashlib.sha256()
+    for column in TABLE_COLUMNS:
+        digest.update(column.encode("utf-8") + b"\n")
+        if column == "run":
+            names = coefficients["run"].astype(str)
+            digest.update(("\n".join(names) + "\n").encode("utf-8"))
+        else:
+            digest.update(coefficients[column].to_numpy(dtype="<f8").tobytes())
+    return digest.hexdigest()
+
+
+def _inputs(coefficients: pd.DataFrame, records: Mapping[str, Mapping]) -> dict:
+    """Each record's sha256, each table run's CSV sha256 and rows, the table's sha256."""
+    by_run = _records_by_run(records)
+    counts = coefficients["run"].astype(str).value_counts()
+    return {
+        "records": {
+            name: _sha256(bpr.canonical_json(record).encode("utf-8"))
+            for name, record in sorted(records.items())
+        },
+        "runs": {
+            run: {
+                "force_csv_sha256": (by_run.get(run) or {}).get("force_csv_sha256"),
+                "rows": int(counts[run]),
+            }
+            for run in sorted(counts.index)
+        },
+        "table_sha256": table_sha256(coefficients),
+    }
 
 
 def _settling_report(root: Path) -> Mapping:
@@ -1872,11 +1945,12 @@ def build_report(
     Raises:
         RunTableError: If the run table is refused.
         ValueError: If the coefficient table has the wrong columns, a run not in the table,
-            or rows of the probe.
+            rows of the probe or no rows of a recorded run (:func:`table_problems`); or if
+            #192's report has no run for a production or reference configuration (S48).
     """
     root = Path(repo_root)
     ps.validate_run_table(table)
-    problems = table_problems(coefficients, table)
+    problems = table_problems(coefficients, table, records)
     if problems:
         raise ValueError("the coefficient table is refused: " + "; ".join(problems))
     refused = record_problems(
@@ -1912,6 +1986,13 @@ def build_report(
     coarse = (
         _settling_report(root) if settling_report is None else settling_report
     ).get("runs", {})
+    for row in table:
+        key = f"{ISSUE_192_GRID}_{row.kinematics}"
+        if row.role in (ps.ROLE_PRODUCTION, ps.ROLE_REFERENCE) and key not in coarse:
+            raise ValueError(
+                f"#192's settling report has no run {key} for {row.run}: a missing "
+                "configuration is not an unsettled one"
+            )
 
     def frame_of(row: ps.RunRow) -> pd.DataFrame:
         return rows_of_table(row, {})
@@ -1943,11 +2024,12 @@ def build_report(
             "dt_problem": None if record is None else record["dt_problem"],
             "settling": None,
             "settling_study_beats": None,
+            "settling_study_beats_reason": None,
         }
         if admissible and row.role != ps.ROLE_PROBE and study.verdict is not None:
             entry["settling"] = verdict_json(study.verdict)
             if row.settle_beats < ps.STUDY_BEATS:
-                entry["settling_study_beats"], _ = _guarded_verdict(
+                verdict, failure = _guarded_verdict(
                     lambda row=row, study=study: ps.settle_verdict(
                         row.run,
                         frame_of(row),
@@ -1955,6 +2037,8 @@ def build_report(
                         beats=ps.STUDY_BEATS,
                     )
                 )
+                entry["settling_study_beats"] = verdict
+                entry["settling_study_beats_reason"] = _relative(failure, root)
         runs[row.run] = entry
 
     settling_cut = {}
@@ -1971,10 +2055,10 @@ def build_report(
             )
         settling_cut[row.run] = {
             "settling": verdict,
-            "reason": reason,
-            "issue_192_n_star": coarse.get(
-                f"{ISSUE_192_GRID}_{row.kinematics}", {}
-            ).get("n_star"),
+            "reason": _relative(reason, root),
+            "issue_192_n_star": coarse[f"{ISSUE_192_GRID}_{row.kinematics}"].get(
+                "n_star"
+            ),
         }
 
     verdicts_all = ps.box_verdicts(
@@ -2018,6 +2102,7 @@ def build_report(
             name: [_relative(r, root) for r in reasons]
             for name, reasons in sorted(refused.items())
         },
+        "inputs": _inputs(coefficients, records),
         "distances": {
             "D_P": {k: _per_beat(v) for k, v in distances.d_p.items()},
             "d1": {k: _per_beat(v) for k, v in distances.d1.items()},
@@ -2165,7 +2250,7 @@ def render_figure(report: Mapping):
         for line in (x for x in lines if x["panel"] == panel):
             y = [np.nan if v is None else max(v, LOG_FLOOR) for v in line["values"]]
             ax.plot(line["beats"], y, marker="o", ms=3, label=line["series"])
-        ax.axhline(bp.TAU_FORCE, color="k", ls="--", lw=1)
+        ax.axhline(report["thresholds"]["tau_force"], color="k", ls="--", lw=1)
         ax.set_yscale("log")
         ax.set_xlabel("beat")
         ax.set_title(f"{panel} (dashed: τ)", fontsize=9)
@@ -2194,8 +2279,8 @@ def write_figure(
         metrics_path,
         {
             "lines": figure_lines(report),
-            "tau_force": bp.TAU_FORCE,
-            "tau_moment": bp.TAU_MOMENT,
+            "tau_force": report["thresholds"]["tau_force"],
+            "tau_moment": report["thresholds"]["tau_moment"],
             "outcome": report["outcome"]["outcome"],
         },
     )
@@ -2353,26 +2438,55 @@ def decision_template(report: Mapping) -> str:
     return "\n".join(parts) + "\n"
 
 
+_FENCE = re.compile(r"^\s{0,3}(```|~~~)")
+_HEADING_LINE = re.compile(r"^\s{0,3}#{1,6}(\s|$)")
+
+
 def _section_problems(text: str) -> list[str]:
     """A required heading that is missing, or whose section holds no statement.
 
-    A section runs from its heading line to the next line starting ``## `` or ``# `` (or the
-    end of the file); it holds no statement when nothing but whitespace and HTML comments is
-    left in it.
+    The generated block is not a statement, so it is removed first, and lines inside fenced
+    code blocks are never headings. A heading line may end in spaces. A section runs from its
+    heading line to the next line starting ``## `` or ``# `` (or the end of the file). It holds
+    no statement when nothing is left in it but whitespace, HTML comments (an unclosed
+    ``<!--`` runs to the end of the section) and heading lines such as ``### TODO``.
     """
+    try:
+        start, end = _region_bounds(text)
+    except ValueError:
+        pass  # decision_problems reports the markers
+    else:
+        text = text[:start] + text[end:]
     lines = text.split("\n")
+    outside, fenced = [], False
+    for line in lines:
+        if _FENCE.match(line):
+            fenced = not fenced
+            outside.append(False)
+        else:
+            outside.append(not fenced)
     out = []
     for heading, _ in DECISION_HEADINGS:
-        found = [i for i, line in enumerate(lines) if line == f"## {heading}"]
+        found = [
+            i
+            for i, line in enumerate(lines)
+            if outside[i] and line.rstrip() == f"## {heading}"
+        ]
         if not found:
             out.append(f"the heading '## {heading}' is missing")
             continue
         body = []
-        for line in lines[found[0] + 1 :]:
-            if line.startswith(("## ", "# ")):
+        for i in range(found[0] + 1, len(lines)):
+            if outside[i] and lines[i].startswith(("## ", "# ")):
                 break
-            body.append(line)
-        if not _COMMENT.sub("", "\n".join(body)).strip():
+            body.append(lines[i])
+        rest = _COMMENT.sub("", "\n".join(body)).split("<!--")[0]
+        statement = [
+            line
+            for line in rest.split("\n")
+            if line.strip() and not _HEADING_LINE.match(line)
+        ]
+        if not statement:
             out.append(f"the section '## {heading}' holds no statement")
     return out
 

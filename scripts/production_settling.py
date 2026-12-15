@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -225,27 +226,43 @@ def cmd_report(args: argparse.Namespace) -> int:
     """Write ``production_report.json`` (and, from raw CSVs, the coefficient table)."""
     root, study_dir = Path(args.repo_root), _study_dir(args)
     table_path = study_dir / rep.COEFFICIENTS_FILE
+    raw = Path(args.raw_dir) if args.raw_dir else None
     try:
+        if raw is not None and not raw.is_dir():
+            raise ValueError(f"--raw-dir {raw} is not a directory")
         records = _records_in(study_dir / rep.RECORDS_DIR)
-        if args.raw_dir and not table_path.exists():
+        built = False
+        if raw is not None and not table_path.exists():
             table = rep.coefficient_table(
-                args.raw_dir, records, repo_root=root, table=ps.RUN_TABLE
+                raw, records, repo_root=root, table=ps.RUN_TABLE
             )
-            table.to_parquet(table_path, index=False)
+            # Written whole or not at all: a truncated table would never be rebuilt.
+            partial = table_path.with_name(table_path.name + ".partial")
+            table.to_parquet(partial, index=False)
+            os.replace(partial, table_path)
+            built = True
             print(f"wrote {table_path.name} ({len(table)} rows)")
         if not table_path.is_file():
             raise ValueError(
                 f"no {rep.COEFFICIENTS_FILE} in {study_dir}; give --raw-dir to build it"
             )
         table = pd.read_parquet(table_path)
-        # build_report refuses a table with the wrong columns, runs or probe rows.
-        problems = (
-            rep.check_raw(
-                table, records, args.raw_dir, repo_root=root, table=ps.RUN_TABLE
+        # Refused here too, so that check_raw only reads a well-formed table.
+        problems = rep.table_problems(table, ps.RUN_TABLE, records)
+        if not problems and raw is not None and not built:
+            # A table just built from the CSVs is not checked against them again.
+            problems = rep.check_raw(
+                table, records, raw, repo_root=root, table=ps.RUN_TABLE
             )
-            if args.raw_dir
-            else []
-        )
+            checked = sorted(
+                run
+                for run in set(table["run"].astype(str))
+                if (raw / run / rep.CSV_NAME).is_file()
+            )
+            print(
+                f"checked {len(checked)} raw CSV{'' if len(checked) == 1 else 's'} "
+                "against the table and the records"
+            )
         if problems:
             for problem in problems:
                 print(f"refused: {problem}", file=sys.stderr)
