@@ -591,8 +591,9 @@ def test_a_run_table_without_its_separator_row_is_refused():
 
 # --------------------------------------------------------------------------- 1.5 literal scan
 
-#: Files the scan covers (task 6.1 adds ``production_settling_report.py``).
-SCANNED = (MODULE_PATH,)
+#: Files the scan covers: the gated module (task 1.5) and the report module (task 6.1).
+REPORT_MODULE_PATH = MODULE_PATH.with_name("production_settling_report.py")
+SCANNED = (MODULE_PATH, REPORT_MODULE_PATH)
 BANNED_FLOATS = (0.85, 1.15)
 
 
@@ -671,9 +672,10 @@ def test_no_configuration_literals(path):
         '_B = b"s55"\n',
     ],
 )
-def test_the_scan_finds_a_module_level_alias(alias):
-    # Positive control: a copy of the module with one alias added fails the scan.
-    source = MODULE_PATH.read_text(encoding="utf-8") + "\n" + alias
+@pytest.mark.parametrize("path", SCANNED, ids=lambda p: p.name)
+def test_the_scan_finds_a_module_level_alias(alias, path):
+    # Positive control: a copy of each scanned module with one alias added fails the scan.
+    source = path.read_text(encoding="utf-8") + "\n" + alias
     assert configuration_literals(source, ps.RUN_TABLE) != []
 
 
