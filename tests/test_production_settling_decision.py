@@ -127,7 +127,7 @@ def test_a_removed_line_of_the_block_fails_naming_it(report):
     assert any(line.strip() in p for p in problems), problems
 
 
-@pytest.mark.parametrize("index", range(7))
+@pytest.mark.parametrize("index", range(len(rep.DECISION_HEADINGS)))
 def test_a_removed_heading_fails_naming_it(report, index):
     """Scenario: The decision matches the report (a required heading removed)."""
     heading, _ = rep.DECISION_HEADINGS[index]
@@ -205,7 +205,8 @@ def test_write_decision_writes_the_template_when_the_file_is_missing(tmp_path, r
     path = tmp_path / rep.DECISION_FILE
     assert rep.write_decision(path, report) == "template"
     assert path.read_bytes() == rep.decision_template(report).encode("utf-8")
-    assert len(rep.decision_problems(path.read_text(encoding="utf-8"), report)) == 7
+    problems = rep.decision_problems(path.read_text(encoding="utf-8"), report)
+    assert len(problems) == len(rep.DECISION_HEADINGS)
 
 
 def test_write_decision_rewrites_only_the_block(tmp_path, report):
@@ -387,3 +388,186 @@ def test_decision_check_refuses_a_missing_decision(tmp_path, capsys):
     assert _main("decision", "--check", "--study-dir", str(tmp_path)) == 1
     assert rep.DECISION_FILE in capsys.readouterr().err
     assert not (tmp_path / rep.DECISION_FILE).exists()
+
+
+# ------------------------------------------------------------------ review fixes
+
+
+def test_the_decision_headings_from_the_run_table():
+    """Names come from the run table by role (S45); the spec's statements are there."""
+    headings = rep.decision_headings(ps.RUN_TABLE)
+    assert headings == rep.DECISION_HEADINGS
+    titles = [h for h, _ in headings]
+    assert titles[0] == f"Attribution of the {K55} drift"
+    assert titles[3] == f"K measured on {K55}, borrowed by {K35} and {K45}"
+    assert titles[4] == f"What box_assisted can and cannot show for {K35} and {K45}"
+    prompts = dict(headings)
+    assert "P_s55, R_s55, R3_s55" in prompts[titles[0]]
+    assert "floor of 3" in prompts[titles[3]]
+    box_assisted = prompts[titles[4]]
+    assert f"{K35}: R2_s35" in box_assisted and f"{K45}: R2_s45" in box_assisted
+    assert "R2_s45 is judged on its first 13 beats" in box_assisted
+    assert "R2_s35 is judged" not in box_assisted
+    for _, prompt in headings:
+        assert "--" not in prompt
+
+
+def test_a_reordered_block_fails(report):
+    text = _filled(rep.decision_template(report))
+    a, b = "N*_run P_s35 = 6\n", "N*_run P_s45 = 5\n"
+    assert text.count(a + b) == 1
+    problems = rep.decision_problems(text.replace(a + b, b + a), report)
+    assert len(problems) == 1 and "order" in problems[0]
+
+
+def test_an_end_marker_before_the_start_marker_fails(tmp_path, report):
+    text = _filled(rep.decision_template(report))
+    region = rep.decision_region(text)
+    swapped = text.replace(
+        region,
+        region.replace(rep.DECISION_START, "@@")
+        .replace(rep.DECISION_END, rep.DECISION_START)
+        .replace("@@", rep.DECISION_END),
+    )
+    problems = rep.decision_problems(swapped, report)
+    assert any("before" in p for p in problems), problems
+    path = tmp_path / rep.DECISION_FILE
+    path.write_text(swapped, encoding="utf-8", newline="\n")
+    with pytest.raises(ValueError, match="before"):
+        rep.write_decision(path, report)
+    assert path.read_text(encoding="utf-8") == swapped
+
+
+def test_an_end_marker_must_end_its_line(report):
+    text = _filled(rep.decision_template(report))
+    broken = text.replace(rep.DECISION_END + "\n", rep.DECISION_END + " trailing\n")
+    problems = rep.decision_problems(broken, report)
+    assert any("end its line" in p for p in problems), problems
+
+
+def test_settling_action_none_without_a_decision(report):
+    changed = json.loads(json.dumps(report))
+    changed["outcome"]["decision"] = None
+    assert "settling action = none" in rep.decision_block(changed).splitlines()
+
+
+def _emptied(text, heading, body):
+    """``text`` with the statement under ``heading`` replaced by ``body``."""
+    statement = f"\nA statement about {heading}.\n"
+    assert text.count(statement) == 1
+    return text.replace(statement, body)
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["\n### TODO\n", "\n#### a\n\n### b\n"],
+    ids=["subheading", "subheadings"],
+)
+def test_a_section_of_subheadings_holds_no_statement(report, body):
+    heading, _ = rep.DECISION_HEADINGS[5]
+    text = _emptied(_filled(rep.decision_template(report)), heading, body)
+    problems = rep.decision_problems(text, report)
+    assert len(problems) == 1 and heading in problems[0], problems
+
+
+def test_an_unclosed_comment_runs_to_the_end_of_its_section(report):
+    """An unclosed ``<!--`` hides the rest of the last section: no statement."""
+    heading, _ = rep.DECISION_HEADINGS[-1]
+    text = _emptied(_filled(rep.decision_template(report)), heading, "\n")
+    text += "\n<!-- TODO fill in\nstill nothing\n"
+    problems = rep.decision_problems(text, report)
+    assert len(problems) == 1 and heading in problems[0], problems
+
+
+def test_a_heading_in_a_fenced_block_does_not_count(report):
+    heading, _ = rep.DECISION_HEADINGS[5]
+    text = _emptied(_filled(rep.decision_template(report)), heading, "\n")
+    first, _ = rep.DECISION_HEADINGS[0]
+    fenced = f"```\n## {heading}\nfoo\n```\n\n"
+    text = text.replace(f"## {first}\n", fenced + f"## {first}\n")
+    problems = rep.decision_problems(text, report)
+    assert len(problems) == 1 and heading in problems[0], problems
+
+
+def test_the_generated_block_is_not_a_statement(report):
+    heading, _ = rep.DECISION_HEADINGS[5]
+    text = _emptied(_filled(rep.decision_template(report)), heading, "\n")
+    region = rep.decision_region(text)
+    text = text.replace(region, "").replace(
+        f"## {heading}\n", f"## {heading}\n" + region
+    )
+    problems = rep.decision_problems(text, report)
+    assert len(problems) == 1 and heading in problems[0], problems
+
+
+def test_a_heading_with_trailing_spaces_is_found(report):
+    heading, _ = rep.DECISION_HEADINGS[5]
+    text = _filled(rep.decision_template(report))
+    text = text.replace(f"## {heading}\n", f"## {heading}  \n")
+    assert rep.decision_problems(text, report) == []
+
+
+def test_a_title_line_ends_a_section(report):
+    heading, _ = rep.DECISION_HEADINGS[-1]
+    text = _emptied(_filled(rep.decision_template(report)), heading, "\n")
+    text += "\n# Appendix\n\nNotes that are not the statement.\n"
+    problems = rep.decision_problems(text, report)
+    assert len(problems) == 1 and heading in problems[0], problems
+
+
+def test_the_figure_draws_the_report_s_tau(tmp_path, report):
+    pytest.importorskip("matplotlib")
+    changed = json.loads(json.dumps(report))
+    changed["thresholds"]["tau_force"] = 0.03
+    changed["thresholds"]["tau_moment"] = 0.04
+    paths = rep.write_figure(
+        changed, tmp_path / rep.FIGURE_FILE, repo_root=REPO, git_commit="1" * 40
+    )
+    metrics = json.loads(paths["metrics"].read_text(encoding="utf-8"))
+    assert (metrics["tau_force"], metrics["tau_moment"]) == (0.03, 0.04)
+
+
+# ------------------------------------------------------------------ the report subcommand
+
+
+def test_report_with_raw_csvs_refuses_a_table_missing_a_column(raw_study, capsys):
+    study_dir, raw = raw_study
+    assert _main("report", "--study-dir", str(study_dir), "--raw-dir", str(raw)) == 0
+    (study_dir / rep.REPORT_FILE).unlink()
+    table = pd.read_parquet(study_dir / rep.COEFFICIENTS_FILE)
+    table.drop(columns="CF_y").to_parquet(
+        study_dir / rep.COEFFICIENTS_FILE, index=False
+    )
+    capsys.readouterr()
+    assert _main("report", "--study-dir", str(study_dir), "--raw-dir", str(raw)) == 1
+    err = capsys.readouterr().err
+    assert "refused" in err and "CF_y" in err
+    assert not (study_dir / rep.REPORT_FILE).exists()
+
+
+def test_report_refuses_a_raw_dir_that_does_not_exist(raw_study, capsys):
+    study_dir, raw = raw_study
+    missing = raw.parent / "no_such_dir"
+    assert (
+        _main("report", "--study-dir", str(study_dir), "--raw-dir", str(missing)) == 1
+    )
+    assert "no_such_dir" in capsys.readouterr().err
+    assert not (study_dir / rep.COEFFICIENTS_FILE).exists()
+
+
+def test_report_says_how_many_csvs_it_checked(raw_study, capsys):
+    study_dir, raw = raw_study
+    assert _main("report", "--study-dir", str(study_dir), "--raw-dir", str(raw)) == 0
+    capsys.readouterr()
+    assert _main("report", "--study-dir", str(study_dir), "--raw-dir", str(raw)) == 0
+    assert "checked 1 raw CSV" in capsys.readouterr().out
+
+
+def test_report_refuses_a_table_without_a_recorded_run(study, capsys):
+    table = pd.read_parquet(study / rep.COEFFICIENTS_FILE)
+    table[table["run"] != "R_s45"].to_parquet(
+        study / rep.COEFFICIENTS_FILE, index=False
+    )
+    assert _main("report", "--study-dir", str(study)) == 1
+    assert "R_s45" in capsys.readouterr().err
+    assert not (study / rep.REPORT_FILE).exists()

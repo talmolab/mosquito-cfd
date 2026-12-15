@@ -10,6 +10,7 @@ hand-computed values below follow. Git is always injected: no test calls git on 
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import importlib.util
 import json
@@ -59,11 +60,15 @@ def _row(run, role, kinematics, settle_beats=16):
     )
 
 
-def _beats(fn, *, n=N_PHASE, beats=ps.STUDY_BEATS):
-    """Beats on phase k / n; ``fn(b, c, phase)`` gives each coefficient (b from 1)."""
-    phase = np.arange(n) / n
+def _beats(fn, *, n=N_PHASE, beats=ps.STUDY_BEATS, offset=None):
+    """Beats on phase (k + offset(b)) / n; ``fn(b, c, phase)`` gives each coefficient.
+
+    ``offset(b)`` (from 0 to 1, default 0) shifts each beat's phase grid by part of a sample,
+    as a run whose dt does not divide the period does.
+    """
     out = []
     for b in range(1, beats + 1):
+        phase = (np.arange(n) + (0.0 if offset is None else offset(b))) / n
         frame = pd.DataFrame({"phase": phase, "wingbeat": b - 1})
         for c in COEFFICIENTS:
             frame[c] = fn(b, c, phase)
@@ -262,6 +267,37 @@ def test_the_correlation_reads_only_rows_from_phase_start():
     )
 
 
+def _offset(b):
+    return (0.37 * b) % 1.0
+
+
+@pytest.mark.parametrize("spiked_run", ["P", "R3"])
+def test_rows_before_phase_start_never_enter_the_correlation(spiked_run):
+    """S46: on phase grids that differ between beats, a spike in rows with phase <
+    PHASE_START changes nothing, neither at the cut nor through a wrap at phase 1."""
+    p = _beats(lambda b, c, ph: _sin(ph) + 0.1 * 0.7**b * _q(ph), offset=_offset)
+    r3 = _beats(
+        lambda b, c, ph: _sin(ph) + 0.3 * 0.7**b * _q(ph) + 0.002 * b * _sin(3 * ph),
+        offset=lambda b: _offset(b + 5),
+    )
+    plain = rep.change_correlation(p, r3, "CF_x")
+    assert plain is not None and plain < 1 - 1e-6
+
+    def spiked(beats):
+        return tuple(
+            beat.assign(
+                CF_x=beat["CF_x"]
+                + np.where(beat["phase"] < bp.PHASE_START, 7.0 * (b % 3 + 1), 0.0)
+            )
+            for b, beat in enumerate(beats, start=1)
+        )
+
+    if spiked_run == "P":
+        assert rep.change_correlation(spiked(p), r3, "CF_x") == plain
+    else:
+        assert rep.change_correlation(p, spiked(r3), "CF_x") == plain
+
+
 def test_the_correlation_interpolates_r3_at_the_production_phases():
     """R3 on another phase grid: its normalised change is read at P's phases."""
     p = _beats(lambda b, c, ph: _sin(ph) + 0.1 * 0.7**b * _q(ph))
@@ -280,9 +316,9 @@ def test_correlations_select_the_runs_by_role(monkeypatch):
         "C_P": _state("C_P", False, p_fn),
         "C_R": _state("C_R", False),
         "C_R3": _state("C_R3", True, r3_fn),
-        # The other kinematics' runs would give r = +1 if they were read.
-        "A_P": _state("A_P", False, p_fn),
-        "B_P": _state("B_P", False, p_fn),
+        # The other kinematics' P runs change like R3: read as P, they would give r = +1.
+        "A_P": _state("A_P", False, r3_fn),
+        "B_P": _state("B_P", False, r3_fn),
     }
     result = rep.correlations(table, states)
     assert result["kinematics"] == "zz"
@@ -735,7 +771,7 @@ def test_a_failed_dt_series_is_inadmissible_in_the_report(
     assert run not in built["flags"]["dt"]
 
 
-def test_the_built_report_shows_the_noise_flags(fixture_table, fixture_records):
+def test_the_built_report_shows_the_noise_flags(fixture_table, fixture_records, report):
     """Scenario: Flags and failed runs (D_noise above 0.1 τ is flagged, below it is not).
 
     C3 is P plus 0.003 of P's peak in CF_x and 0.0019 in CF_y. The exact boundary (0.002) is
@@ -752,6 +788,7 @@ def test_the_built_report_shows_the_noise_flags(fixture_table, fixture_records):
     assert flagged == {(b, "CF_x") for b in range(1, ps.STUDY_BEATS + 1)}
     entry = next(f for f in built["flags"]["noise"] if f["beat"] == 4)
     assert entry["D_noise"] == pytest.approx(0.003, abs=1e-12)
+    assert built["outcome"]["outcome"] == report["outcome"]["outcome"]
 
 
 # ------------------------------------------------------------------ raw data
@@ -865,6 +902,203 @@ def test_the_figure_lines(fixture_report):
     assert len(worst) == ps.STUDY_BEATS
     bound = lines[(K55, "D_P + eps")]["values"]
     assert all(b >= w for b, w in zip(bound, worst, strict=True))
+    d_p, cells = fixture_report["distances"]["D_P"][K55], fixture_report["cells"][K55]
+    assert bound[2] == max(
+        d_p["3"][c] + cells["3"][c]["epsilon"] for c in bp.COEFFICIENTS
+    )
+    assert bound[2] > worst[2]
+    assert lines[("far field", "D(P, R3)")]["values"][2] == pytest.approx(
+        max(fixture_report["far_field_distances"]["D_P_R3"]["3"].values()), abs=1e-15
+    )
     assert lines[("far field", "D(R, R3)")]["values"][2] == pytest.approx(
         max(fixture_report["far_field_distances"]["D_R_R3"]["3"].values()), abs=1e-15
     )
+
+
+# ------------------------------------------------------------------ review fixes (S47, S48)
+
+
+def test_a_table_without_a_recorded_run_is_refused(fixture_table, fixture_records):
+    """S48: a recorded run other than the probe must have rows; the run is named."""
+    table = fixture_table[fixture_table["run"] != "R_s45"].reset_index(drop=True)
+    problems = rep.table_problems(table, ps.RUN_TABLE, fixture_records)
+    assert len(problems) == 1 and "R_s45" in problems[0], problems
+    with pytest.raises(ValueError, match="R_s45"):
+        gen.build_fixture_report(table, fixture_records)
+    records = {k: v for k, v in fixture_records.items() if k != "R_s45"}
+    assert rep.table_problems(table, ps.RUN_TABLE, records) == []
+    # The probe has a record and never has rows.
+    assert rep.table_problems(fixture_table, ps.RUN_TABLE, fixture_records) == []
+
+
+def test_reasons_hold_no_absolute_path():
+    """S48: a reason that names a file in the checkout, in any spelling, is made relative."""
+    root = REPO.resolve()
+    target = root / "examples" / "nope.in"
+    for text in (
+        str(FileNotFoundError(2, "No such file or directory", str(target))),
+        f"read {target}",
+        f"read {target.as_posix()}",
+        f"read {target!r}",
+    ):
+        out = rep._relative(text, root)
+        for spelling in (str(root), root.as_posix(), repr(str(root))[1:-1]):
+            assert spelling not in out, (text, out)
+        assert "nope.in" in out
+
+
+def test_a_failed_study_beats_verdict_keeps_its_reason(
+    monkeypatch, fixture_table, fixture_records, fixture_report
+):
+    real = ps.settle_verdict
+
+    def failing(run, frame, **kw):
+        if run == "R2_s45" and kw.get("beats") == ps.STUDY_BEATS:
+            raise ValueError("no sixteen-beat verdict here")
+        return real(run, frame, **kw)
+
+    monkeypatch.setattr(ps, "settle_verdict", failing)
+    built = gen.build_fixture_report(fixture_table, fixture_records)
+    entry = built["runs"]["R2_s45"]
+    assert entry["settling_study_beats"] is None
+    assert "no sixteen-beat verdict here" in entry["settling_study_beats_reason"]
+    assert fixture_report["runs"]["R2_s45"]["settling_study_beats_reason"] is None
+    assert fixture_report["runs"]["R2_s45"]["settling_study_beats"] is not None
+
+
+def test_a_configuration_missing_from_192_is_refused(fixture_table, fixture_records):
+    """S48: a missing key of #192's report is refused, not read as unsettled."""
+    coarse = json.loads((REPO / ps.SETTLING_REPORT).read_text(encoding="utf-8"))
+    key = f"{rep.ISSUE_192_GRID}_{K35}"
+    assert coarse["runs"][key]["n_star"] is None  # #192's own null, kept apart
+    runs = {k: v for k, v in coarse["runs"].items() if k != key}
+    with pytest.raises(ValueError, match=K35):
+        rep.build_report(
+            fixture_table,
+            fixture_records,
+            repo_root=REPO,
+            is_ancestor=lambda a, b: True,
+            f_star=gen.f_star,
+            settling_report={**coarse, "runs": runs},
+        )
+
+
+def _table_digest(table):
+    digest = hashlib.sha256()
+    for column in rep.TABLE_COLUMNS:
+        digest.update(column.encode("utf-8") + b"\n")
+        if column == "run":
+            digest.update(("\n".join(table["run"]) + "\n").encode("utf-8"))
+        else:
+            digest.update(table[column].to_numpy(dtype="<f8").tobytes())
+    return digest.hexdigest()
+
+
+def test_the_table_digest(fixture_table):
+    """S47: the sha256 of the table's data, column by column (float64 little-endian)."""
+    assert rep.table_sha256(fixture_table) == _table_digest(fixture_table)
+    changed = fixture_table.copy()
+    changed.loc[7, "CF_mz"] = np.nextafter(changed.loc[7, "CF_mz"], np.inf)
+    assert rep.table_sha256(changed) != rep.table_sha256(fixture_table)
+    swapped = fixture_table.iloc[[1, 0, *range(2, len(fixture_table))]]
+    assert rep.table_sha256(swapped.reset_index(drop=True)) != rep.table_sha256(
+        fixture_table
+    )
+
+
+def test_the_report_records_its_inputs(fixture_report, fixture_records, fixture_table):
+    """S47: each record's sha256, each table run's CSV sha256 and rows, the table's sha256."""
+    inputs = fixture_report["inputs"]
+    assert set(inputs) == {"records", "runs", "table_sha256"}
+    assert inputs["records"] == {
+        name: hashlib.sha256(bpr.canonical_json(rec).encode("utf-8")).hexdigest()
+        for name, rec in fixture_records.items()
+    }
+    assert set(inputs["runs"]) == set(fixture_table["run"])
+    for run, entry in inputs["runs"].items():
+        assert entry == {
+            "force_csv_sha256": fixture_records[run]["force_csv_sha256"],
+            "rows": int((fixture_table["run"] == run).sum()),
+        }
+    assert inputs["table_sha256"] == _table_digest(fixture_table)
+    assert "inputs" in rep.REPORT_KEYS
+
+
+def test_build_report_passes_n_star_and_all_beats(
+    monkeypatch, fixture_table, fixture_records, report
+):
+    """The verdicts over all beats use STUDY_BEATS, the outcome and sensitivity use N*."""
+    throughs = []
+    real = ps.box_verdicts
+
+    def spy(*args, **kw):
+        throughs.append(kw.get("through"))
+        return real(*args, **kw)
+
+    monkeypatch.setattr(ps, "box_verdicts", spy)
+    seen = {}
+    real_sensitivity = rep.sensitivity_verdicts
+
+    def sensitivity(table, distances, n_star, **kw):
+        seen["n_star"] = n_star
+        return real_sensitivity(table, distances, n_star, **kw)
+
+    monkeypatch.setattr(rep, "sensitivity_verdicts", sensitivity)
+    gen.build_fixture_report(fixture_table, fixture_records)
+    n_star = report["outcome"]["decision"]["n_star"]
+    assert report["outcome"]["n_star"] == n_star == 6
+    assert sorted(throughs) == [n_star, ps.STUDY_BEATS]
+    assert seen["n_star"] == n_star
+
+
+def test_a_stop_decision_gives_no_n_star(monkeypatch, fixture_table, fixture_records):
+    real = ps.outcome
+
+    def stopping(*args, **kw):
+        result = real(*args, **kw)
+        return dataclasses.replace(
+            result, decision=dataclasses.replace(result.decision, action=ps.STOP)
+        )
+
+    monkeypatch.setattr(ps, "outcome", stopping)
+    built = gen.build_fixture_report(fixture_table, fixture_records)
+    assert built["outcome"]["n_star"] is None
+    assert built["outcome"]["decision"]["action"] == ps.STOP
+    for entry in built["sensitivity"]:
+        assert set(entry["verdicts"].values()) == {None}
+
+
+def test_check_raw_compares_nan_rows_as_equal(tmp_path):
+    """A raw CSV with a NaN force value: the table built from it matches it."""
+    row = gen.row_of("R_s35")
+    steps = gen.n_steps(ps.STUDY_BEATS, gen.real_f_star(row))
+    directory = gen.run_dir(tmp_path / "raw", row, steps=steps)
+    csv = directory / "IB_Particle_1.csv"
+    frame = pd.read_csv(csv)
+    frame.loc[500, settling.FORCE_COLUMNS[0]] = math.nan
+    frame.to_csv(csv, index=False, lineterminator="\n", na_rep="nan")
+    records = {row.run: gen.build(tmp_path, row.run, directory=directory)}
+    table = rep.coefficient_table(
+        tmp_path / "raw", records, repo_root=REPO, table=ps.RUN_TABLE
+    )
+    assert table[list(bp.COEFFICIENTS)].isna().any().any()
+    assert (
+        rep.check_raw(
+            table, records, tmp_path / "raw", repo_root=REPO, table=ps.RUN_TABLE
+        )
+        == []
+    )
+
+
+def test_check_raw_names_a_missing_row(raw):
+    raw_dir, records = raw
+    table = rep.coefficient_table(raw_dir, records, repo_root=REPO, table=ps.RUN_TABLE)
+    problems = rep.check_raw(
+        table.drop(index=10).reset_index(drop=True),
+        records,
+        raw_dir,
+        repo_root=REPO,
+        table=ps.RUN_TABLE,
+    )
+    assert len(problems) == 1
+    assert "R_s35" in problems[0] and "rows" in problems[0]
