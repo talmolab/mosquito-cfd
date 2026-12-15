@@ -1399,8 +1399,9 @@ def check_raw(
     """Check the table against the raw CSVs that are present (spec: "Raw data disagrees").
 
     For each table run whose ``<raw_dir>/<run>/IB_Particle_1.csv`` exists: its sha256 against
-    its record, then the table's rows against the CSV-derived coefficients, bit for bit (NaN
-    equal to NaN). Each problem names the run, and the first differing row.
+    its record (:func:`raw_coefficients` refuses a mismatch), then the table's rows against
+    the CSV-derived coefficients, bit for bit (NaN equal to NaN). Each problem names the run,
+    and the first differing row.
     """
     out: list[str] = []
     by_run = _records_by_run(records)
@@ -1413,9 +1414,6 @@ def check_raw(
         rec, row = by_run.get(run), rows.get(run)
         if rec is None or row is None:
             out.append(f"{run}: no record (or no table row) for this table run")
-            continue
-        if _sha256(csv.read_bytes()) != rec["force_csv_sha256"]:
-            out.append(f"{run}: the raw CSV's sha256 is not the record's")
             continue
         try:
             derived = coefficients_of(row, rec).reset_index(drop=True)
@@ -1645,10 +1643,8 @@ def reference_adequacy(
     A non-finite ε* fails. ``first_failing_beat`` is ``None`` when every cell passes.
     """
     passes = {
-        key: bool(
-            math.isfinite(cells[key].epsilon)
-            and cells[key].epsilon <= bp.REFERENCE_FRACTION * thresholds.tau(key[1])
-        )
+        # A non-finite ε* fails: inf and NaN fail the comparison.
+        key: bool(cells[key].epsilon <= bp.REFERENCE_FRACTION * thresholds.tau(key[1]))
         for key in ps.STUDY_KEYS
     }
     failing = [key[0] for key, ok in passes.items() if not ok]
