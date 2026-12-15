@@ -496,7 +496,8 @@ one claim:
   (`flybody_clips_map_to_muijres_sequences`, `flybody_clip_scale`). Stage 0b settles both.
 - Whether the wing outline in Database S1 is the robot's, and how the Muijres 2014 robot wing is
   defined (`muijres_robot_wing_outline`, `muijres_robot_wing_planform`). The article's refs 25
-  and 29, not in hand, describe the robot.
+  and 29 are in hand; ref 29 bases its robot wing on a *D. melanogaster* planform
+  (`dickson_2010_robot_wing_planform`), and whether the 2014 robot used it is not stated.
 - About which point the Database S1 torques are taken, whether the robot wing's inertial and
   gravitational forces were removed, and the signs and zeros of its wing angles
   (`muijres_s1_force_reference_point`, `muijres_s1_force_inertial_and_gravity_subtraction`,
@@ -528,3 +529,50 @@ Resolved in stage 0, each by its finding:
   kinematics files (`paired_wing_body_free_flight`).
 - The van Veen et al. 2019 deposit is in hand, with force traces (`van_veen_2019_available`,
   `van_veen_2019_force_traces`).
+
+## Data still to find
+
+What stage 0 could not get, what each item holds up, and what goes ahead without it. Asking an
+author for data is the user's decision; none of these items blocks stage 0b. Sources in
+hand but not yet read for their numbers (the robot papers' wing size, frequency and oil, and the
+hovering studies `fry_2005_paper` and `berman_wang_2007_paper`) are stage 0b's and stage 3's
+work, not listed here.
+
+- **The Melis et al. 2024 main text** (`melis_2024_nature_main_text`, not obtained: the journal
+  copy needs a subscription; the preprint `melis_2024_preprint` and the supplement are in hand).
+  Holds up: checking the preprint's wording and figures against the published article. Goes
+  ahead without it: every Melis value in the registry comes from the supplement or the robot
+  code, not from the main text.
+- **The recording behind flybody's baseline wing pattern.** The paper calls it hovering
+  *D. melanogaster* kinematics and cites `dickson_2008_paper` and `fry_2005_paper`, a study of
+  hovering flight that is in hand (`flybody_wpg_results_citations`, `fry_2005_recorded_flight`);
+  the fmech code names the pattern's file (`fmech_default_wing_kinematics_file`) but no source
+  says which recording the file holds (`fmech_wing_kinematics_origin`,
+  `flybody_wingbeat_pattern_source`). Holds up: saying in stage 1 which flight the pattern is.
+  Goes ahead without it: stage 1 plays the pattern as flybody does, and the pattern itself is in
+  hand (`flybody_wingbeat_pattern_data_in_hand`).
+- **The saccade study's wing data.** Muijres et al. 2015 is in hand but names no data deposit
+  (`muijres_2015_data_deposit`); only its authors could provide it. Holds up: comparing wing
+  motion for flybody's saccade clips, part of stage 6's realism bonus. Goes ahead without it:
+  the evasion clips through Database S1 (`flybody_clips_map_to_muijres_sequences`), the
+  surrogate pipeline of stages 1 to 5, and the speed claim.
+- **The wing angles behind the flybody paper's Fig. 2e.** The paper compares its model's wing
+  motion with real flies' only qualitatively (`flybody_wing_trajectory_comparison`), and its
+  clips hold no wing angles (`flybody_clips_have_wing_angles`); only its authors could provide
+  them. Holds up: only the fallback, if stage 0b cannot match the evasion clips to Database S1.
+  Goes ahead without it: everything else; the gate stays held open until that match runs.
+- **The Melis robot wing's outline** (`melis_robot_wing_planform`), from the authors or the
+  robot's design files. Holds up: the Melis half of the stage 3 fallback, with the other open
+  Melis findings. Goes ahead without it: the fallback compares against the van Veen CFD alone.
+- **A primary measurement of the fly's body inertia** (`drosophila_body_inertia_source`), for
+  a literature search. Holds up: calling the model's body inertia measured. Goes ahead without
+  it: stage 1 compiles the flybody model and uses the values MuJoCo computes from its mesh and
+  masses.
+- **The force and torque sensor behind Database S1.** Refs 25 and 29 of Muijres et al. 2014 are
+  in hand, but each describes a sensor that measures the yaw torque only
+  (`elzinga_2012_robot_torque_sensor`, `dickson_2010_robot_torque_sensor`), so the reference
+  point of the torques and the removal of the wing's inertial and gravitational forces are still
+  open (`muijres_s1_force_reference_point`,
+  `muijres_s1_force_inertial_and_gravity_subtraction`). Holds up: the torques, and the forces
+  until the subtraction is settled. Goes ahead without it: a stage 0b loader that reproduces a
+  published force or torque from the kinematics can settle both; the authors could too.

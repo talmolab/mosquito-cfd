@@ -505,7 +505,7 @@ Units the files do not state but their documentation does go in `FIELD_UNITS`.
 - [x] 11.7 With `FLY_DATA_ROOT` set, the fly tests pass once under Linux (WSL) and once on Windows.
   `openspec validate add-fly-data-inventory --strict`. Tick the PR 3 groups here; the ticks go in
   this commit. Gate. Commit `docs(fly): correct the design from verified values`.
-- [ ] 11.8 Hand over to the user, in this order: the stage 0 gate (the five findings above, with
+- [x] 11.8 Hand over to the user, in this order: the stage 0 gate (the five findings above, with
   the statuses the user accepted on 2026-12-14: `flybody_clips_map_to_muijres_sequences` held
   open, not failed, so no fallback is taken now, and the Database S1 forces present but waiting
   on stage 0b before stage 3 uses them); every value
@@ -582,6 +582,6 @@ by reproduction.
   `dickson_2008_paper` for the baseline pattern, so two statements were added and the
   provenance finding cites the chain; the fmech search names the whole repository and was
   read again.
-- [ ] 12.6 The design gains "Data still to find" (what each missing item blocks and what
+- [x] 12.6 The design gains "Data still to find" (what each missing item blocks and what
   proceeds without it); the handover goes in the PR description; 11.8 is ticked; the follow-up
   issues are filed.
