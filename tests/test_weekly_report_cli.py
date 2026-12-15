@@ -459,7 +459,29 @@ def test_plan_only_deck(isolated, capsys, stand_in):
 # ---------------------------------------------------------------------------
 
 HELPER_VERSIONS = {"pptxgenjs": "4.0.1", "image-size": "1.1.1", "jszip": "3.10.2"}
-FAKE_DECK = b"PK fake deck from the fake node\n"
+
+
+def _fake_deck(folder: Path, change: str | None = None) -> bytes:
+    """A zip like the helper's deck: the plan's images and figures under ppt/media.
+
+    ``change`` names one plan file whose copy in the deck gets other bytes.
+    """
+    import io
+    import zipfile
+
+    plan = json.loads((folder / "deck.json").read_text(encoding="utf-8"))
+    names = wr._plan_images(plan) + [
+        item["figure"]["file"] for item in plan["items"] if item["figure"]
+    ]
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+        for index, name in enumerate(names, start=1):
+            data = (folder / name).read_bytes()
+            if name == change:
+                data += b"stale"
+            archive.writestr(f"ppt/media/image-{index}.png", data)
+    return buffer.getvalue()
 
 
 def _lock(versions: dict[str, str]) -> str:
@@ -486,7 +508,8 @@ def _inside(path: Path, folder: Path) -> bool:
 class FakeTools:
     """The deck fakes: ``shutil.which`` and ``subprocess.run`` on the CLI module.
 
-    ``node`` is one of: write, fail, silent, timeout. ``check`` is one of: good, nobom, exit1,
+    ``node`` is one of: write, badmedia (the figure's copy in the deck differs), fail, silent,
+    timeout. ``check`` is one of: good, nobom, exit1,
     exit2, nonjson, drop, extra, timeout. ``version`` is what ``node --version`` prints, or
     ``timeout``/``exit1``. A failing or timed-out Node leaves the helper's own temporary file
     (``<temp>.tmp-<pid>``) behind, as a killed helper would.
@@ -497,6 +520,7 @@ class FakeTools:
         self.node, self.check = node, check
         self.version = "v22.11.0"
         self.version_calls = 0
+        self.deck_bytes: bytes | None = None
         self.missing: set[str] = set()
         self.calls: list[str] = []
         self.temp: Path | None = None
@@ -554,8 +578,10 @@ class FakeTools:
                 "Node.js v22.11.0\n"
             )
             return subprocess.CompletedProcess(args, 1, "", stderr)
-        if self.node == "write":
-            temp.write_bytes(FAKE_DECK)
+        if self.node in ("write", "badmedia"):
+            change = "figures/lift.png" if self.node == "badmedia" else None
+            self.deck_bytes = _fake_deck(self.folder, change)
+            temp.write_bytes(self.deck_bytes)
         return subprocess.CompletedProcess(args, 0, "", "")
 
     def _check(self, args, kw):
@@ -573,7 +599,7 @@ class FakeTools:
             Path(named[k]) for k in ("-Deck", "-Out", "-Preview")
         )
         assert all(p.is_absolute() for p in (deck_path, out, preview))
-        assert deck_path == self.temp and deck_path.read_bytes() == FAKE_DECK
+        assert deck_path == self.temp and deck_path.read_bytes() == self.deck_bytes
         assert not _inside(out, self.folder) and not _inside(preview, self.folder)
         self.out, self.preview = out, preview
         if self.check == "timeout":
@@ -655,7 +681,7 @@ def test_deck_written(deck_fakes, capsys, preview, tmp_path):
     code, out, err = _run(_build_argv(tools, *extra), capsys)
     assert code == 0, err
     report = tools.folder / "report.pptx"
-    assert report.read_bytes() == FAKE_DECK
+    assert report.read_bytes() == tools.deck_bytes
     printed = _json(out)
     assert printed["deck"] == str(report.resolve())
     assert printed["uri"] == report.resolve().as_uri()
@@ -706,6 +732,7 @@ FAILED_DECK = [
     ),
     ("check writes non-JSON", {"check": "nonjson"}, ["JSON"]),
     ("JSON drops a slide", {"check": "drop"}, ["slide"]),
+    ("deck media differ", {"node": "badmedia"}, ["media", "figures/lift.png"]),
 ]
 
 

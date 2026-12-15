@@ -418,6 +418,7 @@ def _build_deck(
         _run_node(node, folder, helper, temp)
         observed = _run_check(powershell, temp, work / "observed.json", preview)
         problems, extra = deck.compare_deck(plan, observed)
+        problems += deck.compare_media(plan, folder, temp)
         if problems:
             raise CliError(
                 f"the deck does not match its plan ({len(problems)} problem(s)): "

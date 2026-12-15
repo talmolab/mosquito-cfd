@@ -2002,8 +2002,9 @@ The deck SHALL be drawn by the vault helper from the plan, and checked against t
 PowerPoint. CI runs neither Node nor PowerPoint. `compare_deck` and its fixtures are CI-tested;
 the helper is exercised by task 8.4, the acceptance run and every deck check.
 
-**What is machine-checked.** `compare_deck` checks structure only: slide count, titles, links,
-pictures, notes, fonts and click builds. The geometry, colours, sizes and spacing below are not machine-checked;
+**What is machine-checked.** `compare_deck` checks slide count, titles, links, pictures, notes,
+fonts, click builds and the text of every plan line drawn as text; `compare_media` checks that
+each plan image and figure is in the deck byte for byte. The geometry, colours, sizes and spacing below are not machine-checked;
 they are accepted by the user's visual check (Deck Check Before Approval).
 
 **The helper** is the folder `<git -C FOLDER rev-parse --show-toplevel>/deck-style/`, or the
@@ -2082,8 +2083,9 @@ plan's slides; `deck` never overwrites the file.
 
 **Shape order and names.** On an item slide the helper adds shapes in this order: claim (named
 `claim` with pptxgenjs `objectName`), accent rule, link line, figure, key (`key`), panel lines
-(`panel-<k>`), scope, footer. On the definitions slide: title (`claim`), accent rule, link line,
-equation, the entries (`term-<k>`), footer. On the closing slide: title (`claim`), the `Also`
+(`panel-<k>`), scope (`scope`), footer. On the definitions slide: title (`claim`), accent rule,
+link line, equation (`equation`), the entries (`term-<k>`), footer. A line drawn as a math image
+carries the same name as when it is drawn as text. On the closing slide: title (`claim`), the `Also`
 heading, its bullets (`also-<k>`), the `Next` heading, its bullets (`next-<k>`), footer. So shape
 order is reading order, the check script can find the title by name, and the builds can find
 their shapes.
@@ -2105,12 +2107,16 @@ their shapes.
   `{"index": <1-based>, "title": <text of the shape named claim, or "">, "hyperlinks": [<address>,
   ...], "pictures": <count>, "notes": <notes text>, "fonts": [<distinct font names of the slide's
   text runs, sorted>], "builds": [{"shape": <name>, "click": <bool>, "entrance": <bool>,
-  "effect": <int>, "duration": <number>}, ...]}`.
+  "effect": <int>, "duration": <number>}, ...], "texts": [{"name": <name>, "text": <text>},
+  ...]}`.
   Hyperlinks are listed by shape in z-order and, within a shape, in text order. `builds` lists
   the slide's `TimeLine.MainSequence` effects in order: the effect's shape name, whether its
   `Timing.TriggerType` is on-page-click (1), whether its `Exit` is false, its `EffectType`
-  (`msoAnimEffectFade` is 10) and its `Timing.Duration` in seconds. Every list is wrapped in
-  `@(...)`.
+  (`msoAnimEffectFade` is 10) and its `Timing.Duration` in seconds. `texts` lists, in z-order,
+  each shape with a text frame whose name matches
+  `^(key|scope|equation|(panel|term|also|next)-[0-9]+)$`, with its `TextFrame.TextRange.Text`
+  (a picture has no text frame, so a line drawn as an image is not listed). Every list is
+  wrapped in `@(...)`.
 - It writes the JSON with `ConvertTo-Json -Depth 10 -InputObject` and
   `[IO.File]::WriteAllText($Out, $json, [Text.UTF8Encoding]::new($false))`, so non-ASCII text
   survives; Python reads it as `utf-8-sig`, which accepts it with or without a BOM.
@@ -2140,7 +2146,33 @@ problem naming the slide and the key, never raising. It returns a problem, namin
   or holds a value of the wrong type is one problem naming the slide and `builds`;
 - notes that differ from the plan's after CR, CRLF and U+000B are normalised to LF and trailing
   whitespace is stripped from each line;
-- a font other than `Calibri` in any text run of a plan slide.
+- a font other than `Calibri` in any text run of a plan slide;
+- `texts` that differ from the plan's lines drawn as text (`image` `null`), in order: on an item
+  slide `key`, `panel-<k>` and `scope`; on a definitions slide `equation` and `term-<k>`; on the
+  closing slide `also-<k>` and `next-<k>`; on the title slide none. A different list of names
+  (a missing, extra, repeated or reordered shape, or a text shape where the plan has an image) is
+  one problem naming the slide, both name lists and "named text shapes"; otherwise each line
+  whose text is not exactly the concatenation of its runs' `text` is a problem naming the slide
+  and the shape. No line break is tolerated: a plan line is one paragraph. A `texts` row that is
+  not an object with string `name` and `text` is one problem naming the slide and `texts`.
+
+**`compare_media(plan, folder, deck_path) -> list[str]`** (same module, CI-tested) opens the
+built deck as a zip and hashes every `ppt/media/*` entry. Each file the plan names (every
+`image`, then every item `figure.file`, read from `folder`) whose sha256 is not among them is one
+problem, `media: <path> (sha256 <first 12 hex>) is not among the deck's pictures`. Media with
+other hashes are allowed, because hand-added slides may hold pictures. A deck that is not a
+readable zip is one problem naming `media` and `zip`. The helper copies picture files into the
+deck unchanged, so a stale math image or figure, or one the helper resized, is caught here.
+
+#### Scenario: Media match the plan files
+
+- **WHEN** `compare_media` reads zips built in `tmp_path` from a folder holding a distinct file
+  at each `good/` plan image and figure path: with all of them under `ppt/media`; with one more
+  unrelated picture; with `figures/lift.png` or `deck/1-term-3.png` dropped or changed by one
+  byte; with one file stored outside `ppt/media`; with none; and a file that is not a zip
+- **THEN** the first two give no problem; each dropped, changed or misplaced file is exactly one
+  problem naming it; the empty zip gives one problem per file, each naming its sha256 prefix; and
+  the last gives one problem naming `media` and `zip`
 
 #### Scenario: Plan and deck agree
 
@@ -2167,9 +2199,16 @@ problem naming the slide and the key, never raising. It returns a problem, namin
 | a `builds` row a string; a row without `click`; a row whose `duration` is `"0.3"` | that slide and `builds` |
 | a build added on the title slide | the title slide and `builds` |
 | `hyperlinks` a string; `fonts` `null`; `notes` missing | that slide and the key |
+| `panel-2`'s text changed; `scope`'s text changed; `term-2`'s text changed; the no-figure item's `key` changed; `next-1` changed | that slide and the shape |
+| `scope` dropped; the closing `texts` swapped; a `key` text added where the plan has an image; a named text shape repeated; a named text added on the title slide | that slide and `text` |
+| `texts` missing; a string; a row without `text`; a row whose `name` is not a string | that slide and `texts` |
 
 - **WHEN** `compare_deck` reads each changed copy
-- **THEN** it returns the problem in the table, and raises nothing
+- **THEN** it returns the problem in the table, and raises nothing. The committed read-back
+  lists `panel-2` and `scope` on the item slide, `term-2` on the definitions slide, `key` on the
+  no-figure slide, `also-1`, `also-2` and `next-1` on the closing slide and nothing on the title
+  slide, each with its plan line's text; a CR, CRLF or U+000B added to a line is a problem; and
+  an equation drawn as text is expected as `equation` before the terms
 
 #### Scenario: Tolerated differences
 
@@ -2446,14 +2485,16 @@ stderr message and no traceback.
      save their work before ending `POWERPNT` in Task Manager, because that closes every open
      presentation; any other nonzero exit with the script's stderr line. The JSON is read as
      `utf-8-sig`;
-  9. it runs `compare_deck`, fails on any problem, and keeps `extra_slides` for step 11;
+  9. it runs `compare_deck` on the JSON and `compare_media` on `<temp>`, fails on any problem
+     from either, and keeps `extra_slides` for step 11;
   10. it moves the temporary file to `FOLDER/report.pptx` with `os.replace`;
   11. it prints `{"deck": <absolute path>, "uri": <file:/// link>, "preview": <folder>,
       "extra_slides": [...]}`.
 
   It exits nonzero, naming the cause, when the lint fails (listing the problems), `Calibri` does
   not resolve, a math line does not typeset, the helper folder is missing, a preflight check
-  fails, Node or the check script fails, `compare_deck` finds a problem, or the file cannot be
+  fails, Node or the check script fails, `compare_deck` or `compare_media` finds a problem, or
+  the file cannot be
   replaced (for example while it is open in PowerPoint). The temporary deck, the helper's own
   `<temp>.tmp-*` file (left when Node is killed or fails mid-write) and the JSON are removed on
   every failure; when one of these files cannot be removed (for example while PowerPoint still
@@ -2552,15 +2593,16 @@ agree, unless a case says otherwise.
 - **WHEN** `main()` runs `deck` in-process with the stand-in and the fakes, in each of these
   cases: the report references a missing PNG; the report has lint problems; Node exits 1 with a
   multi-line stack trace; Node exits 0 and writes nothing; Node times out; the check script
-  exits 1; it exits 2; it writes non-JSON; its JSON drops a slide; `os.replace` raises
+  exits 1; it exits 2; it writes non-JSON; its JSON drops a slide; the deck's copy of
+  `figures/lift.png` has other bytes; `os.replace` raises
   `PermissionError` for `report.pptx`; with the JSON dropping a slide, removing the
   temporary deck raises `PermissionError` (PowerPoint still holds it); and, with Node failing,
   removing the helper's `<temp>.tmp-*` file raises `PermissionError`. The fake Node that fails
   or times out leaves a `<temp>.tmp-<pid>` file, as a killed helper does
 - **THEN** it exits nonzero with a one-line stderr message and no `Traceback` that names the
   cause: the PNG reference, the lint problems, Node's `Error` line, the missing output, the
-  timeout, the script's line, `PowerPoint is not available`, the JSON, the slide, or
-  `report.pptx`; `FOLDER/report.pptx` is absent, or byte-unchanged if it already existed; and
+  timeout, the script's line, `PowerPoint is not available`, the JSON, the slide, `media` and
+  `figures/lift.png`, or `report.pptx`; `FOLDER/report.pptx` is absent, or byte-unchanged if it already existed; and
   no `.report-*` file or JSON is left, except in the last two cases, whose messages also name
   the leftover file. A Node stderr whose error line is `TypeError: ...`, after a line starting
   `Errors` and before stack frames, is reported by its `TypeError` line
@@ -2585,7 +2627,8 @@ agree, unless a case says otherwise.
 #### Scenario: Deck written
 
 - **WHEN** `main()` runs `deck` in-process on a copy of `good/` with the stand-in and the fakes,
-  Node writing a file and the check script writing the committed `good/observed.json`; once with
+  Node writing a zip whose `ppt/media` holds the plan's math images and figure and the check
+  script writing the committed `good/observed.json`; once with
   `--preview DIR`
 - **THEN** it exits 0, `report.pptx` holds the fake Node's bytes, and it prints the path, a
   percent-encoded `file:///` link, the preview folder (a new folder outside `FOLDER` by default,

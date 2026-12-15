@@ -5,13 +5,15 @@
 #       -Deck <deck.pptx> -Out <observed.json> -Preview <folder>
 #
 # Writes one JSON object per slide to -Out (UTF-8, no BOM):
-#   {"index", "title", "hyperlinks", "pictures", "notes", "fonts", "builds"}
+#   {"index", "title", "hyperlinks", "pictures", "notes", "fonts", "builds", "texts"}
 # where "title" is the text of the shape named "claim" (the helper names it), hyperlinks are
 # listed by shape in z-order and, within a shape, in text order, and "fonts" are the distinct
 # font names of the slide's text runs, sorted. "builds" lists the slide's
 # TimeLine.MainSequence effects in order as {"shape", "click", "entrance", "effect", "duration"}:
 # the effect's shape name, whether it is triggered on page click (1), whether it is not an exit,
-# its EffectType (msoAnimEffectFade is 10) and its duration in seconds. Exports slide-<n>.png at 1920 x 1080 into
+# its EffectType (msoAnimEffectFade is 10) and its duration in seconds. "texts" lists, in
+# z-order, {"name", "text"} for each shape with a text frame whose name is one the helper gives
+# a plan line: key, scope, equation, panel-<k>, term-<k>, also-<k> or next-<k>. Exports slide-<n>.png at 1920 x 1080 into
 # -Preview (created if needed; old slide-*.png removed first).
 #
 # Exit codes: 0 ok; 1 any error (one line on stderr); 2 PowerPoint is not available.
@@ -54,12 +56,20 @@ try {
         $links = @()
         $pictures = 0
         $fonts = @{}
+        $texts = @()
         $shapes = @($slide.Shapes | Sort-Object -Property ZOrderPosition)
         foreach ($shape in $shapes) {
             # 13 = msoPicture
             if ($shape.Type -eq 13) { $pictures++ }
             if ($shape.Name -eq 'claim' -and $shape.HasTextFrame) {
                 $title = [string]$shape.TextFrame.TextRange.Text
+            }
+            if ($shape.HasTextFrame -and
+                $shape.Name -match '^(key|scope|equation|(panel|term|also|next)-[0-9]+)$') {
+                $texts += [pscustomobject]@{
+                    name = [string]$shape.Name
+                    text = [string]$shape.TextFrame.TextRange.Text
+                }
             }
             if ($shape.HasTextFrame -and $shape.TextFrame.HasText) {
                 $range = $shape.TextFrame.TextRange
@@ -99,6 +109,7 @@ try {
             notes      = $notes
             fonts      = @($fonts.Keys | Sort-Object)
             builds     = @($builds)
+            texts      = @($texts)
         }
         $png = Join-Path $Preview ('slide-' + $i + '.png')
         $slide.Export($png, 'PNG', 1920, 1080)

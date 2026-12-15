@@ -12,7 +12,10 @@
                   ],
         "builds":  [
 
-                   ]
+                   ],
+        "texts":  [
+
+                  ]
     },
     {
         "index":  2,
@@ -48,7 +51,13 @@
                            "effect":  10,
                            "duration":  0.30000001192092896
                        }
-                   ]
+                   ],
+        "texts":  [
+                      {
+                          "name":  "term-2",
+                          "text":  "analytic curve: the exact formula above, with no noise"
+                      }
+                  ]
     },
     {
         "index":  3,
@@ -84,7 +93,17 @@
                            "effect":  10,
                            "duration":  0.30000001192092896
                        }
-                   ]
+                   ],
+        "texts":  [
+                      {
+                          "name":  "panel-2",
+                          "text":  "Lift peaks twice in each beat, once in each half-stroke"
+                      },
+                      {
+                          "name":  "scope",
+                          "text":  "Synthetic curve, 101 phase samples; no CFD"
+                      }
+                  ]
     },
     {
         "index":  4,
@@ -105,7 +124,13 @@
                            "effect":  10,
                            "duration":  0.30000001192092896
                        }
-                   ]
+                   ],
+        "texts":  [
+                      {
+                          "name":  "key",
+                          "text":  "Grid is synthetic, not a sample of real flight"
+                      }
+                  ]
     },
     {
         "index":  5,
@@ -141,6 +166,20 @@
                            "effect":  10,
                            "duration":  0.30000001192092896
                        }
-                   ]
+                   ],
+        "texts":  [
+                      {
+                          "name":  "also-1",
+                          "text":  "The IAMReX upstream survey was filed (https://github.com/talmolab/mosquito-cfd/pull/240)"
+                      },
+                      {
+                          "name":  "also-2",
+                          "text":  "the boundary pilot decks were merged (#255)."
+                      },
+                      {
+                          "name":  "next-1",
+                          "text":  "Decide the boundary model (y-periodic span or far-field box)."
+                      }
+                  ]
     }
 ]

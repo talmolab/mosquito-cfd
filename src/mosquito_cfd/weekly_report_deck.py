@@ -832,6 +832,14 @@ def _is_strings(value: Any) -> bool:
     return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
 
+def _text_row_ok(row: Any) -> bool:
+    return (
+        isinstance(row, dict)
+        and isinstance(row.get("name"), str)
+        and isinstance(row.get("text"), str)
+    )
+
+
 def _build_row_ok(row: Any) -> bool:
     return (
         isinstance(row, dict)
@@ -855,6 +863,10 @@ _OBSERVED_KEYS: dict[str, tuple[Any, str]] = {
         lambda v: isinstance(v, list) and all(_build_row_ok(r) for r in v),
         "a list of {shape, click, entrance, effect, duration} rows of the right types",
     ),
+    "texts": (
+        lambda v: isinstance(v, list) and all(_text_row_ok(r) for r in v),
+        "a list of {name, text} rows of strings",
+    ),
 }
 
 
@@ -868,6 +880,21 @@ def _image_count(lines: Sequence[Mapping[str, Any] | None]) -> int:
     return sum(1 for line in lines if line and line.get("image"))
 
 
+def _named_texts(
+    named: Sequence[tuple[str, Mapping[str, Any] | None]],
+) -> list[tuple[str, str]]:
+    """``(shape name, text)`` of each plan line drawn as text; image lines are pictures."""
+    return [
+        (name, "".join(run["text"] for run in line["runs"]))
+        for name, line in named
+        if line and not line.get("image")
+    ]
+
+
+def _numbered(prefix: str, lines: Sequence[Any]) -> list[tuple[str, Any]]:
+    return [(f"{prefix}-{index}", line) for index, line in enumerate(lines, start=1)]
+
+
 def _expected_slides(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
     """One entry per plan slide; a key set to ``None`` is not checked on that slide."""
     slides: list[dict[str, Any]] = [
@@ -877,6 +904,7 @@ def _expected_slides(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
             "pictures": None,
             "builds": [],
             "notes": plan["title_slide"]["notes"],
+            "texts": [],
         }
     ]
     for item in plan["items"]:
@@ -892,6 +920,12 @@ def _expected_slides(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
                     ),
                     "builds": list(definitions["builds"]),
                     "notes": definitions["notes"],
+                    "texts": _named_texts(
+                        [
+                            ("equation", definitions["equation"]),
+                            *_numbered("term", definitions["terms"]),
+                        ]
+                    ),
                 }
             )
         lines = [item["key"], *item["panel"], item["scope"]]
@@ -902,6 +936,13 @@ def _expected_slides(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "pictures": (1 if item["figure"] else 0) + _image_count(lines),
                 "builds": list(item["builds"]),
                 "notes": item["notes"],
+                "texts": _named_texts(
+                    [
+                        ("key", item["key"]),
+                        *_numbered("panel", item["panel"]),
+                        ("scope", item["scope"]),
+                    ]
+                ),
             }
         )
     closing = plan["closing"]
@@ -912,6 +953,12 @@ def _expected_slides(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
             "pictures": None,
             "builds": list(closing["builds"]),
             "notes": closing["notes"],
+            "texts": _named_texts(
+                [
+                    *_numbered("also", closing["also"]),
+                    *_numbered("next", closing["next"]),
+                ]
+            ),
         }
     )
     return slides
@@ -920,6 +967,21 @@ def _expected_slides(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
 def _normal_notes(text: str) -> str:
     text = re.sub(r"\r\n|\r|\x0b", "\n", text)
     return "\n".join(line.rstrip() for line in text.split("\n"))
+
+
+def _text_problems(
+    where: str, want: Sequence[tuple[str, str]], rows: Sequence[Mapping[str, str]]
+) -> list[str]:
+    """The named text shapes must be the plan's text lines, in order, with the same text."""
+    got = [(row["name"], row["text"]) for row in rows]
+    names, wanted_names = [n for n, _ in got], [n for n, _ in want]
+    if names != wanted_names:
+        return [f"{where}: named text shapes {names}, plan {wanted_names}"]
+    return [
+        f"{where}: text of {name} is {text!r}, plan {plan_text!r}"
+        for (name, text), (_, plan_text) in zip(got, want, strict=True)
+        if text != plan_text
+    ]
 
 
 def _slide_problems(number: int, want: Mapping[str, Any], got: Any) -> list[str]:
@@ -968,6 +1030,8 @@ def _slide_problems(number: int, want: Mapping[str, Any], got: Any) -> list[str]
             problems.append(
                 f"{where}: fonts other than {DECK_FONT}: {', '.join(others)}"
             )
+    if "texts" in valid:
+        problems.extend(_text_problems(where, want["texts"], valid["texts"]))
     if "builds" in valid:
         rows = valid["builds"]
         names = [row["shape"] for row in rows]
@@ -1017,3 +1081,38 @@ def compare_deck(plan: Mapping[str, Any], observed: Any) -> tuple[list[str], lis
         problems.extend(_slide_problems(number, want, got))
     extra = list(range(len(expected) + 1, len(observed) + 1))
     return problems, extra
+
+
+def compare_media(
+    plan: Mapping[str, Any], folder: Path | str, deck_path: Path | str
+) -> list[str]:
+    """Check that each plan image and figure is in the deck's ``ppt/media`` byte for byte.
+
+    The helper copies each picture file into the deck unchanged, so the sha256 of every file
+    the plan names (math images and figures, read from ``folder``) must be among those of the
+    deck's ``ppt/media/*`` entries. Media with other hashes are allowed: hand-added slides
+    may hold pictures. Gives one problem per missing file, naming it and its sha256.
+    """
+    import hashlib
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(deck_path) as archive:
+            found = {
+                hashlib.sha256(archive.read(info)).hexdigest()
+                for info in archive.infolist()
+                if info.filename.startswith("ppt/media/") and not info.is_dir()
+            }
+    except (OSError, zipfile.BadZipFile) as exc:
+        return [f"media: cannot read the deck as a zip: {exc}"]
+    names = wr._plan_images(plan) + [
+        item["figure"]["file"] for item in plan["items"] if item["figure"]
+    ]
+    problems = []
+    for name in names:
+        digest = hashlib.sha256((Path(folder) / name).read_bytes()).hexdigest()
+        if digest not in found:
+            problems.append(
+                f"media: {name} (sha256 {digest[:12]}) is not among the deck's pictures"
+            )
+    return problems

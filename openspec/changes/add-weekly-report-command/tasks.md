@@ -864,8 +864,9 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
   - [x] 8.11e Build: `jszip` and Node 22 in the preflight; `_node_error`; `make_deck.js` helper
     check; helper temp cleanup; timeout message. `tool_versions` also records `jszip` (listed
     under 8.11g, done here with the preflight).
-  - [ ] 8.11f Compare: slide body text and media hashes; `entrance` type test; recapture
-    `observed.json`.
+  - [x] 8.11f Compare: slide body text and media hashes; `entrance` type test; recapture
+    `observed.json`. The helper names the `scope` and `equation` shapes (vault commit
+    `7b8ea60`, not pushed).
   - [ ] 8.11g Metadata: build stamp; `jszip` version; `not installed` refused when a deck
     exists.
   - [ ] 8.11h Opt-in end-to-end test and a Calibri math test.
