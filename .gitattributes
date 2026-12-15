@@ -60,6 +60,9 @@ examples/boundary_pilot/** eol=lf
 # Production settling study (add-production-box-settling): same reasoning as the pilot rule above.
 # Its test fixtures are hash-compared byte for byte, so they are never normalized at all.
 examples/production_settling/** eol=lf
+# Mosquito reference pilot (add-mosquito-reference-point): same reasoning as the pilot rule
+# above; its decks, manifest, records and logs are hashed byte for byte.
+examples/mosquito_reference/** eol=lf
 tests/fixtures/production_settling/** -text
 # The study's protected files include this one; a CRLF Windows checkout would hash differently
 # from Linux. It has no extension, so no rule above pins it.

@@ -300,6 +300,7 @@ pressure outflow, `4` slip wall. A path ending in `/` stands for every deck in t
 | Fine-grid pilot, run decks (pre-T2a pivot) | `examples/prelim_sweep_fine_pilot/inputs/` | 0 0 0 to 8 4 8 | `0 1 0` | `2 0 4` / `2 0 4` | 2.0, 2.5 |
 | Older decks (pre-T2a pivot) | `examples/flapping_wing/inputs.3d.production`, `examples/flapping_wing/inputs.3d.validation_v2` | 0 0 0 to 8 4 8 | `0 1 0` | `2 0 4` / `2 0 4` | 2.0, 2.5 |
 | Production settling study (decided box) | `examples/production_settling/decks/` | 0 -4 0 to 8 8 8 | `0 0 0` | `2 2 2` / `2 2 2` | 0.5, 4.0 |
+| Mosquito reference pilot (decided box) | `examples/mosquito_reference/decks/` | 0 -4 0 to 8 8 8 | `0 0 0` | `2 2 2` / `2 2 2` | 0.5, 4.0 |
 
 Every family that predates the decision (every row not marked "decided box") shares
 the 8 × 4 × 8 domain and the y period. Apart from the z codes, the decks also

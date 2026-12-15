@@ -40,6 +40,7 @@ mosquito-cfd/
 │   ├── flapping_wing/        # Validated flapping-wing demo (generic sinusoidal kinematics, van Veen axis convention)
 │   ├── prelim_sweep/         # Force-surrogate kinematic sweep corpus + dataset contract
 │   ├── fly_data/             # Fruit fly data records: sources manifest, inventories, findings (no downloaded data)
+│   ├── mosquito_reference/   # Mosquito reference pilot: pre-registration, decks, protected files, cluster workflow (see its README)
 │   └── settling_check/       # 8-beat settling runs that set the corpus beat count (#192; see its PREREGISTRATION.md)
 ├── cluster/argo/             # Argo Workflows for cluster-side sweep orchestration (production)
 │   ├── workflow-templates/   # Single-config WorkflowTemplate (one A40 pod = one mpirun)

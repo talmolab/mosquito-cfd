@@ -17,12 +17,14 @@ argument and selects runs by role and kinematics, never by run name.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -39,16 +41,23 @@ from mosquito_cfd.benchmarks.boundary_pilot import STEP_HEADROOM as STEP_HEADROO
 from mosquito_cfd.benchmarks.boundary_pilot import TAU_FORCE as TAU_FORCE
 from mosquito_cfd.benchmarks.boundary_pilot import TAU_MOMENT as TAU_MOMENT
 from mosquito_cfd.force_surrogate.constants import DT
+from mosquito_cfd.force_surrogate.dataset import deduplicate_init_iter_rows
 from mosquito_cfd.force_surrogate.geometry_guard import read_deck_value
-from mosquito_cfd.force_surrogate.settling import MIN_BEATS as MIN_BEATS
+from mosquito_cfd.force_surrogate.metadata_capture import compute_dt_observations
 from mosquito_cfd.force_surrogate.settling import (
+    COMPARE_PRINT_UNITS,
+    COMPARE_RELATIVE_TO_COLUMN,
+    FORCE_COLUMNS,
     Decision,
     RunVerdict,
     _split_beats,
+    compare_force_csv,
     decide_beat_count,
     drop_clamped_rows,
     evaluate_run,
+    print_unit,
 )
+from mosquito_cfd.force_surrogate.settling import MIN_BEATS as MIN_BEATS
 
 # --------------------------------------------------------------------------- constants
 # Spec requirement "Pre-registered study constants"; pinned to the spec's table and to
@@ -1046,8 +1055,12 @@ def format_deviations(entries: Sequence[Mapping]) -> str:
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
-def _deviation_problem(entry: Mapping) -> str | None:
-    """What is wrong with one deviation entry, or ``None``."""
+def _deviation_problem(entry: Mapping, *, nullable: bool = False) -> str | None:
+    """What is wrong with one deviation entry, or ``None``.
+
+    With ``nullable`` (``deviations.json``), an old sha256 may be null (a definition pinned
+    after the freeze) and a new one null (a definition no longer pinned), but not both.
+    """
     for key in entry:
         if key not in DEVIATION_FIELDS:
             return f"unexpected field {key}"
@@ -1063,20 +1076,27 @@ def _deviation_problem(entry: Mapping) -> str | None:
                 return (
                     f"pr {value!r} is not a pull request number (an int of at least 1)"
                 )
+        elif value is None and nullable:
+            continue
         elif not isinstance(value, str) or not _SHA256.fullmatch(value):
             return f"{key} {value!r} is not 64 lowercase hex digits"
+    if entry["old_sha256"] is None and entry["new_sha256"] is None:
+        return "old_sha256 and new_sha256 are both null"
     return None
 
 
-def parse_deviations(text: str, name: str) -> list[dict]:
+def parse_deviations(text: str, name: str, *, nullable: bool = False) -> list[dict]:
     """The entries of a deviation file, checked for fields and layout.
+
+    ``nullable`` is for ``deviations.json``: an entry's old or new sha256 may be null, not
+    both (a definition pinned after the freeze, or no longer pinned).
 
     Raises:
         ProtectedFilesError: If ``text`` is not a JSON array of objects; an entry lacks a
             field of :data:`DEVIATION_FIELDS`, has another field, or has a malformed one (path
-            and reason non-blank strings, the sha256s 64 lowercase hex digits, pr an int of at
-            least 1); the file is not written one entry per line; or the entries are not sorted
-            by path.
+            and reason non-blank strings, the sha256s 64 lowercase hex digits or, with
+            ``nullable``, one of them null, pr an int of at least 1); the file is not written
+            one entry per line; or the entries are not sorted by path.
     """
     try:
         entries = json.loads(text)
@@ -1085,7 +1105,7 @@ def parse_deviations(text: str, name: str) -> list[dict]:
     if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
         raise ProtectedFilesError(f"{name}: not a JSON array of objects")
     for i, entry in enumerate(entries):
-        problem = _deviation_problem(entry)
+        problem = _deviation_problem(entry, nullable=nullable)
         if problem:
             raise ProtectedFilesError(f"{name}: entry {i}: {problem}")
     if text != format_deviations(entries):
@@ -1097,13 +1117,14 @@ def parse_deviations(text: str, name: str) -> list[dict]:
 
 
 def chain_accepts(
-    entries: Sequence[Mapping], path: str, anchor: str, current: str
+    entries: Sequence[Mapping], path: str, anchor: str | None, current: str | None
 ) -> bool:
     """Whether ``entries`` for ``path`` lead from ``anchor`` to exactly ``current``.
 
     With no entry for ``path``, only ``anchor == current`` is accepted. Otherwise the first
     entry's old sha256 is the anchor, each later entry's old sha256 is the previous entry's new
-    one, and the last entry's new sha256 is ``current``.
+    one, and the last entry's new sha256 is ``current``. A null anchor or current value is a
+    path not pinned at that end (``deviations.json`` only).
     """
     chain = [e for e in entries if e["path"] == path]
     if not chain:
@@ -1725,3 +1746,556 @@ def box_verdicts(
         )
         for k in production
     }
+
+
+# --------------------------------------------------------------------------- outcome
+# Spec requirement "Pre-registered study outcome".
+
+CONTROL_FAILED = "control_failed"
+INADMISSIBLE = "inadmissible"
+STOP_NOT_SETTLED = "stop_not_settled"
+BOX_DEPARTS = "box_departs"
+BOX_ASSISTED = "box_assisted"
+BOX_INCONCLUSIVE = "box_inconclusive"
+SETTLED = "settled"
+#: C5's statuses (requirement "C5 control"); only ``passed`` lets the outcome go past row 1.
+C5_PASSED = "passed"
+C5_FAILED = "failed"
+C5_REFERENCE_MISSING = "reference_missing"
+C5_REFERENCE_REFUSED = "reference_refused"
+#: The roles whose ``N*_run`` the outcome carries.
+VERDICT_ROLES: tuple[str, ...] = (
+    ROLE_PRODUCTION,
+    ROLE_REFERENCE,
+    ROLE_REFERENCE_2,
+    ROLE_REFERENCE_3,
+)
+
+
+@dataclass(frozen=True)
+class RunState:
+    """One run's state as the outcome reads it; the report's record loader builds it.
+
+    A run absent from the outcome's mapping is missing. A refused record leaves
+    ``study.record`` ``None`` (``build_run`` stops at its first step); its stored C5 status is
+    then not read, so a refused record cannot pass C5.
+
+    Attributes:
+        study: The run's :class:`StudyRun`: admissible or not (with the reason), its beats and
+            its settle-beats ``RunVerdict`` (from ``build_run``'s evaluator).
+        c5_status: The C5 status stored in its record, for a run with a C5 reference.
+    """
+
+    study: StudyRun
+    c5_status: str | None = None
+
+
+@dataclass(frozen=True)
+class StudyOutcome:
+    """The study's outcome and what it carries.
+
+    Attributes:
+        outcome: One of the seven outcomes, the first that applies.
+        decision: ``decide_beat_count`` over the production runs, or ``None`` when a production
+            run has no verdict (missing or inadmissible).
+        n: N when the outcome is ``settled``, else ``None``.
+        verdicts: The box verdict per kinematics through N*; each ``None`` when N* is null.
+        n_star_run: ``N*_run`` of every production, reference, reference_2 and reference_3 run
+            (``RunVerdict.n_star``, as the spec defines it; ``None`` when the run has no
+            verdict). Whether a far-field run settled is ``far_field``'s action, not this.
+        far_field: Per kinematics, ``decide_beat_count([verdict])`` of its far-field run, or
+            ``None`` when that run has no verdict.
+    """
+
+    outcome: str
+    decision: Decision | None
+    n: int | None
+    verdicts: dict[str, str | None]
+    n_star_run: dict[str, int | None]
+    far_field: dict[str, Decision | None]
+
+
+def _c5_passed(state: RunState | None) -> bool:
+    """Whether a run's record was loaded and stores ``passed``."""
+    return (
+        state is not None
+        and state.study.record is not None
+        and state.c5_status == C5_PASSED
+    )
+
+
+def _admissible(state: RunState | None) -> bool:
+    return state is not None and state.study.admissible
+
+
+def _verdict_of(state: RunState | None) -> RunVerdict | None:
+    return state.study.verdict if _admissible(state) else None
+
+
+def _n_star_run(verdict: RunVerdict | None) -> int | None:
+    if verdict is None or verdict.n_star is None:
+        return None
+    return int(verdict.n_star)
+
+
+def outcome(
+    table: Sequence[RunRow],
+    states: Mapping[str, RunState],
+    *,
+    thresholds: bp.Thresholds = bp.DEFAULT_THRESHOLDS,
+) -> StudyOutcome:
+    """The pre-registered outcome, from the runs' states alone (no raw CSV is read).
+
+    Rows, the first that applies: 1 ``control_failed`` (a run with a C5 reference whose loaded
+    record does not store ``passed``), 2 ``inadmissible`` (a run other than the probe missing,
+    refused or inadmissible), 3 ``stop_not_settled``, 4 ``box_departs``, 5 ``box_assisted`` (a
+    kinematics' far-field run not settled, or with ``N*_run`` above N*), 6
+    ``box_inconclusive``, 7 ``settled``. The box verdicts are computed here, through N*.
+
+    Args:
+        table: The run table (validated here).
+        states: Each run's :class:`RunState`, keyed by the table's run names.
+        thresholds: τ per coefficient.
+
+    Raises:
+        RunTableError: If the table is refused.
+        ValueError: If a state is filed under another run's name.
+    """
+    validate_run_table(table)
+    for name, s in states.items():
+        if s.study.run != name:
+            raise ValueError(f"the state under {name} is run {s.study.run}'s")
+
+    def state(row: RunRow) -> RunState | None:
+        return states.get(row.run)
+
+    production = rows_of(table, ROLE_PRODUCTION)
+    production_verdicts = [_verdict_of(state(r)) for r in production]
+    decision = (
+        decide_beat_count(production_verdicts)
+        if all(v is not None for v in production_verdicts)
+        else None
+    )
+    n_star = (
+        int(decision.n_star)
+        if decision is not None and decision.action != STOP
+        else None
+    )
+    study = {name: s.study for name, s in states.items()}
+    distances = study_distances(table, study)
+    cells = error_cells(table, distances)
+    verdicts = box_verdicts(
+        table, distances, cells, through=n_star, thresholds=thresholds
+    )
+    n_star_run = {
+        r.run: _n_star_run(_verdict_of(state(r)))
+        for r in table
+        if r.role in VERDICT_ROLES
+    }
+    far_rows = {
+        k: far_field_row(table, k) for k in kinematics_of(table, ROLE_PRODUCTION)
+    }
+    far_verdicts = {k: _verdict_of(state(r)) for k, r in far_rows.items()}
+    far_field = {
+        k: None if v is None else settle_decision(v) for k, v in far_verdicts.items()
+    }
+
+    def assisted(k: str, n_star: int) -> bool:
+        d, n_run = far_field[k], _n_star_run(far_verdicts[k])
+        return d is None or d.action == STOP or n_run is None or n_run > n_star
+
+    if not all(_c5_passed(state(r)) for r in table if r.c5_reference is not None):
+        label = CONTROL_FAILED
+    elif not all(_admissible(state(r)) for r in table if r.role != ROLE_PROBE):
+        label = INADMISSIBLE
+    elif n_star is None:
+        label = STOP_NOT_SETTLED
+    elif DEPARTS in verdicts.values():
+        label = BOX_DEPARTS
+    elif any(assisted(k, n_star) for k in far_rows):
+        label = BOX_ASSISTED
+    elif INCONCLUSIVE in verdicts.values():
+        label = BOX_INCONCLUSIVE
+    else:
+        label = SETTLED
+    return StudyOutcome(
+        label,
+        decision,
+        n_star if label == SETTLED else None,
+        verdicts,
+        n_star_run,
+        far_field,
+    )
+
+
+# --------------------------------------------------------------------------- C5
+# Spec requirement "C5 control".
+
+
+@dataclass(frozen=True)
+class C5Result:
+    """C5 for one run, as its record stores it.
+
+    Attributes:
+        status: ``passed``, ``failed``, ``reference_missing`` or ``reference_refused``.
+        n_compared: The steps compared (0 when the reference is missing or refused, or the
+            comparison stopped before the values: a missing or duplicate step).
+        max_print_units: The largest ``|run - reference|`` over the compared steps and
+            ``Fx..Mz``, in print units of the reference value; ``None`` when nothing was
+            compared or it is not finite (an exact-zero reference value has no print unit).
+        max_tolerance_fraction: The largest ``|run - reference| / tolerance``, the pass
+            rule's own measure: at most 1 exactly when C5 passes; ``None`` as above.
+        exact: For the probe, whether every printed ``Fx..Mz`` is equal over its
+            ``PROBE_STEPS`` steps; ``None`` for any other run.
+        detail: What happened, naming the run and file names, never a directory.
+    """
+
+    status: str
+    n_compared: int
+    max_print_units: float | None
+    max_tolerance_fraction: float | None
+    exact: bool | None
+    detail: str
+
+
+def _stepped(frame: pd.DataFrame, n: int) -> pd.DataFrame:
+    steps = np.rint(frame["time"].to_numpy(dtype=float) / DT).astype(np.int64)
+    out = frame.assign(_step=steps)
+    return out[out["_step"] < n].set_index("_step").sort_index()
+
+
+def _ratio(diff: np.ndarray, scale: np.ndarray) -> np.ndarray:
+    """``diff / scale``; where ``scale`` is 0, 0 for an equal value and +inf otherwise."""
+    with np.errstate(
+        divide="ignore", invalid="ignore"
+    ):  # the zero scales are set below
+        return np.where(scale > 0, diff / scale, np.where(diff == 0, 0.0, math.inf))
+
+
+def _differences(
+    run: pd.DataFrame, reference: pd.DataFrame, n: int
+) -> tuple[float | None, float | None]:
+    """The largest difference in print units and as a fraction of the pass rule's tolerance.
+
+    Over the rows whose step is below ``n``, ``compare_force_csv``'s declared count, so
+    over the rows it judged, a row before step 0 included. Each side is sorted by step and
+    the rows are paired by position, as ``compare_force_csv`` pairs them. The alignment and
+    the tolerance repeat ``settling.compare_force_csv``'s, which returns neither number
+    (``settling.py`` is gated by #192). ``None`` for a value that is not finite.
+    """
+    run_rows, ref_rows = _stepped(run, n), _stepped(reference, n)
+    units, fractions = [], []
+    for column in FORCE_COLUMNS:
+        ref_values = ref_rows[column].to_numpy(dtype=float)
+        diff = np.abs(run_rows[column].to_numpy(dtype=float) - ref_values)
+        finite = ref_values[np.isfinite(ref_values)]
+        column_max = float(np.max(np.abs(finite))) if finite.size else 0.0
+        unit = print_unit(ref_values)
+        tolerance = np.maximum(
+            COMPARE_RELATIVE_TO_COLUMN * column_max, COMPARE_PRINT_UNITS * unit
+        )
+        units.append(_ratio(diff, unit))
+        fractions.append(_ratio(diff, tolerance))
+
+    def largest(values: list[np.ndarray]) -> float | None:
+        top = float(np.max(np.concatenate(values)))
+        return top if math.isfinite(top) else None
+
+    return largest(units), largest(fractions)
+
+
+def c5_control(
+    row: RunRow,
+    run_csv: Path | str,
+    reference_csv: Path | str,
+    *,
+    reference_sha256: str,
+    f_star: float,
+) -> C5Result:
+    """C5: the run's raw forces against its pilot reference, by ``compare_force_csv``'s rule.
+
+    The reference is refused unless its sha256 equals the pilot record's ``force_csv_sha256``;
+    the bytes hashed are the bytes parsed. It is de-duplicated
+    (``dataset.deduplicate_init_iter_rows``) before the comparison, with ``dt = DT``,
+    ``run_stop_time = STUDY_BEATS / f*``, ``reference_stop_time = C5_BEATS / f*`` and
+    ``declared_steps`` ``PROBE_STEPS`` for the probe, else ``None``.
+
+    Args:
+        row: The run's row; it must have a C5 reference.
+        run_csv: The study run's ``IB_Particle_1.csv``.
+        reference_csv: The pilot run's ``IB_Particle_1.csv``.
+        reference_sha256: The pilot record's ``force_csv_sha256`` (lower-case hex).
+        f_star: The run's f*.
+
+    Raises:
+        ValueError: If the row has no C5 reference, f* is not a finite positive number, a
+            reference with the pilot's sha256 has a non-monotonic or repeated ``iStep``, or
+            ``compare_force_csv`` cannot align the two sides (the sides differ in length,
+            for example in the number of rows before step 0).
+        IndexError: From ``compare_force_csv``, when the kept reference has one row and
+            the run differs from it.
+        KeyError: If a reference with the pilot's sha256 has no ``iStep`` column.
+        OSError: If the run CSV cannot be read (``FileNotFoundError`` when it is missing).
+        pandas.errors.ParserError: Or another ``pandas`` read error, for an empty or garbled
+            run CSV. Without a readable run CSV there is no record, so ``record`` (PR 1c)
+            refuses the run before C5.
+    """
+    if row.c5_reference is None:
+        raise ValueError(f"run {row.run} has no C5 reference")
+    f = _accepted_f_star(f_star)
+    ref_path = Path(reference_csv)
+    if not ref_path.is_file():
+        return C5Result(
+            C5_REFERENCE_MISSING,
+            0,
+            None,
+            None,
+            None,
+            f"{row.run}: C5 reference {row.c5_reference} ({ref_path.name}) is missing",
+        )
+    data = ref_path.read_bytes()
+    if sha256_bytes(data) != reference_sha256:
+        return C5Result(
+            C5_REFERENCE_REFUSED,
+            0,
+            None,
+            None,
+            None,
+            f"{row.run}: C5 reference {row.c5_reference} ({ref_path.name}) has another "
+            "sha256 than the pilot record's",
+        )
+    reference = deduplicate_init_iter_rows(
+        pd.read_csv(io.BytesIO(data)), name=row.c5_reference, csv_path=ref_path.name
+    )
+    probe = row.role == ROLE_PROBE
+    run_stop, reference_stop = STUDY_BEATS / f, C5_BEATS / f
+    comparison = compare_force_csv(
+        run_csv,
+        reference,
+        config_name=row.run,
+        dt=DT,
+        run_stop_time=run_stop,
+        reference_stop_time=reference_stop,
+        declared_steps=PROBE_STEPS if probe else None,
+    )
+    max_units = max_fraction = None
+    kept_ref = drop_clamped_rows(
+        reference.sort_values("time", kind="stable"), stop_time=reference_stop, dt=DT
+    )
+    if comparison.n_compared > 0:
+        # The comparison reached the values, so the run CSV de-duplicates without error.
+        run = deduplicate_init_iter_rows(
+            pd.read_csv(run_csv), name=row.run, csv_path=Path(run_csv).name
+        )
+        max_units, max_fraction = _differences(
+            drop_clamped_rows(run, stop_time=run_stop, dt=DT),
+            kept_ref,
+            # compare_force_csv's declared count: it judges the steps below it.
+            PROBE_STEPS if probe else len(kept_ref),
+        )
+    exact = None
+    if probe:
+        # A passed comparison compared every one of the PROBE_STEPS steps.
+        exact = bool(comparison.passed and max_units == 0.0)
+    status = C5_PASSED if comparison.passed else C5_FAILED
+    failures = "; ".join(comparison.failures)
+    # compare_force_csv's de-duplication message names the run CSV by the path it was given.
+    for spelling in {str(run_csv), str(Path(run_csv)), Path(run_csv).as_posix()}:
+        failures = failures.replace(spelling, Path(run_csv).name)
+    detail = f"{row.run}: C5 against {row.c5_reference} {status}" + (
+        f" ({failures})" if failures else ""
+    )
+    return C5Result(
+        status, comparison.n_compared, max_units, max_fraction, exact, detail
+    )
+
+
+# --------------------------------------------------------------------------- flags
+# Spec requirement "Study noise and timestep flags". Flags are reported; none changes the
+# outcome.
+
+#: A cell's D_noise is flagged above this fraction of τ_c (the spec's ``0.1 · τ_c``).
+NOISE_FLAG_FRACTION = 0.1
+
+
+def check_dt_series(dt_series: Sequence[float]) -> None:
+    """Refuse a ``run.log`` dt series the study cannot observe.
+
+    The whole series, the final (possibly clamped) step included, must be finite, and it must
+    have at least two steps (``compute_dt_observations`` excludes the last one). ``record``
+    calls it on the series of the run's ``run.log`` and stores the reason it raises as the
+    record's ``dt_problem`` (S23); the loader's timing check raises with that reason.
+
+    Raises:
+        ValueError: If the series is too short, or a dt is not finite.
+    """
+    if len(dt_series) < 2:
+        raise ValueError(f"{len(dt_series)} dt value(s); at least 2 are needed")
+    values = np.asarray(dt_series, dtype=float)
+    if not np.all(np.isfinite(values)):
+        raise ValueError(
+            f"a dt is not finite (step {int(np.argmin(np.isfinite(values))) + 1})"
+        )
+
+
+def timing_fields(dt_series: Sequence[float]) -> dict[str, Any] | None:
+    """The record's timing fields (``compute_dt_observations`` at ``DT``), or ``None``.
+
+    ``None`` when :func:`check_dt_series` refuses the series.
+    """
+    try:
+        check_dt_series(dt_series)
+    except ValueError:
+        return None
+    return compute_dt_observations(list(dt_series), fixed_dt=DT)
+
+
+def dt_flag(fields: Mapping[str, Any] | None) -> bool:
+    """C4: whether an interior step fell below ``DT`` (the clamped final step is excluded)."""
+    return bool(fields is not None and fields["interior_dt_below_nominal"])
+
+
+def noise_flags(
+    d_noise: Mapping[Key, float], *, thresholds: bp.Thresholds = bp.DEFAULT_THRESHOLDS
+) -> list[Key]:
+    """The cells whose D_noise is above ``NOISE_FLAG_FRACTION · τ_c`` (or not finite)."""
+    return [
+        key
+        for key in STUDY_KEYS
+        if not d_noise[key] <= NOISE_FLAG_FRACTION * thresholds.tau(key[1])
+    ]
+
+
+# --------------------------------------------------------------------------- pins
+# Spec requirement "Study records and pins". Every record carries ``gated_sha256`` (the SHA-256
+# of these two files) and ``dependency_sha256`` (``boundary_pilot_report.dependency_hashes`` of
+# the pin tuples below). The tuples close over every ``mosquito_cfd`` function, class and module
+# constant this module uses, directly or through a pinned definition; the closure check
+# (``production_settling_report.closure_problems``) enforces it. ``boundary_pilot.
+# coefficient_frame`` is pinned as well, though this module only receives its output: the record
+# loader builds every run's coefficients with it.
+
+GATED_FILES: tuple[str, ...] = (
+    f"{STUDY_DIR}/PREREGISTRATION.md",
+    "src/mosquito_cfd/benchmarks/production_settling.py",
+)
+PINNED_FUNCTIONS: tuple[str, ...] = (
+    "mosquito_cfd._json_loader:load_json_clear_error",
+    "mosquito_cfd.benchmarks.boundary_pilot:_coordinate",
+    "mosquito_cfd.benchmarks.boundary_pilot:_deck_items",
+    "mosquito_cfd.benchmarks.boundary_pilot:_ints",
+    "mosquito_cfd.benchmarks.boundary_pilot:beat_rows",
+    "mosquito_cfd.benchmarks.boundary_pilot:box_deck_values",
+    "mosquito_cfd.benchmarks.boundary_pilot:coefficient_frame",
+    "mosquito_cfd.benchmarks.boundary_pilot:config_for_deck",
+    "mosquito_cfd.benchmarks.boundary_pilot:distance",
+    "mosquito_cfd.benchmarks.boundary_pilot:error_budget",
+    "mosquito_cfd.benchmarks.boundary_pilot:gate",
+    "mosquito_cfd.benchmarks.boundary_pilot:gate_phases",
+    "mosquito_cfd.benchmarks.boundary_pilot:pose",
+    "mosquito_cfd.benchmarks.boundary_pilot:posed_extent",
+    "mosquito_cfd.benchmarks.boundary_pilot:rest_markers",
+    "mosquito_cfd.benchmarks.wing_kinematics:_rx",
+    "mosquito_cfd.benchmarks.wing_kinematics:_ry",
+    "mosquito_cfd.benchmarks.wing_kinematics:_rz",
+    "mosquito_cfd.benchmarks.wing_kinematics:euler_angles",
+    "mosquito_cfd.benchmarks.wing_kinematics:rotation_matrix",
+    "mosquito_cfd.force_surrogate.dataset:_check_numeric_columns",
+    "mosquito_cfd.force_surrogate.dataset:_extract_config",
+    "mosquito_cfd.force_surrogate.dataset:_moment_origin",
+    "mosquito_cfd.force_surrogate.dataset:_read_hinge",
+    "mosquito_cfd.force_surrogate.dataset:_resolve_deck",
+    "mosquito_cfd.force_surrogate.dataset:_verify_deck_sha256",
+    "mosquito_cfd.force_surrogate.dataset:deduplicate_init_iter_rows",
+    "mosquito_cfd.force_surrogate.geometry_guard:read_deck_value",
+    "mosquito_cfd.force_surrogate.metadata_capture:compute_dt_observations",
+    "mosquito_cfd.force_surrogate.metadata_capture:read_dt_series_from_run_log",
+    "mosquito_cfd.force_surrogate.normalization:compute_force_coefficients",
+    "mosquito_cfd.force_surrogate.normalization:compute_force_reference",
+    "mosquito_cfd.force_surrogate.normalization:compute_moment_coefficient",
+    "mosquito_cfd.force_surrogate.normalization:compute_moment_reference",
+    "mosquito_cfd.force_surrogate.normalization:force_on_wing",
+    "mosquito_cfd.force_surrogate.normalization:shift_moment_reference",
+    "mosquito_cfd.force_surrogate.settling:_check_columns",
+    "mosquito_cfd.force_surrogate.settling:_dist",
+    "mosquito_cfd.force_surrogate.settling:_split_beats",
+    "mosquito_cfd.force_surrogate.settling:compare_force_csv",
+    "mosquito_cfd.force_surrogate.settling:decide_beat_count",
+    "mosquito_cfd.force_surrogate.settling:drop_clamped_rows",
+    "mosquito_cfd.force_surrogate.settling:evaluate_run",
+    "mosquito_cfd.force_surrogate.settling:jitter",
+    "mosquito_cfd.force_surrogate.settling:n_star_from_passes",
+    "mosquito_cfd.force_surrogate.settling:noisiest_target",
+    "mosquito_cfd.force_surrogate.settling:print_unit",
+    "mosquito_cfd.force_surrogate.settling:settling_metrics",
+    "mosquito_cfd.force_surrogate.settling:tail_bound",
+    "mosquito_cfd.geometry.vertex_io:read_vertex_file",
+)
+PINNED_CLASSES: tuple[str, ...] = (
+    "mosquito_cfd.benchmarks.boundary_pilot:Box",
+    "mosquito_cfd.benchmarks.boundary_pilot:GateRefused",
+    "mosquito_cfd.benchmarks.boundary_pilot:Kinematics",
+    "mosquito_cfd.benchmarks.boundary_pilot:Thresholds",
+    "mosquito_cfd.benchmarks.boundary_pilot:UndeclaredKeyError",
+    "mosquito_cfd.force_surrogate.dataset:ConfigExtractionError",
+    "mosquito_cfd.force_surrogate.normalization:ForceCoefficients",
+    "mosquito_cfd.force_surrogate.normalization:ForceReference",
+    "mosquito_cfd.force_surrogate.normalization:MomentCoefficients",
+    "mosquito_cfd.force_surrogate.normalization:MomentReference",
+    "mosquito_cfd.force_surrogate.settling:Decision",
+    "mosquito_cfd.force_surrogate.settling:ForceComparison",
+    "mosquito_cfd.force_surrogate.settling:RunSettling",
+    "mosquito_cfd.force_surrogate.settling:RunVerdict",
+    "mosquito_cfd.force_surrogate.settling:SettlingDataError",
+    "mosquito_cfd.force_surrogate.settling:TailBound",
+    "mosquito_cfd.force_surrogate.settling:TargetSettling",
+)
+PINNED_CONSTANTS: tuple[str, ...] = (
+    "mosquito_cfd.benchmarks.boundary_pilot:ARENA_BYTES",
+    "mosquito_cfd.benchmarks.boundary_pilot:BOXES",
+    "mosquito_cfd.benchmarks.boundary_pilot:CENTRE",
+    "mosquito_cfd.benchmarks.boundary_pilot:COEFFICIENTS",
+    "mosquito_cfd.benchmarks.boundary_pilot:DEFAULT_THRESHOLDS",
+    "mosquito_cfd.benchmarks.boundary_pilot:DOESNT_MATTER",
+    "mosquito_cfd.benchmarks.boundary_pilot:FORCE_COEFFICIENTS",
+    "mosquito_cfd.benchmarks.boundary_pilot:GATE_CELLS",
+    "mosquito_cfd.benchmarks.boundary_pilot:GATE_PHASES_PER_BEAT",
+    "mosquito_cfd.benchmarks.boundary_pilot:GRID_SPACING",
+    "mosquito_cfd.benchmarks.boundary_pilot:HINGE",
+    "mosquito_cfd.benchmarks.boundary_pilot:INCONCLUSIVE",
+    "mosquito_cfd.benchmarks.boundary_pilot:K_MAX",
+    "mosquito_cfd.benchmarks.boundary_pilot:K_MIN",
+    "mosquito_cfd.benchmarks.boundary_pilot:MATTERS",
+    "mosquito_cfd.benchmarks.boundary_pilot:MOMENT_COEFFICIENTS",
+    "mosquito_cfd.benchmarks.boundary_pilot:PHASE_START",
+    "mosquito_cfd.benchmarks.boundary_pilot:PILOT_DIR",
+    "mosquito_cfd.benchmarks.boundary_pilot:REVERSAL_PHASES",
+    "mosquito_cfd.benchmarks.boundary_pilot:STEP_HEADROOM",
+    "mosquito_cfd.benchmarks.boundary_pilot:TAU_FORCE",
+    "mosquito_cfd.benchmarks.boundary_pilot:TAU_MOMENT",
+    "mosquito_cfd.benchmarks.boundary_pilot:TAU_VV_CHORD",
+    "mosquito_cfd.benchmarks.boundary_pilot:TAU_VV_NORMAL",
+    "mosquito_cfd.benchmarks.boundary_pilot:WING_VERTEX",
+    "mosquito_cfd.benchmarks.boundary_pilot:_AXES",
+    "mosquito_cfd.force_surrogate.constants:CHORD",
+    "mosquito_cfd.force_surrogate.constants:DT",
+    "mosquito_cfd.force_surrogate.constants:RHO",
+    "mosquito_cfd.force_surrogate.constants:R_GYRATION",
+    "mosquito_cfd.force_surrogate.constants:SPAN",
+    "mosquito_cfd.force_surrogate.dataset:_REQUIRED_CSV_COLUMNS",
+    "mosquito_cfd.force_surrogate.metadata_capture:_STEP_DT_RE",
+    "mosquito_cfd.force_surrogate.settling:AT_FLOOR_FACTOR",
+    "mosquito_cfd.force_surrogate.settling:CLAMP_SLACK",
+    "mosquito_cfd.force_surrogate.settling:COMPARE_PRINT_UNITS",
+    "mosquito_cfd.force_surrogate.settling:COMPARE_RELATIVE_TO_COLUMN",
+    "mosquito_cfd.force_surrogate.settling:COMPLETE_FRACTION",
+    "mosquito_cfd.force_surrogate.settling:COST_APPROVAL_ABOVE",
+    "mosquito_cfd.force_surrogate.settling:FIRST_RATIO_BEAT",
+    "mosquito_cfd.force_surrogate.settling:FORCE_COLUMNS",
+    "mosquito_cfd.force_surrogate.settling:MAX_NOISE",
+    "mosquito_cfd.force_surrogate.settling:MIN_BEATS",
+    "mosquito_cfd.force_surrogate.settling:NOISE_FACTOR",
+    "mosquito_cfd.force_surrogate.settling:SETTLED_TOLERANCE",
+    "mosquito_cfd.force_surrogate.settling:TARGETS",
+    "mosquito_cfd.force_surrogate.settling:_REQUIRED",
+)

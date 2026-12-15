@@ -185,8 +185,12 @@ def read_final_time_from_csv(csv_path: Path | str) -> tuple[float, int, int]:
 # `compute_dt_observations`'s NaN guard (review round 2 on PR #97; glibc printf emits a signed
 # NaN payload as `-nan` for a real divergence). Trying nan/inf first lets it claim the whole
 # signed token before the numeric alternative gets a chance to grab just the sign.
+# TIME takes the same tokens: the solver adds dt to the time before printing, so a diverged
+# step's TIME is non-finite on its line and every later one, and a numbers-only TIME would
+# drop exactly the lines that show the divergence.
 _STEP_DT_RE = re.compile(
-    r"^STEP\s*=\s*\d+\s+TIME\s*=\s*[\d.eE+-]+\s+DT\s*=\s*([+-]?(?:nan|inf(?:inity)?)|[\d.eE+-]+)",
+    r"^STEP\s*=\s*\d+\s+TIME\s*=\s*(?:[+-]?(?:nan|inf(?:inity)?)|[\d.eE+-]+)\s+"
+    r"DT\s*=\s*([+-]?(?:nan|inf(?:inity)?)|[\d.eE+-]+)",
     re.MULTILINE | re.IGNORECASE,
 )
 
