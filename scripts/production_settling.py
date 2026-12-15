@@ -238,11 +238,14 @@ def cmd_report(args: argparse.Namespace) -> int:
                 f"no {rep.COEFFICIENTS_FILE} in {study_dir}; give --raw-dir to build it"
             )
         table = pd.read_parquet(table_path)
-        problems = rep.table_problems(table, ps.RUN_TABLE)
-        if not problems and args.raw_dir:
-            problems = rep.check_raw(
+        # build_report refuses a table with the wrong columns, runs or probe rows.
+        problems = (
+            rep.check_raw(
                 table, records, args.raw_dir, repo_root=root, table=ps.RUN_TABLE
             )
+            if args.raw_dir
+            else []
+        )
         if problems:
             for problem in problems:
                 print(f"refused: {problem}", file=sys.stderr)
