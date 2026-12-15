@@ -1112,3 +1112,18 @@ def test_check_raw_names_a_missing_row(raw):
     )
     assert len(problems) == 1
     assert "R_s35" in problems[0] and "rows" in problems[0]
+
+
+def test_the_report_says_whether_each_record_is_present_refused_or_missing(
+    fixture_table, fixture_records
+):
+    """A refused record's run reads ``refused`` (its reason starts with the loader's
+    ``record:`` step), an absent one ``missing``, the others ``present``."""
+    records = {k: v for k, v in fixture_records.items() if k != "R2_s35"}
+    records["R_s35"] = {**records["R_s35"], "python_minor": "0.0"}
+    built = gen.build_fixture_report(fixture_table, records)
+    assert built["runs"]["R_s35"]["record"] == "refused"
+    assert built["runs"]["R_s35"]["reason"].startswith("record:")
+    assert "R_s35" in built["refused_records"]
+    assert built["runs"]["R2_s35"]["record"] == "missing"
+    assert built["runs"]["P_s35"]["record"] == "present"
