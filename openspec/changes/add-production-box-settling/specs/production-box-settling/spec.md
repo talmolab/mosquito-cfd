@@ -725,7 +725,8 @@ The reported items are:
   - `not_needed` when P is settled;
   - otherwise `box` when R3 is settled;
   - `not_box` when R and R3 are both unsettled;
-  - `unattributed` otherwise or when R3 is inadmissible;
+  - `unattributed` otherwise, or when P or R3 is missing or inadmissible (with no admissible P
+    there is no drift to attribute);
 - the correlation of the beat-to-beat change of P and R3 of that kinematics, for each
   coefficient c. For a run, Δ(b, c) is beat b's c series minus beat b − 1's c series interpolated
   at beat b's phases (periodic in phase, as `settling._dist` does), over the rows with phase ≥
@@ -747,7 +748,8 @@ The reported items are:
   beat `STUDY_BEATS`, `settling.NEAR_WING_BOX`), read from the records;
 - the flags.
 
-The report SHALL read only the coefficient table and the records, never a plotfile.
+The report SHALL read only the coefficient table and the records, never a plotfile. It SHALL
+take each run's f\* as an argument, read from the run's base deck by default.
 
 With raw CSVs present, the writer SHALL check each CSV's sha256 against its record and the table
 against the CSV-derived coefficients. Every figure SHALL be written with `<stem>_metrics.json` and
@@ -757,7 +759,8 @@ against the CSV-derived coefficients. Every figure SHALL be written with `<stem>
 
 - **WHEN** the report is regenerated from a fixture table and records in
   `tests/fixtures/production_settling/`, built by a committed generator so that `D_P`, d1, d2 and
-  K at three (b, c) keys are known by hand
+  K at three (b, c) keys are known by hand, with f\* = 10 given to the report for every run (at
+  the real f\* a 16-beat table is about 348,000 rows; at 10 it is 200 rows per beat)
 - **THEN** it equals the fixture report within the tolerance, has every listed key, holds the
   hand-computed values, and round-trips through `json.dumps(allow_nan=False)`
 - **AND** the generator regenerates the fixtures byte for byte (text fixtures written with LF;
@@ -773,7 +776,8 @@ against the CSV-derived coefficients. Every figure SHALL be written with `<stem>
   - `box` when `R3_s55` settles, whether `R_s55` settles or not;
   - `not_box` when `R_s55` and `R3_s55` are both unsettled;
   - `unattributed` when `R_s55` settles and `R3_s55` does not;
-  - `unattributed` for an inadmissible `R3_s55`
+  - `unattributed` for an inadmissible `R3_s55`, and for an inadmissible `P_s55` whose
+    `R3_s55` settles
 - **AND** an ε\* of 0.0101 at beat 7 and 0.01 elsewhere gives R's first failing beat 7, an ε\* of
   exactly 0.01 passes, and a NaN fails
 - **AND** with d1 0.002, `D_P` 0.012 and `D_noise` 0 at every (b, c), the K-sensitivity verdicts
@@ -858,7 +862,11 @@ The record SHALL also state:
   only;
 - the effect on the regeneration change, #192 and #204.
 
-Each statement SHALL sit under its own heading, fixed in the decision tooling.
+Each statement SHALL sit under its own heading, fixed in the decision tooling. `decision`
+SHALL write `DECISION.md` from a template (the generated block, then each heading with a prompt
+in an HTML comment) when the file does not exist, and otherwise rewrite only the block.
+`decision --check` SHALL fail, naming the heading, on a required heading that is missing or whose
+section holds no statement (nothing but whitespace and HTML comments).
 
 #### Scenario: The decision matches the report
 
@@ -867,3 +875,6 @@ Each statement SHALL sit under its own heading, fixed in the decision tooling.
   heading removed
 - **THEN** the first passes, the second fails naming the value, and the third fails naming the
   heading
+- **AND** a copy whose section under one heading holds only the template's prompt fails naming
+  that heading, and `decision` on a missing `DECISION.md` writes the template, which
+  `decision --check` then refuses for its empty sections
