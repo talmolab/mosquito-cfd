@@ -2633,8 +2633,28 @@ def _helper_package_version(helper_dir: Path | None, name: str) -> str:
     return version if isinstance(version, str) and version else NOT_INSTALLED
 
 
-def _tool_versions(helper_dir: Path | None = None) -> dict[str, str]:
-    """The versions the figure, math-image and deck bytes depend on (Report Provenance)."""
+_TOOL_VERSION_KEYS = (
+    "python",
+    "matplotlib",
+    "freetype",
+    "pillow",
+    "zlib",
+    "platform",
+    "text_font",
+    "node",
+    "pptxgenjs",
+    "jszip",
+)
+
+
+def _tool_versions(
+    helper_dir: Path | None = None, *, node_version: str | None = None
+) -> dict[str, str]:
+    """The versions the figure, math-image and deck bytes depend on (Report Provenance).
+
+    ``node_version`` is what ``deck`` already read from ``node --version``; without it,
+    ``node --version`` is run here.
+    """
     import platform
     import zlib
 
@@ -2650,7 +2670,7 @@ def _tool_versions(helper_dir: Path | None = None) -> dict[str, str]:
         "zlib": zlib.ZLIB_RUNTIME_VERSION,
         "platform": platform.platform(),
         "text_font": _text_font_version(),
-        "node": _node_version(),
+        "node": _node_version() if node_version is None else node_version,
         "pptxgenjs": _helper_package_version(helper_dir, "pptxgenjs"),
         "jszip": _helper_package_version(helper_dir, "jszip"),
     }
@@ -2696,6 +2716,113 @@ def _outputs(root: Path) -> dict[str, dict[str, str]]:
             raise ValueError(f"outputs: plan image {image} is missing from {root}")
         outputs[path.relative_to(root).as_posix()] = {"sha256": _sha256(path)}
     return outputs
+
+
+# ---------------------------------------------------------------------------
+# The build stamp: what `deck` built, and with which tools (Report Provenance Metadata)
+# ---------------------------------------------------------------------------
+
+BUILD_STAMP = "build.json"
+# The tools a built deck needs; a stamp may not record any of them as not installed.
+DECK_TOOL_KEYS = ("text_font", "node", "pptxgenjs", "jszip")
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+
+
+def _stamp_files(root: Path) -> dict[str, str]:
+    """``{path: sha256}`` of the outputs, every plan image and every plan item's figure."""
+    files = {name: entry["sha256"] for name, entry in _outputs(root).items()}
+    plan = json.loads((root / "deck.json").read_text(encoding="utf-8"))
+    items = plan.get("items", []) if isinstance(plan, dict) else []
+    for item in items:
+        figure = item.get("figure") if isinstance(item, dict) else None
+        if isinstance(figure, dict) and isinstance(figure.get("file"), str):
+            path = _inside(
+                root, figure["file"], f"build stamp: figure {figure['file']}"
+            )
+            if not path.is_file():
+                raise ValueError(f"build stamp: figure {figure['file']} is missing")
+            files[path.relative_to(root).as_posix()] = _sha256(path)
+    return files
+
+
+def write_build_stamp(
+    folder: Path | str,
+    *,
+    tool_versions: Mapping[str, str],
+    deck_style: Mapping[str, Any],
+) -> Path:
+    """Write ``FOLDER/build.json`` after a deck build (Report Provenance Metadata).
+
+    It records the sha256 of ``report.md``, ``deck.json``, ``make_deck.js``,
+    ``report.pptx``, every plan image and every plan figure as they are now, with the tool
+    versions and helper state the build used. ``metadata`` checks every file against it.
+    """
+    root = Path(folder).resolve()
+    stamp = {
+        "schema_version": 1,
+        "files": _stamp_files(root),
+        "tool_versions": dict(tool_versions),
+        "deck_style": dict(deck_style),
+    }
+    path = root / BUILD_STAMP
+    _write_atomic(path, json.dumps(stamp, sort_keys=True, indent=2) + "\n")
+    return path
+
+
+def _check_build_stamp(root: Path, deck_style: Mapping[str, Any]) -> dict[str, Any]:
+    """Read ``build.json`` and check it against the folder now; return its tool versions.
+
+    Raises:
+        ValueError: the stamp is missing or malformed; a stamped file was changed, added or
+            removed since the build; a deck tool is ``not installed``; or the helper state
+            ``deck_style`` (now) differs from the build's.
+    """
+    where = BUILD_STAMP
+    again = "run deck again to rebuild the deck"
+    try:
+        stamp = json.loads((root / BUILD_STAMP).read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise ValueError(
+            f"{where}: missing from {root}; {again} (only a built deck can be recorded)"
+        ) from exc
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"{where}: not readable JSON: {exc}") from exc
+    if not isinstance(stamp, dict) or stamp.get("schema_version") != 1:
+        raise ValueError(f"{where}: not a schema_version 1 object")
+    files = stamp.get("files")
+    if not isinstance(files, dict) or not all(
+        isinstance(v, str) and _SHA256_HEX.fullmatch(v) for v in files.values()
+    ):
+        raise ValueError(f"{where}: files must map each path to a sha256")
+    now = _stamp_files(root)
+    for name in sorted(set(files) | set(now)):
+        if name not in files:
+            raise ValueError(f"{where}: {name} is not in the build; {again}")
+        if name not in now:
+            raise ValueError(f"{where}: {name} was built but is gone; {again}")
+        if files[name] != now[name]:
+            raise ValueError(f"{where}: {name} changed after the build; {again}")
+    tools = stamp.get("tool_versions")
+    keys = set(_TOOL_VERSION_KEYS)
+    if not isinstance(tools, dict) or set(tools) != keys:
+        raise ValueError(
+            f"{where}: tool_versions must have exactly the keys {sorted(keys)}"
+        )
+    for key in sorted(keys):
+        if not isinstance(tools[key], str) or not tools[key]:
+            raise ValueError(f"{where}: tool_versions.{key} must be a non-empty string")
+    for key in DECK_TOOL_KEYS:
+        if tools[key] == NOT_INSTALLED:
+            raise ValueError(
+                f"{where}: tool_versions.{key} is {NOT_INSTALLED}, but a deck was built"
+            )
+    built = _check_deck_style(stamp.get("deck_style"))
+    if built != dict(deck_style):
+        raise ValueError(
+            f"deck_style: the helper is now {dict(deck_style)}, but {where} records "
+            f"{built}; {again}"
+        )
+    return dict(tools)
 
 
 def _check_deck_style(deck_style: Any) -> dict[str, Any]:
@@ -2907,7 +3034,6 @@ def build_metadata(
     repos: Mapping[str, Any],
     main_commit: str,
     deck_style: Mapping[str, Any],
-    helper_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     """Validate ``spec`` against the report folder and write ``metadata.json``.
 
@@ -2918,19 +3044,20 @@ def build_metadata(
         now: The aware generation time.
         repos: ``{"mosquito_cfd": {...}, "vault": {...}}`` with ``commit`` and ``dirty``.
         main_commit: The full commit of mosquito-cfd ``origin/main``.
-        deck_style: The helper state from :func:`deck_style_state`.
-        helper_dir: The helper folder, whose ``node_modules`` gives the pptxgenjs version
-            (``not installed`` when ``None``).
+        deck_style: The helper state now, from :func:`deck_style_state`; it must equal the
+            state ``build.json`` recorded when ``deck`` built the deck.
 
     Returns:
         The metadata written (sorted keys, LF, trailing newline, UTF-8). It records the
         sha256 of the report, the plan, ``make_deck.js``, the deck and every plan image under
         ``outputs``; the helper state under ``deck_style``; and under ``tool_versions`` the
-        versions the figure, math-image and deck bytes depend on.
+        versions the figure, math-image and deck bytes depend on, as ``build.json``
+        recorded them when the deck was built.
 
     Raises:
         ValueError: any missing or malformed field, naming the field and figure or reference,
-            or a missing output file or plan image.
+            or a missing output file or plan image; or a ``build.json`` that is missing,
+            malformed or out of step with the folder (see :func:`write_build_stamp`).
     """
     root = Path(folder).resolve()
     report_date = _need(spec, "report_date", "spec")
@@ -2947,6 +3074,7 @@ def build_metadata(
         raise ValueError(f"main_commit: not a full commit: {main_commit!r}")
     checked_repos = _check_repos(repos)
     checked_style = _check_deck_style(deck_style)
+    tool_versions = _check_build_stamp(root, checked_style)
     window = report_window(root.parent, day)
     references = [
         _check_reference(r, i, root)
@@ -2970,9 +3098,7 @@ def build_metadata(
         },
         "generated_at": now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "repos": checked_repos,
-        "tool_versions": _tool_versions(
-            None if helper_dir is None else Path(helper_dir)
-        ),
+        "tool_versions": tool_versions,
         "outputs": _outputs(root),
         "deck_style": checked_style,
         "references": references,
@@ -3000,7 +3126,7 @@ def _write_atomic(path: Path, text: str) -> None:
 # Report folders and repository state (used by scripts/weekly_report.py)
 # ---------------------------------------------------------------------------
 
-_DRAFT_FILES = ("report.md", "report.pptx", "deck.json", "metadata.json")
+_DRAFT_FILES = ("report.md", "report.pptx", "deck.json", "metadata.json", BUILD_STAMP)
 _DRAFT_DIRS = ("figures", "scripts", "deck", "runs")
 _NEW_DIRS = ("figures", "scripts", "deck")
 GITATTRIBUTES = b"* -text\n"

@@ -165,6 +165,7 @@ def test_draft_cleared_with_the_flag(tmp_path, monkeypatch, capsys):
     write_file(folder, "report.md", b"draft\n")
     write_file(folder, "report.pptx", b"PK draft deck")
     write_file(folder, "deck.json", b"{}\n")
+    write_file(folder, "build.json", b"{}\n")
     write_file(folder, "deck/1-key.png", b"png")
     write_file(folder, "runs/a.json", b"{}\n")
     write_file(folder, "figures/a.png", b"png")
@@ -175,7 +176,13 @@ def test_draft_cleared_with_the_flag(tmp_path, monkeypatch, capsys):
     write_file(folder, ".gitattributes", b"* text=auto\n")
     code, out, _ = _init(reports, capsys, "--overwrite-draft")
     assert code == 0
-    for gone in ("metadata.json", "report.md", "report.pptx", "deck.json"):
+    for gone in (
+        "metadata.json",
+        "report.md",
+        "report.pptx",
+        "deck.json",
+        "build.json",
+    ):
         assert not (folder / gone).exists(), gone
     for empty in ("figures", "scripts", "deck"):
         assert list((folder / empty).iterdir()) == [], empty
@@ -490,13 +497,37 @@ def _lock(versions: dict[str, str]) -> str:
 
 
 def _built_helper(root: Path, installed: dict[str, str] | None = None) -> Path:
-    """A deck-style helper whose node_modules agrees with package-lock.json (unless told)."""
+    """A committed deck-style helper (its own repo) whose node_modules agrees with
+    package-lock.json (unless told), with each package's package.json."""
     helper = _helper(root)
     (helper / "package-lock.json").write_text(_lock(HELPER_VERSIONS), encoding="utf-8")
+    (helper / "house_style.js").write_text("// the helper\n", encoding="utf-8")
+    (helper / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
     modules = helper / "node_modules"
     modules.mkdir(exist_ok=True)
     (modules / ".package-lock.json").write_text(
         _lock(installed or HELPER_VERSIONS), encoding="utf-8"
+    )
+    for name, version in HELPER_VERSIONS.items():
+        write_file(
+            modules,
+            f"{name}/package.json",
+            json.dumps({"name": name, "version": version}).encode(),
+        )
+    git(helper, "init", "-q", "-b", "main")
+    git(helper, "add", "-A")
+    git(
+        helper,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "-m",
+        "helper",
     )
     return helper
 
@@ -694,6 +725,25 @@ def test_deck_written(deck_fakes, capsys, preview, tmp_path):
         assert not _inside(tools.preview, tools.folder)
     assert tools.calls == ["node", "powershell"]
     assert _leftovers(tools) == []
+    _assert_build_stamp(tools)
+
+
+def _assert_build_stamp(tools) -> None:
+    """build.json records the built files and the deck-time tools and helper (R13-I1)."""
+    stamp = json.loads((tools.folder / "build.json").read_text(encoding="utf-8"))
+    files = stamp["files"]
+    assert files["report.pptx"] == hashlib.sha256(tools.deck_bytes).hexdigest()
+    for name in ("report.md", "deck.json", "make_deck.js", "figures/lift.png"):
+        assert (
+            files[name]
+            == hashlib.sha256((tools.folder / name).read_bytes()).hexdigest()
+        )
+    assert stamp["tool_versions"]["node"] == tools.version
+    assert stamp["tool_versions"]["pptxgenjs"] == HELPER_VERSIONS["pptxgenjs"]
+    assert stamp["tool_versions"]["jszip"] == HELPER_VERSIONS["jszip"]
+    assert stamp["tool_versions"]["text_font"] != "not installed"
+    assert stamp["deck_style"] == wr.deck_style_state(tools.helper)
+    assert stamp["deck_style"]["commit"] is not None
 
 
 def test_deck_written_with_a_hand_added_slide(deck_fakes, capsys):
@@ -748,8 +798,10 @@ def test_failed_deck_leaves_no_file(deck_fakes, capsys, setup, words, existing):
     for key, value in setup.items():
         setattr(tools, key, value)
     report = tools.folder / "report.pptx"
+    stamp = tools.folder / "build.json"
     if existing:
         report.write_bytes(b"PK last week's approved deck\n")
+        stamp.write_bytes(b'{"last week": true}\n')
     code, _, err = _run(_build_argv(tools), capsys)
     assert code != 0
     assert "Traceback" not in err and len(err.strip().splitlines()) == 1, err
@@ -757,8 +809,9 @@ def test_failed_deck_leaves_no_file(deck_fakes, capsys, setup, words, existing):
         assert word in err, (word, err)
     if existing:
         assert report.read_bytes() == b"PK last week's approved deck\n"
+        assert stamp.read_bytes() == b'{"last week": true}\n'
     else:
-        assert not report.exists()
+        assert not report.exists() and not stamp.exists()
     assert _leftovers(tools) == []
     if tools.preview is not None:
         assert (
@@ -996,6 +1049,8 @@ def _snapshot_plan(folder: Path):
         ("no installed lock", "npm ci"),
         ("no node", "node"),
         ("no powershell", "powershell"),
+        ("helper not in git", "git repository"),
+        ("jszip package.json missing", "jszip is not installed"),
     ],
 )
 def test_deck_preflight_exits_when_a_tool_is_missing(deck_fakes, capsys, case, word):
@@ -1021,6 +1076,10 @@ def test_deck_preflight_exits_when_a_tool_is_missing(deck_fakes, capsys, case, w
         tools.missing.add("node")
     elif case == "no powershell":
         tools.missing.add("powershell")
+    elif case == "helper not in git":
+        shutil.rmtree(tools.helper / ".git", onerror=_force_remove)
+    elif case == "jszip package.json missing":
+        (modules / "jszip" / "package.json").unlink()
     before = _snapshot_plan(tools.folder)
     code, _, err = _run(_build_argv(tools), capsys)
     assert code != 0 and word in err, err
@@ -1028,6 +1087,13 @@ def test_deck_preflight_exits_when_a_tool_is_missing(deck_fakes, capsys, case, w
     assert _snapshot_plan(tools.folder) == before
     assert tools.calls == []
     assert not (tools.folder / "make_deck.js").exists()
+    assert not (tools.folder / "build.json").exists()
+
+
+def _force_remove(func, path, _exc):
+    """rmtree on Windows: git objects are read-only."""
+    os.chmod(path, 0o700)
+    func(path)
 
 
 def test_deck_preflight_ignores_packages_the_helper_does_not_load(deck_fakes, capsys):
@@ -1089,6 +1155,7 @@ def test_plan_only_needs_no_node_or_powershell(deck_fakes, capsys):
     code, _, err = _run(_build_argv(tools, "--plan-only"), capsys)
     assert code == 0, err
     assert tools.calls == []
+    assert not (tools.folder / "build.json").exists()  # only a build writes the stamp
 
 
 def test_failed_plan_leaves_one_line(isolated, capsys, stand_in):
@@ -1212,10 +1279,29 @@ def metadata_setup(tmp_path, monkeypatch, capsys, stand_in):
     shutil.copytree(FIXTURES / "good", folder)
     _plan_only(folder, vault / "deck-style", capsys)
     _write_deck(folder)
+    _stamp(folder, vault / "deck-style")
     mosquito = make_repo(tmp_path, monkeypatch, {"x.py": b"x\n"}, name="mosquito")
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
     git(mosquito, "update-ref", "refs/remotes/origin/main", "HEAD")
     return vault, folder, mosquito
+
+
+def _stamp_tools() -> dict[str, str]:
+    """Deck-time tool versions as a build stamp records them."""
+    return {
+        **wr._tool_versions(),
+        "text_font": "Version 6.30",
+        "node": "v22.17.1",
+        "pptxgenjs": "4.0.1",
+        "jszip": "3.10.2",
+    }
+
+
+def _stamp(folder, helper):
+    """build.json as ``deck`` writes it after a build with ``helper`` in its current state."""
+    wr.write_build_stamp(
+        folder, tool_versions=_stamp_tools(), deck_style=wr.deck_style_state(helper)
+    )
 
 
 def _metadata(folder, mosquito, capsys):
@@ -1273,11 +1359,13 @@ def test_metadata_writes_file(metadata_setup, capsys):
         "report.pptx",
         *images,
     }
-    assert set(meta["tool_versions"]) >= {"text_font", "node", "pptxgenjs"}
+    assert meta["tool_versions"] == _stamp_tools()
 
 
-def test_metadata_with_a_given_helper(metadata_setup, capsys, tmp_path, monkeypatch):
-    """``metadata --deck-style DIR`` records that helper, relative to its own repo."""
+def test_metadata_with_another_helper_is_refused(
+    metadata_setup, capsys, tmp_path, monkeypatch
+):
+    """``metadata --deck-style DIR`` for a helper other than the build's is refused."""
     _, folder, mosquito = metadata_setup
     other = make_repo(
         tmp_path,
@@ -1299,25 +1387,47 @@ def test_metadata_with_a_given_helper(metadata_setup, capsys, tmp_path, monkeypa
         ],
         capsys,
     )
+    assert code != 0 and "deck_style" in err and "build.json" in err, err
+    assert not (folder / "metadata.json").exists()
+    _stamp(folder, helper)  # a deck built with that helper
+    code, _, err = _run(
+        [
+            "metadata",
+            str(folder),
+            str(folder / "spec.json"),
+            "--repo",
+            str(mosquito),
+            "--deck-style",
+            str(helper),
+        ],
+        capsys,
+    )
     assert code == 0, err
     meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
     assert meta["deck_style"]["path"] == "styles/deck-style"
     assert meta["deck_style"]["package_lock_sha256"] is None
 
 
-def test_metadata_records_the_helper_pptxgenjs(metadata_setup, capsys):
-    """``tool_versions.pptxgenjs`` comes from the helper ``metadata`` resolved."""
+def test_metadata_records_the_build_tools(metadata_setup, capsys):
+    """``tool_versions`` come from build.json, not from what is installed now."""
     vault, folder, mosquito = metadata_setup
-    write_file(
-        vault,
-        "deck-style/node_modules/pptxgenjs/package.json",
-        b'{"name": "pptxgenjs", "version": "4.0.1"}',
-    )
+    assert not (vault / "deck-style" / "node_modules").exists()
     code, _, err = _metadata(folder, mosquito, capsys)
     assert code == 0, err
     meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
     assert meta["tool_versions"]["pptxgenjs"] == "4.0.1"
-    assert meta["deck_style"]["dirty"] is False  # node_modules is ignored
+    assert meta["tool_versions"]["jszip"] == "3.10.2"
+    assert meta["deck_style"]["dirty"] is False
+
+
+def test_metadata_refuses_a_report_edited_after_the_build(metadata_setup, capsys):
+    """Scenario: Build stamp (report.md edited after ``deck``)."""
+    _, folder, mosquito = metadata_setup
+    md = folder / "report.md"
+    md.write_bytes(md.read_bytes() + b"\n")
+    code, _, err = _metadata(folder, mosquito, capsys)
+    assert code != 0 and "report.md" in err and "build.json" in err, err
+    assert not (folder / "metadata.json").exists()
 
 
 def test_metadata_without_a_helper_folder(metadata_setup, capsys):
@@ -1336,6 +1446,9 @@ def test_vault_dirty_excludes_the_helper(metadata_setup, capsys):
     assert wr.vault_state(folder, helper)["dirty"] is False
     assert wr.vault_state(folder)["dirty"] is True
     assert wr.deck_style_state(helper)["dirty"] is True
+    code, _, err = _metadata(folder, mosquito, capsys)
+    assert code != 0 and "deck_style" in err  # the helper changed after the build
+    _stamp(folder, helper)  # a deck built with the edited helper
     code, _, err = _metadata(folder, mosquito, capsys)
     assert code == 0, err
     meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))

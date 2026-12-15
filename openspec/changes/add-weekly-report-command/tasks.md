@@ -867,8 +867,9 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
   - [x] 8.11f Compare: slide body text and media hashes; `entrance` type test; recapture
     `observed.json`. The helper names the `scope` and `equation` shapes (vault commit
     `7b8ea60`, not pushed).
-  - [ ] 8.11g Metadata: build stamp; `jszip` version; `not installed` refused when a deck
-    exists.
+  - [x] 8.11g Metadata: build stamp; `jszip` version; `not installed` refused when a deck
+    exists. `deck` writes `build.json` (file hashes, deck-time tool versions and helper
+    state); `metadata` checks it, records its tool versions and refuses a changed helper.
   - [ ] 8.11h Opt-in end-to-end test and a Calibri math test.
 - [ ] 8.10 Review. Run `/review-pr` rounds on #257 as before, and give the reviewers the vault
   helper's path and commit to review with the repo code. Blocking findings in the helper block

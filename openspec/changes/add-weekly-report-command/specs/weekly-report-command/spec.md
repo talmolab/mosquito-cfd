@@ -2247,7 +2247,33 @@ deck unchanged, so a stale math image or figure, or one the helper resized, is c
 ### Requirement: Report Provenance Metadata
 
 Each report folder SHALL contain `metadata.json`, written by
-`build_metadata(folder, spec, *, now, repos, main_commit)`.
+`build_metadata(folder, spec, *, now, repos, main_commit, deck_style)`, and `build.json`, the
+build stamp `deck` writes.
+
+**The build stamp.** After a build, once `report.pptx` is in place, `deck` calls
+`write_build_stamp(folder, *, tool_versions, deck_style)`, which writes `FOLDER/build.json`
+(sorted keys, 2-space indent, ASCII, LF, trailing newline, through a temporary file and
+`os.replace`): `{"schema_version": 1, "files": {<path>: <sha256>}, "tool_versions": {...},
+"deck_style": {...}}`. `files` holds `report.md`, `deck.json`, `make_deck.js`, `report.pptx`,
+every plan `image` and every plan item's `figure.file`, keyed by their paths relative to the
+folder with `/`. `tool_versions` and `deck_style` are the values the `deck` preflight read (see
+Report CLI), so they describe the build, not a later run. `--plan-only` writes no stamp, and a
+failed build leaves an existing one unchanged; since the plan is rewritten before the build, a
+stamp left by an earlier build then no longer matches and `metadata` refuses it.
+
+`build_metadata` reads `build.json` before anything else in the folder and raises a
+`ValueError` naming `build.json` (and the file or key) when:
+
+- it is missing ("run deck again"), not readable JSON, not an object, or its `schema_version`
+  is not `1`;
+- `files` is not an object of 64-hex values; a file it lists differs from the file now, or is
+  gone; or a file listed above is not in it. Each of these names the file and says to run
+  `deck` again;
+- `tool_versions` does not have exactly the `tool_versions` keys below, each a non-empty
+  string; or any of `text_font`, `node`, `pptxgenjs` and `jszip` is `not installed` (a deck
+  exists, so the tools that built it were present);
+- its `deck_style` fails the `deck_style` checks below, or differs from the `deck_style`
+  argument (the helper's state now); this one names `deck_style` and `build.json`.
 
 **Output format:** JSON with sorted keys, 2-space indent, `ensure_ascii=False`, UTF-8, LF line
 endings and a trailing newline. It contains:
@@ -2261,7 +2287,7 @@ endings and a trailing newline. It contains:
   - mosquito-cfd `dirty` follows `get_git_info`, which counts untracked files (#187).
   - vault `dirty` counts tracked changes outside the report folder only.
   - The vault `commit` is HEAD when the metadata was written.
-- `tool_versions`: `python`, `matplotlib`, `freetype`, `pillow`, `zlib`
+- `tool_versions`, copied from `build.json`: `python`, `matplotlib`, `freetype`, `pillow`, `zlib`
   (`zlib.ZLIB_RUNTIME_VERSION`, because PNG bytes depend on it), `platform`, `text_font`, `node`,
   `pptxgenjs` and `jszip`.
   - `text_font` is the name-ID-5 version string of the file `REPORT_TEXT_FONT` resolves to,
@@ -2271,7 +2297,8 @@ endings and a trailing newline. It contains:
     `PATH`, exits nonzero or times out.
   - `pptxgenjs` and `jszip` are each the `version` in the helper's
     `node_modules/<name>/package.json`, or `not installed`.
-- `deck_style`, passed in as `build_metadata(..., deck_style=...)` and computed by the CLI with
+- `deck_style`, passed in as `build_metadata(..., deck_style=...)` (and equal to the stamp's)
+  and computed by the CLI with
   `deck_style_state(helper_dir) -> dict`: the helper folder's `path` relative to its repo root,
   the full `commit` of the last commit that touched it (`git log -1 --format=%H -- <path>`),
   `dirty`, true when the folder has tracked changes or untracked files that are not ignored, and
@@ -2310,8 +2337,8 @@ endings and a trailing newline. It contains:
 - `no_figure` (optional; absent means none): each has `item_title` (as in `references`) and a
   non-blank `reason`, the user-visible reason the item has no figure.
 - **Supplied versus computed.** SPEC supplies every `figures` field. `sha256`, `script_sha256`
-  and `dpi` are checked against the files. `tool_versions`, `generated_at`, `window` and `repos`
-  are computed.
+  and `dpi` are checked against the files. `generated_at`, `window` and `repos` are computed;
+  `tool_versions` come from the build stamp.
 
 **Failures.** `build_metadata` SHALL raise a `ValueError` naming the field and the figure or
 reference, and fill in no default, for each of:
@@ -2355,8 +2382,8 @@ reference, and fill in no default, for each of:
 
 #### Scenario: Tool versions
 
-- **WHEN** `build_metadata` runs with `hide_calibri`, `shutil.which("node")` faked to `None`
-  and no helper `node_modules`; and again with the stand-in, a fake `node --version` printing
+- **WHEN** `_tool_versions(helper_dir)` runs with `hide_calibri`, `shutil.which("node")` faked
+  to `None` and no helper `node_modules`; and again with the stand-in, a fake `node --version` printing
   `v22.17.1`, and fake `node_modules/pptxgenjs/package.json` and `node_modules/jszip/package.json`
   with versions `4.0.1` and `3.10.2`; and the `text_font` reader is given a fake name table with
   only the (1, 0, 0, 5) record
@@ -2365,6 +2392,26 @@ reference, and fill in no default, for each of:
   stand-in's version string, `v22.17.1`, `4.0.1` and `3.10.2`; and the third reads the Latin-1
   record. An unreadable `package.json` for either package gives `not installed` for that one
   only
+
+#### Scenario: Build stamp
+
+- **WHEN** `write_build_stamp` runs on the test folder, and `build_metadata` then runs on it:
+  unchanged; after one more byte is appended to each stamped file in turn (`report.md`,
+  `deck.json`, `make_deck.js`, `report.pptx`, each plan image) or to a plan item's figure; with
+  no `build.json`; with an empty, unparsable, list, `schema_version` 2 or file-less
+  `build.json`; with one stamped file dropped from it, an extra one added, or a value that is not
+  64 hex; with stamp `tool_versions` missing a key, holding an extra key, a non-string or an
+  empty string; with each of `text_font`, `node`, `pptxgenjs` and `jszip` set to
+  `not installed`; and with a `deck_style` argument whose `commit` differs from the stamp's
+- **THEN** the stamp holds exactly `schema_version`, `files`, `tool_versions` and `deck_style`,
+  sorted, with LF; `files` maps each stamped path to its sha256; the unchanged run writes
+  `metadata.json` whose `tool_versions` equal the stamp's (not this machine's), and every other
+  run raises a `ValueError` naming `build.json` (and the changed file, which it also says to
+  rebuild with `deck` again; the not-installed key; or `deck_style`), writing no `metadata.json`.
+  Through the CLI: `metadata` refuses a `report.md` edited after the stamp, and a
+  `--deck-style` helper other than the stamp's until a stamp for that helper is written; it
+  records the stamp's tool versions although the helper has no `node_modules` then; and a
+  helper edited after the build is refused until it is stamped again
 
 #### Scenario: Helper state
 
@@ -2465,7 +2512,11 @@ stderr message and no traceback.
      exits 0 and prints `v22.<minor>.<patch>`, the helper's `engines` range (otherwise it names
      the version and "Node 22"); the helper's `node_modules` exists; and the `pptxgenjs` and
      `jszip` versions in `node_modules/.package-lock.json` equal those in `package-lock.json`
-     (otherwise "run `npm ci --ignore-scripts` in <helper>"). Other packages are not compared;
+     (otherwise "run `npm ci --ignore-scripts` in <helper>"). Other packages are not compared.
+     It then reads the build stamp's state: `_tool_versions(helper, node_version=<the version
+     node --version printed>)`, refusing with "<key> is not installed" when any of
+     `text_font`, `node`, `pptxgenjs` and `jszip` is `not installed`; and
+     `deck_style_state(helper)`, which refuses a helper outside a git repository;
   3. `write_plan` writes `deck.json`;
   4. `write_math_images` renders the plan's math lines;
   5. `make_deck.js` is written if missing (House Style Deck);
@@ -2486,9 +2537,11 @@ stderr message and no traceback.
      presentation; any other nonzero exit with the script's stderr line. The JSON is read as
      `utf-8-sig`;
   9. it runs `compare_deck` on the JSON and `compare_media` on `<temp>`, fails on any problem
-     from either, and keeps `extra_slides` for step 11;
+     from either, and keeps `extra_slides` for step 12;
   10. it moves the temporary file to `FOLDER/report.pptx` with `os.replace`;
-  11. it prints `{"deck": <absolute path>, "uri": <file:/// link>, "preview": <folder>,
+  11. it writes `FOLDER/build.json` with `write_build_stamp` and the state the preflight read
+      (Report Provenance Metadata);
+  12. it prints `{"deck": <absolute path>, "uri": <file:/// link>, "preview": <folder>,
       "extra_slides": [...]}`.
 
   It exits nonzero, naming the cause, when the lint fails (listing the problems), `Calibri` does
@@ -2506,7 +2559,11 @@ stderr message and no traceback.
   - the vault state comes from `git -C FOLDER rev-parse --show-toplevel` and
     `git status --porcelain --untracked-files=no`, with the folder and the helper folder
     excluded (the helper has its own `dirty`);
-  - `deck_style` comes from `deck_style_state` on the same helper folder as `deck`.
+  - `deck_style` comes from `deck_style_state` on the same helper folder as `deck`; it must
+    equal the state `build.json` recorded, so a helper committed, edited or swapped after the
+    build is refused until `deck` runs again;
+  - `tool_versions` come from `build.json`, so `node`, `pptxgenjs`, `jszip` and the font need
+    not be installed when `metadata` runs.
 
 **Rules:**
 
@@ -2602,7 +2659,8 @@ agree, unless a case says otherwise.
 - **THEN** it exits nonzero with a one-line stderr message and no `Traceback` that names the
   cause: the PNG reference, the lint problems, Node's `Error` line, the missing output, the
   timeout, the script's line, `PowerPoint is not available`, the JSON, the slide, `media` and
-  `figures/lift.png`, or `report.pptx`; `FOLDER/report.pptx` is absent, or byte-unchanged if it already existed; and
+  `figures/lift.png`, or `report.pptx`; `FOLDER/report.pptx` and `FOLDER/build.json` are
+  absent, or byte-unchanged if they already existed; and
   no `.report-*` file or JSON is left, except in the last two cases, whose messages also name
   the leftover file. A Node stderr whose error line is `TypeError: ...`, after a line starting
   `Errors` and before stack frames, is reported by its `TypeError` line
@@ -2616,11 +2674,13 @@ agree, unless a case says otherwise.
   `None`; `node --version` prints `v20.18.0`, `v23.0.0`, `v220.1.0`, `v2.2.0`, `22.11.0` or
   nothing, exits 1, or times out; `which("powershell")` is `None`; or `make_deck.js` exists and
   requires another helper's `house_style.js` (also with `--plan-only`), or has no require that
-  can be read
+  can be read; the helper is not in a git repository; or its `node_modules/jszip/package.json`
+  is missing
 - **THEN** it exits nonzero with a message naming `Calibri`, `deck-style`, `deck-style`,
-  `node_modules`, `npm ci`, `node`, `Node 22`, `powershell` or `make_deck.js`; and in every
-  case, the Calibri one included, `deck.json`, `deck/` and `make_deck.js` are unchanged, and
-  neither Node nor the check script ran. A stale `image-size` entry in
+  `node_modules`, `npm ci`, `node`, `Node 22`, `powershell`, `make_deck.js`, `git repository`
+  or `jszip is not installed`; and in every case, the Calibri one included, `deck.json`, `deck/`
+  and `make_deck.js` are unchanged, no `build.json` is written, and neither Node nor the check
+  script ran. `--plan-only` writes no `build.json`. A stale `image-size` entry in
   `node_modules/.package-lock.json` does not stop the build; neither does a hand-edited
   `make_deck.js` that still requires the given helper
 
@@ -2632,8 +2692,12 @@ agree, unless a case says otherwise.
   `--preview DIR`
 - **THEN** it exits 0, `report.pptx` holds the fake Node's bytes, and it prints the path, a
   percent-encoded `file:///` link, the preview folder (a new folder outside `FOLDER` by default,
-  `DIR` when given) and `extra_slides` `[]`. A real build runs only on the user's machine
-  (task 8.4 and the acceptance run)
+  `DIR` when given) and `extra_slides` `[]`. `build.json` records the sha256 of `report.pptx`
+  (the fake Node's bytes), `report.md`, `deck.json`, `make_deck.js` and `figures/lift.png`;
+  `tool_versions.node` is the version the fake `node --version` printed, `pptxgenjs` and
+  `jszip` are the helper's installed versions, `text_font` is not `not installed`; and
+  `deck_style` equals `deck_style_state(helper)` for the committed helper. A real build runs only
+  on the user's machine (task 8.4 and the acceptance run)
 
 #### Scenario: Failed metadata leaves no file
 
@@ -2656,7 +2720,7 @@ agree, unless a case says otherwise.
 Each report SHALL be written to `<reports_dir>/<YYYY-MM-DD>/`, named for the meeting day.
 
 - **Contents:** `report.md`, `deck.json`, `deck/` (the math images), `make_deck.js`,
-  `report.pptx`, `figures/`, `scripts/` (one script per generated figure), `runs/` (only when a
+  `report.pptx`, `build.json` (the build stamp), `figures/`, `scripts/` (one script per generated figure), `runs/` (only when a
   run copy is cited), `.gitattributes` and `metadata.json`. `init` creates `figures/`,
   `scripts/` and `deck/`, and writes `.gitattributes` as `* -text` plus LF, so git stores every
   file's bytes as written and the hashes in `metadata.json` hold on any checkout, whatever
@@ -2686,8 +2750,8 @@ Each report SHALL be written to `<reports_dir>/<YYYY-MM-DD>/`, named for the mee
   so it counts as a draft. `init` SHALL refuse, exiting nonzero, when the date folder is
   tracked.
 - **An untracked folder (a draft).** `init` refuses unless `--overwrite-draft` is given.
-  - That flag deletes only the draft's `report.md`, `report.pptx`, `deck.json` and
-    `metadata.json`, and the contents of `figures/`, `scripts/`, `deck/` and `runs/`, then
+  - That flag deletes only the draft's `report.md`, `report.pptx`, `deck.json`, `build.json`
+    and `metadata.json`, and the contents of `figures/`, `scripts/`, `deck/` and `runs/`, then
     recreates the empty `figures/`, `scripts/` and `deck/` and rewrites `.gitattributes`.
   - It prints any other file it found there, for example a `report.html` or a hand-edited
     `make_deck.js`, and leaves it unchanged.
@@ -2710,11 +2774,11 @@ Each report SHALL be written to `<reports_dir>/<YYYY-MM-DD>/`, named for the mee
 #### Scenario: Draft cleared with the flag
 
 - **GIVEN** an untracked `2026-12-07/` draft holding `metadata.json`, `report.pptx`,
-  `deck.json`, `deck/1-key.png`, `runs/a.json`, `figures/a.png`, `make_deck.js`, an unlisted
+  `deck.json`, `build.json`, `deck/1-key.png`, `runs/a.json`, `figures/a.png`, `make_deck.js`, an unlisted
   `notes.txt` and a leftover `report.html`
 - **WHEN** `init --overwrite-draft` runs
 - **THEN** `figures/`, `scripts/` and `deck/` are empty, `runs/` has no files, `metadata.json`,
-  `report.pptx` and `deck.json` are gone, `.gitattributes` holds exactly `* -text` and LF, and
+  `report.pptx`, `deck.json` and `build.json` are gone, `.gitattributes` holds exactly `* -text` and LF, and
   `make_deck.js`, `notes.txt` and `report.html` are byte-unchanged and named in the output
 
 #### Scenario: Committed folder removed from the index is still tracked
@@ -2816,8 +2880,8 @@ order:
    - **Expected set.** It is expressed relative to `<root>`: each entry is `<prefix><date>/`
      plus a folder-relative path, where `<prefix>` is
      `git -C <reports_dir> rev-parse --show-prefix`. The entries are:
-     - `report.md`, `deck.json`, `make_deck.js`, `report.pptx`, `.gitattributes` and
-       `metadata.json`;
+     - `report.md`, `deck.json`, `make_deck.js`, `report.pptx`, `build.json`,
+       `.gitattributes` and `metadata.json`;
      - every plan `image` (the `deck/*.png` files);
      - every `figures[].file`;
      - every `figures[].script` present in the metadata;

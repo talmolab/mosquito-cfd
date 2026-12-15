@@ -226,8 +226,8 @@ def _locked_versions(path: Path) -> dict[str, str]:
     }
 
 
-def _node_major_ok(node: str) -> None:
-    """Preflight: ``node --version`` is ``v22.x.y``, the helper's engines range."""
+def _node_major_ok(node: str) -> str:
+    """Preflight: ``node --version`` is ``v22.x.y``, the helper's engines range; returns it."""
     wanted = f"Node {NODE_MAJOR}"
     try:
         proc = subprocess.run(
@@ -247,10 +247,15 @@ def _node_major_ok(node: str) -> None:
         raise CliError(f"node --version failed; the deck helper needs {wanted}")
     if not re.fullmatch(rf"v{NODE_MAJOR}\.[0-9]+\.[0-9]+", version):
         raise CliError(f"node {version} is on PATH but the deck helper needs {wanted}")
+    return version
 
 
-def _build_preflight(helper: Path) -> tuple[str, str]:
-    """Node 22, PowerShell and the helper's installed packages; returns both programs."""
+def _build_preflight(helper: Path) -> tuple[str, str, dict[str, Any]]:
+    """Node 22, PowerShell, the helper's installed packages and the build stamp's state.
+
+    Returns both programs and ``{"tool_versions", "deck_style"}`` for ``build.json``, read
+    now so that a machine that cannot record the build refuses before anything is written.
+    """
     node = shutil.which("node")
     if node is None:
         raise CliError(
@@ -261,7 +266,7 @@ def _build_preflight(helper: Path) -> tuple[str, str]:
         raise CliError(
             "powershell (Windows PowerShell) is not on PATH; the deck check needs it"
         )
-    _node_major_ok(node)
+    node_version = _node_major_ok(node)
     fix = f"run `npm ci --ignore-scripts` in {helper}"
     installed_lock = helper / "node_modules" / ".package-lock.json"
     if not installed_lock.is_file():
@@ -274,7 +279,14 @@ def _build_preflight(helper: Path) -> tuple[str, str]:
                 f"{name} {installed.get(name)} is installed but package-lock.json pins "
                 f"{wanted.get(name)}; {fix}"
             )
-    return node, powershell
+    versions = wr._tool_versions(helper, node_version=node_version)
+    for key in wr.DECK_TOOL_KEYS:
+        if versions[key] == wr.NOT_INSTALLED:
+            raise CliError(
+                f"{key} is not installed, so the build cannot be recorded; {fix}"
+            )
+    stamp = {"tool_versions": versions, "deck_style": wr.deck_style_state(helper)}
+    return node, powershell, stamp
 
 
 def _node_error(stderr: str) -> str:
@@ -400,11 +412,11 @@ def _build_deck(
     plan: dict[str, Any],
     folder: Path,
     helper: Path,
-    tools: tuple[str, str],
+    tools: tuple[str, str, dict[str, Any]],
     preview_arg: Path | None,
 ) -> dict[str, Any]:
-    """Steps 7 to 11: Node, the PowerPoint check, the comparison, and the move into place."""
-    node, powershell = tools
+    """Steps 7 to 12: Node, the check, the comparison, the move, and the build stamp."""
+    node, powershell, stamp = tools
     folder = folder.resolve()
     temp = folder / f".report-{uuid.uuid4().hex}.pptx"
     work = Path(tempfile.mkdtemp(prefix="weekly-report-check-"))
@@ -442,6 +454,7 @@ def _build_deck(
         raise
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    wr.write_build_stamp(folder, **stamp)
     return {
         "deck": str(target),
         "uri": target.as_uri(),
@@ -495,7 +508,6 @@ def cmd_metadata(args: argparse.Namespace) -> int:
         repos={"mosquito_cfd": mosquito, "vault": vault},
         main_commit=main_commit,
         deck_style=deck_style,
-        helper_dir=helper,
     )
     _emit(
         {

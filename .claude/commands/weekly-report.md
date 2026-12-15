@@ -303,10 +303,13 @@ the slide plan `deck.json` and its math images in `deck/`, writes `make_deck.js`
 missing (never overwriting a hand-edited one), draws the deck with the vault helper, checks it
 against the plan through PowerPoint, exports every slide to the preview folder (outside the
 report folder; a new temporary folder when `--preview` is left out), and only then writes
-`report.pptx`. It prints the deck's path, its `file:///` link, the preview folder and any
-`extra_slides` added by hand in `make_deck.js`. Pass the same `--deck-style` to `deck` and
-`metadata` when the helper is not `<vault root>/deck-style`. Write `metadata.json` last; a failing
-step leaves no partial file.
+`report.pptx` and the build stamp `build.json` (the hashes of what it built, with the tool
+versions and helper state it used). It prints the deck's path, its `file:///` link, the preview
+folder and any `extra_slides` added by hand in `make_deck.js`. Pass the same `--deck-style` to
+`deck` and `metadata` when the helper is not `<vault root>/deck-style`. Write `metadata.json`
+last; a failing step leaves no partial file. `metadata` refuses when anything `deck` built has
+changed since, or the helper has: run `deck` again (and repeat Step 7) rather than editing
+`build.json`.
 
 ## Step 7: Review gate
 
@@ -352,7 +355,7 @@ Use absolute paths, each a separate quoted argument, in this order:
 3. `git branch --show-current`: stop on a detached HEAD; a branch other than `main` needs the user's OK for that branch.
 4. Before any `git add`, compare `git rev-parse HEAD` with `repos.vault.commit` in `metadata.json`. If they differ, rerun `metadata` with the same SPEC.json and tell the user "metadata refreshed, HEAD was <old>". Only `metadata.json` changes after the OK: `report.md`, `report.pptx`, the plan, the math images and the figures never do. If the rerun fails, stop. If the rerun's `window` differs from the window in the `metadata.json` it replaced, stop and commit nothing: the deck's notes show the old window, so it must be rebuilt and checked again.
 5. Check the helper, whether or not `metadata` was rerun: compute its state afresh with `uv run python -c "import json, sys; from mosquito_cfd.weekly_report import deck_style_state; print(json.dumps(deck_style_state(sys.argv[1])))" "<helper folder>"` and compare it with `deck_style` in `metadata.json`. If it is dirty, has a null `commit`, or differs from the recorded state, stop and commit nothing: offer the helper's own commit (below), then rebuild the deck and check it again (Steps 6 and 7).
-6. `git add -- "<folder>"`. If the add fails, unstage with `git rm -r --cached --quiet -- "<folder>"`, report, and stop. Build the expected set relative to `<root>` (prefix from `git -C "<reports_dir>" rev-parse --show-prefix`, then `<date>/`, then `report.md`, `deck.json`, `make_deck.js`, `report.pptx`, `.gitattributes`, `metadata.json`, every plan `image` in `deck/`, every `figures[].file`, every `figures[].script` present, and every `run-copy` source `path`). Check `git diff --cached --name-only -z` lists exactly that set (drop the trailing empty field); on any difference, unstage the folder the same way, report the difference (name a missing file "ignored by the vault .gitignore" when `git check-ignore` matches it), and stop.
+6. `git add -- "<folder>"`. If the add fails, unstage with `git rm -r --cached --quiet -- "<folder>"`, report, and stop. Build the expected set relative to `<root>` (prefix from `git -C "<reports_dir>" rev-parse --show-prefix`, then `<date>/`, then `report.md`, `deck.json`, `make_deck.js`, `report.pptx`, `build.json`, `.gitattributes`, `metadata.json`, every plan `image` in `deck/`, every `figures[].file`, every `figures[].script` present, and every `run-copy` source `path`). Check `git diff --cached --name-only -z` lists exactly that set (drop the trailing empty field); on any difference, unstage the folder the same way, report the difference (name a missing file "ignored by the vault .gitignore" when `git check-ignore` matches it), and stop.
 7. `git commit -m "weekly-report: <date>" -- "<folder>"`. If it fails, unstage the folder the same way (report a failure of that unstage, but do not treat it as a new stop), report, and stop.
 8. Check `git show -z --name-only --format= HEAD` lists exactly the expected set. On any difference, do not reset or amend automatically: print the commit SHA and offer an undo, which runs only after the user's explicit OK. First check `git rev-parse HEAD` still equals the printed SHA (stop if not), then `git reset --soft HEAD~1` (or `git update-ref -d HEAD` when the commit has no parent), then `git rm -r --cached --quiet -- "<folder>"` so the report is a draft again; report a failure of that last unstage.
 

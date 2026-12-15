@@ -1634,15 +1634,30 @@ REPOS = {
 }
 
 
-def _build(
-    folder,
-    spec=None,
-    *,
-    now=NOW,
-    repos=None,
-    main_commit=SHA_A,
-    deck_style=None,
-    helper_dir=None,
+# The deck tools as a build stamp records them; the figure tools are this machine's.
+DECK_TOOLS = {
+    "text_font": "Version 6.30",
+    "node": "v22.17.1",
+    "pptxgenjs": "4.0.1",
+    "jszip": "3.10.2",
+}
+
+
+def _stamp_tools(**change) -> dict[str, str]:
+    return {**wr._tool_versions(), **DECK_TOOLS, **change}
+
+
+def _stamp(folder, *, tool_versions=None, deck_style=None):
+    """Write build.json as ``deck`` does after a build, from the folder as it is now."""
+    return wr.write_build_stamp(
+        folder,
+        tool_versions=_stamp_tools() if tool_versions is None else tool_versions,
+        deck_style=copy.deepcopy(DECK_STYLE) if deck_style is None else deck_style,
+    )
+
+
+def _meta(
+    folder, spec=None, *, now=NOW, repos=None, main_commit=SHA_A, deck_style=None
 ):
     return wr.build_metadata(
         folder,
@@ -1651,7 +1666,28 @@ def _build(
         repos=copy.deepcopy(REPOS) if repos is None else repos,
         main_commit=main_commit,
         deck_style=copy.deepcopy(DECK_STYLE) if deck_style is None else deck_style,
-        helper_dir=helper_dir,
+    )
+
+
+def _build(
+    folder,
+    spec=None,
+    *,
+    now=NOW,
+    repos=None,
+    main_commit=SHA_A,
+    deck_style=None,
+    tool_versions=None,
+):
+    """Stamp the folder as a build would, then write the metadata."""
+    _stamp(folder, tool_versions=tool_versions, deck_style=deck_style)
+    return _meta(
+        folder,
+        spec,
+        now=now,
+        repos=repos,
+        main_commit=main_commit,
+        deck_style=deck_style,
     )
 
 
@@ -1670,8 +1706,142 @@ def test_metadata_round_trip(folder):
     assert meta["generated_at"] == "2026-12-07T18:30:00Z"
     assert meta["repos"] == REPOS
     assert set(meta["tool_versions"]) == TOOL_KEYS
+    assert meta["tool_versions"] == _stamp_tools()
     assert meta["figures"] == _spec(folder)["figures"]
     assert meta["deck_style"] == DECK_STYLE
+
+
+# ---------------------------------------------------------------------------
+# The build stamp (Report Provenance Metadata, R13-I1)
+# ---------------------------------------------------------------------------
+
+STAMPED = ("report.md", "deck.json", "make_deck.js", "report.pptx", *PLAN_IMAGES)
+
+
+def test_build_stamp_written(folder):
+    """Scenario: Build stamp (what ``write_build_stamp`` writes)."""
+    path = _stamp(folder)
+    assert path == folder / "build.json"
+    raw = path.read_bytes()
+    assert raw.endswith(b"\n") and b"\r" not in raw
+    stamp = json.loads(raw)
+    assert raw.decode("utf-8") == json.dumps(stamp, sort_keys=True, indent=2) + "\n"
+    assert set(stamp) == {"schema_version", "files", "tool_versions", "deck_style"}
+    assert stamp["schema_version"] == 1
+    assert stamp["files"] == {name: _sha(folder / name) for name in STAMPED}
+    assert stamp["tool_versions"] == _stamp_tools()
+    assert stamp["deck_style"] == DECK_STYLE
+
+
+def test_build_stamp_lists_the_plan_figures(folder):
+    """A plan item's figure is stamped with the images."""
+    plan = json.loads((folder / "deck.json").read_text(encoding="utf-8"))
+    plan["items"][0]["figure"] = {"file": "figures/gen.png"}
+    (folder / "deck.json").write_text(json.dumps(plan), encoding="utf-8")
+    stamp = json.loads(_stamp(folder).read_text(encoding="utf-8"))
+    assert stamp["files"]["figures/gen.png"] == _sha(folder / "figures" / "gen.png")
+    _meta(folder)
+    _png(folder / "figures" / "gen.png", 601, 200)
+    with pytest.raises(ValueError, match="figures/gen.png") as info:
+        _meta(folder)
+    assert "build.json" in str(info.value)
+
+
+def test_metadata_needs_the_build_stamp(folder):
+    with pytest.raises(ValueError, match="build.json"):
+        _meta(folder)
+    assert not (folder / "metadata.json").exists()
+
+
+@pytest.mark.parametrize("name", STAMPED)
+def test_file_changed_after_the_build_is_refused(folder, name):
+    """Scenario: Build stamp (a file edited after ``deck`` is refused)."""
+    _stamp(folder)
+    path = folder / name
+    path.write_bytes(path.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match=re.escape(name)) as info:
+        _meta(folder)
+    assert "build.json" in str(info.value) and "deck again" in str(info.value)
+    assert not (folder / "metadata.json").exists()
+
+
+@pytest.mark.parametrize("change", ["drop", "extra", "not-hex"])
+def test_stamp_file_list_must_match(folder, change):
+    _stamp(folder)
+    path = folder / "build.json"
+    stamp = json.loads(path.read_text(encoding="utf-8"))
+    if change == "drop":
+        del stamp["files"]["deck/1-key.png"]
+    elif change == "extra":
+        stamp["files"]["deck/9-old.png"] = "0" * 64
+    else:
+        stamp["files"]["report.md"] = "ABC"
+    path.write_text(json.dumps(stamp), encoding="utf-8")
+    word = {"drop": "deck/1-key.png", "extra": "deck/9-old.png", "not-hex": "sha256"}
+    with pytest.raises(ValueError, match="build.json") as info:
+        _meta(folder)
+    assert word[change] in str(info.value)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"", b"{", b"[]", b'{"schema_version": 2}', b'{"schema_version": 1}'],
+    ids=["empty", "bad-json", "list", "schema-2", "no-files"],
+)
+def test_unreadable_stamp_is_refused(folder, content):
+    (folder / "build.json").write_bytes(content)
+    with pytest.raises(ValueError, match="build.json"):
+        _meta(folder)
+
+
+def test_stamp_of_another_schema_is_refused(folder):
+    """A complete stamp with ``schema_version`` 2 is refused for its schema alone."""
+    path = _stamp(folder)
+    stamp = json.loads(path.read_text(encoding="utf-8"))
+    stamp["schema_version"] = 2
+    path.write_text(json.dumps(stamp), encoding="utf-8")
+    with pytest.raises(ValueError, match="schema_version"):
+        _meta(folder)
+
+
+def test_tool_versions_come_from_the_stamp(folder):
+    """Scenario: Build stamp (the versions recorded are the build's, not this run's)."""
+    tools = _stamp_tools(node="v22.0.1", pptxgenjs="4.0.0")
+    meta = _build(folder, tool_versions=tools)
+    assert meta["tool_versions"] == tools
+
+
+@pytest.mark.parametrize("key", ["text_font", "node", "pptxgenjs", "jszip"])
+def test_not_installed_deck_tool_is_refused(folder, key):
+    """A deck exists, so the tools that built it cannot be ``not installed`` (R13-I1)."""
+    with pytest.raises(ValueError, match=f"{key}.*not installed"):
+        _build(folder, tool_versions=_stamp_tools(**{key: "not installed"}))
+    assert not (folder / "metadata.json").exists()
+
+
+@pytest.mark.parametrize("change", ["drop", "extra", "not-a-string", "empty"])
+def test_stamp_tool_versions_validated(folder, change):
+    tools = _stamp_tools()
+    if change == "drop":
+        del tools["jszip"]
+    elif change == "extra":
+        tools["image-size"] = "1.1.1"
+    elif change == "not-a-string":
+        tools["node"] = 22
+    else:
+        tools["python"] = ""
+    with pytest.raises(ValueError, match="tool_versions"):
+        _build(folder, tool_versions=tools)
+
+
+def test_helper_changed_after_the_build_is_refused(folder):
+    """The helper state now must equal the stamp's: the deck was built by that helper."""
+    _stamp(folder)
+    later = {**DECK_STYLE, "commit": SHA_A}
+    with pytest.raises(ValueError, match="deck_style") as info:
+        _meta(folder, deck_style=later)
+    assert "build.json" in str(info.value)
+    assert not (folder / "metadata.json").exists()
 
 
 OUTPUT_FILES = ("report.md", "deck.json", "make_deck.js", "report.pptx", *PLAN_IMAGES)
@@ -1751,14 +1921,14 @@ def test_tool_versions_without_the_deck_tools(folder, monkeypatch, tmp_path):
     _no_node(monkeypatch)
     helper = tmp_path / "bare-helper"
     helper.mkdir()
-    versions = _build(folder, helper_dir=helper)["tool_versions"]
+    versions = wr._tool_versions(helper)
     assert set(versions) == TOOL_KEYS
     assert versions["text_font"] == "not installed"
     assert versions["node"] == "not installed"
     assert versions["pptxgenjs"] == "not installed"
     assert versions["jszip"] == "not installed"
     assert re.fullmatch(r"\d+(\.\d+)+", versions["zlib"]), versions["zlib"]
-    bare = _build(folder)["tool_versions"]  # no helper
+    bare = wr._tool_versions()  # no helper
     assert bare["pptxgenjs"] == bare["jszip"] == "not installed"
 
 
@@ -1777,7 +1947,7 @@ def test_tool_versions_with_the_deck_tools(folder, monkeypatch, tmp_path, stand_
     """Scenario: Tool versions (stand-in font, fake node v22.17.1, pptxgenjs 4.0.1)."""
     _fake_node(tmp_path, monkeypatch)
     helper = _helper_with_pptxgenjs(tmp_path)
-    versions = _build(folder, helper_dir=helper)["tool_versions"]
+    versions = wr._tool_versions(helper)
     assert set(versions) == TOOL_KEYS
     assert versions["text_font"] == _stand_in_version()
     assert versions["text_font"].startswith("Version")
@@ -1793,7 +1963,7 @@ def test_unreadable_pptxgenjs_package_is_not_installed(
 ):
     helper = _helper_with_pptxgenjs(tmp_path)
     write_file(helper, f"node_modules/{package}/package.json", content.encode())
-    versions = _build(folder, helper_dir=helper)["tool_versions"]
+    versions = wr._tool_versions(helper)
     assert versions[package] == "not installed"
     other = "jszip" if package == "pptxgenjs" else "pptxgenjs"
     assert versions[other] != "not installed"
@@ -1811,7 +1981,7 @@ def test_node_that_fails_is_not_installed(folder, monkeypatch, tmp_path):
         script.write_text("#!/bin/sh\necho v1.0.0\nexit 3\n", encoding="ascii")
         script.chmod(0o755)
     monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ["PATH"])
-    assert _build(folder)["tool_versions"]["node"] == "not installed"
+    assert wr._tool_versions()["node"] == "not installed"
 
 
 def test_node_that_times_out_is_not_installed(folder, monkeypatch):
@@ -1825,7 +1995,7 @@ def test_node_that_times_out_is_not_installed(folder, monkeypatch):
         return real_run(argv, *args, **kwargs)
 
     monkeypatch.setattr(wr.subprocess, "run", run)
-    assert _build(folder)["tool_versions"]["node"] == "not installed"
+    assert wr._tool_versions()["node"] == "not installed"
 
 
 def test_text_font_resolving_to_another_file_is_not_installed(
@@ -1833,7 +2003,7 @@ def test_text_font_resolving_to_another_file_is_not_installed(
 ):
     """A family that resolves to a file other than the expected one is not the text font."""
     monkeypatch.setattr(wr, "REPORT_TEXT_FONT_FILE", "calibri")
-    assert _build(folder)["tool_versions"]["text_font"] == "not installed"
+    assert wr._tool_versions()["text_font"] == "not installed"
 
 
 def _sfnt(tables: list[tuple[bytes, bytes]]) -> bytes:
@@ -2377,6 +2547,7 @@ def test_helper_state_field_missing(folder, missing):
 
 @pytest.mark.parametrize("deck_style", [None, "deck-style", []])
 def test_helper_state_not_an_object(folder, deck_style):
+    _stamp(folder)
     with pytest.raises(ValueError, match="deck_style"):
         wr.build_metadata(
             folder,
