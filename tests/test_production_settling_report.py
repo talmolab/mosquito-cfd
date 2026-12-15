@@ -676,9 +676,11 @@ def test_the_generator_regenerates_the_fixture(
 
 
 def test_no_fixture_file_holds_a_carriage_return():
-    for path in FIXTURE.rglob("*"):
-        if path.is_file() and path.suffix != ".parquet":
-            assert b"\r" not in path.read_bytes(), path
+    # Only the committed kinds: importing the generator can leave a __pycache__ beside it.
+    paths = [*FIXTURE.glob("*.py"), *FIXTURE.glob("*.json"), *FIXTURE.glob("records/*")]
+    assert len(paths) >= 3
+    for path in paths:
+        assert b"\r" not in path.read_bytes(), path
 
 
 # ------------------------------------------------------------------ flags in the built report
