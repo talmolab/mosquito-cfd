@@ -25,8 +25,8 @@ _INTEGER = r"[0-9]+(?:[,  ][0-9]{3}(?![0-9]))*"
 _MANTISSA = rf"(?P<mantissa>{_INTEGER}(?:\.[0-9]*)?|\.[0-9]+)"
 _EXPONENT = (
     r"(?:[eE](?P<e>[-+−–]?[0-9]+)"
-    r"|\s*[×x]\s*10\^(?P<caret>[-+−–]?[0-9]+)"
-    r"|\s*[×x]\s*10(?P<super>[⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))?"
+    r"|\s*[×x·⋅]\s*10\^(?P<caret>[-+−–]?[0-9]+)"
+    r"|\s*[×x·⋅]\s*10(?P<super>[⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))?"
 )
 _NUMBER = re.compile(_SIGN + _MANTISSA + _EXPONENT)
 
@@ -84,7 +84,8 @@ def numbers_in(text: str) -> list[float]:
     digit or a decimal point, except a hyphen directly after a digit, and an en dash directly
     after a digit, a letter, a unit mark or a closing bracket, which separate a range;
     decimals with or without a leading or trailing
-    digit; the exponent forms ``e``, ``× 10^n``, ``x 10^n`` and ``× 10`` with superscript digits;
+    digit; the exponent forms ``e``, ``× 10^n``, ``x 10^n`` and ``× 10`` with superscript digits,
+    with a middle dot (``·`` or ``⋅``) accepted in place of ``×``;
     and a comma, thin space or narrow no-break space followed by exactly three digits as a
     thousands separator.
 

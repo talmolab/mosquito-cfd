@@ -23,6 +23,7 @@ import sys
 import tempfile
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 from mosquito_cfd.fly import paths, sources
@@ -40,6 +41,10 @@ SCHEMA = 1
 TOOL = "mosquito_cfd.fly.inventory/1"
 INVENTORY_DIR = REPO_DATA_DIR / "inventory"
 MAX_TRACKED_BYTES = 2_000_000
+GROUP_MIN = 3
+MAX_SLOT_VALUES = 32
+# Full, ungrouped inventories are written here under the data root, never into the repository.
+UNGROUPED_DIR_NAME = "_inventory_full"
 
 UNIT_ATTRIBUTE_NAMES = ("unit", "units")
 FLY_TRACKED_PREFIXES = ("examples/fly_data/", "docs/fly/")
@@ -48,6 +53,9 @@ LOCAL_PATH_MARKERS = ("/home/", "/Users/", "/mnt/", "/hpi/")
 
 _DRIVE_PATH = re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/]")
 _INTEGER = re.compile(r"0|-?[1-9][0-9]*")
+_DIGIT_RUN = re.compile(r"[0-9]+")
+# A path component that names a cell's elements: the cell's name, then one {<k>} per level.
+_CELL_ELEMENTS = re.compile(r"(?P<owner>.*?)(?P<elements>(?:\{[0-9]+\})+)")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _FILE_KEYS = {"name", "bytes", "sha256", "kind"}
 _DESCRIBED_KEYS = {"kind", "nodes", "structure"}
@@ -79,7 +87,7 @@ def structure_signature(nodes: Iterable[Mapping]) -> str:
     """
     lines = []
     for node in nodes:
-        shape = node.get("shape")
+        shape = node.get("shape", node.get("shape_min"))
         ndim = str(len(shape)) if isinstance(shape, list) else ""
         units = ",".join(
             f"{name}={value}" for name, value in unit_attributes(node).items()
@@ -90,12 +98,266 @@ def structure_signature(nodes: Iterable[Mapping]) -> str:
     return hashlib.sha256("\n".join(sorted(lines)).encode("utf-8")).hexdigest()
 
 
-def _described(path: Path) -> dict:
+# ----------------------------------------------------------------------------------------------
+# Grouping of repeated siblings
+# ----------------------------------------------------------------------------------------------
+
+# Fields left out of a node's key: lengths, statistics, steps and attribute values, which may
+# differ between the nodes a grouped node stands for, and the fields grouping itself writes.
+_UNKEYED = frozenset(
+    {
+        "path",
+        "shape",
+        "shape_min",
+        "shape_max",
+        "stats",
+        "step_min",
+        "step_max",
+        "attrs",
+        "repeat",
+    }
+)
+
+
+class _Tree:
+    """One node of a file description, with its children, while siblings are grouped."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.record: dict | None = None
+        self.children: dict[str, _Tree] = {}
+        # The names of every node this one stands for; one name until it is grouped.
+        self.names: list[str] = [name]
+        self.grouped = False
+        self.key = ""
+
+
+def _pattern(name: str) -> str | None:
+    """Return the name with every run of ASCII digits replaced by ``<n>``, or ``None``."""
+    if _DIGIT_RUN.search(name) is None:
+        return None
+    return _DIGIT_RUN.sub("<n>", name)
+
+
+def _ndim(record: Mapping) -> int | None:
+    shape = record.get("shape", record.get("shape_min"))
+    return len(shape) if isinstance(shape, list) else None
+
+
+def _node_key(tree: _Tree) -> str:
+    """Return the key of a node whose children have their keys already.
+
+    The key is a SHA-256 digest, so a parent's key text does not grow with its depth.
+    """
+    record = tree.record
+    head = None
+    if record is not None:
+        head = {
+            "fields": {k: v for k, v in sorted(record.items()) if k not in _UNKEYED},
+            "ndim": _ndim(record),
+            "units": sorted(unit_attributes(record).items()),
+        }
+    children = sorted([name, child.key] for name, child in tree.children.items())
+    text = json.dumps([head, children], sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _number(text: str) -> Decimal:
+    return Decimal(text)
+
+
+def _least(values: list[str]) -> str:
+    return min(values, key=_number)
+
+
+def _greatest(values: list[str]) -> str:
+    return max(values, key=_number)
+
+
+def _merge_records(records: list[dict | None]) -> dict | None:
+    """Merge the records of nodes of one key into the record of the node standing for them."""
+    if all(record is None for record in records):
+        return None
+    first = records[0]
+    merged = {k: v for k, v in first.items() if k not in _UNKEYED}
+    if "shape" in first or "shape_min" in first:
+        lows = [r.get("shape_min", r.get("shape")) for r in records]
+        highs = [r.get("shape_max", r.get("shape")) for r in records]
+        if all(low is None for low in lows):
+            merged["shape"] = None
+        else:
+            low = [min(axis) for axis in zip(*lows, strict=True)]
+            high = [max(axis) for axis in zip(*highs, strict=True)]
+            if low == high:
+                merged["shape"] = low
+            else:
+                merged["shape_min"], merged["shape_max"] = low, high
+    if all(isinstance(r.get("stats"), dict) for r in records):
+        stats = [r["stats"] for r in records]
+        lows = [s["min"] for s in stats if s["min"] != "none"]
+        highs = [s["max"] for s in stats if s["max"] != "none"]
+        merged["stats"] = {
+            "min": _least(lows) if lows else "none",
+            "max": _greatest(highs) if highs else "none",
+            "nan": sum(s["nan"] for s in stats),
+            "inf": sum(s["inf"] for s in stats),
+        }
+    if all("step_min" in r and "step_max" in r for r in records):
+        merged["step_min"] = _least([r["step_min"] for r in records])
+        merged["step_max"] = _greatest([r["step_max"] for r in records])
+    attr_sets = [r.get("attrs") or {} for r in records]
+    common = {
+        k: v
+        for k, v in sorted(attr_sets[0].items())
+        if all(k in other and other[k] == v for other in attr_sets[1:])
+    }
+    if common:
+        merged["attrs"] = common
+    return merged
+
+
+def _merge(trees: list[_Tree], name: str) -> _Tree:
+    """Merge trees of one key into one tree called ``name``; their children match by name."""
+    merged = _Tree(name)
+    merged.record = _merge_records([tree.record for tree in trees])
+    merged.names = [n for tree in trees for n in tree.names]
+    merged.key = trees[0].key
+    for child_name in sorted(trees[0].children):
+        children = [tree.children[child_name] for tree in trees]
+        merged.children[child_name] = _merge(children, child_name)
+        merged.children[child_name].grouped = children[0].grouped
+    return merged
+
+
+def _slots(names: list[str]) -> list:
+    columns = list(zip(*(_DIGIT_RUN.findall(name) for name in names), strict=True))
+    slots: list = []
+    for column in columns:
+        distinct = sorted(set(column), key=lambda text: (int(text), text))
+        if len(distinct) <= MAX_SLOT_VALUES:
+            slots.append(distinct)
+        else:
+            slots.append(
+                {"distinct": len(distinct), "min": distinct[0], "max": distinct[-1]}
+            )
+    return slots
+
+
+def _group_children(tree: _Tree) -> None:
+    for child in tree.children.values():
+        _group_children(child)
+    buckets: dict[tuple[str, str], list[str]] = {}
+    for name in sorted(tree.children):
+        pattern = _pattern(name)
+        if pattern is not None:
+            buckets.setdefault((pattern, tree.children[name].key), []).append(name)
+    by_pattern: dict[str, list[tuple[str, list[str]]]] = {}
+    for (pattern, key), names in sorted(buckets.items()):
+        if len(names) >= GROUP_MIN:
+            by_pattern.setdefault(pattern, []).append((key, names))
+    for pattern, chosen in sorted(by_pattern.items()):
+        # One bucket takes the pattern; several sharing it are numbered in the order of their
+        # keys, so the same layouts get the same numbers under every parent.
+        if len(chosen) == 1:
+            targets = [pattern]
+        else:
+            targets = [f"{pattern}~{k}" for k in range(1, len(chosen) + 1)]
+        if any(target in tree.children for target in targets):
+            continue
+        for target, (_, names) in zip(targets, chosen, strict=True):
+            grouped = _merge([tree.children.pop(name) for name in names], target)
+            grouped.grouped = True
+            tree.children[target] = grouped
+    tree.key = _node_key(tree)
+
+
+def _emit(tree: _Tree, path: str, out: list[dict]) -> None:
+    if tree.record is not None:
+        record = dict(tree.record)
+        record["path"] = path
+        if tree.grouped:
+            names = tree.names
+            record["repeat"] = {
+                "count": len(names),
+                "first": min(names),
+                "last": max(names),
+                "slots": _slots(names),
+            }
+        out.append(record)
+    for name in sorted(tree.children):
+        if re.fullmatch(r"\{[0-9]+\}", name):
+            child_path = path + name
+        else:
+            child_path = f"{path.rstrip('/')}/{name}"
+        _emit(tree.children[name], child_path, out)
+
+
+def _path_parts(path: object) -> list[str]:
+    """Split a node path into tree names, each cell element ``{<k>}`` a child of its cell.
+
+    Raises:
+        ValueError: When the path is not absolute or has an empty component.
+    """
+    if not isinstance(path, str) or not path.startswith("/"):
+        raise ValueError(f"grouping needs absolute node paths, got path {path!r}")
+    if path == "/":
+        return []
+    parts = []
+    for part in path[1:].split("/"):
+        match = _CELL_ELEMENTS.fullmatch(part)
+        if part == "" or (match is not None and match["owner"] == ""):
+            raise ValueError(f"grouping cannot place node path {path!r}")
+        if match is None:
+            parts.append(part)
+        else:
+            parts.append(match["owner"])
+            parts += re.findall(r"\{[0-9]+\}", match["elements"])
+    return parts
+
+
+def group_repeats(nodes: Iterable[Mapping]) -> list[dict]:
+    """Group numbered siblings of one layout into one node standing for all of them.
+
+    Siblings whose names are equal once every run of ASCII digits is replaced by ``<n>``, and
+    whose keys (every field but lengths, statistics, steps and attribute values, with their
+    children's names and keys) are equal, become one node at the pattern path when there are at
+    least ``GROUP_MIN`` of them. When several such buckets share a pattern, each takes the
+    pattern followed by ``~1``, ``~2`` and so on, in the order of their keys. The grouped node
+    records in ``repeat`` how many nodes it stands for and the numbers in their names, and
+    merges their lengths, statistics, steps and attributes. Grouping works from the deepest nodes up, reads no data and leaves its input
+    unchanged.
+
+    Args:
+        nodes: The nodes of a file description.
+
+    Returns:
+        The grouped nodes, sorted by path.
+    """
+    root = _Tree("")
+    seen: set[str] = set()
+    for node in nodes:
+        parts = _path_parts(node["path"])
+        if node["path"] in seen:
+            raise ValueError(f"grouping found node path {node['path']!r} twice")
+        seen.add(node["path"])
+        tree = root
+        for part in parts:
+            tree = tree.children.setdefault(part, _Tree(part))
+        tree.record = {k: v for k, v in node.items() if k != "path"}
+        tree.record = json.loads(json.dumps(tree.record))
+    _group_children(root)
+    out: list[dict] = []
+    _emit(root, "/", out)
+    return sorted(out, key=lambda node: node["path"])
+
+
+def _described(path: Path, grouped: bool = True) -> dict:
     described = describe_file(path)
+    nodes = group_repeats(described["nodes"]) if grouped else described["nodes"]
     return {
         "kind": described["kind"],
-        "nodes": described["nodes"],
-        "structure": structure_signature(described["nodes"]),
+        "nodes": nodes,
+        "structure": structure_signature(nodes),
     }
 
 
@@ -122,7 +384,7 @@ def _check_directory(source: Source, source_dir: Path) -> None:
 
 
 def build_inventory(
-    source: Source, source_dir: Path | str, scratch: Path | str
+    source: Source, source_dir: Path | str, scratch: Path | str, grouped: bool = True
 ) -> dict:
     """Build the inventory of one source from its downloaded files.
 
@@ -133,6 +395,8 @@ def build_inventory(
         source: The manifest source.
         source_dir: The directory holding its downloaded files (for a git source, its clone).
         scratch: A directory for extracted archives, outside the data.
+        grouped: Whether repeated siblings are grouped (``group_repeats``); the committed
+            inventories are grouped, the full ones written beside the data are not.
 
     Raises:
         FileNotFoundError: Naming the path, when a listed file is missing.
@@ -159,23 +423,26 @@ def build_inventory(
         elif identify(path) == "zip":
             record["kind"] = "zip"
             try:
-                record["members"] = _members(path, Path(scratch))
+                record["members"] = _members(path, Path(scratch), grouped)
             except UnsafeArchive as error:
                 raise ValueError(f"file {entry.name!r}: {error}") from error
         else:
-            record.update(_described(path))
+            record.update(_described(path, grouped))
         inventory["files"].append(record)
     return inventory
 
 
-def _members(archive: Path, scratch: Path) -> list[dict]:
+def _members(archive: Path, scratch: Path, grouped: bool) -> list[dict]:
     scratch.mkdir(parents=True, exist_ok=True)
     extracted = Path(tempfile.mkdtemp(prefix="extract-", dir=scratch))
     try:
         members = []
         for path in safe_extract(archive, extracted):
             members.append(
-                {"path": path.relative_to(extracted).as_posix(), **_described(path)}
+                {
+                    "path": path.relative_to(extracted).as_posix(),
+                    **_described(path, grouped),
+                }
             )
         return sorted(members, key=lambda member: member["path"])
     finally:
@@ -455,6 +722,64 @@ def _is_number_text(value: object) -> bool:
     return format(number, ".17g") == value
 
 
+def _is_digits(value: object) -> bool:
+    return isinstance(value, str) and _DIGIT_RUN.fullmatch(value) is not None
+
+
+def _is_slot(slot: object) -> bool:
+    if isinstance(slot, list):
+        return 0 < len(slot) <= MAX_SLOT_VALUES and all(map(_is_digits, slot))
+    return (
+        isinstance(slot, dict)
+        and set(slot) == {"distinct", "min", "max"}
+        and type(slot["distinct"]) is int
+        and slot["distinct"] > MAX_SLOT_VALUES
+        and _is_digits(slot["min"])
+        and _is_digits(slot["max"])
+    )
+
+
+def _grouped_problems(node: Mapping, label: str) -> list[str]:
+    """Report a malformed ``repeat``, or ``shape_min`` and ``shape_max`` that do not go together.
+
+    Args:
+        node: A node of a file description.
+        label: What the node is, for the messages.
+    """
+    problems = []
+    if "repeat" in node:
+        repeat = node["repeat"]
+        if not (
+            isinstance(repeat, dict)
+            and set(repeat) == {"count", "first", "last", "slots"}
+            and type(repeat["count"]) is int
+            and repeat["count"] >= GROUP_MIN
+            and isinstance(repeat["first"], str)
+            and isinstance(repeat["last"], str)
+            and repeat["first"] <= repeat["last"]
+            and isinstance(repeat["slots"], list)
+            and len(repeat["slots"]) > 0
+            and all(map(_is_slot, repeat["slots"]))
+        ):
+            problems.append(f"{label}: repeat is malformed")
+    if "shape_min" in node or "shape_max" in node:
+        low, high = node.get("shape_min"), node.get("shape_max")
+        if not (
+            "shape" not in node
+            and isinstance(low, list)
+            and isinstance(high, list)
+            and len(low) == len(high)
+            and all(map(_is_count, low + high))
+            and all(a <= b for a, b in zip(low, high, strict=True))
+        ):
+            problems.append(
+                f"{label}: shape_min and shape_max must go together, without shape, "
+                "as lists of non-negative integers of one length, each minimum at most "
+                "its maximum"
+            )
+    return problems
+
+
 def node_problems(nodes: object, where: str) -> list[str]:
     """Report every malformed node of a file description.
 
@@ -479,6 +804,7 @@ def node_problems(nodes: object, where: str) -> list[str]:
             problems.append(
                 f"{label}: shape {shape!r} is not a list of non-negative integers"
             )
+        problems += _grouped_problems(node, label)
         if "stats" in node:
             stats = node["stats"]
             if not isinstance(stats, dict) or set(stats) != {
@@ -847,6 +1173,8 @@ def main(argv: list[str] | None = None) -> int:
     """Write the inventory of the named sources, or of every source with ``--all``.
 
     Reads the data under ``FLY_DATA_ROOT`` and extracts archives into a temporary directory.
+    With ``--ungrouped``, writes inventories that list every node, without grouping, under
+    ``UNGROUPED_DIR_NAME`` in the data root instead of the committed inventory directory.
 
     Args:
         argv: The command-line arguments; ``sys.argv[1:]`` when omitted.
@@ -861,6 +1189,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("source_ids", nargs="*", metavar="source_id")
     parser.add_argument(
         "--all", action="store_true", help="every source of the manifest"
+    )
+    parser.add_argument(
+        "--ungrouped",
+        action="store_true",
+        help=f"list every node, without grouping, in {UNGROUPED_DIR_NAME}/ under the data root",
     )
     args = parser.parse_args(argv)
     if args.all == bool(args.source_ids):
@@ -885,15 +1218,25 @@ def main(argv: list[str] | None = None) -> int:
             built = []
             for source_id in chosen:
                 try:
-                    inventory = build_inventory(
-                        manifest[source_id], root / source_id, scratch
-                    )
+                    if args.ungrouped:
+                        inventory = build_inventory(
+                            manifest[source_id],
+                            root / source_id,
+                            scratch,
+                            grouped=False,
+                        )
+                    else:
+                        inventory = build_inventory(
+                            manifest[source_id], root / source_id, scratch
+                        )
                     # Every inventory must be writable before any is written.
                     dumps(inventory).encode("utf-8")
                 except (OSError, ValueError) as error:
                     raise ValueError(f"source {source_id!r}: {error}") from error
                 built.append(inventory)
-        written = write_inventories(built)
+        written = write_inventories(
+            built, root / UNGROUPED_DIR_NAME if args.ungrouped else None
+        )
     except (RuntimeError, KeyError, OSError, ValueError) as error:
         message = error.args[0] if isinstance(error, KeyError) and error.args else error
         print(f"error: {message}", file=sys.stderr)

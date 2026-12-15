@@ -1,0 +1,23 @@
+{
+ "files": [
+  {
+   "bytes": 4083598,
+   "kind": "pdf",
+   "name": "jeb245853_article_and_supplement.pdf",
+   "nodes": [],
+   "sha256": "923fd62f079f2d022b7954dab474e2333839e9ae8c61ba6e9736d14fcf1b8c5a",
+   "structure": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "bytes": 4558047,
+   "kind": "pdf",
+   "name": "jexbio-226-245853-s1.pdf",
+   "nodes": [],
+   "sha256": "9095c0b4b9e08f19aed80bba04f1a2259063d018cb5ae1d8ff224ad9751fce46",
+   "structure": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+ ],
+ "schema": 1,
+ "source_id": "maya_2023",
+ "tool": "mosquito_cfd.fly.inventory/1"
+}

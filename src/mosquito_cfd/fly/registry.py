@@ -13,12 +13,16 @@ page renderer in ``tests/_fly_blocks.py``).
 
 from __future__ import annotations
 
+import hashlib
 import math
+import os
 import re
+import signal
 import subprocess
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeVar
 
 from mosquito_cfd.fly import inventory as _inventory
 from mosquito_cfd.fly import paths
@@ -117,6 +121,7 @@ def _quantities() -> dict[str, Quantity]:
         ),
         "fluid_shape_selector": ("dimensionless", ("fluidshape",)),
         "flight_clip_count": ("dimensionless", ("clips", "trajectories")),
+        "flight_sequence_count": ("dimensionless", ("sequences", "flights")),
         "wingbeat_count": ("dimensionless", ("wingbeats",)),
         "legendre_coefficient_count": ("dimensionless", ("coefficients", "legendre")),
         "robot_run_count": ("dimensionless", ("runs", "experiments")),
@@ -138,19 +143,31 @@ def _unit_aliases() -> dict[str, Unit]:
         ("Hz", "1/time", ("Hz", "hertz")),
         ("kHz", "1/time", ("kHz",)),
         ("s^-1", "1/time", ("s^-1", "s⁻¹", "1/s")),
-        ("fps", "1/time", ("fps", "frames/s", "frames per second")),
+        (
+            "fps",
+            "1/time",
+            ("fps", "frames/s", "frames per second", "frames-per-second"),
+        ),
         ("rad/s", "angle/time", ("rad/s", "rad s^-1", "rad s⁻¹")),
         ("deg", "angle", ("°", "deg", "degree", "degrees")),
         ("rad", "angle", ("rad", "radian", "radians")),
         ("m", "length", ("m", "metre", "metres", "meter", "meters")),
-        ("cm", "length", ("cm",)),
+        (
+            "cm",
+            "length",
+            ("cm", "centimeter", "centimeters", "centimetre", "centimetres"),
+        ),
         ("mm", "length", ("mm",)),
         ("um", "length", ("um", "µm", "μm")),
         ("kg", "mass", ("kg",)),
         ("g", "mass", ("g",)),
         ("mg", "mass", ("mg",)),
         ("ug", "mass", ("ug", "µg", "μg")),
-        ("kg/m^3", "mass/length^3", ("kg/m^3", "kg/m³", "kg m^-3", "kg m⁻³")),
+        (
+            "kg/m^3",
+            "mass/length^3",
+            ("kg/m^3", "kg/m³", "kg m^-3", "kg m⁻³", "kgm⁻³", "kgm^-3"),
+        ),
         ("g/cm^3", "mass/length^3", ("g/cm^3", "g/cm³", "g cm^-3", "g cm⁻³")),
         (
             "Pa s",
@@ -158,9 +175,19 @@ def _unit_aliases() -> dict[str, Unit]:
             ("Pa s", "Pa·s", "Pa*s", "kg/(m s)", "kg m^-1 s^-1"),
         ),
         ("mPa s", "mass/(length*time)", ("mPa s", "mPa·s", "cP")),
-        ("m^2/s", "length^2/time", ("m^2/s", "m²/s", "m^2 s^-1", "m² s⁻¹")),
-        ("cSt", "length^2/time", ("cSt", "mm^2/s", "mm²/s")),
+        ("g/(cm s)", "mass/(length*time)", ("g/(cm s)", "g cm^-1 s^-1", "poise")),
+        (
+            "m^2/s",
+            "length^2/time",
+            ("m^2/s", "m²/s", "m^2 s^-1", "m² s⁻¹", "m²s⁻¹", "m^2s^-1"),
+        ),
+        (
+            "cSt",
+            "length^2/time",
+            ("cSt", "mm^2/s", "mm²/s", "10⁻⁶m²s⁻¹", "10^-6 m^2/s"),
+        ),
         ("m/s^2", "length/time^2", ("m/s^2", "m/s²", "m s^-2", "m s⁻²")),
+        ("cm/s^2", "length/time^2", ("cm/s^2", "cm/s²", "cm s^-2", "cm s⁻²")),
         ("kg m^2", "mass*length^2", ("kg m^2", "kg m²", "kg·m²", "kg*m^2")),
         ("g cm^2", "mass*length^2", ("g cm^2", "g cm²", "g·cm²", "g*cm^2")),
     ]
@@ -174,6 +201,15 @@ def _unit_aliases() -> dict[str, Unit]:
 # Each spelling of a unit with its canonical spelling and dimension. Angular and cyclic units
 # never share a canonical spelling. Tests that use made-up units patch this table.
 UNIT_ALIASES: dict[str, Unit] = _unit_aliases()
+
+# A unit system named in a unit quote, by its name in capitals -> the base units it states.
+# A `#unit` read of an entry whose basis is `implied by unit system` may name one of these in
+# place of the base units themselves. Tests that use made-up units patch this table.
+UNIT_SYSTEMS: dict[str, tuple[str, ...]] = {
+    "CGS": ("cm", "g", "s"),
+    "SI": ("m", "kg", "s"),
+    "MKS": ("m", "kg", "s"),
+}
 
 QUALIFIERS = ("=", "≈", "<", "≤", ">", "≥", "range")
 UNIT_BASES = ("printed", "implied by unit system", "documented elsewhere")
@@ -251,7 +287,8 @@ _LOCATOR_TERM = re.compile(
 )
 _CODE_LOCATOR = re.compile(r"(?P<path>.+):(?P<line>[0-9]+)")
 _TEXT_LOCATOR = re.compile(r"line (?P<line>[0-9]+)")
-_UNIT_GAPS = ("", " ", " ", " ")
+# Nothing, one space, one no-break space, one thin space, or a hyphen ("0.05-ms steps").
+_UNIT_GAPS = ("", " ", " ", " ", "-")
 _BASE_UNIT_SPLIT = re.compile(r"[/*·\s^+\-−⁺⁻0-9⁰¹²³⁴⁵⁶⁷⁸⁹()]+")
 
 
@@ -324,7 +361,7 @@ def contains_whole_unit(text: str, unit: str) -> bool:
 def unit_directly_after(text: str, position: int, spellings: Iterable[str]) -> bool:
     """Say whether one of ``spellings`` follows ``position`` directly, as a whole unit.
 
-    Directly means with nothing between, or with one space, no-break space or thin space.
+    Directly means with nothing between, or with one space, no-break space, thin space or hyphen.
 
     Args:
         text: The text.
@@ -456,12 +493,16 @@ class FlyValue:
     source_id: str
     locator: str
     quote: str = ""
+    file: str = ""
+    member: str = ""
     value_high: float | None = None
     qualifier: str = "="
     unit_basis: str = "printed"
     unit_source_id: str = ""
     unit_locator: str = ""
     unit_quote: str = ""
+    unit_file: str = ""
+    unit_member: str = ""
     convention: str = ""
     retargeted: bool = False
     side: str = "not applicable"
@@ -522,6 +563,10 @@ class FlyValue:
         problem = _locator_problem(self.locator)
         if problem:
             fail(problem)
+        if not isinstance(self.file, str) or self.file.strip() == "":
+            fail("field 'file' must not be empty")
+        if not isinstance(self.member, str):
+            fail("field 'member' must be text")
         if self.effective not in EFFECTIVE:
             fail(f"field 'effective' must be one of {EFFECTIVE}")
         if (self.effective == "overridden") != (self.override_locator.strip() != ""):
@@ -553,6 +598,15 @@ class FlyValue:
                     "field 'unit_quote' is required when 'unit_basis' is not printed, "
                     f"at most {QUOTE_MAX} characters"
                 )
+            if not isinstance(self.unit_file, str) or self.unit_file.strip() == "":
+                fail("field 'unit_file' is required when 'unit_basis' is not printed")
+            if not isinstance(self.unit_member, str):
+                fail("field 'unit_member' must be text")
+        else:
+            if self.unit_file != "":
+                fail("field 'unit_file' must be empty when 'unit_basis' is printed")
+            if self.unit_member != "":
+                fail("field 'unit_member' must be empty when 'unit_basis' is printed")
         if self.unit == "":
             if self.unit_basis != "printed" or dimension != "dimensionless":
                 fail(
@@ -759,6 +813,11 @@ class DocumentStatement:
             fail("field 'options' must hold non-empty text")
         if NOT_STATED not in options:
             fail(f"field 'options' must include {NOT_STATED!r}")
+        if any(";" in option for option in options):
+            # The prompt joins the options with "; ", where one with ";" would read as two.
+            fail(
+                "field 'options' must hold no ';', which separates the options in a prompt"
+            )
         if any(numbers_in(option) for option in options):
             fail(
                 "field 'options' must hold no number; a number a finding needs is a FlyValue"
@@ -790,11 +849,1843 @@ class DocumentStatement:
 # The registry. Empty in the tooling pull request; the data pull request fills it.
 # ----------------------------------------------------------------------------------------------
 
-SOURCED: dict[str, FlyValue] = {}
+_CGS = {
+    "unit_basis": "implied by unit system",
+    "unit_source_id": "vaxenburg_2025_paper",
+    "unit_locator": "page 3, section 1.1, item 3",
+    "unit_quote": "Model units were chosen to be CGS, for better numerical precision.",
+    "unit_file": "41586_2025_9029_MOESM1_ESM.pdf",
+}
+_VNL_CM = {
+    "unit_basis": "implied by unit system",
+    "unit_source_id": "vnl_playground_model",
+    "unit_locator": "vnl_playground/tasks/fruitfly/maintain_velocity.py:4",
+    "unit_quote": "forward velocity. The fruitfly model is in centimeter scale (gravity=981 cm/s²),",
+    "unit_file": "vnl_playground/tasks/fruitfly/maintain_velocity.py",
+}
+_MUJOCO_SECONDS = {
+    "unit_basis": "documented elsewhere",
+    "unit_source_id": "mujoco_code",
+    "unit_locator": "doc/XMLreference.rst:312",
+    "unit_quote": "Simulation time step in seconds. This is the single most important parameter "
+    "affecting the speed-accuracy trade-off",
+    "unit_file": "doc/XMLreference.rst",
+}
+_MELIS_SCALING = (
+    "page 10, paragraph after eq. (11), sentence beginning 'By entering the values for a "
+    "typical fly'"
+)
+_MUIJRES_ROBOT_SENTENCE = (
+    "page 4, right column, paragraph beginning 'To determine which parameters of wing motion', "
+    "sentence ending 'we played them through a dynamically scaled robot (25, 29)'"
+)
+_MUIJRES_NOT_PRINTED = (
+    "Not printed in the article or the supplement: the article describes the robot only as 'a "
+    "dynamically scaled robot (25, 29)' and refers to refs 25 (Elzinga, Dickson and Dickinson "
+    "2012, J. R. Soc. Interface) and 29 (Dickson et al. 2010, J. Exp. Biol.) for it."
+)
+_VNL_OPTION_LINE = (
+    '<option timestep="0.0001" gravity="0 0 -981" density="0.00128" viscosity="0.000185" '
+    'cone="elliptic" noslip_iterations="3"/>'
+)
+_VNL_OPTION = (
+    "The option of the fly file, which is the one in effect for the imitation task: "
+    "imitation.py:112 builds the model from the fly file and the add_fly call (lines 107-111) "
+    "is commented out, so the arena is not attached."
+)
+_VNL_CGS = (
+    " Units: README.md:81 names the model as the one of Vaxenburg et al. 2025, whose "
+    "supplement states CGS model units."
+)
+_INERTIA_NOTE = (
+    "vaxenburg_2025_paper prints no body moment of inertia and cites no source for one: body "
+    "moments of inertia were computed by MuJoCo from the mesh geometries and empirical masses, "
+    "assuming uniform density per body part (supplement page 3, item 4; main text page 2). The "
+    "values exist only after MuJoCo compiles the model."
+)
+
+
+_Entry = TypeVar("_Entry", FlyValue, DocumentStatement)
+
+
+def by_name(entries: Iterable[_Entry]) -> dict[str, _Entry]:
+    """Key entries by name, refusing a name entered twice.
+
+    A dict built directly from the entry list keeps the last of two entries with one name, and
+    every check that reads the dict then sees one entry; so a copy that differs only in its
+    species or condition would replace the original unnoticed.
+
+    Args:
+        entries: The sourced values or the statements, in the order they are entered.
+
+    Returns:
+        The entries by name.
+
+    Raises:
+        ValueError: A name is entered more than once.
+    """
+    keyed: dict[str, _Entry] = {}
+    for entry in entries:
+        if entry.name in keyed:
+            raise ValueError(f"{entry.name} is entered more than once")
+        keyed[entry.name] = entry
+    return keyed
+
+
+def _flybody_fluidcoef(coef: str, index: int, number: float) -> FlyValue:
+    return FlyValue(
+        name=f"flybody_fluidcoef_{coef}_code",
+        quantity=f"fluid_coefficient_{coef}",
+        value=number,
+        unit="",
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation setting",
+        source_id="flybody_code",
+        file="flybody/tasks/constants.py",
+        locator="flybody/tasks/constants.py:28",
+        quote="'fluidcoef': [1.0, 0.5, 1.5, 1.7, 1.0],",
+        effective="in effect",
+        element=index,
+        list_start=0,
+        of_length=5,
+        note=(
+            f"Position {index} of the list, read in MuJoCo's order (entry "
+            f"mujoco_fluidcoef_default_{coef}_code). The Flying task passes this list to "
+            "every wing geom whose name holds 'fluid' (flybody/tasks/base.py:322)."
+        ),
+    )
+
+
+def _mujoco_fluidcoef(
+    coef: str, index: int, number: float, engine_line: int, init_line: int
+) -> FlyValue:
+    return FlyValue(
+        name=f"mujoco_fluidcoef_default_{coef}_code",
+        quantity=f"fluid_coefficient_{coef}",
+        value=number,
+        unit="",
+        subject="simulation",
+        species="not applicable",
+        condition="simulation setting",
+        source_id="mujoco_code",
+        file="doc/XMLreference.rst",
+        locator="doc/XMLreference.rst:2895",
+        quote=':at:`fluidcoef`: :at-val:`real(5), "0.5 0.25 1.5 1.0 1.0"`',
+        effective="default only",
+        element=index + 1,
+        list_start=1,
+        of_length=5,
+        note=(
+            f"Member {index} of the documented default list (the '5' of 'real(5)' comes "
+            f"first in the quote). The engine reads position {index} as "
+            f"{coef.replace('_', ' ')} at src/engine/engine_passive.c:{engine_line}, and the "
+            f"compiled default sets it at src/user/user_init.c:{init_line}; the "
+            "documentation's table names the same order (doc/XMLreference.rst:2910-2929). "
+            "Used only for a geom with fluidshape ellipsoid."
+        ),
+    )
+
+
+# The same line in both models' files.
+_WING_FLUID_LINE = (
+    '<geom name="wing_left_fluid" class="wing-fluid" size="0.0005 0.0551 0.114" '
+    'pos="0.0263 -0.148 -0.0289" quat="-0.685 -0.634 0.265 -0.243"/>'
+)
+
+
+def _wing_fluid_size(prefix: str, axis: str, index: int, number: float) -> FlyValue:
+    if prefix == "flybody":
+        where = {
+            "source_id": "flybody_code",
+            "file": "flybody/fruitfly/assets/fruitfly.xml",
+            "locator": "flybody/fruitfly/assets/fruitfly.xml:388",
+            **_CGS,
+        }
+        note = (
+            "The left wing's fluid geom (wing_left_fluid, class wing-fluid); the right wing's "
+            "(line 399) prints the same size. MuJoCo reads an ellipsoid's size as its three "
+            "semi-axes. The walker loads this file (flybody/fruitfly/fruitfly.py:21)."
+        )
+    else:
+        where = {
+            "source_id": "vnl_playground_model",
+            "file": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
+            "locator": "vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:394",
+            **_VNL_CM,
+        }
+        note = (
+            "The left wing's fluid geom (wing_left_fluid); the right wing's (line 405) prints "
+            "the same. Since fluidshape is not set (vnl_wing_fluidshape_code), the geom does "
+            "not feed the ellipsoid fluid model."
+        )
+    return FlyValue(
+        name=f"{prefix}_wing_fluid_size_{axis}_code",
+        quantity=f"fluid_geom_size_{axis}",
+        value=number,
+        unit="cm",
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation setting",
+        quote=_WING_FLUID_LINE,
+        effective="in effect",
+        element=index,
+        list_start=0,
+        of_length=3,
+        note=note,
+        **where,
+    )
+
+
+def _muijres_not_printed(
+    name: str, quantity: str, unit: str, side: str, locator: str, note: str
+) -> FlyValue:
+    return FlyValue(
+        name=name,
+        quantity=quantity,
+        value=None,
+        unit=unit,
+        convention="cycles per second" if unit == "Hz" else "",
+        subject="robot",
+        species="D. hydei",
+        condition="robot experiment",
+        side=side,
+        source_id="muijres_2014_paper",
+        file="science.1248955.pdf",
+        locator=locator,
+        note=note,
+    )
+
+
+_FLUIDCOEF = (
+    # name, position, flybody value, MuJoCo default, engine_passive.c line, user_init.c line
+    ("blunt_drag", 0, 1.0, 0.5, 1423, 142),
+    ("slender_drag", 1, 0.5, 0.25, 1424, 143),
+    ("angular_drag", 2, 1.5, 1.5, 1425, 144),
+    ("kutta_lift", 3, 1.7, 1.0, 1426, 145),
+    ("magnus_lift", 4, 1.0, 1.0, 1427, 146),
+)
+_AXES = (("x", 0, 0.0005), ("y", 1, 0.0551), ("z", 2, 0.114))
+_FLYBODY_TIMESTEPS = (
+    "We simulated flight at 0.05-ms physics time steps and 0.2-ms control time steps"
+)
+_FLYBODY_ERRORS = "with a median position error of 0.25mm and a median orientation error of less than 5°"
+
+_SOURCED = (
+    # flybody: code and paper.
+    *(_flybody_fluidcoef(c, i, fb) for c, i, fb, _, _, _ in _FLUIDCOEF),
+    FlyValue(
+        name="flybody_fluidshape_code",
+        quantity="fluid_shape_selector",
+        value=None,
+        unit="",
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation setting",
+        source_id="flybody_code",
+        file="flybody/tasks/base.py",
+        locator="flybody/tasks/base.py:321",
+        quote="geom.fluidshape = 'ellipsoid'",
+        effective="in effect",
+        note=(
+            "The line selects MuJoCo's ellipsoid fluid model by name for every wing geom "
+            "whose name holds 'fluid'; it holds no number."
+        ),
+    ),
+    *(_wing_fluid_size("flybody", a, i, n) for a, i, n in _AXES),
+    FlyValue(
+        name="flybody_wingbeat_frequency_paper",
+        quantity="wingbeat_frequency",
+        value=218,
+        unit="Hz",
+        convention="cycles per second",
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation setting",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        locator="page 11, Methods, paragraph WPG, second paragraph",
+        quote="within a 10% range centred at 218Hz, the D. melanogaster average frequency",
+        note=(
+            "The wing-beat pattern generator's centre frequency, which the paper calls the D. "
+            "melanogaster average frequency (its ref. 43); the policy may vary it within 10%."
+        ),
+    ),
+    FlyValue(
+        name="flybody_wingbeat_frequency_code",
+        quantity="wingbeat_frequency",
+        value=218,
+        unit="Hz",
+        unit_basis="documented elsewhere",
+        unit_source_id="vaxenburg_2025_paper",
+        unit_locator="page 21, Supplementary Table 21, row base_freq",
+        unit_quote="base_freq 218 Hz",
+        convention="cycles per second",
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation setting",
+        source_id="flybody_code",
+        file="flybody/tasks/constants.py",
+        unit_file="41586_2025_9029_MOESM1_ESM.pdf",
+        locator="flybody/tasks/constants.py:24",
+        quote="'base_freq': 218.,",
+        effective="in effect",
+        note="The flight wing parameters' base frequency; the code prints no unit.",
+    ),
+    FlyValue(
+        name="flybody_physics_timestep_paper",
+        quantity="physics_timestep",
+        value=0.05,
+        unit="ms",
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation setting",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        locator="page 12, Methods, paragraph Reference flight data, last sentence",
+        quote=_FLYBODY_TIMESTEPS,
+    ),
+    FlyValue(
+        name="flybody_physics_timestep_code",
+        quantity="physics_timestep",
+        value=5e-05,
+        unit="s",
+        unit_basis="documented elsewhere",
+        unit_source_id="vaxenburg_2025_paper",
+        unit_locator="page 19, Supplementary Table 15, row physics_timestep",
+        unit_quote="physics_timestep 5×10⁻⁵ s",
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation setting",
+        source_id="flybody_code",
+        file="flybody/tasks/constants.py",
+        unit_file="41586_2025_9029_MOESM1_ESM.pdf",
+        locator="flybody/tasks/constants.py:17",
+        quote="_FLY_PHYSICS_TIMESTEP = 5e-5",
+        effective="in effect",
+        note="Passed as physics_timestep by the Flying task (flybody/tasks/base.py:300).",
+    ),
+    FlyValue(
+        name="flybody_control_timestep_paper",
+        quantity="control_timestep",
+        value=0.2,
+        unit="ms",
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation setting",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        locator="page 12, Methods, paragraph Reference flight data, last sentence",
+        quote=_FLYBODY_TIMESTEPS,
+    ),
+    FlyValue(
+        name="flybody_control_timestep_code",
+        quantity="control_timestep",
+        value=0.0002,
+        unit="s",
+        unit_basis="documented elsewhere",
+        unit_source_id="vaxenburg_2025_paper",
+        unit_locator="page 19, Supplementary Table 15, row control_timestep",
+        unit_quote="control_timestep 2×10⁻⁴ s",
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation setting",
+        source_id="flybody_code",
+        file="flybody/tasks/constants.py",
+        unit_file="41586_2025_9029_MOESM1_ESM.pdf",
+        locator="flybody/tasks/constants.py:16",
+        quote="_FLY_CONTROL_TIMESTEP = 2e-4",
+        effective="in effect",
+        note="Passed as control_timestep by the Flying task (flybody/tasks/base.py:301).",
+    ),
+    FlyValue(
+        name="flybody_flight_clips_total",
+        quantity="flight_clip_count",
+        value=272,
+        unit="",
+        subject="dataset",
+        species="D. hydei",
+        condition="dataset description",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        locator="page 6, section Flight, first paragraph",
+        quote="These datasets contained 272 individual flight trajectories",
+        note=(
+            "Methods (page 11, Reference flight data): 44 saccade and 92 evasion "
+            "trajectories, doubled by mirroring."
+        ),
+    ),
+    FlyValue(
+        name="muijres_2015_flight_sequence_count",
+        quantity="flight_sequence_count",
+        value=44,
+        unit="",
+        subject="dataset",
+        species="D. hydei",
+        condition="dataset description",
+        source_id="muijres_2015_paper",
+        file="864.full.pdf",
+        locator="page 2, left column, section Results, first sentence",
+        quote="We tracked a total of 44 flight sequences",
+        note=(
+            "The saccade study the flybody flight clips cite (vaxenburg_2025_paper, "
+            "reference 6); it names no data deposit (muijres_2015_data_deposit)."
+        ),
+    ),
+    FlyValue(
+        name="flybody_flight_clips_train",
+        quantity="flight_clip_count",
+        value=216,
+        unit="",
+        subject="dataset",
+        species="D. hydei",
+        condition="dataset description",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        locator="page 6, section Flight, first paragraph, last sentence",
+        quote=(
+            "A single controller network was trained to imitate all 216 trajectories from the "
+            "training set"
+        ),
+    ),
+    FlyValue(
+        name="flybody_flight_clips_test",
+        quantity="flight_clip_count",
+        value=56,
+        unit="",
+        subject="dataset",
+        species="D. hydei",
+        condition="dataset description",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        locator="page 6, section Flight, fourth paragraph, last sentence",
+        quote="on a test set of 56 CoM trajectories",
+    ),
+    FlyValue(
+        name="flybody_flight_median_position_error",
+        quantity="tracking_position_error_median",
+        value=0.25,
+        unit="mm",
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation result",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        locator="page 7, section Flight, first sentence of the page",
+        quote=_FLYBODY_ERRORS,
+        note="On the test set of 56 trajectories (page 6).",
+    ),
+    FlyValue(
+        name="flybody_flight_median_orientation_error",
+        quantity="tracking_orientation_error_median",
+        value=5,
+        qualifier="<",
+        unit="°",
+        convention="error magnitude",
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation result",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        locator="page 7, section Flight, first sentence of the page",
+        quote=_FLYBODY_ERRORS,
+        note="On the test set of 56 trajectories (page 6). Printed as an upper bound only.",
+    ),
+    FlyValue(
+        name="flybody_body_mass_paper",
+        quantity="body_mass",
+        value=0.983,
+        unit="mg",
+        unit_basis="documented elsewhere",
+        unit_source_id="vaxenburg_2025_paper",
+        unit_locator="page 13, Supplementary Table 1, column header of the mass column",
+        unit_quote="Mass (mg)",
+        subject="animal",
+        species="D. melanogaster",
+        condition="morphology",
+        source_id="vaxenburg_2025_paper",
+        file="41586_2025_9029_MOESM1_ESM.pdf",
+        unit_file="41586_2025_9029_MOESM1_ESM.pdf",
+        locator="page 13, Supplementary Table 1, row fly total",
+        quote="fly total 0.983",
+        n=52,
+        n_of="animals",
+        note=(
+            "Averaged over 52 female flies (the table caption; main text page 12, Methods: "
+            "weighed in bulk in two batches of 22 and 30). The paper models D. melanogaster; "
+            "the weighed flies' species is not restated there."
+        ),
+    ),
+    *(
+        FlyValue(
+            name=f"drosophila_body_inertia_{axis}",
+            quantity=f"body_inertia_{axis}",
+            value=None,
+            unit="g cm^2",
+            subject="model",
+            species="D. melanogaster",
+            condition="morphology",
+            source_id="vaxenburg_2025_paper",
+            file="41586_2025_9029_MOESM1_ESM.pdf",
+            locator="page 3, section 1.1, item 4",
+            note=_INERTIA_NOTE,
+        )
+        for axis in ("xx", "yy", "zz")
+    ),
+    # MuJoCo: the documented defaults, which cite the order of the flybody list.
+    *(_mujoco_fluidcoef(c, i, d, e, u) for c, i, _, d, e, u in _FLUIDCOEF),
+    # Muijres 2014.
+    FlyValue(
+        name="muijres_2014_frame_rate",
+        quantity="camera_frame_rate",
+        value=7500,
+        unit="frames-per-second",
+        convention="frames per second",
+        subject="animal",
+        species="D. hydei",
+        condition="free flight, all",
+        source_id="muijres_2014_paper",
+        file="Muijres_SM.pdf",
+        locator=(
+            "page 2, Materials and Methods, Experimental Setup, first paragraph, sentence "
+            "beginning 'The video system consisted of three synchronized high-speed cameras'"
+        ),
+        quote="frame rate = 7,500 frames-per-second",
+        note=(
+            "The main article repeats it (science.1248955.pdf page 2: 'Using three high-speed "
+            "cameras operating at 7500 frames per second')."
+        ),
+    ),
+    *(
+        _muijres_not_printed(
+            name, quantity, unit, side, _MUIJRES_ROBOT_SENTENCE, _MUIJRES_NOT_PRINTED
+        )
+        for name, quantity, unit, side in (
+            (
+                "muijres_2014_robot_wing_length",
+                "wing_length_definition_not_stated",
+                "mm",
+                "robot",
+            ),
+            (
+                "muijres_2014_robot_flapping_frequency",
+                "robot_flapping_frequency",
+                "Hz",
+                "robot",
+            ),
+            (
+                "muijres_2014_robot_oil_kinematic_viscosity",
+                "fluid_kinematic_viscosity",
+                "m^2/s",
+                "robot",
+            ),
+            ("muijres_2014_robot_oil_density", "fluid_density", "kg/m^3", "robot"),
+            (
+                "muijres_2014_animal_air_kinematic_viscosity",
+                "fluid_kinematic_viscosity",
+                "m^2/s",
+                "animal",
+            ),
+            ("muijres_2014_animal_air_density", "fluid_density", "kg/m^3", "animal"),
+            (
+                "muijres_2014_reynolds_number",
+                "reynolds_number_definition_not_stated",
+                "",
+                "robot",
+            ),
+        )
+    ),
+    _muijres_not_printed(
+        "muijres_2014_animal_wing_length",
+        "wing_length_definition_not_stated",
+        "mm",
+        "animal",
+        "page 4, Fig. 4 legend, panels (G to I)",
+        "Not printed: the legend defines the symbol only ('where l is mean wing length'). The "
+        "supplement says wing length is scaled per sequence (page 3) and is in Database S1 "
+        "(page 15), with no number.",
+    ),
+    FlyValue(
+        name="muijres_2014_animal_wingbeat_frequency",
+        quantity="wingbeat_frequency",
+        value=188.7,
+        unit="Hz",
+        convention="cycles per second",
+        subject="animal",
+        species="D. hydei",
+        condition="steady free flight",
+        spread=0.5,
+        spread_kind="sd",
+        n=1603,
+        n_of="wingbeats",
+        source_id="muijres_2014_paper",
+        file="Muijres_SM.pdf",
+        locator="page 4, Analysis of wingbeat kinematics, third paragraph, first sentence",
+        quote=(
+            "The average body pitch angle and wingbeat frequency for the 1603 steady "
+            "wingbeats were 47.6°±0.2° (mean±SD) and 188.7±0.5 Hz, respectively."
+        ),
+        note=(
+            "A property of the animals, not stated as an input to the robot's scaling: "
+            "neither document says which frequency the robot scaling used. The article "
+            "repeats it (page 4)."
+        ),
+    ),
+    # Melis 2024: supplement and robofly code.
+    FlyValue(
+        name="melis_wingbeat_count",
+        quantity="wingbeat_count",
+        value=72219,
+        unit="",
+        subject="dataset",
+        species="D. melanogaster",
+        condition="dataset description",
+        source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
+        locator=(
+            "page 7, section Convolutional neural network predicting wing motion from muscle "
+            "activity, sentence beginning 'After removing all outliers'"
+        ),
+        quote="After removing all outliers, the final dataset consisted of 72,219 wingbeats.",
+        note=(
+            "Tethered flies. The same paragraph splits it into validation and training sets; "
+            "the reporting summary (page 2) prints the same count."
+        ),
+    ),
+    FlyValue(
+        name="melis_legendre_coefficients_per_wingbeat",
+        quantity="legendre_coefficient_count",
+        value=80,
+        unit="",
+        subject="dataset",
+        species="D. melanogaster",
+        condition="dataset description",
+        source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
+        locator=(
+            "page 6, section Encoding wing motion with Legendre polynomials, last paragraph, "
+            "last sentence"
+        ),
+        quote=(
+            "Thus, a we used a total of 80 Legendre coefficients to accurately describes the "
+            "motion of a single wing during each wingbeat."
+        ),
+        note=(
+            "For all four angles of one wing in one wingbeat; the preceding sentences split "
+            "it by angle. Only the left wing was used (page 7). 'a we' and 'describes' are as "
+            "printed."
+        ),
+    ),
+    FlyValue(
+        name="melis_robot_run_count",
+        quantity="robot_run_count",
+        value=84,
+        unit="",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
+        locator=(
+            "page 12, section Dynamically-scaled flapping wing experiments, sentence "
+            "beginning 'The workflow to obtain the control forces'"
+        ),
+        quote=(
+            "The workflow to obtain the control forces and torques of muscle activity "
+            "consisted of measuring the force and torque traces of 84 wing kinematic patterns "
+            "on the robot"
+        ),
+        note=(
+            "Counted as patterns: seven per steering muscle (same paragraph), each repeated "
+            "for several wingbeats (page 10). The preprint's twelve patterns (page 5) are the "
+            "maximum-activity pattern of each muscle, one of the seven, so the counts agree."
+        ),
+    ),
+    FlyValue(
+        name="melis_robot_wing_length_supplement",
+        quantity="wing_length_definition_not_stated",
+        value=310,
+        unit="mm",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        conflict_group="melis_robot_wing_length",
+        source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
+        locator=_MELIS_SCALING + ", the RoboFly parameters in parentheses",
+        quote="the RoboFly parameters (Rrobo = 310mm, νrobo = 115 · 10⁻⁶m²s⁻¹ at 22°C)",
+        note=(
+            "R_robo is defined after eq. 10 only as 'the wing length of the robot'. Page 9 "
+            "prints 'The robot had the wingtip radius of 31 cm', the same length in another "
+            "unit."
+        ),
+    ),
+    FlyValue(
+        name="melis_robot_wing_length_code",
+        quantity="wing_length_definition_not_stated",
+        value=250.0,
+        unit="mm",
+        unit_basis="documented elsewhere",
+        unit_source_id="melis_2024_paper",
+        unit_locator=(
+            _MELIS_SCALING + ", the robot wing length Rrobo in the RoboFly parameters"
+        ),
+        unit_quote="Rrobo = 310mm",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        conflict_group="melis_robot_wing_length",
+        source_id="melis_2024_robofly_code",
+        file="melis_etal_robofly/robofly_analysis.py",
+        unit_file="41586_2024_7293_MOESM1_ESM.pdf",
+        locator="melis_etal_robofly/robofly_analysis.py:25",
+        quote="self.R_robo = 250.0",
+        effective="in effect",
+        note=(
+            "The code prints no unit; the supplement prints the same symbol in mm. The code's "
+            "other constants are consistent with mm (self.g = 9800.0, line 19). The value "
+            "differs from the supplement's 310 mm."
+        ),
+    ),
+    FlyValue(
+        name="melis_reference_frequency_supplement",
+        quantity="wingbeat_frequency",
+        value=200,
+        unit="Hz",
+        convention="cycles per second",
+        subject="robot",
+        species="D. melanogaster",
+        condition="assumption",
+        side="animal",
+        conflict_group="melis_reference_frequency",
+        source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
+        locator=_MELIS_SCALING + ", the typical fly values in parentheses",
+        quote="nfly = 200Hz) and the RoboFly parameters",
+        note=(
+            "n_fly is defined after eq. 10 as the fly's wingbeat frequency; a typical fly's "
+            "value."
+        ),
+    ),
+    FlyValue(
+        name="melis_reference_frequency_code",
+        quantity="wingbeat_frequency",
+        value=180.0,
+        unit="Hz",
+        unit_basis="documented elsewhere",
+        unit_source_id="melis_2024_paper",
+        unit_locator=(
+            _MELIS_SCALING
+            + ", the fly wingbeat frequency nfly in the typical fly values"
+        ),
+        unit_quote="nfly = 200Hz",
+        convention="cycles per second",
+        subject="robot",
+        species="D. melanogaster",
+        condition="assumption",
+        side="animal",
+        conflict_group="melis_reference_frequency",
+        source_id="melis_2024_robofly_code",
+        file="melis_etal_robofly/robofly_analysis.py",
+        unit_file="41586_2024_7293_MOESM1_ESM.pdf",
+        locator="melis_etal_robofly/robofly_analysis.py:26",
+        quote="self.n_fly = 180.0",
+        effective="in effect",
+        note=(
+            "Used in the robot frequency at line 27. The code prints no unit; the supplement "
+            "prints the same symbol in Hz with 200. Line 20 sets a separate self.f = 200.0."
+        ),
+    ),
+    FlyValue(
+        name="melis_robot_flapping_frequency_supplement",
+        quantity="robot_flapping_frequency",
+        value=0.11,
+        unit="Hz",
+        convention="cycles per second",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
+        locator=_MELIS_SCALING + ", end of the sentence",
+        quote="the required flapping frequency for the robot is 0.11Hz",
+        note="The output of eq. 11; the supplement does not print the frequency actually run.",
+    ),
+    FlyValue(
+        name="melis_robot_oil_viscosity_supplement",
+        quantity="fluid_kinematic_viscosity",
+        value=0.000115,
+        unit="m²s⁻¹",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
+        locator=_MELIS_SCALING + ", the RoboFly parameters in parentheses",
+        quote="νrobo = 115 · 10⁻⁶m²s⁻¹ at 22°C",
+        note=(
+            "nu_robo is defined after eq. 10 as the kinematic viscosity of the mineral oil. "
+            "Page 9 prints the same value."
+        ),
+    ),
+    FlyValue(
+        name="melis_robot_oil_viscosity_code",
+        quantity="fluid_kinematic_viscosity",
+        value=115,
+        unit="cSt",
+        unit_basis="documented elsewhere",
+        unit_source_id="melis_2024_paper",
+        unit_locator=(
+            _MELIS_SCALING + ", the unit of the oil viscosity νrobo after its mantissa"
+        ),
+        unit_quote="νrobo = 115 · 10⁻⁶m²s⁻¹ at 22°C",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="melis_2024_robofly_code",
+        file="melis_etal_robofly/robofly_analysis.py",
+        unit_file="41586_2024_7293_MOESM1_ESM.pdf",
+        locator="melis_etal_robofly/robofly_analysis.py:27",
+        quote="self.n_robo = self.n_fly*(self.R_fly**2/self.R_robo**2)*(115/15.5)",
+        effective="in effect",
+        note=(
+            "The numerator of the viscosity ratio robot/air in the Reynolds matching. The "
+            "code prints no unit; the supplement prints the same 115 as 115 · 10⁻⁶ m²s⁻¹."
+        ),
+    ),
+    FlyValue(
+        name="melis_robot_oil_density",
+        quantity="fluid_density",
+        value=880,
+        unit="kgm⁻³",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
+        locator="page 10, sentence after eq. (12) beginning 'with relevant density values of'",
+        quote="ρrobo = 880kgm⁻³",
+        note="Enters the force and torque scaling (eqs. 12, 13). Page 9 prints the same value.",
+    ),
+    FlyValue(
+        name="melis_animal_wing_length",
+        quantity="wing_length_definition_not_stated",
+        value=2.7,
+        unit="mm",
+        subject="robot",
+        species="D. melanogaster",
+        condition="assumption",
+        side="animal",
+        source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
+        locator=_MELIS_SCALING + ", the typical fly values in parentheses",
+        quote="By entering the values for a typical fly (Rfly = 2.7mm,",
+        note=(
+            "R_fly is defined after eq. 10 only as the fly's wing length. The code's line 24 "
+            "sets the same 2.7 (self.R_fly = 2.7)."
+        ),
+    ),
+    FlyValue(
+        name="melis_animal_air_density",
+        quantity="fluid_density",
+        value=1.18,
+        unit="kgm⁻³",
+        subject="robot",
+        species="D. melanogaster",
+        condition="assumption",
+        side="animal",
+        source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
+        locator="page 10, sentence after eq. (12) beginning 'with relevant density values of'",
+        quote="ρair = 1.18kgm⁻³",
+        note="Enters the force and torque scaling (eqs. 12, 13), not the Reynolds matching.",
+    ),
+    FlyValue(
+        name="melis_animal_air_kinematic_viscosity",
+        quantity="fluid_kinematic_viscosity",
+        value=1.57e-05,
+        unit="m²s⁻¹",
+        subject="robot",
+        species="D. melanogaster",
+        condition="assumption",
+        side="animal",
+        conflict_group="melis_air_kinematic_viscosity",
+        source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
+        locator=_MELIS_SCALING + ", the typical fly values in parentheses",
+        quote="νair = 15.7 · 10⁻⁶m²s⁻¹ at 25°C",
+        note="nu_air is defined after eq. 10 as the kinematic viscosity of air.",
+    ),
+    FlyValue(
+        name="melis_animal_air_kinematic_viscosity_code",
+        quantity="fluid_kinematic_viscosity",
+        value=15.5,
+        unit="cSt",
+        unit_basis="documented elsewhere",
+        unit_source_id="melis_2024_paper",
+        unit_locator=(
+            _MELIS_SCALING + ", the unit of the air viscosity νair after its mantissa"
+        ),
+        unit_quote="νair = 15.7 · 10⁻⁶m²s⁻¹ at 25°C",
+        subject="robot",
+        species="D. melanogaster",
+        condition="assumption",
+        side="animal",
+        conflict_group="melis_air_kinematic_viscosity",
+        source_id="melis_2024_robofly_code",
+        file="melis_etal_robofly/robofly_analysis.py",
+        unit_file="41586_2024_7293_MOESM1_ESM.pdf",
+        locator="melis_etal_robofly/robofly_analysis.py:27",
+        quote="self.n_robo = self.n_fly*(self.R_fly**2/self.R_robo**2)*(115/15.5)",
+        effective="in effect",
+        note=(
+            "The denominator of the viscosity ratio robot/air in the Reynolds matching. The "
+            "code prints no unit; the supplement prints this symbol as 15.7 · 10⁻⁶ m²s⁻¹, a "
+            "different value."
+        ),
+    ),
+    FlyValue(
+        name="melis_reynolds_number",
+        quantity="reynolds_number_definition_not_stated",
+        value=None,
+        unit="",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
+        locator=(
+            "page 9, last paragraph, sentence beginning 'Dynamic scaling was ensured', and "
+            "eq. (10)"
+        ),
+        note=(
+            "No Reynolds number is printed. Eq. 10 matches frequency times wing length "
+            "squared over kinematic viscosity between fly and robot; the supplement states no "
+            "other definition."
+        ),
+    ),
+    # vnl-playground: the options in effect for the imitation task.
+    FlyValue(
+        name="vnl_fly_model_timestep_code",
+        quantity="physics_timestep",
+        value=0.0001,
+        unit="s",
+        **_MUJOCO_SECONDS,
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation setting",
+        source_id="vnl_playground_model",
+        file="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
+        locator="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:4",
+        quote=_VNL_OPTION_LINE,
+        effective="overridden",
+        override_locator="vnl_playground/tasks/fruitfly/base.py:148",
+        note=(
+            _VNL_OPTION
+            + " After compiling, base.py:148 replaces the time step with the "
+            "task's sim_dt (entry vnl_fly_imitation_sim_dt_code)."
+        ),
+    ),
+    FlyValue(
+        name="vnl_fly_imitation_sim_dt_code",
+        quantity="simulation_timestep",
+        value=0.0002,
+        unit="s",
+        **_MUJOCO_SECONDS,
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation setting",
+        source_id="vnl_playground_model",
+        file="vnl_playground/tasks/fruitfly/imitation.py",
+        locator="vnl_playground/tasks/fruitfly/imitation.py:39",
+        quote="sim_dt=0.0002,  # 5000 Hz physics",
+        effective="in effect",
+        note=(
+            "Set as the model's option time step at base.py:148. No configuration file in the "
+            "repository overrides it; a caller could pass config_overrides at run time."
+        ),
+    ),
+    FlyValue(
+        name="vnl_gravity_code",
+        quantity="gravitational_acceleration",
+        value=-981,
+        unit="cm/s^2",
+        **_CGS,
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation setting",
+        source_id="vnl_playground_model",
+        file="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
+        locator="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:4",
+        quote=_VNL_OPTION_LINE,
+        effective="in effect",
+        element=3,
+        list_start=1,
+        of_length=3,
+        note=(
+            _VNL_OPTION
+            + _VNL_CGS
+            + " maintain_velocity.py:4 also prints 'gravity=981 cm/s²'."
+        ),
+    ),
+    FlyValue(
+        name="vnl_air_density_code",
+        quantity="fluid_density",
+        value=0.00128,
+        unit="g/cm^3",
+        **_CGS,
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation setting",
+        source_id="vnl_playground_model",
+        file="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
+        locator="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:4",
+        quote=_VNL_OPTION_LINE,
+        effective="in effect",
+        note=_VNL_OPTION + _VNL_CGS,
+    ),
+    FlyValue(
+        name="vnl_air_viscosity_code",
+        quantity="fluid_dynamic_viscosity",
+        value=0.000185,
+        unit="g/(cm s)",
+        **_CGS,
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation setting",
+        source_id="vnl_playground_model",
+        file="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
+        locator="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:4",
+        quote=_VNL_OPTION_LINE,
+        effective="in effect",
+        note=(
+            _VNL_OPTION
+            + " Entered as dynamic viscosity: MuJoCo uses it in Stokes drag "
+            "(doc/computation/fluid.rst:71), which takes a dynamic viscosity, though "
+            "doc/computation/fluid.rst:169 calls it kinematic and doc/XMLreference.rst:366 "
+            "says only 'Viscosity of the medium.'" + _VNL_CGS
+        ),
+    ),
+    FlyValue(
+        name="vnl_wing_inertial_mass_code",
+        quantity="wing_inertial_mass",
+        value=8e-06,
+        unit="g",
+        **_CGS,
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation setting",
+        source_id="vnl_playground_model",
+        file="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
+        locator="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:73",
+        quote='<geom type="box" rgba="0 0 0 0" mass="8e-06"/>',
+        effective="default only",
+        note=(
+            "Set in the default class wing-inertial (line 72). The wing inertial geoms (lines "
+            "395, 406) use the class and do not set mass, so each wing takes this value."
+            + _VNL_CGS
+        ),
+    ),
+    FlyValue(
+        name="vnl_wing_fluidshape_code",
+        quantity="fluid_shape_selector",
+        value=None,
+        unit="",
+        subject="model",
+        species="D. melanogaster",
+        condition="simulation setting",
+        source_id="vnl_playground_model",
+        file="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml",
+        locator="vnl_playground/tasks/fruitfly/xmls/fruitfly_fast.xml:76",
+        quote='<geom type="ellipsoid" group="3" mass="0"/>',
+        effective="default only",
+        note=(
+            "The model as cloned does not set it: fluidshape appears nowhere in the fly file "
+            "and no code in the repository sets it. MuJoCo's default is none (mujoco_code "
+            "doc/XMLreference.rst:2888), so the ellipsoid fluid model is off for the wings."
+        ),
+    ),
+    *(_wing_fluid_size("vnl", a, i, n) for a, i, n in _AXES),
+)
+SOURCED: dict[str, FlyValue] = by_name(_SOURCED)
 FIELD_UNITS: dict[str, FieldUnit] = {}
-STATEMENTS: dict[str, DocumentStatement] = {}
+SPECIES_OPTIONS = (
+    "D. melanogaster",
+    "D. hydei",
+    "Drosophila, species not named",
+    "fruit fly, genus not named",
+    "another species",
+    NOT_STATED,
+)
+# The same question is asked of the Melis supplement and of its code, so the two can be compared.
+_SCALING_OPTIONS = (
+    "Reynolds matching from the fly's wing length, wingbeat frequency and air viscosity and "
+    "the robot's wing length and oil viscosity",
+    "Reynolds matching from each recorded fly's own wing length and frequency",
+    "a robot frequency chosen without reference to fly values",
+    NOT_STATED,
+)
+
+_STATEMENTS = (
+    DocumentStatement(
+        name="muijres_2014_s1_species",
+        source_id="muijres_2014_paper",
+        file="Muijres_SM.pdf",
+        question="Which species are the flies whose flights Database S1 holds?",
+        options=SPECIES_OPTIONS,
+        reading="D. hydei",
+        locator="page 2, section Materials and Methods, Experimental Animals",
+        quote=(
+            "Experiments were performed on 1-5 day old Drosophila hydei (males and "
+            "females), from a laboratory stock"
+        ),
+    ),
+    DocumentStatement(
+        name="melis_2024_caltechdata_species",
+        source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM2_ESM.pdf",
+        question="Which species does the data of this deposit come from?",
+        options=SPECIES_OPTIONS,
+        reading="D. melanogaster",
+        locator="page 4, section Animals and other research organisms, row Laboratory animals",
+        quote=(
+            "Genetically modified strains of 2-day-old female fruit flies, "
+            "Drosophila melanogaster."
+        ),
+        note=(
+            "Read from the Nature reporting summary, which is a printed image with no "
+            "text layer, so the quote is read from the page image. The deposit's README "
+            "names no species, and the supplementary information names only "
+            "Drosophila, with D. hydei only for earlier published free-flight footage. "
+            "The preprint's Methods give the genotypes of the imaged flies "
+            "(w[1118]; R22H05-Gal4 crossed with 20XUAS-IVS-GCaMP7f), which agree. The "
+            "reporting summary gives 2-day-old flies; the "
+            "preprint gives 3-day-old flies."
+        ),
+    ),
+    DocumentStatement(
+        name="flybody_2025_figshare_species",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        question=(
+            "Which species are the flies whose flights the flight-imitation data "
+            "come from?"
+        ),
+        options=SPECIES_OPTIONS,
+        reading="D. hydei",
+        locator="page 6, section Flight, first paragraph",
+        quote=(
+            "using imitation learning on high-speed videography data of freely flying "
+            "Drosophila hydei performing spontaneous saccades"
+        ),
+    ),
+    DocumentStatement(
+        name="van_veen_2019_species",
+        source_id="van_veen_2019_paper",
+        file="rsif.2019.0118.pdf",
+        question="Which species is the fruit fly wing of the simulated wing set?",
+        options=SPECIES_OPTIONS,
+        reading="D. hydei",
+        locator="page 3, section 2.1 Wing morphology",
+        quote=(
+            "we tested both the wing geometry of a fruit fly Drosophila hydei [8] and "
+            "a malaria mosquito Anopheles coluzzii"
+        ),
+        note=(
+            "The data are simulations of model wings, not recordings of animals. The "
+            "same page, section 2.2 Kinematic design, sets the simulated stroke and "
+            "pitch rates to span those of a fruit fly Drosophila hydei [15]. The "
+            "supplementary methods (van_veen_2019) say only 'fruit fly'."
+        ),
+    ),
+    DocumentStatement(
+        name="whitehead_2022_species",
+        source_id="whitehead_2022",
+        file="WhiteheadEtAl_2022.zip",
+        member="WhiteheadEtAl_2022_readme.txt",
+        question="Which species does the data of this deposit come from?",
+        options=SPECIES_OPTIONS,
+        reading="Drosophila, species not named",
+        locator="line 11",
+        quote=(
+            'Data for "Neuromuscular embodiment of feedback control elements in '
+            'Drosophila flight"'
+        ),
+    ),
+    DocumentStatement(
+        name="maya_2023_species",
+        source_id="maya_2023",
+        file="jeb245853_article_and_supplement.pdf",
+        question="Which species are the flies whose flights were recorded?",
+        options=SPECIES_OPTIONS,
+        reading="D. melanogaster",
+        locator=(
+            "page 2, section Materials and Methods, Experimental setup and camera "
+            "configuration analysis, first sentence"
+        ),
+        quote=(
+            "Fruit flies (Drosophila melanogaster Meigen 1831) were placed in a "
+            "transparent chamber"
+        ),
+    ),
+    DocumentStatement(
+        name="flybody_clips_muijres_mapping",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        question="Does the paper say which recorded sequence each flight trajectory comes from?",
+        options=(
+            "each trajectory is matched to a named sequence or file",
+            "only the source studies are named, not the sequence of each trajectory",
+            "not stated",
+        ),
+        reading="only the source studies are named, not the sequence of each trajectory",
+        locator="page 11, Methods, paragraph Reference flight data, fourth sentence",
+        quote=(
+            "We started with 44 trajectories of spontaneous turns (saccades)6 and 92 "
+            "trajectories of evasion manoeuvres5 in response to visual looming stimuli."
+        ),
+    ),
+    DocumentStatement(
+        name="flybody_wpg_pattern_source",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        question=(
+            "What does the paper say the baseline wing pattern of the wing-beat pattern "
+            "generator follows?"
+        ),
+        options=(
+            "a recorded wing pattern of hovering D. melanogaster",
+            "a recorded wing pattern of D. hydei",
+            "a synthetic or fitted pattern",
+            "not stated",
+        ),
+        reading="a recorded wing pattern of hovering D. melanogaster",
+        locator="page 11, Methods, paragraph WPG, first paragraph",
+        quote=(
+            "The baseline trajectory closely follows a previously recorded wing pattern of a "
+            "hovering D. melanogaster13."
+        ),
+    ),
+    DocumentStatement(
+        name="flybody_clip_contents",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        question=(
+            "What does the Methods paragraph on the reference flight data say each trajectory "
+            "contains?"
+        ),
+        options=(
+            "body position and orientation only",
+            "body position, orientation and wing angles",
+            "wing angles only",
+            "not stated",
+        ),
+        reading="body position and orientation only",
+        locator="page 11, Methods, paragraph Reference flight data, second sentence",
+        quote=(
+            "The trajectories contain a fly's Cartesian CoM position and body orientation "
+            "represented as a quaternion."
+        ),
+        note=(
+            "The Results (page 6, section Flight) say instead that the datasets 'captured the "
+            "CoM and wing kinematics'; the committed inventory of flybody_2025_figshare "
+            "settles what the files hold."
+        ),
+    ),
+    DocumentStatement(
+        name="muijres_2014_s1_force_scaling",
+        source_id="muijres_2014_paper",
+        file="science.1248955.pdf",
+        question=(
+            "How are the forces and torques measured on the dynamically scaled robotic fly "
+            "expressed?"
+        ),
+        options=(
+            (
+                "normalized by fly weight (forces, F/mg) and by fly weight times mean wing "
+                "length (torques, T/mgl)"
+            ),
+            "converted with stated dynamic-scaling factors but left dimensional",
+            "as dimensionless aerodynamic coefficients",
+            "raw robot forces and torques",
+            "not stated",
+        ),
+        reading=(
+            "normalized by fly weight (forces, F/mg) and by fly weight times mean wing length "
+            "(torques, T/mgl)"
+        ),
+        locator="page 4, Fig. 4 legend, panels (G to I)",
+        quote=(
+            "(G to I) Time series of normalized forces F/mg and torques T/mgl (where l is "
+            "mean wing length), measured using dynamically scaled robotic fly"
+        ),
+        note=(
+            "The supplement (page 15) says the Database S1 robot forces and torques 'were "
+            "converted to fly scales (using dynamic scaling) and normalized'. Neither "
+            "document prints m, l or the scaling factors."
+        ),
+    ),
+    DocumentStatement(
+        name="muijres_2014_s1_force_reference_point",
+        source_id="muijres_2014_paper",
+        file="Muijres_SM.pdf",
+        question=(
+            "About which point or axes are the robotic-fly forces and torques in Database S1 "
+            "reported?"
+        ),
+        options=(
+            "about the wing hinge (wing joint)",
+            "about the body centre of mass, with that point stated",
+            "about the three body axes, with the origin of those axes not stated",
+            "about a stated point on the robot (e.g. the force-sensor centre)",
+            "not stated",
+        ),
+        reading="about the three body axes, with the origin of those axes not stated",
+        locator=(
+            "page 15, Database S1 paragraph, sentence beginning 'The robotic fly data "
+            "consisted of'"
+        ),
+        quote=(
+            "forces and torques about the three body axes (as defined in Fig. 1C), for all "
+            "data reported in Fig. 6"
+        ),
+        note=(
+            "The article's Fig. 1 legend (page 2) defines the axes only through the body "
+            "velocity and angular-velocity vectors; neither document states an origin."
+        ),
+    ),
+    DocumentStatement(
+        name="muijres_2014_s1_inertial_and_gravity_subtraction",
+        source_id="muijres_2014_paper",
+        file="science.1248955.pdf",
+        question=(
+            "Were the inertial and gravitational forces of the robot wing subtracted from the "
+            "measured robot forces, and how?"
+        ),
+        options=(
+            (
+                "yes, subtracted using a measured run in air or without fluid or with a dummy "
+                "wing"
+            ),
+            "yes, subtracted using a computed inertial and gravitational model",
+            "no, the forces include wing inertia and gravity",
+            "not stated",
+        ),
+        reading="not stated",
+        locator=(
+            "the article (pages 4 and 5, the robot passages) and the supplement, searched for "
+            "inertia, gravity, subtraction, tare, offset and baseline"
+        ),
+        note="Robot methods are deferred to refs 25 and 29.",
+    ),
+    DocumentStatement(
+        name="muijres_2014_s1_filtering_and_averaging",
+        source_id="muijres_2014_paper",
+        file="Muijres_SM.pdf",
+        question=(
+            "What filtering was applied to the robotic-fly force time series provided in "
+            "Database S1?"
+        ),
+        options=(
+            (
+                "both unfiltered and Butterworth-filtered time series are provided, with filter "
+                "order and cutoff not stated"
+            ),
+            "Butterworth-filtered only, with order and cutoff stated",
+            "only stroke-averaged values are provided",
+            "unfiltered only",
+            "not stated",
+        ),
+        reading=(
+            "both unfiltered and Butterworth-filtered time series are provided, with filter order "
+            "and cutoff not stated"
+        ),
+        locator="page 15, Database S1 paragraph, last sentence",
+        quote=(
+            "The measured forces and torques were converted to fly scales (using dynamic "
+            "scaling) and normalized; both the unfiltered and Butterworth filtered data are "
+            "provided."
+        ),
+        note=(
+            "The article states stroke averaging for its reported results (Fig. 4 legend, "
+            "page 4; page 5), not for Database S1, and gives no number of averaged wingbeats."
+        ),
+    ),
+    DocumentStatement(
+        name="muijres_2014_s1_angle_definitions",
+        source_id="muijres_2014_paper",
+        file="Muijres_SM.pdf",
+        question="How are the wing kinematic angles (stroke, deviation, rotation) defined?",
+        options=(
+            (
+                "relative to a stroke plane through the two wing hinges set at a stated fixed "
+                "angle to the longitudinal body axis (axis details in a figure)"
+            ),
+            "relative to the body reference frame without a stroke plane",
+            "relative to the laboratory horizontal",
+            "as Euler angles in a stated rotation order",
+            "not stated",
+        ),
+        reading=(
+            "relative to a stroke plane through the two wing hinges set at a stated fixed "
+            "angle to the longitudinal body axis (axis details in a figure)"
+        ),
+        locator="page 3, Analysis of response dynamics, last paragraph, last sentence",
+        quote=(
+            "All kinematics angles were defined relative to the plane through the two wing "
+            "hinges and set at an angle of 47.5° relative to the longitudinal body axis of "
+            "the animal."
+        ),
+        note=(
+            "The article's Fig. 1 legend (page 2) only names the angles; sign conventions and "
+            "zero positions are in the drawing, not in text."
+        ),
+    ),
+    DocumentStatement(
+        name="muijres_2014_robot_planform_definition",
+        source_id="muijres_2014_paper",
+        file="science.1248955.pdf",
+        question=(
+            "How is the robot wing's outline (planform) defined, and does the source say "
+            "where the outline data is?"
+        ),
+        options=(
+            "a scaled outline of a D. hydei wing, with the outline data location stated",
+            "a scaled outline of a D. hydei wing, with no outline data location stated",
+            "a generic or idealized wing shape",
+            (
+                "the robot wing is not described, and the robot is referred to earlier work by "
+                "citation only"
+            ),
+            "not stated",
+        ),
+        reading=(
+            "the robot wing is not described, and the robot is referred to earlier work by "
+            "citation only"
+        ),
+        locator=(
+            "page 4, right column, paragraph beginning 'To determine which parameters of wing "
+            "motion', sentence ending 'we played them through a dynamically scaled robot (25, "
+            "29)'"
+        ),
+        quote=(
+            "To estimate the aerodynamic forces and moments generated by these different "
+            "patterns of wing motion, we played them through a dynamically scaled robot (25, "
+            "29)."
+        ),
+        note=(
+            "Refs 25 (Elzinga, Dickson and Dickinson 2012) and 29 (Dickson et al. 2010) must "
+            "be read to learn the robot wing's outline."
+        ),
+    ),
+    DocumentStatement(
+        name="melis_2024_supplement_robot_scaling",
+        source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
+        question="What sets the robot's flapping frequency, and from which values?",
+        options=_SCALING_OPTIONS,
+        reading=_SCALING_OPTIONS[0],
+        locator=(
+            "page 10, paragraph after eq. (11), sentence beginning 'By entering the values "
+            "for a typical fly'"
+        ),
+        quote=(
+            "By entering the values for a typical fly (Rfly = 2.7mm, νair = 15.7 · 10⁻⁶m²s⁻¹ "
+            "at 25°C, nfly = 200Hz) and the RoboFly parameters (Rrobo = 310mm, νrobo = 115 · "
+            "10⁻⁶m²s⁻¹ at 22°C)"
+        ),
+        note=(
+            "Eq. 10 matches n R² / ν between fly and robot; eq. 11 solves it for the robot "
+            "frequency. The densities enter only the force and torque scaling (eqs. 12, 13)."
+        ),
+    ),
+    DocumentStatement(
+        name="melis_2024_code_robot_scaling",
+        source_id="melis_2024_robofly_code",
+        file="melis_etal_robofly/robofly_analysis.py",
+        question="What sets the robot's flapping frequency, and from which values?",
+        options=_SCALING_OPTIONS,
+        reading=_SCALING_OPTIONS[0],
+        locator="melis_etal_robofly/robofly_analysis.py:27",
+        quote="self.n_robo = self.n_fly*(self.R_fly**2/self.R_robo**2)*(115/15.5)",
+        note=(
+            "The constants are set on lines 24 to 26 (self.R_fly, self.R_robo, self.n_fly); "
+            "the viscosities appear only as the ratio on this line."
+        ),
+    ),
+    DocumentStatement(
+        name="melis_robot_planform_definition",
+        source_id="melis_2024_paper",
+        file="41586_2024_7293_MOESM1_ESM.pdf",
+        question="How does the source define the outline (planform) of the robot wing?",
+        options=(
+            "a fly wing outline scaled up to the robot's size",
+            "a generic geometric shape not taken from a fly wing",
+            "not stated",
+        ),
+        reading="not stated",
+        locator=(
+            "page 9, section Dynamically-scaled flapping wing experiments, searched for the "
+            "wing outline"
+        ),
+        note=(
+            "The supplement describes four acrylic panels joined by three hinge lines. The "
+            "preprint (melis_2024_preprint, page 5) says the hinge lines approximate veins L3, "
+            "L4 and L5; it does not say where the outline comes from either."
+        ),
+    ),
+    DocumentStatement(
+        name="flybody_reference_wing_angles_use",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        question=(
+            "What does the paper say the reference flight data's wing angles were used "
+            "for?"
+        ),
+        options=(
+            "only for evaluation, not for training",
+            "as a training target",
+            "both for training and for evaluation",
+            NOT_STATED,
+        ),
+        reading="only for evaluation, not for training",
+        locator=(
+            "page 6, right column, paragraph beginning 'Our flight controller design "
+            "was inspired', sentence beginning 'Training aimed to match'"
+        ),
+        quote=(
+            "Training aimed to match the model's CoM trajectory and orientation to "
+            "reference flight data; however, reference wing angles were used only for "
+            "evaluation, not for training."
+        ),
+    ),
+    DocumentStatement(
+        name="flybody_wing_trajectory_comparison",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        question=(
+            "How does the paper compare the model fly's wing trajectories with those "
+            "of real flies?"
+        ),
+        options=(
+            "qualitatively, without a direct quantitative comparison",
+            "with a direct quantitative comparison",
+            "it does not compare them",
+            NOT_STATED,
+        ),
+        reading="qualitatively, without a direct quantitative comparison",
+        locator=(
+            "page 7, left column, paragraph beginning 'The model fly was trained to "
+            "match the target CoM trajectories'"
+        ),
+        quote="we did not attempt a direct quantitative comparison.",
+        note=(
+            "The paragraph's third sentence says the model matched the CoM "
+            "trajectories using qualitatively similar wing trajectories. The paragraph "
+            "cites Fig. 2e and gives the reason: the two species' baseline wing-beat "
+            "frequencies differ (218 Hz D. melanogaster, 192 Hz D. hydei)."
+        ),
+    ),
+    DocumentStatement(
+        name="muijres_2015_species",
+        source_id="muijres_2015_paper",
+        file="864.full.pdf",
+        question="Which fly species were filmed in the experiments?",
+        options=(
+            "D. hydei",
+            "D. melanogaster",
+            "both D. hydei and D. melanogaster",
+            NOT_STATED,
+        ),
+        reading="D. hydei",
+        locator=(
+            "page 9, Materials and Methods, Animals and experimental setup, first "
+            "paragraph"
+        ),
+        quote=(
+            "D. hydei, from a laboratory stock reared on a 14 h:10 h light:dark cycle."
+        ),
+    ),
+    DocumentStatement(
+        name="muijres_2015_methods_as_muijres_2014",
+        source_id="muijres_2015_paper",
+        file="864.full.pdf",
+        question=(
+            "How does the article relate its methods to those of Muijres et al. 2014 "
+            "(the looming-evasion study)?"
+        ),
+        options=(
+            "identical to those of that study",
+            "modified from those of that study",
+            "not related to that study",
+            NOT_STATED,
+        ),
+        reading="identical to those of that study",
+        locator=(
+            "page 9, Materials and Methods, Animals and experimental setup, first "
+            "paragraph, first sentence"
+        ),
+        quote=(
+            "The methods used in this study were identical to those described in "
+            "detail elsewhere (Muijres et al., 2014)"
+        ),
+    ),
+    DocumentStatement(
+        name="muijres_2015_data_deposit",
+        source_id="muijres_2015_paper",
+        file="864.full.pdf",
+        question="Does the article name a public deposit of its flight data?",
+        options=("a public deposit is named", NOT_STATED),
+        reading=NOT_STATED,
+        locator=(
+            "pages 1 to 12, searched for a data availability statement or a named data "
+            "deposit (the Acknowledgements, Competing interests, Funding and "
+            "Supplementary material sections included)"
+        ),
+        note=(
+            "The supplement (JEB114280.pdf) holds figures and the captions of six "
+            "movies; the movies are separate files, not in hand. Neither the "
+            "CaltechAUTHORS record nor the journal page lists a data file."
+        ),
+    ),
+    DocumentStatement(
+        name="dickson_2010_robot_wing_planform",
+        source_id="dickson_2010_paper",
+        file="Dickson2010p11194J_Exp_Biol.pdf",
+        question=(
+            "What is the outline (planform) of the robotic model's wings based on?"
+        ),
+        options=(
+            "a D. melanogaster wing",
+            "a D. hydei wing",
+            "a generic geometric shape",
+            NOT_STATED,
+        ),
+        reading="a D. melanogaster wing",
+        locator=(
+            "page 3, left column, paragraph beginning 'The wings were immersed in', "
+            "sentence beginning 'The isometrically enlarged wings'"
+        ),
+        quote=(
+            "The isometrically enlarged wings of the robotic model were based on the "
+            "planform of a Drosophila melanogaster wing."
+        ),
+        note=(
+            "muijres_2014_paper cites this paper (its reference 29) for its robot; the "
+            "2014 flies are D. hydei."
+        ),
+    ),
+    DocumentStatement(
+        name="dickson_2010_robot_torque_sensor",
+        source_id="dickson_2010_paper",
+        file="Dickson2010p11194J_Exp_Biol.pdf",
+        question="What does the robot's force or torque sensor measure?",
+        options=(
+            "the yaw torque only",
+            "forces and torques about several axes",
+            NOT_STATED,
+        ),
+        reading="the yaw torque only",
+        locator=(
+            "page 3, left column, paragraph beginning 'The wings were immersed in', "
+            "sentence beginning 'A torque sensor'"
+        ),
+        quote=(
+            "mounted on the base plate of the wing assembly measured the yaw torque "
+            "produced by the rotating and flapping wings."
+        ),
+        note=(
+            "So this set-up does not describe the force and torque sensor behind "
+            "Database S1's three force and three torque components; the reference "
+            "point and the inertial and gravity subtraction stay open."
+        ),
+    ),
+    DocumentStatement(
+        name="elzinga_2012_robot_torque_sensor",
+        source_id="elzinga_2012_paper",
+        file="PMC3367806.pdf",
+        question="What does the robot's force or torque sensor measure?",
+        options=(
+            "the yaw torque only",
+            "forces and torques about several axes",
+            NOT_STATED,
+        ),
+        reading="the yaw torque only",
+        locator=(
+            "page 2, right column, section 2.1 Robotic fly apparatus, last sentence of "
+            "the paragraph"
+        ),
+        quote=(
+            "mounted axially between the shaft and base plate measured yaw torque in "
+            "the body frame."
+        ),
+        note="muijres_2014_paper cites this paper (its reference 25) for its robot.",
+    ),
+    DocumentStatement(
+        name="fmech_default_wing_kinematics_file",
+        source_id="fmech_code",
+        file="fmech/data/default_config.txt",
+        question=(
+            "Where does the default configuration take the baseline wing kinematics "
+            "from?"
+        ),
+        options=(
+            "a data file it names",
+            "a formula or function that generates them",
+            NOT_STATED,
+        ),
+        reading="a data file it names",
+        locator="fmech/data/default_config.txt:45",
+        quote="wing_kine_file = 'yan_1.txt'",
+        note=(
+            "The file is fmech/data/yan_1.txt, listed as package data in setup.py; "
+            "fmech/sim_util.py reads its angles as degrees."
+        ),
+    ),
+    DocumentStatement(
+        name="fmech_wing_kinematics_origin",
+        source_id="fmech_code",
+        file="fmech/data/default_config.txt",
+        question=(
+            "Where does the repository say the wing kinematics in yan_1.txt were "
+            "recorded (species and flight)?"
+        ),
+        options=(
+            "hovering D. melanogaster",
+            "free-flight saccades of D. melanogaster",
+            "another recording",
+            NOT_STATED,
+        ),
+        reading=NOT_STATED,
+        locator=(
+            "every file of the repository at the pinned commit, searched for where "
+            "yan_1.txt was recorded"
+        ),
+        note=(
+            "yan_1.txt is named only in setup.py and fmech/data/default_config.txt. "
+            "fmech/sim_util.py reads its angles as degrees, converts them to radians "
+            "and returns each row as the first, the third and the negated second "
+            "column."
+        ),
+    ),
+    DocumentStatement(
+        name="dickson_2008_baseline_kinematics_source",
+        source_id="dickson_2008_paper",
+        file="Dickson2008p8677Aiaa_J.pdf",
+        question=(
+            "What does the paper say the baseline wing kinematics of its simulations "
+            "are normally created from?"
+        ),
+        options=(
+            "kinematics digitized from high-speed video of free-flying insects",
+            "kinematics of tethered flight",
+            "an artificial pattern",
+            NOT_STATED,
+        ),
+        reading="kinematics digitized from high-speed video of free-flying insects",
+        locator=(
+            "page 8, left column, section 1. Baseline Wing Kinematics and Deformation "
+            "Modes, first paragraph"
+        ),
+        quote=(
+            "Normally, kinematics digitized from high-speed video sequences of free "
+            "flying insects are used to create baseline wing kinematics for "
+            "simulations [23]."
+        ),
+        note=(
+            "Reference 23 is Fry, Sayaman and Dickinson 2003, Science 300, 495-498 "
+            "(fry_2003_paper). Page 8 of the PDF is journal page 2157."
+        ),
+    ),
+    DocumentStatement(
+        name="fry_2003_recorded_flight",
+        source_id="fry_2003_paper",
+        file="science.1081944.pdf",
+        question="What flight did the study film to record the wing kinematics?",
+        options=(
+            "free-flight saccades of D. melanogaster",
+            "hovering flight of D. melanogaster",
+            "tethered flight",
+            NOT_STATED,
+        ),
+        reading="free-flight saccades of D. melanogaster",
+        locator=(
+            "page 2, middle column, paragraph beginning 'To study the aerodynamics of "
+            "active flight maneuvers'"
+        ),
+        quote=(
+            "we captured free-flight saccades of the fruit fly, Drosophila "
+            "melanogaster, using infrared three-dimensional (3D) high-speed video"
+        ),
+        note=(
+            "dickson_2008_paper cites this paper for baseline wing kinematics in "
+            "general (dickson_2008_baseline_kinematics_source). For its hovering "
+            "pattern, vaxenburg_2025_paper cites dickson_2008_paper and fry_2005_paper "
+            "(flybody_wpg_results_citations), which filmed hovering and slow forward "
+            "flight (fry_2005_recorded_flight). Which recording yan_1.txt holds is not "
+            "stated (fmech_wing_kinematics_origin)."
+        ),
+    ),
+    DocumentStatement(
+        name="flybody_wpg_results_citations",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        question=(
+            "How many references does the Results text cite for the hovering wing "
+            "kinematics that the baseline wing-beat pattern is derived from?"
+        ),
+        options=("one reference", "more than one reference", NOT_STATED),
+        reading="more than one reference",
+        locator=(
+            "page 6, right column, paragraph beginning 'Our flight controller design "
+            "was inspired', sentence beginning 'The WPG produced a baseline'"
+        ),
+        quote=(
+            "The WPG produced a baseline, mirror-symmetric wing-beat pattern (Methods) "
+            "derived from hovering D. melanogaster wing kinematics13,43 (Fig. 2a)."
+        ),
+        note=(
+            "Reference 13 is dickson_2008_paper and reference 43 is fry_2005_paper "
+            "(The aerodynamics of hovering flight in Drosophila). The Methods cite "
+            "reference 13 alone for the recorded pattern (flybody_wpg_pattern_source) "
+            "and reference 43 for the wing-beat frequency."
+        ),
+    ),
+    DocumentStatement(
+        name="fry_2005_recorded_flight",
+        source_id="fry_2005_paper",
+        file="FRYjeb05.pdf",
+        question="What flight did the study film to record the wing kinematics?",
+        options=(
+            "free-flight saccades of D. melanogaster",
+            "hovering and slow forward free flight of D. melanogaster",
+            "tethered flight only",
+            NOT_STATED,
+        ),
+        reading="hovering and slow forward free flight of D. melanogaster",
+        locator="page 1, Summary, first sentence",
+        quote=(
+            "we captured the continuous wing and body kinematics of free-flying fruit "
+            "flies, Drosophila melanogaster, during hovering and slow forward flight."
+        ),
+    ),
+)
+STATEMENTS: dict[str, DocumentStatement] = by_name(_STATEMENTS)
 # A printed total -> the entries that are its printed parts.
-TOTALS: dict[str, tuple[str, ...]] = {}
+TOTALS: dict[str, tuple[str, ...]] = {
+    "flybody_flight_clips_total": (
+        "flybody_flight_clips_train",
+        "flybody_flight_clips_test",
+    ),
+}
 # A conflict group -> {"chosen": <member name>, "because": <finding id or entry name>}.
 CONFLICT_RESOLUTIONS: dict[str, dict[str, str]] = {}
 
@@ -905,6 +2796,11 @@ def _document_problems(
     if source is None:
         return [f"{label}: source {source_id!r} is not a manifest source"]
     if source.kind == "git":
+        if member:
+            # A git source is read file by file at a commit: it holds no archives.
+            return [
+                f"{label}: a member is given but {field} {file!r} is not an archive"
+            ]
         if not cites_a_line:
             return []
         match = _CODE_LOCATOR.fullmatch(locator)
@@ -938,6 +2834,50 @@ def _document_problems(
             problems.append(
                 f"{label}: a locator in a text file must be 'line <n>', got {locator!r}"
             )
+    return problems
+
+
+def _value_document_problems(
+    label: str,
+    entry: FlyValue,
+    manifest: Mapping[str, Source],
+    inventories: Mapping[str, Mapping],
+) -> list[str]:
+    """Report a value's file, or its unit's file, that is not where its locator points.
+
+    A source missing from the manifest, or a git locator of the wrong form, is reported by
+    ``_sourced_problems`` and not again here.
+    """
+    cited = [(label, entry.source_id, entry.file, entry.member, entry.locator, "file")]
+    if entry.unit_basis != "printed":
+        cited.append(
+            (
+                f"{label}#unit",
+                entry.unit_source_id,
+                entry.unit_file,
+                entry.unit_member,
+                entry.unit_locator,
+                "unit_file",
+            )
+        )
+    problems = []
+    for where, source_id, file, member, locator, field in cited:
+        source = manifest.get(source_id)
+        if source is None or (
+            source.kind == "git" and _CODE_LOCATOR.fullmatch(locator) is None
+        ):
+            continue
+        problems += _document_problems(
+            where,
+            manifest,
+            inventories,
+            source_id,
+            file,
+            member,
+            locator,
+            cites_a_line=True,
+            field=field,
+        )
     return problems
 
 
@@ -1057,6 +2997,10 @@ def registry_problems(
     problems += _sourced_problems(
         sourced, manifest, set(names), finding_ids, totals, resolutions
     )
+    for key, entry in sourced.items():
+        problems += _value_document_problems(
+            f"entry {key}", entry, manifest, inventories
+        )
     for key, unit in field_units.items():
         label = f"field unit {key}"
         if key != unit.name:
@@ -1135,13 +3079,17 @@ VALUE_ANSWER_KEYS = (
     "quote",
 )
 LIST_ANSWER_KEYS = ("position", "list_length")
+UNIT_ANSWER_KEYS = ("units_stated", "convention", "quote")
 
 _VALUE_ANSWER_HELP = (
     f"Answer with exactly {NO_NUMBER!r}, or with a record holding: value_text (the number as "
-    "printed; both bounds for a range), unit (as printed, empty when none is printed there), "
-    f"qualifier (one of {', '.join(QUALIFIERS)}), convention (for an angle one of "
-    f"{', '.join(ANGLE_CONVENTIONS)}; for a frequency or rate one of "
-    f"{', '.join(FREQUENCY_CONVENTIONS)}; else empty), side (robot, animal or not applicable), "
+    "printed; both bounds for a range), unit (as printed directly after the number; empty when "
+    "no unit is printed directly after the number, even if a column header, a comment or "
+    f"another page gives one), qualifier (one of {', '.join(QUALIFIERS)}), convention (when "
+    f"an angle unit is printed directly after the number, one of "
+    f"{', '.join(ANGLE_CONVENTIONS)}; when a frequency or rate unit is, one of "
+    f"{', '.join(FREQUENCY_CONVENTIONS)}; otherwise empty), side (robot, animal or not "
+    "applicable), "
     f"spread and spread_kind (one of {', '.join(SPREAD_KINDS)}; null and empty when none), "
     f"n and n_of (one of {', '.join(N_OF)}; null and empty when none), and quote (the printed "
     "text, verbatim)."
@@ -1164,9 +3112,12 @@ def render_value_prompt(prompt: Mapping) -> str:
         f"Where: {prompt['locator']}\n"
         "Read the number printed there. Do not compute, convert or round.\n"
         f"{_VALUE_ANSWER_HELP}\n"
-        "For a value that is one member of a printed list, also give position (the 0-based "
-        "position of the value within the list) and list_length (how many members the printed "
-        "list has), and quote the whole list."
+        "A printed list is several numbers of one attribute printed together, such as "
+        'size="1 2 3" or [1, 2, 3]; a sentence or parenthesis that names several different '
+        "quantities, each with its own symbol, is not a list. For a value that is one member of "
+        "a printed list, also give position (the 0-based position of the value within the list) "
+        "and list_length (how many members the printed list has), and quote the whole list; "
+        "for any other value give neither."
     )
 
 
@@ -1182,7 +3133,9 @@ def render_unit_prompt(prompt: Mapping) -> str:
         f"Where: {prompt['locator']}\n"
         "Read which units or unit system are stated there.\n"
         "Answer with a record holding units_stated (a list of the units printed there, each as "
-        "printed) and quote (the printed text, verbatim)."
+        "printed, a power-of-ten factor printed with a unit included), convention (for an "
+        f"angle unit one of {', '.join(ANGLE_CONVENTIONS)}; for a frequency or rate unit one of "
+        f"{', '.join(FREQUENCY_CONVENTIONS)}; else empty) and quote (the printed text, verbatim)."
     )
 
 
@@ -1365,7 +3318,7 @@ def _value_read_problems(entry: FlyValue, read: Mapping) -> list[str]:
         label,
         read["prompt"],
         VALUE_PROMPT_KEYS,
-        {"name": entry.name, "locator": entry.locator},
+        {"name": entry.name, "file": entry.file, "locator": entry.locator},
     )
     answer = read["answer"]
     if entry.value is None:
@@ -1392,9 +3345,15 @@ def _value_read_problems(entry: FlyValue, read: Mapping) -> list[str]:
         problems.append(
             f"{label}: the read gives a unit but the entry's unit is not printed"
         )
-    for field in ("qualifier", "convention", "spread_kind", "n_of"):
+    for field in ("qualifier", "spread_kind", "n_of"):
         if answer[field] != getattr(entry, field):
             problems.append(f"{label}: the read's {field} differs")
+    # A convention is read where the unit is printed: here when the unit stands with the
+    # value, else in the unit read, so a value read without its unit gives none.
+    if answer["convention"] != (
+        entry.convention if entry.unit_basis == "printed" else ""
+    ):
+        problems.append(f"{label}: the read's convention differs")
     if not _same_number(entry.spread, answer["spread"]):
         problems.append(f"{label}: the read's spread differs")
     if not _same_count(entry.n, answer["n"]):
@@ -1423,14 +3382,16 @@ def _unit_read_problems(entry: FlyValue, read: Mapping) -> list[str]:
         label,
         read["prompt"],
         UNIT_PROMPT_KEYS,
-        {"name": entry.name, "locator": entry.unit_locator},
+        {"name": entry.name, "file": entry.unit_file, "locator": entry.unit_locator},
     )
     answer = read["answer"]
-    if not isinstance(answer, dict) or set(answer) != {"units_stated", "quote"}:
+    if not isinstance(answer, dict) or set(answer) != set(UNIT_ANSWER_KEYS):
         return [
             *problems,
-            f"{label}: its read must answer with exactly units_stated and quote",
+            f"{label}: its read must answer with exactly {', '.join(UNIT_ANSWER_KEYS)}",
         ]
+    if answer["convention"] != entry.convention:
+        problems.append(f"{label}: the read's convention differs")
     stated = answer["units_stated"]
     if not isinstance(stated, list) or any(
         not isinstance(unit, str) for unit in stated
@@ -1440,7 +3401,16 @@ def _unit_read_problems(entry: FlyValue, read: Mapping) -> list[str]:
         problems.append(f"{label}: the read's quote does not agree with the unit quote")
     normalised = [normalise_unit(unit) for unit in stated]
     if entry.unit_basis == "implied by unit system":
-        missing = [unit for unit in base_units(entry.unit) if unit not in normalised]
+        named = [
+            base
+            for unit in stated
+            for base in UNIT_SYSTEMS.get(unit.strip().upper(), ())
+        ]
+        missing = [
+            unit
+            for unit in base_units(entry.unit)
+            if unit not in normalised and unit not in named
+        ]
         if missing:
             problems.append(
                 f"{label}: the read does not state the base unit {missing[0]}"
@@ -1575,6 +3545,10 @@ def second_read_problems(
 def quote_at_line(text: str, n: int, quote: str) -> list[str]:
     """Report a quote that is not contained in line ``n`` of ``text``.
 
+    Lines are numbered as ``str.splitlines`` splits them, so a form feed, a lone carriage return
+    or a line separator also ends a line. This is for downloaded text read as a document; code
+    in a clone is numbered as git numbers it (see ``code_quote_problems``).
+
     Args:
         text: The text of the file.
         n: The 1-based line number.
@@ -1586,24 +3560,198 @@ def quote_at_line(text: str, n: int, quote: str) -> list[str]:
     return []
 
 
-def _show(repo: Path, commit: str, path: str) -> list[str] | None:
-    done = subprocess.run(
-        [
-            "git",
-            "--no-optional-locks",
-            "-c",
-            "core.fsmonitor=false",
-            "show",
-            "--no-textconv",
-            f"{commit}:{path}",
-        ],
-        cwd=repo,
-        capture_output=True,
-        check=False,
-    )
-    if done.returncode != 0:
-        return None
-    return done.stdout.decode("utf-8", errors="replace").splitlines()
+class _ReadError(Exception):
+    """A file of a clone could not be read at a commit, with the reason."""
+
+
+# Variables that would point git at another repository or object store than the clone's.
+_GIT_LOCATION_VARIABLES = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+)
+# Seconds one object read may take; an object store on an unreachable share would otherwise
+# hang the check.
+GIT_READ_TIMEOUT = 60
+# The program run for a read, with any arguments before git's own; tests stand another in.
+_GIT_COMMAND: tuple[str, ...] = ("git",)
+# Seconds to wait for a killed read's output pipes to close.
+_KILL_WAIT = 5
+# The file-type bits of a tree entry's mode, and the kinds read through.
+_MODE_KIND = 0o170000
+_TREE = 0o040000
+_REGULAR_FILE = 0o100000
+# A commit object's first line: the tree it records.
+_COMMIT_TREE_LINE = re.compile(rb"tree [0-9a-f]{40}")
+
+
+def _run_git(
+    command: list[str], repo: Path, environment: dict[str, str], what: str
+) -> tuple[int, bytes, bytes]:
+    """Run one git read and return its exit status, output and error output.
+
+    When the time is up the whole process tree is killed: on Windows the git on the PATH can
+    be a launcher whose child holds the output pipes, and killing the launcher alone would
+    leave the read waiting on them.
+
+    Raises:
+        _ReadError: When git cannot be run or does not finish in time.
+    """
+    windows = os.name == "nt"
+    try:
+        process = subprocess.Popen(
+            command,
+            cwd=repo,
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=not windows,
+        )
+    except OSError as error:
+        raise _ReadError(f"cannot run git: {error}") from None
+    try:
+        stdout, stderr = process.communicate(timeout=GIT_READ_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        if windows:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                capture_output=True,
+                check=False,
+            )
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+        try:
+            process.communicate(timeout=_KILL_WAIT)
+        except subprocess.TimeoutExpired:
+            pass
+        raise _ReadError(
+            f"git did not finish reading the {what} in {GIT_READ_TIMEOUT} s"
+        ) from None
+    return process.returncode, stdout, stderr
+
+
+def _object(repo: Path, kind: str, oid: str) -> bytes:
+    """Return the data of one object, checked against its name.
+
+    Raises:
+        _ReadError: When git cannot read it, or its data does not hash to its name.
+    """
+    # The repository is named outright (--git-dir): a clone whose .git is not a repository is
+    # reported rather than read from a repository in a folder above it, and git checks the
+    # ownership only of a repository it finds itself, so a clone on a lab share, which belongs
+    # to another account, is read rather than refused as of "dubious ownership". Reading it
+    # trusts its configuration, refs and objects, which another account can write:
+    # - fetching a missing object would run the transport or upload-pack command a promisor
+    #   remote names (a general protocol.allow does not stop it: the clone's protocol.<name>.allow
+    #   wins), so lazy fetch is off;
+    # - a replace ref would make the pinned commit show other content, so replace refs are off;
+    # - git does not check an object's hash when it reads one, so other content could be put
+    #   under an object's name (in the object file, or in a store named in alternates): each
+    #   object is read on its own, from the pinned commit down to the file, and hashed here;
+    # - fsmonitor, which names a command, is off.
+    # The first two are options to git itself: a git older than 2.45 does not know
+    # --no-lazy-fetch and exits with an error, which is reported with the quote. Variables that
+    # name another repository (set by a git hook, for one) are dropped, so the clone is read.
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in _GIT_LOCATION_VARIABLES
+    }
+    command = [
+        *_GIT_COMMAND,
+        f"--git-dir={(Path(repo) / '.git').resolve().as_posix()}",
+        "--no-lazy-fetch",
+        "--no-replace-objects",
+        "--no-optional-locks",
+        "-c",
+        "core.fsmonitor=false",
+        "cat-file",
+        kind,
+        oid,
+    ]
+    returncode, stdout, stderr = _run_git(command, repo, environment, f"{kind} {oid}")
+    if returncode != 0:
+        lines = stderr.decode("utf-8", errors="replace").strip().splitlines()
+        # Git's warnings come first; its error is the last fatal line.
+        fatal = [line for line in lines if line.startswith("fatal: ")]
+        reason = fatal[-1] if fatal else (lines[-1] if lines else "")
+        raise _ReadError(reason or f"git exited with {returncode}")
+    data = stdout
+    if hashlib.sha1(f"{kind} {len(data)}\0".encode() + data).hexdigest() != oid:
+        raise _ReadError(f"the {kind} {oid} does not match its name")
+    return data
+
+
+def _tree_entries(data: bytes) -> dict[str, tuple[int, str]]:
+    """Map each name in a tree object to its kind and object name.
+
+    The kind is the mode's file-type bits, read as git reads them: octal digits, so a
+    zero-padded mode is the same kind. Git looks a name up on the assumption that the tree
+    follows its rules: names in git's order (a tree's name compared as if it ended in "/"), none
+    empty, "." or "..". A tree that breaks one could be read differently by git and here, so it
+    is refused. An empty name sorts before every other, so the order check refuses it.
+
+    Raises:
+        _ReadError: When the tree is malformed, names one entry twice, has a name git does not
+            allow, or is out of git's order.
+    """
+    entries = {}
+    previous = b""
+    at = 0
+    while at < len(data):
+        space = data.find(b" ", at)
+        nul = data.find(b"\0", space + 1) if space >= 0 else -1
+        if space < 0 or nul < 0 or nul + 21 > len(data):
+            raise _ReadError("a tree on the path is malformed")
+        mode, raw = data[at:space], data[space + 1 : nul]
+        if not mode or any(digit not in b"01234567" for digit in mode):
+            raise _ReadError("a tree on the path is malformed")
+        kind = int(mode, 8) & _MODE_KIND
+        name = raw.decode("utf-8", errors="surrogateescape")
+        if name in entries:
+            raise _ReadError(f"a tree on the path names {name!r} twice")
+        if raw in (b".", b".."):
+            raise _ReadError(f"a tree on the path has the name {name!r}")
+        key = raw + b"/" if kind == _TREE else raw
+        if key <= previous:
+            raise _ReadError(f"a tree on the path is out of order at {name!r}")
+        previous = key
+        entries[name] = (kind, data[nul + 1 : nul + 21].hex())
+        at = nul + 21
+    return entries
+
+
+def _show(repo: Path, commit: str, path: str) -> list[str]:
+    """Return the lines of a file at a commit, each object on the way checked by its hash.
+
+    Raises:
+        _ReadError: When the file cannot be read, with the reason.
+    """
+    # A commit object, checked against its name, starts with "tree <name>".
+    head = _object(repo, "commit", commit).split(b"\n", 1)[0]
+    if _COMMIT_TREE_LINE.fullmatch(head) is None:
+        raise _ReadError(f"the commit {commit} names no tree")
+    oid = head[5:].decode("ascii")
+    parts = path.split("/")
+    for index, part in enumerate(parts):
+        entry = _tree_entries(_object(repo, "tree", oid)).get(part)
+        last = index == len(parts) - 1
+        wanted = _REGULAR_FILE if last else _TREE
+        if entry is None or entry[0] != wanted:
+            raise _ReadError(f"{path} is not a file at {commit}")
+        oid = entry[1]
+    # Lines as git numbers them: only a newline ends one (str.splitlines would also split at a
+    # form feed, a lone carriage return or a line separator).
+    text = _object(repo, "blob", oid).decode("utf-8", errors="replace")
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    return lines
 
 
 def code_quote_problems(
@@ -1611,7 +3759,8 @@ def code_quote_problems(
 ) -> list[str]:
     """Report every quote that is not its line of a file at a commit of a clone.
 
-    The file is read with ``git show <commit>:<path>``; nothing from the clone is run. A quote
+    The file is read object by object with ``git cat-file``, from the commit through its trees,
+    each object checked against its name; nothing from the clone is run. A quote
     must equal its line stripped of surrounding whitespace or, when the stripped line is longer
     than the quote cap, be a contiguous part of it.
 
@@ -1622,7 +3771,7 @@ def code_quote_problems(
     """
     repo = Path(repo)
     problems = []
-    files: dict[str, list[str] | None] = {}
+    files: dict[str, list[str] | str] = {}
     if not (repo / ".git").exists():
         return [f"{label}: no clone at {repo}" for label, _, _ in quotes]
     for label, locator, quote in quotes:
@@ -1632,10 +3781,13 @@ def code_quote_problems(
             continue
         path, number = match["path"], int(match["line"])
         if path not in files:
-            files[path] = _show(repo, commit, path)
+            try:
+                files[path] = _show(repo, commit, path)
+            except _ReadError as error:
+                files[path] = str(error)
         lines = files[path]
-        if lines is None:
-            problems.append(f"{label}: cannot read {path} at {commit}")
+        if isinstance(lines, str):
+            problems.append(f"{label}: cannot read {path} at {commit}: {lines}")
         elif not 1 <= number <= len(lines):
             problems.append(f"{label}: {path} has no line {number}")
         else:

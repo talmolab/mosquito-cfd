@@ -1,0 +1,13 @@
+{
+ "files": [
+  {
+   "bytes": 14839244,
+   "kind": "pdf",
+   "name": "Dickson2008p8677Aiaa_J.pdf",
+   "sha256": "b2ad80e4fe4720945119f19ae408190db8598976ff069bcb647bedfced8b028f"
+  }
+ ],
+ "schema": 1,
+ "source_id": "dickson_2008_paper",
+ "tool": "mosquito_cfd.fly.inventory/1"
+}

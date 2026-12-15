@@ -1,0 +1,13 @@
+{
+ "files": [
+  {
+   "bytes": 2428728,
+   "kind": "pdf",
+   "name": "Dickson2010p11194J_Exp_Biol.pdf",
+   "sha256": "d0f2fa2cf1369b1824514ec2ef58c86e55478889e089c9c7466da0ffd2c725d5"
+  }
+ ],
+ "schema": 1,
+ "source_id": "dickson_2010_paper",
+ "tool": "mosquito_cfd.fly.inventory/1"
+}

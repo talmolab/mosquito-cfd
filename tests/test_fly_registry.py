@@ -17,7 +17,10 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import sys
+import time
 import zipfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -28,8 +31,110 @@ from mosquito_cfd.fly import sources
 from mosquito_cfd.fly.registry import DocumentStatement, FieldUnit, FlyValue
 
 # The names SOURCED, FIELD_UNITS and STATEMENTS must hold together. Empty in the tooling pull
-# request; the data pull request sets it before entering anything.
-REQUIRED_NAMES: frozenset[str] = frozenset()
+# request; the data pull request sets it before entering anything. The species statements come
+# first, with the inventories; the other entries of group 10 are added before they are entered.
+REQUIRED_NAMES: frozenset[str] = frozenset(
+    {
+        "dickson_2008_baseline_kinematics_source",
+        "dickson_2010_robot_torque_sensor",
+        "dickson_2010_robot_wing_planform",
+        "drosophila_body_inertia_xx",
+        "drosophila_body_inertia_yy",
+        "drosophila_body_inertia_zz",
+        "elzinga_2012_robot_torque_sensor",
+        "flybody_2025_figshare_species",
+        "flybody_body_mass_paper",
+        "flybody_clip_contents",
+        "flybody_clips_muijres_mapping",
+        "flybody_control_timestep_code",
+        "flybody_control_timestep_paper",
+        "flybody_flight_clips_test",
+        "flybody_flight_clips_total",
+        "flybody_flight_clips_train",
+        "flybody_flight_median_orientation_error",
+        "flybody_flight_median_position_error",
+        "flybody_fluidcoef_angular_drag_code",
+        "flybody_fluidcoef_blunt_drag_code",
+        "flybody_fluidcoef_kutta_lift_code",
+        "flybody_fluidcoef_magnus_lift_code",
+        "flybody_fluidcoef_slender_drag_code",
+        "flybody_fluidshape_code",
+        "flybody_physics_timestep_code",
+        "flybody_physics_timestep_paper",
+        "flybody_reference_wing_angles_use",
+        "flybody_wing_fluid_size_x_code",
+        "flybody_wing_fluid_size_y_code",
+        "flybody_wing_fluid_size_z_code",
+        "flybody_wing_trajectory_comparison",
+        "flybody_wingbeat_frequency_code",
+        "flybody_wingbeat_frequency_paper",
+        "flybody_wpg_pattern_source",
+        "flybody_wpg_results_citations",
+        "fmech_default_wing_kinematics_file",
+        "fmech_wing_kinematics_origin",
+        "fry_2003_recorded_flight",
+        "fry_2005_recorded_flight",
+        "maya_2023_species",
+        "melis_2024_caltechdata_species",
+        "melis_2024_code_robot_scaling",
+        "melis_2024_supplement_robot_scaling",
+        "melis_animal_air_density",
+        "melis_animal_air_kinematic_viscosity",
+        "melis_animal_air_kinematic_viscosity_code",
+        "melis_animal_wing_length",
+        "melis_legendre_coefficients_per_wingbeat",
+        "melis_reference_frequency_code",
+        "melis_reference_frequency_supplement",
+        "melis_reynolds_number",
+        "melis_robot_flapping_frequency_supplement",
+        "melis_robot_oil_density",
+        "melis_robot_oil_viscosity_code",
+        "melis_robot_oil_viscosity_supplement",
+        "melis_robot_planform_definition",
+        "melis_robot_run_count",
+        "melis_robot_wing_length_code",
+        "melis_robot_wing_length_supplement",
+        "melis_wingbeat_count",
+        "muijres_2014_animal_air_density",
+        "muijres_2014_animal_air_kinematic_viscosity",
+        "muijres_2014_animal_wing_length",
+        "muijres_2014_animal_wingbeat_frequency",
+        "muijres_2014_frame_rate",
+        "muijres_2014_reynolds_number",
+        "muijres_2014_robot_flapping_frequency",
+        "muijres_2014_robot_oil_density",
+        "muijres_2014_robot_oil_kinematic_viscosity",
+        "muijres_2014_robot_planform_definition",
+        "muijres_2014_robot_wing_length",
+        "muijres_2014_s1_angle_definitions",
+        "muijres_2014_s1_filtering_and_averaging",
+        "muijres_2014_s1_force_reference_point",
+        "muijres_2014_s1_force_scaling",
+        "muijres_2014_s1_inertial_and_gravity_subtraction",
+        "muijres_2014_s1_species",
+        "muijres_2015_data_deposit",
+        "muijres_2015_flight_sequence_count",
+        "muijres_2015_methods_as_muijres_2014",
+        "muijres_2015_species",
+        "mujoco_fluidcoef_default_angular_drag_code",
+        "mujoco_fluidcoef_default_blunt_drag_code",
+        "mujoco_fluidcoef_default_kutta_lift_code",
+        "mujoco_fluidcoef_default_magnus_lift_code",
+        "mujoco_fluidcoef_default_slender_drag_code",
+        "van_veen_2019_species",
+        "vnl_air_density_code",
+        "vnl_air_viscosity_code",
+        "vnl_fly_imitation_sim_dt_code",
+        "vnl_fly_model_timestep_code",
+        "vnl_gravity_code",
+        "vnl_wing_fluid_size_x_code",
+        "vnl_wing_fluid_size_y_code",
+        "vnl_wing_fluid_size_z_code",
+        "vnl_wing_fluidshape_code",
+        "vnl_wing_inertial_mass_code",
+        "whitehead_2022_species",
+    }
+)
 
 NBSP = " "
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -79,8 +184,25 @@ def _kwargs(**changes) -> dict:
     return base
 
 
+# The file each synthetic source's entries cite unless a test names another.
+_DEMO_FILES = {"demo_paper": "main.pdf", "demo_data": "readme.txt"}
+
+
+def _demo_file(source_id: str, locator: str) -> str:
+    return _DEMO_FILES.get(source_id, locator.rsplit(":", 1)[0])
+
+
 def _value(**changes) -> FlyValue:
-    return FlyValue(**_kwargs(**changes))
+    kwargs = _kwargs(**changes)
+    kwargs.setdefault("file", _demo_file(kwargs["source_id"], kwargs["locator"]))
+    if kwargs.get("unit_basis", "printed") != "printed":
+        kwargs.setdefault(
+            "unit_file",
+            _demo_file(
+                kwargs.get("unit_source_id", ""), kwargs.get("unit_locator", "")
+            ),
+        )
+    return FlyValue(**kwargs)
 
 
 def _rate(**changes) -> FlyValue:
@@ -205,6 +327,11 @@ SINGLE_FIELD = [
     ("unknown side", {"side": "left"}, "side"),
     ("conflict group Bad-Id", {"conflict_group": "Bad-Id"}, "conflict_group"),
     ("retargeted not a bool", {"retargeted": "yes"}, "retargeted"),
+    ("empty file", {"file": ""}, "file"),
+    ("blank file", {"file": "  "}, "file"),
+    ("member not text", {"member": 3}, "member"),
+    ("unit file with a printed unit", {"unit_file": "main.pdf"}, "unit_file"),
+    ("unit member with a printed unit", {"unit_member": "m.txt"}, "unit_member"),
     ("quote without the value", {"quote": "length -0.7526 furlong"}, "quote"),
 ]
 
@@ -487,6 +614,8 @@ def test_a_list_after_other_numbers_on_its_line():
         "length -0.7525 furlong",
         "-0.7525furlong",
         f"-0.7525{NBSP}furlong",
+        # A unit joined to its number by a hyphen, as in "0.05-ms time steps".
+        "at -0.7525-furlong steps",
         "-0.7525 furlong",
     ],
 )
@@ -503,6 +632,8 @@ def test_the_quote_holds_the_value_with_its_unit(quote):
         "-0.7525  furlong",
         "-0.7525 of a furlong",
         "furlong -0.7525",
+        "-0.7525 -furlong",
+        "-0.7525--furlong",
     ],
 )
 def test_a_quote_without_the_unit_directly_after_the_value_is_refused(quote):
@@ -717,6 +848,127 @@ def _code(**changes) -> FlyValue:
     return _value(**base)
 
 
+def test_an_implied_unit_names_its_file():
+    for unit_file in ("", "  "):
+        with pytest.raises(ValueError, match="field 'unit_file'"):
+            _implied(unit_file=unit_file)
+    with pytest.raises(ValueError, match="field 'unit_member'"):
+        _implied(unit_member=3)
+
+
+def test_a_value_s_file_must_be_a_file_of_its_source():
+    assert _check([_value(file="main.pdf")]) == []
+    problems = _check([_value(file="other.pdf")])
+    assert problems == [
+        "entry demo_value: file 'other.pdf' is not a file of source 'demo_paper'"
+    ]
+    # A git entry's file is the path its locator names.
+    problems = _check([_code(file="a/other.xml")])
+    assert problems == [
+        "entry demo_code_value: the locator's path 'a/model.xml' is not its file "
+        "'a/other.xml'"
+    ]
+    # An archive needs a member, and the member must be in it.
+    zipped = dict(source_id="demo_data", file="data.zip", locator="the group /g")
+    assert _check([_value(**zipped, member="runs/a.mat")]) == []
+    problems = _check([_value(**zipped)])
+    assert problems == [
+        "entry demo_value: file 'data.zip' is an archive, so a member is needed"
+    ]
+    problems = _check([_value(**zipped, member="nosuch.h5")])
+    assert problems == ["entry demo_value: 'nosuch.h5' is not a member of 'data.zip'"]
+    problems = _check([_value(file="main.pdf", member="runs/a.mat")])
+    assert problems == [
+        "entry demo_value: a member is given but file 'main.pdf' is not an archive"
+    ]
+    # A git source holds no archives.
+    problems = _check([_code(member="stray.h5")])
+    assert problems == [
+        "entry demo_code_value: a member is given but file 'a/model.xml' is not an archive"
+    ]
+    # In a text file the locator is a line.
+    text = dict(source_id="demo_data", file="readme.txt")
+    assert _check([_value(**text, locator="line 3")]) == []
+    problems = _check([_value(**text, locator="the second paragraph")])
+    assert problems == [
+        "entry demo_value: a locator in a text file must be 'line <n>', got "
+        "'the second paragraph'"
+    ]
+
+
+def test_a_value_s_unit_file_must_be_a_file_of_its_unit_source():
+    assert _check([_implied(unit_file="main.pdf")]) == []
+    problems = _check([_implied(unit_file="other.pdf")])
+    assert problems == [
+        "entry demo_density#unit: unit_file 'other.pdf' is not a file of source "
+        "'demo_paper'"
+    ]
+    problems = _check(
+        [
+            _implied(
+                unit_source_id="demo_code",
+                unit_locator="a/model.xml:1",
+                unit_quote="<mujoco>",
+                unit_file="a/other.xml",
+            )
+        ]
+    )
+    assert problems == [
+        "entry demo_density#unit: the locator's path 'a/model.xml' is not its unit_file "
+        "'a/other.xml'"
+    ]
+    in_git = dict(
+        unit_source_id="demo_code", unit_locator="a/model.xml:1", unit_quote="<mujoco>"
+    )
+    problems = _check([_implied(**in_git, unit_member="stray.h5")])
+    assert problems == [
+        "entry demo_density#unit: a member is given but unit_file 'a/model.xml' is not an "
+        "archive"
+    ]
+    # An archive needs a member for the unit too, and the member must be in it.
+    zipped = dict(
+        unit_source_id="demo_data", unit_file="data.zip", unit_locator="the group /a"
+    )
+    assert _check([_implied(**zipped, unit_member="runs/a.mat")]) == []
+    assert _check([_implied(**zipped)]) == [
+        "entry demo_density#unit: unit_file 'data.zip' is an archive, so a member is "
+        "needed"
+    ]
+    assert _check([_implied(**zipped, unit_member="nosuch.mat")]) == [
+        "entry demo_density#unit: 'nosuch.mat' is not a member of 'data.zip'"
+    ]
+
+
+def test_a_statement_in_a_git_source_names_no_member():
+    problems = _check(statements=[_species(), _code_statement(member="stray.h5")])
+    assert problems == [
+        "statement demo_code_statement: a member is given but file 'a/model.xml' is not "
+        "an archive"
+    ]
+    # A statement read as not stated cites no line, but its member is still refused.
+    unstated = _code_statement(
+        reading="not stated", quote="", locator="a/model.xml", member="stray.h5"
+    )
+    assert _check(statements=[_species(), unstated]) == problems
+
+
+def test_a_value_s_file_is_checked_against_its_prompt():
+    entry = _value()
+    reads = _reads_for(entry)
+    assert _read_problems(entry, reads) == []
+    reads["demo_paper"]["demo_value"]["prompt"]["file"] = "other.pdf"
+    assert _read_problems(entry, reads) == [
+        "entry demo_value: its prompt's file is not the entry's"
+    ]
+    implied = _implied()
+    reads = _implied_reads(implied, ["widget", "furlong"])
+    assert _read_problems(implied, reads) == []
+    reads["demo_paper"]["demo_density#unit"]["prompt"]["file"] = "other.pdf"
+    assert _read_problems(implied, reads) == [
+        "entry demo_density#unit: its prompt's file is not the entry's"
+    ]
+
+
 def test_a_consistent_registry_reports_nothing():
     assert _check([_value(), _code(), _implied()]) == []
 
@@ -840,6 +1092,16 @@ def test_the_committed_registry_passes():
     assert problems == []
     names = [*reg.SOURCED, *reg.FIELD_UNITS, *reg.STATEMENTS]
     assert set(names) == REQUIRED_NAMES and len(names) == len(set(names))
+    # The tables are keyed from their entry lists: nothing was dropped on the way.
+    assert len(reg.SOURCED) == len(reg._SOURCED)
+    assert len(reg.STATEMENTS) == len(reg._STATEMENTS)
+
+
+def test_a_name_entered_twice_is_refused():
+    first = next(iter(reg.SOURCED.values()))
+    assert reg.by_name([first]) == {first.name: first}
+    with pytest.raises(ValueError, match=f"{first.name} is entered more than once"):
+        reg.by_name([first, first])
 
 
 # ----------------------------------------------------------------------------------------------
@@ -851,7 +1113,7 @@ def _value_prompt(entry: FlyValue, **changes) -> dict:
     prompt = {
         "name": entry.name,
         "description": "the made-up quantity of the synthetic sample",
-        "file": "main.pdf",
+        "file": entry.file,
         "locator": entry.locator,
     }
     prompt.update(changes)
@@ -867,7 +1129,8 @@ def _value_answer(entry: FlyValue, **changes) -> dict:
         "value_text": value_text,
         "unit": entry.unit if entry.unit_basis == "printed" else "",
         "qualifier": entry.qualifier,
-        "convention": entry.convention,
+        # A convention is read where the unit is printed: with the value, or in the unit read.
+        "convention": entry.convention if entry.unit_basis == "printed" else "",
         "side": entry.side,
         "spread": entry.spread,
         "spread_kind": entry.spread_kind,
@@ -1033,15 +1296,21 @@ def test_a_list_element_is_read_by_its_list_and_position():
     assert len(_read_problems(entry, _reads_for(entry, answer=answer))) == 1
 
 
-def _unit_read(entry: FlyValue, stated: list[str], quote: str | None = None) -> dict:
+def _unit_read(
+    entry: FlyValue,
+    stated: list[str],
+    quote: str | None = None,
+    convention: str | None = None,
+) -> dict:
     return {
         "prompt": {
             "name": entry.name,
-            "file": "main.pdf",
+            "file": entry.unit_file,
             "locator": entry.unit_locator,
         },
         "answer": {
             "units_stated": stated,
+            "convention": entry.convention if convention is None else convention,
             "quote": entry.unit_quote if quote is None else quote,
         },
     }
@@ -1068,6 +1337,43 @@ def test_an_implied_unit_is_read_at_its_own_locator(unit):
     assert (
         _read_problems(entry, _implied_reads(entry, ["furlong", "widget", "s"])) == []
     )
+
+
+def test_a_named_unit_system_states_its_base_units(monkeypatch):
+    monkeypatch.setitem(reg.UNIT_SYSTEMS, "WF", ("widget", "furlong"))
+    entry = _implied()
+    assert _read_problems(entry, _implied_reads(entry, ["WF"])) == []
+    assert _read_problems(entry, _implied_reads(entry, ["wf"])) == []
+    assert _read_problems(entry, _implied_reads(entry, ["XY"])) != []
+    # Only an implied unit may be read from a system's name.
+    documented = _implied(unit_basis="documented elsewhere")
+    assert _read_problems(documented, _implied_reads(documented, ["WF"])) != []
+
+
+def test_the_real_unit_systems():
+    assert reg.UNIT_SYSTEMS["CGS"] == ("cm", "g", "s")
+    assert reg.UNIT_SYSTEMS["SI"] == reg.UNIT_SYSTEMS["MKS"] == ("m", "kg", "s")
+
+
+@pytest.mark.parametrize(
+    ("spelling", "canonical"),
+    [
+        ("m²s⁻¹", "m^2/s"),
+        ("kgm⁻³", "kg/m^3"),
+        ("frames-per-second", "fps"),
+        ("centimeter", "cm"),
+        ("centimetres", "cm"),
+        ("cm/s²", "cm/s^2"),
+        ("cm s^-2", "cm/s^2"),
+        ("poise", "g/(cm s)"),
+        ("g cm^-1 s^-1", "g/(cm s)"),
+        ("10⁻⁶m²s⁻¹", "cSt"),
+        ("10^-6 m^2/s", "cSt"),
+    ],
+)
+def test_printed_spellings_of_real_units(spelling, canonical):
+    assert reg.normalise_unit(spelling) == canonical
+    assert reg.UNIT_ALIASES[spelling].dimension == reg.UNIT_ALIASES[canonical].dimension
 
 
 def test_an_implied_unit_with_a_digit_in_it():
@@ -1117,6 +1423,43 @@ def test_a_unit_documented_elsewhere_is_read_as_exactly_that_unit():
         entry, _implied_reads(entry, ["furlong"], "lengths are in widget")
     )
     assert len(problems) == 1 and "quote" in problems[0]
+
+
+def _rate_documented_elsewhere() -> FlyValue:
+    return _rate(
+        unit_basis="documented elsewhere",
+        unit_source_id="demo_data",
+        unit_locator="line 3",
+        unit_quote="rates are in Hz",
+        quote="rate = -317.25",
+    )
+
+
+def test_a_convention_away_from_its_value_is_read_with_its_unit():
+    entry = _rate_documented_elsewhere()
+    reads = _implied_reads(entry, ["Hz"])
+    assert reads["demo_paper"]["demo_rate"]["answer"]["convention"] == ""
+    assert _read_problems(entry, reads) == []
+    # The value's own spot prints no unit, so its read gives no convention.
+    problems = _read_problems(
+        entry, _implied_reads(entry, ["Hz"], convention="cycles per second")
+    )
+    assert len(problems) == 1 and "demo_rate:" in problems[0]
+    assert "convention" in problems[0]
+    # The unit read gives the entry's convention.
+    for wrong in ("angular", ""):
+        reads = _implied_reads(entry, ["Hz"])
+        reads["demo_data"]["demo_rate#unit"] = _unit_read(
+            entry, ["Hz"], convention=wrong
+        )
+        problems = _read_problems(entry, reads)
+        assert len(problems) == 1 and "demo_rate#unit" in problems[0], wrong
+        assert "convention" in problems[0]
+    # A unit read answers with exactly units_stated, convention and quote.
+    reads = _implied_reads(entry, ["Hz"])
+    del reads["demo_data"]["demo_rate#unit"]["answer"]["convention"]
+    problems = _read_problems(entry, reads)
+    assert len(problems) == 1 and "convention" in problems[0]
 
 
 def test_quotes_are_compared_after_whitespace_and_hyphenation():
@@ -1180,6 +1523,15 @@ def test_the_prompt_texts_give_only_the_prompt_fields():
         {"name": "a", "file": "main.pdf", "locator": "line 3"}
     )
     assert "units_stated" in unit_text and "line 3" in unit_text
+    # The unit read carries the convention; the value read only where the unit is printed.
+    assert "convention" in unit_text and "cycles per second" in unit_text
+    for wording in (
+        "printed directly after the number",
+        "empty when no unit is printed directly after the number",
+        "several numbers of one attribute printed together",
+        "is not a list",
+    ):
+        assert wording in text, wording
     field_text = reg.render_field_unit_prompt(
         {
             "name": "a",
@@ -1314,6 +1666,481 @@ def test_a_code_quote_that_is_not_its_line_fails(clone):
         + ["empty long part"]
     )
     assert len(LONG_LINE[20:260]) == 240
+
+
+def _without_outer_git_config(monkeypatch, tmp_path) -> None:
+    # A runner's system or global configuration may already trust every directory
+    # (`safe.directory=*`); the tests below are about this read's own options only.
+    empty = tmp_path / "empty.gitconfig"
+    empty.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
+    # Configuration can also come from the environment.
+    for name in ("GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_a_clone_owned_by_another_account_is_still_read(clone, monkeypatch, tmp_path):
+    # Clones on a lab share belong to another account, and git refuses them as of
+    # "dubious ownership" when it finds the repository itself; the read names it outright.
+    repo, commit = clone
+    _without_outer_git_config(monkeypatch, tmp_path)
+    monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+    with pytest.raises(subprocess.CalledProcessError):
+        _git(repo, "show", f"{commit}:a/model.xml")
+    # A relative clone path still reads: git is given the clone's .git resolved.
+    monkeypatch.chdir(repo.parent)
+    quotes = [("short exact", "a/model.xml:2", SHORT_LINE)]
+    assert reg.code_quote_problems(Path(repo.name), commit, quotes) == []
+
+
+def test_a_clone_configured_to_fetch_through_a_command_runs_nothing(clone, tmp_path):
+    # The read trusts the clone's own configuration. A partial clone whose promisor remote names
+    # an upload-pack command would run it to fetch an object the clone lacks.
+    repo, commit = clone
+    marker = tmp_path / "marker"
+    script = tmp_path / "fetch.sh"
+    script.write_text(
+        f'#!/bin/sh\necho ran > "{marker.as_posix()}"\nexit 1\n', encoding="utf-8"
+    )
+    _git(repo, "config", "extensions.partialClone", "origin")
+    _git(repo, "config", "remote.origin.url", (tmp_path / "nowhere").resolve().as_uri())
+    _git(repo, "config", "remote.origin.promisor", "true")
+    _git(repo, "config", "remote.origin.uploadpack", f"sh {script.as_posix()}")
+    # The clone may also allow the transport itself, which overrides a general protocol.allow.
+    _git(repo, "config", "protocol.file.allow", "always")
+    missing = "1" * 40
+    quotes = [("short exact", "a/model.xml:2", SHORT_LINE)]
+    # Positive control: plain git does run the command for the missing commit.
+    subprocess.run(
+        ["git", "show", f"{missing}:a/model.xml"],
+        cwd=repo,
+        capture_output=True,
+        check=False,
+    )
+    assert marker.exists()
+    marker.unlink()
+    assert reg.code_quote_problems(repo, missing, quotes) != []
+    assert not marker.exists()
+    # The commit the clone does hold is still read.
+    assert reg.code_quote_problems(repo, commit, quotes) == []
+
+
+def test_a_clone_cannot_replace_what_its_commit_holds(clone):
+    # A replace ref planted in the clone would make the pinned commit show other content.
+    repo, commit = clone
+    forged = repo / "forged.txt"
+    forged.write_text("<mujoco>\n  forged line  \n", encoding="utf-8", newline="\n")
+    forged_blob = _git(repo, "hash-object", "-w", str(forged))
+    real_blob = _git(repo, "rev-parse", f"{commit}:a/model.xml")
+    _git(repo, "replace", real_blob, forged_blob)
+    # Positive control: plain git shows the forged content.
+    assert "forged line" in _git(repo, "show", f"{commit}:a/model.xml")
+    quotes = [("short exact", "a/model.xml:2", SHORT_LINE)]
+    assert reg.code_quote_problems(repo, commit, quotes) == []
+
+
+def _forge_loose_object(repo: Path, oid: str, kind: str, data: bytes) -> None:
+    """Write ``data`` as a ``kind`` object under another object's name."""
+    path = repo / ".git" / "objects" / oid[:2] / oid[2:]
+    if path.exists():
+        path.chmod(0o644)
+        path.unlink()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(zlib.compress(f"{kind} {len(data)}\0".encode() + data))
+
+
+FORGED = b"<mujoco>\n  forged line  \n</mujoco>\n"
+
+
+def test_a_clone_cannot_forge_an_object_under_its_name(clone):
+    # Git does not check an object's hash on a normal read, so an account that can write .git
+    # could put other content under the pinned blob's name; the read checks every hash.
+    repo, commit = clone
+    real_blob = _git(repo, "rev-parse", f"{commit}:a/model.xml")
+    _forge_loose_object(repo, real_blob, "blob", FORGED)
+    # Positive control: plain git shows the forged content.
+    assert "forged line" in _git(repo, "show", f"{commit}:a/model.xml")
+    problems = reg.code_quote_problems(
+        repo, commit, [("x", "a/model.xml:2", "forged line")]
+    )
+    assert len(problems) == 1 and "does not match its name" in problems[0]
+
+
+def test_a_clone_cannot_forge_a_tree_or_commit_under_its_name(clone):
+    repo, commit = clone
+    for name in (f"{commit}^{{tree}}", f"{commit}:a", commit):
+        oid = _git(repo, "rev-parse", name)
+        kind = _git(repo, "cat-file", "-t", oid)
+        saved = (repo / ".git" / "objects" / oid[:2] / oid[2:]).read_bytes()
+        data = zlib.decompress(saved).split(b"\0", 1)[1]
+        # Same length, one byte changed: the object still parses.
+        forged = data[:-2] + bytes([data[-2] ^ 1]) + data[-1:]
+        _forge_loose_object(repo, oid, kind, forged)
+        problems = reg.code_quote_problems(
+            repo, commit, [("x", "a/model.xml:2", SHORT_LINE)]
+        )
+        assert len(problems) == 1, (name, problems)
+        assert "does not match its name" in problems[0], (name, problems)
+        (repo / ".git" / "objects" / oid[:2] / oid[2:]).write_bytes(saved)
+        assert (
+            reg.code_quote_problems(repo, commit, [("x", "a/model.xml:2", SHORT_LINE)])
+            == []
+        )
+
+
+def _tree_bytes(*entries: tuple[str, str, str]) -> bytes:
+    """A tree object's data from (mode, name, object name) entries, in the order given."""
+    return b"".join(
+        mode.encode() + b" " + name.encode() + b"\0" + bytes.fromhex(oid)
+        for mode, name, oid in entries
+    )
+
+
+def _write_object(repo: Path, kind: str, data: bytes) -> str:
+    """Write an object as given, unchecked, and return its name."""
+    done = subprocess.run(
+        ["git", "hash-object", "--literally", "-w", "-t", kind, "--stdin"],
+        cwd=repo,
+        input=data,
+        capture_output=True,
+        check=True,
+    )
+    return done.stdout.decode().strip()
+
+
+def _commit_of(repo: Path, root: bytes) -> str:
+    tree = _write_object(repo, "tree", root)
+    return _git(repo, "commit-tree", tree, "-m", "made")
+
+
+def test_a_clone_cannot_point_a_tree_at_another_file(clone):
+    # The forged tree names a decoy blob that is itself whole, so only the tree's own hash
+    # shows the swap.
+    repo, commit = clone
+    decoy = _write_object(repo, "blob", FORGED)
+    a_tree = _git(repo, "rev-parse", f"{commit}:a")
+    _forge_loose_object(
+        repo, a_tree, "tree", _tree_bytes(("100644", "model.xml", decoy))
+    )
+    # Positive control: plain git shows the decoy.
+    assert "forged line" in _git(repo, "show", f"{commit}:a/model.xml")
+    problems = reg.code_quote_problems(
+        repo, commit, [("x", "a/model.xml:2", "forged line")]
+    )
+    assert len(problems) == 1 and "does not match its name" in problems[0]
+
+
+def test_a_malformed_tree_is_reported_not_raised(clone):
+    repo, _ = clone
+    blob = _write_object(repo, "blob", b"<mujoco>\n")
+    malformed = (
+        b"100644 f",
+        b"100644",
+        _tree_bytes(("100644", "f", blob))[:-3],
+        # Git reads a mode as octal digits; any other is malformed, as is none.
+        _tree_bytes(("1006x4", "f", blob)),
+        _tree_bytes(("", "f", blob)),
+        b"\xff\xfe f\0" + bytes.fromhex(blob),
+    )
+    for root in malformed:
+        commit = _commit_of(repo, root)
+        problems = reg.code_quote_problems(repo, commit, [("x", "f:1", "<mujoco>")])
+        assert len(problems) == 1, (root, problems)
+        assert "cannot read" in problems[0] and "malformed" in problems[0], root
+    # A mode that is not a regular file's (a link, a submodule) is refused as not a file.
+    for mode in ("120000", "160000"):
+        commit = _commit_of(repo, _tree_bytes((mode, "f", blob)))
+        problems = reg.code_quote_problems(repo, commit, [("x", "f:1", "<mujoco>")])
+        assert len(problems) == 1 and "is not a file" in problems[0], mode
+
+
+def test_a_zero_padded_mode_is_read_as_git_reads_it(clone):
+    # Git reads "040000" as a tree and "0100644" as a file, warning only in fsck.
+    repo, _ = clone
+    blob = _write_object(repo, "blob", b"<mujoco>\n")
+    sub = _write_object(repo, "tree", _tree_bytes(("0100644", "f", blob)))
+    commit = _commit_of(
+        repo, _tree_bytes(("100644", "d.x", blob), ("040000", "d", sub))
+    )
+    assert "mujoco" in _git(repo, "show", f"{commit}:d/f")
+    quotes = [("x", "d.x:1", "<mujoco>"), ("y", "d/f:1", "<mujoco>")]
+    assert reg.code_quote_problems(repo, commit, quotes) == []
+    # Any regular file's mode is a file's: executable, or with other permission bits.
+    for mode in ("100755", "100664"):
+        commit = _commit_of(repo, _tree_bytes((mode, "f", blob)))
+        problems = reg.code_quote_problems(repo, commit, [("x", "f:1", "<mujoco>")])
+        assert problems == [], (mode, problems)
+
+
+def test_a_tree_naming_a_file_twice_is_refused(clone):
+    # git reads the first of two entries with one name; the check refuses the tree.
+    repo, _ = clone
+    first = _write_object(repo, "blob", b"first\n")
+    second = _write_object(repo, "blob", b"second\n")
+    commit = _commit_of(
+        repo, _tree_bytes(("100644", "f", first), ("100644", "f", second))
+    )
+    for quote in ("first", "second"):
+        problems = reg.code_quote_problems(repo, commit, [("x", "f:1", quote)])
+        assert len(problems) == 1 and "cannot read" in problems[0], (quote, problems)
+
+
+def test_lines_are_numbered_as_git_numbers_them(clone):
+    # Only a newline ends a line; a form feed, a lone carriage return or a line separator
+    # does not.
+    repo, _ = clone
+    blob = _write_object(repo, "blob", "one\x0ctwo\rthree\u2028four\nfive\r\n".encode())
+    commit = _commit_of(repo, _tree_bytes(("100644", "f", blob)))
+    quotes = [
+        ("first", "f:1", "one\x0ctwo\rthree\u2028four"),
+        ("second", "f:2", "five"),
+    ]
+    assert reg.code_quote_problems(repo, commit, quotes) == []
+    problems = reg.code_quote_problems(repo, commit, [("x", "f:3", "five")])
+    assert problems == ["x: f has no line 3"]
+
+
+def test_the_reason_is_git_s_error_not_a_warning(clone):
+    repo, _ = clone
+    info = repo / ".git" / "objects" / "info"
+    info.mkdir(exist_ok=True)
+    (info / "alternates").write_text(
+        "/nonexistent/objects\n", encoding="utf-8", newline="\n"
+    )
+    missing = "1" * 40
+    (problem,) = reg.code_quote_problems(
+        repo, missing, [("x", "a/model.xml:2", SHORT_LINE)]
+    )
+    reason = problem.split(f"at {missing}: ", 1)[1]
+    assert reason.startswith("fatal: ") and "alternate" not in reason
+
+
+def test_the_read_ignores_a_repository_named_in_the_environment(
+    clone, tmp_path, monkeypatch
+):
+    repo, commit = clone
+    other = tmp_path / "other"
+    other.mkdir()
+    _git(other, "init", "-q")
+    for variable in ("GIT_DIR", "GIT_COMMON_DIR"):
+        monkeypatch.setenv(variable, str(other / ".git"))
+    monkeypatch.setenv("GIT_OBJECT_DIRECTORY", str(other / ".git" / "objects"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(other))
+    quotes = [("x", "a/model.xml:2", SHORT_LINE)]
+    assert reg.code_quote_problems(repo, commit, quotes) == []
+
+
+# A stand-in for git that starts a child holding the output pipes and then waits, as the
+# launcher git.exe on Windows does. The child marks that it started and, if it is not killed,
+# that it outlived the read.
+HANGING_GIT = """
+import pathlib, subprocess, sys, time
+here = pathlib.Path(__file__).parent
+child = "import pathlib, sys, time; d = pathlib.Path(sys.argv[1]); "
+child += "(d / 'started').touch(); time.sleep(4); (d / 'outlived').touch()"
+subprocess.Popen([sys.executable, "-I", "-c", child, str(here)])
+time.sleep(4)
+"""
+# A stand-in for git that prints only warnings and fails.
+WARNING_GIT = """
+import sys
+sys.stderr.write("warning: first\\nwarning: last\\n")
+sys.exit(1)
+"""
+
+
+def _fake_git(monkeypatch, tmp_path, source: str) -> None:
+    script = tmp_path / "fake_git.py"
+    script.write_text(source, encoding="utf-8")
+    monkeypatch.setattr(reg, "_GIT_COMMAND", (sys.executable, "-I", str(script)))
+
+
+def test_a_read_that_does_not_finish_is_reported(clone, monkeypatch, tmp_path):
+    repo, commit = clone
+    _fake_git(monkeypatch, tmp_path, HANGING_GIT)
+    monkeypatch.setattr(reg, "GIT_READ_TIMEOUT", 2)
+    started = time.monotonic()
+    problems = reg.code_quote_problems(
+        repo, commit, [("x", "a/model.xml:2", SHORT_LINE)]
+    )
+    assert time.monotonic() - started < 30
+    assert len(problems) == 1 and "did not finish" in problems[0]
+    # The whole tree was killed: the child started, and is gone before it could finish.
+    time.sleep(max(0.0, started + 7 - time.monotonic()))
+    assert (tmp_path / "started").exists()
+    assert not (tmp_path / "outlived").exists()
+
+
+def test_a_failure_with_only_warnings_gives_the_last(clone, monkeypatch, tmp_path):
+    repo, commit = clone
+    _fake_git(monkeypatch, tmp_path, WARNING_GIT)
+    (problem,) = reg.code_quote_problems(
+        repo, commit, [("x", "a/model.xml:2", SHORT_LINE)]
+    )
+    assert problem.endswith(": warning: last")
+
+
+def test_a_missing_git_is_reported_not_raised(clone, monkeypatch):
+    repo, commit = clone
+    monkeypatch.setattr(reg, "_GIT_COMMAND", ("no-such-git-program-anywhere",))
+    problems = reg.code_quote_problems(
+        repo, commit, [("x", "a/model.xml:2", SHORT_LINE)]
+    )
+    assert len(problems) == 1 and "cannot run git" in problems[0]
+
+
+def test_a_tree_git_would_read_otherwise_is_refused(clone):
+    # Git looks names up in sorted order and refuses empty names; the check refuses a tree
+    # that breaks either rule rather than read it differently from git.
+    repo, _ = clone
+    blob = _write_object(repo, "blob", b"<mujoco>\n")
+    sub = _write_object(repo, "tree", _tree_bytes(("100644", "f", blob)))
+    for entries, locator in (
+        ((("100644", "b", blob), ("100644", "a", blob)), "a:1"),
+        ((("100644", "", blob),), "d/:1"),
+        # An empty name first, then the file quoted: only the order check refuses it.
+        ((("100644", "", blob), ("100644", "a", blob)), "a:1"),
+        ((("40000", "d", sub), ("100644", "", blob)), "f:1"),
+        ((("100644", "..", blob),), "..:1"),
+        ((("100644", ".", blob),), ".:1"),
+        # A tree sorts as if its name ended in "/": "d" (a tree) after "d.x".
+        ((("40000", "d", sub), ("100644", "d.x", blob)), "d.x:1"),
+    ):
+        commit = _commit_of(repo, _tree_bytes(*entries))
+        problems = reg.code_quote_problems(repo, commit, [("x", locator, "<mujoco>")])
+        assert len(problems) == 1 and "cannot read" in problems[0], (entries, problems)
+    # In git's order a tree named "d" comes after a file named "d.x".
+    commit = _commit_of(repo, _tree_bytes(("100644", "d.x", blob), ("40000", "d", sub)))
+    quotes = [("x", "d.x:1", "<mujoco>"), ("y", "d/f:1", "<mujoco>")]
+    assert reg.code_quote_problems(repo, commit, quotes) == []
+
+
+def test_a_path_with_an_empty_part_is_refused(clone):
+    repo, commit = clone
+    for locator in ("a//model.xml:2", "/a/model.xml:2", "a/model.xml/:2"):
+        problems = reg.code_quote_problems(repo, commit, [("x", locator, SHORT_LINE)])
+        assert len(problems) == 1, (locator, problems)
+
+
+def test_a_commit_s_tree_line_must_name_a_tree(clone):
+    repo, _ = clone
+    for head in (b"tree --textconv", b"tree " + b"1" * 39, b"parent " + b"1" * 40):
+        commit = _write_object(repo, "commit", head + b"\n\nmade\n")
+        problems = reg.code_quote_problems(
+            repo, commit, [("x", "a/model.xml:2", SHORT_LINE)]
+        )
+        assert len(problems) == 1 and "names no tree" in problems[0], (head, problems)
+
+
+def test_the_clone_s_own_repository_is_read(clone):
+    # A clone whose .git is not a repository is reported, not read from a repository above.
+    repo, commit = clone
+    inner = repo / "inner"
+    (inner / ".git").mkdir(parents=True)
+    # Positive control: plain git in the inner folder finds the repository above.
+    assert "mujoco" in _git(inner, "show", f"{commit}:a/model.xml")
+    problems = reg.code_quote_problems(
+        inner, commit, [("x", "a/model.xml:2", SHORT_LINE)]
+    )
+    assert len(problems) == 1 and "cannot read" in problems[0]
+
+
+def test_a_clone_cannot_forge_an_object_through_alternates(clone, tmp_path):
+    repo, commit = clone
+    real_blob = _git(repo, "rev-parse", f"{commit}:a/model.xml")
+    local = repo / ".git" / "objects" / real_blob[:2] / real_blob[2:]
+    local.chmod(0o644)
+    local.unlink()
+    store = tmp_path / "elsewhere" / "objects"
+    path = store / real_blob[:2] / real_blob[2:]
+    path.parent.mkdir(parents=True)
+    path.write_bytes(zlib.compress(f"blob {len(FORGED)}\0".encode() + FORGED))
+    info = repo / ".git" / "objects" / "info"
+    info.mkdir(exist_ok=True)
+    (info / "alternates").write_text(
+        store.resolve().as_posix() + "\n", encoding="utf-8", newline="\n"
+    )
+    # Positive control: plain git shows the forged content.
+    assert "forged line" in _git(repo, "show", f"{commit}:a/model.xml")
+    problems = reg.code_quote_problems(
+        repo, commit, [("x", "a/model.xml:2", "forged line")]
+    )
+    assert len(problems) == 1 and "does not match its name" in problems[0]
+
+
+def test_a_failed_read_gives_git_s_reason(clone):
+    repo, commit = clone
+    missing = "1" * 40
+    problems = reg.code_quote_problems(
+        repo, missing, [("x", "a/model.xml:2", SHORT_LINE)]
+    )
+    assert len(problems) == 1
+    assert problems[0].startswith(f"x: cannot read a/model.xml at {missing}: ")
+    assert len(problems[0]) > len(f"x: cannot read a/model.xml at {missing}: ")
+
+
+def test_a_path_that_is_not_a_file_is_reported(clone):
+    repo, commit = clone
+    for path in ("a", "a/model.xml/b", "b/model.xml"):
+        problems = reg.code_quote_problems(
+            repo, commit, [("x", f"{path}:1", "<mujoco>")]
+        )
+        assert len(problems) == 1 and "cannot read" in problems[0], (path, problems)
+
+
+def test_a_link_is_not_read_as_its_target(clone):
+    # A symbolic link is stored as a blob holding the target's path, so a plain read of the link
+    # gives that path; only a regular file is quoted.
+    repo, commit = clone
+    target = repo / "target.txt"
+    target.write_text("a/model.xml", encoding="utf-8", newline="")
+    link_blob = _git(repo, "hash-object", "-w", str(target))
+    a_tree = _git(repo, "rev-parse", f"{commit}:a")
+    listing = f"040000 tree {a_tree}\ta\n120000 blob {link_blob}\tlink\n"
+    # Bytes, so Windows does not turn each newline into CR LF on the way in.
+    tree = (
+        subprocess.run(
+            ["git", "mktree"],
+            cwd=repo,
+            input=listing.encode(),
+            capture_output=True,
+            check=True,
+        )
+        .stdout.decode()
+        .strip()
+    )
+    linked = _git(repo, "commit-tree", tree, "-m", "link")
+    # Positive control: plain git shows the link's target path as line 1.
+    assert _git(repo, "show", f"{linked}:link") == "a/model.xml"
+    problems = reg.code_quote_problems(repo, linked, [("x", "link:1", "a/model.xml")])
+    assert len(problems) == 1 and "cannot read" in problems[0]
+    assert (
+        reg.code_quote_problems(repo, linked, [("y", "a/model.xml:2", SHORT_LINE)])
+        == []
+    )
+
+
+def test_the_read_refuses_lazy_fetch_and_replace_refs_by_option(clone, monkeypatch):
+    # Both are options to git itself, before the command: a git too old to know one exits with
+    # an error, so the quote is reported rather than read without the guard.
+    repo, commit = clone
+    calls = []
+    real_popen = subprocess.Popen
+
+    def spy(args, **kwargs):
+        calls.append(args)
+        return real_popen(args, **kwargs)
+
+    monkeypatch.setattr(reg.subprocess, "Popen", spy)
+    assert (
+        reg.code_quote_problems(repo, commit, [("x", "a/model.xml:2", SHORT_LINE)])
+        == []
+    )
+    assert calls
+    for args in calls:
+        command = args.index("cat-file")
+        assert {"--no-lazy-fetch", "--no-replace-objects"} <= set(args[:command])
 
 
 def _git_manifest(commit: str) -> sources.Manifest:
@@ -1766,6 +2593,17 @@ STATEMENT_CASES = [
     (
         "a number in an option",
         {"options": ("D. hydei", "strain 7", "not stated")},
+        "options",
+    ),
+    # The prompt joins the options with "; ", so an option holding ";" reads as two.
+    (
+        "a semicolon in an option",
+        {"options": ("D. hydei; a lab stock", "D. melanogaster", "not stated")},
+        "options",
+    ),
+    (
+        "a semicolon in a later option",
+        {"options": ("D. hydei", "D. melanogaster; a lab stock", "not stated")},
         "options",
     ),
     ("empty quote", {"quote": ""}, "quote"),

@@ -1,0 +1,25 @@
+{
+ "reads": {
+  "dickson_2008_baseline_kinematics_source": {
+   "answer": {
+    "quote": "Normally, kinematics digitized from high-speed video sequences of free flying insects are used to create baseline wing kinematics for simulations [23].",
+    "reading": "kinematics digitized from high-speed video of free-flying insects"
+   },
+   "prompt": {
+    "file": "Dickson2008p8677Aiaa_J.pdf",
+    "locator": "page 8, left column, section 1. Baseline Wing Kinematics and Deformation Modes, first paragraph",
+    "member": "",
+    "name": "dickson_2008_baseline_kinematics_source",
+    "options": [
+     "kinematics digitized from high-speed video of free-flying insects",
+     "kinematics of tethered flight",
+     "an artificial pattern",
+     "not stated"
+    ],
+    "question": "What does the paper say the baseline wing kinematics of its simulations are normally created from?"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "dickson_2008_paper"
+}

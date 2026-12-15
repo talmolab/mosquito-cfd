@@ -1,0 +1,27 @@
+{
+ "reads": {
+  "maya_2023_species": {
+   "answer": {
+    "quote": "Fruit flies (Drosophila melanogaster Meigen 1831) were placed in a transparent chamber, filmed by four synchronized and calibrated (Theriault et al., 2014) fast cameras (Phantom v2012, Vision Research) with back infrared illumination",
+    "reading": "D. melanogaster"
+   },
+   "prompt": {
+    "file": "jeb245853_article_and_supplement.pdf",
+    "locator": "page 2, section Materials and Methods, Experimental setup and camera configuration analysis, first sentence",
+    "member": "",
+    "name": "maya_2023_species",
+    "options": [
+     "D. melanogaster",
+     "D. hydei",
+     "Drosophila, species not named",
+     "fruit fly, genus not named",
+     "another species",
+     "not stated"
+    ],
+    "question": "Which species are the flies whose flights were recorded?"
+   }
+  }
+ },
+ "schema": 1,
+ "source_id": "maya_2023"
+}

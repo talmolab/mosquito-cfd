@@ -1,0 +1,13 @@
+{
+ "files": [
+  {
+   "bytes": 2298618,
+   "kind": "pdf",
+   "name": "rsif.2019.0118.pdf",
+   "sha256": "9253e1298f0adedde51df9f34d37228e6b2f5787dca6b3dc638d0a8d7d70748d"
+  }
+ ],
+ "schema": 1,
+ "source_id": "van_veen_2019_paper",
+ "tool": "mosquito_cfd.fly.inventory/1"
+}
