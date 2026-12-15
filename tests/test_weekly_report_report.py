@@ -1810,12 +1810,14 @@ def _stamp_tools(**change) -> dict[str, str]:
     return {**wr._tool_versions(), **DECK_TOOLS, **change}
 
 
-def _stamp(folder, *, tool_versions=None, deck_style=None):
+def _stamp(folder, *, tool_versions=None, deck_style=None, spec=None, repos=None):
     """Write build.json as ``deck`` does after a build, from the folder as it is now."""
     return wr.write_build_stamp(
         folder,
         tool_versions=_stamp_tools() if tool_versions is None else tool_versions,
         deck_style=copy.deepcopy(DECK_STYLE) if deck_style is None else deck_style,
+        spec=_spec(folder) if spec is None else spec,
+        mosquito_cfd=copy.deepcopy((REPOS if repos is None else repos)["mosquito_cfd"]),
     )
 
 
@@ -1843,7 +1845,13 @@ def _build(
     tool_versions=None,
 ):
     """Stamp the folder as a build would, then write the metadata."""
-    _stamp(folder, tool_versions=tool_versions, deck_style=deck_style)
+    _stamp(
+        folder,
+        tool_versions=tool_versions,
+        deck_style=deck_style,
+        spec=spec,
+        repos=repos,
+    )
     return _meta(
         folder,
         spec,
@@ -1889,11 +1897,82 @@ def test_build_stamp_written(folder):
     assert raw.endswith(b"\n") and b"\r" not in raw
     stamp = json.loads(raw)
     assert raw.decode("utf-8") == json.dumps(stamp, sort_keys=True, indent=2) + "\n"
-    assert set(stamp) == {"schema_version", "files", "tool_versions", "deck_style"}
+    assert set(stamp) == {
+        "schema_version",
+        "files",
+        "tool_versions",
+        "deck_style",
+        "spec_sha256",
+        "mosquito_cfd",
+    }
     assert stamp["schema_version"] == 1
     assert stamp["files"] == {name: _sha(folder / name) for name in STAMPED}
     assert stamp["tool_versions"] == _stamp_tools()
     assert stamp["deck_style"] == DECK_STYLE
+    assert stamp["spec_sha256"] == wr.spec_sha256(_spec(folder))
+    assert stamp["mosquito_cfd"] == REPOS["mosquito_cfd"]
+
+
+def test_spec_sha256_is_canonical(folder):
+    """Key order and indentation do not change the spec's hash; any value does."""
+    spec = _spec(folder)
+    shuffled = json.loads(json.dumps(dict(reversed(list(spec.items())))))
+    assert wr.spec_sha256(shuffled) == wr.spec_sha256(spec)
+    canonical = json.dumps(
+        spec, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+    assert wr.spec_sha256(spec) == hashlib.sha256(canonical).hexdigest()
+    spec["figures"][0]["caption"] += "."
+    assert wr.spec_sha256(spec) != wr.spec_sha256(shuffled)
+
+
+def test_spec_changed_after_the_build_is_refused(folder):
+    """Scenario: Build stamp (a spec edited after ``deck``, such as a caption, is refused)."""
+    _stamp(folder)
+    spec = _spec(folder)
+    spec["figures"][0]["caption"] += " Edited after the build."
+    with pytest.raises(ValueError, match="spec") as info:
+        _meta(folder, spec)
+    assert "build.json" in str(info.value) and "deck again" in str(info.value)
+    assert not (folder / "metadata.json").exists()
+
+
+@pytest.mark.parametrize(
+    "later",
+    [{"commit": "c" * 40, "dirty": False}, {"commit": SHA_A, "dirty": True}],
+    ids=["commit", "dirty"],
+)
+def test_mosquito_state_changed_after_the_build_is_refused(folder, later):
+    """Scenario: Build stamp (mosquito-cfd moved on between ``deck`` and ``metadata``)."""
+    _stamp(folder)
+    repos = {**copy.deepcopy(REPOS), "mosquito_cfd": later}
+    with pytest.raises(ValueError, match="mosquito_cfd") as info:
+        _meta(folder, repos=repos)
+    assert "build.json" in str(info.value)
+    assert not (folder / "metadata.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("spec_sha256", "ABC"),
+        ("spec_sha256", None),
+        ("mosquito_cfd", {"commit": "abc", "dirty": False}),
+        ("mosquito_cfd", {"commit": SHA_A, "dirty": "no"}),
+        ("mosquito_cfd", None),
+    ],
+)
+def test_stamp_build_inputs_validated(folder, key, value):
+    """A stamp's spec hash and mosquito-cfd state must be well formed."""
+    path = _stamp(folder)
+    stamp = json.loads(path.read_text(encoding="utf-8"))
+    if value is None:
+        del stamp[key]
+    else:
+        stamp[key] = value
+    path.write_text(json.dumps(stamp), encoding="utf-8")
+    with pytest.raises(ValueError, match=f"{key} must be"):
+        _meta(folder)
 
 
 def test_build_stamp_lists_the_plan_figures(folder):

@@ -680,12 +680,28 @@ def deck_fakes(isolated, monkeypatch, stand_in):
     folder = _report_folder(isolated)
     helper = _built_helper(isolated)
     tools = FakeTools(folder, helper)
+    tools.repo = _mosquito_repo(isolated, monkeypatch)
     _install(tools, monkeypatch)
     return tools
 
 
+def _mosquito_repo(root, monkeypatch):
+    """A stand-in mosquito-cfd checkout with ``origin/main``, for ``deck --repo``."""
+    repo = make_repo(root, monkeypatch, {"x.py": b"x\n"}, name="mosquito")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(root))
+    return repo
+
+
 def _build_argv(tools, *extra):
-    return _deck_argv(tools.folder, "--deck-style", str(tools.helper), *extra)
+    return _deck_argv(
+        tools.folder,
+        "--deck-style",
+        str(tools.helper),
+        "--repo",
+        str(tools.repo),
+        *extra,
+    )
 
 
 def _leftovers(tools) -> list[Path]:
@@ -744,6 +760,23 @@ def _assert_build_stamp(tools) -> None:
     assert stamp["tool_versions"]["text_font"] != "not installed"
     assert stamp["deck_style"] == wr.deck_style_state(tools.helper)
     assert stamp["deck_style"]["commit"] is not None
+    spec = json.loads((tools.folder / "spec.json").read_text(encoding="utf-8"))
+    assert stamp["spec_sha256"] == wr.spec_sha256(spec)
+    head = git(tools.repo, "rev-parse", "HEAD").decode().strip()
+    assert stamp["mosquito_cfd"] == {"commit": head, "dirty": False}
+
+
+def test_deck_refuses_a_repo_without_provenance(deck_fakes, tmp_path, capsys):
+    """``--repo`` must name a mosquito-cfd checkout with origin/main: refused before writing."""
+    plain = tmp_path / "not-a-repo"
+    plain.mkdir()
+    argv = _build_argv(deck_fakes)
+    argv[argv.index("--repo") + 1] = str(plain)
+    before = sorted(p.name for p in deck_fakes.folder.iterdir())
+    code, _, err = _run(argv, capsys)
+    assert code != 0 and str(plain) in err, err
+    assert sorted(p.name for p in deck_fakes.folder.iterdir()) == before
+    assert deck_fakes.calls == []
 
 
 def test_deck_written_with_a_hand_added_slide(deck_fakes, capsys):
@@ -763,6 +796,7 @@ def test_deck_written_in_a_folder_with_a_space(isolated, monkeypatch, stand_in, 
     folder = isolated / "my reports" / DATE
     shutil.copytree(FIXTURES / "good", folder)
     tools = FakeTools(folder, _built_helper(isolated))
+    tools.repo = _mosquito_repo(isolated, monkeypatch)
     _install(tools, monkeypatch)
     code, out, err = _run(_build_argv(tools), capsys)
     assert code == 0, err
@@ -1279,10 +1313,10 @@ def metadata_setup(tmp_path, monkeypatch, capsys, stand_in):
     shutil.copytree(FIXTURES / "good", folder)
     _plan_only(folder, vault / "deck-style", capsys)
     _write_deck(folder)
-    _stamp(folder, vault / "deck-style")
     mosquito = make_repo(tmp_path, monkeypatch, {"x.py": b"x\n"}, name="mosquito")
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
     git(mosquito, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _stamp(folder, vault / "deck-style", mosquito)
     return vault, folder, mosquito
 
 
@@ -1297,11 +1331,38 @@ def _stamp_tools() -> dict[str, str]:
     }
 
 
-def _stamp(folder, helper):
-    """build.json as ``deck`` writes it after a build with ``helper`` in its current state."""
+def _stamp(folder, helper, mosquito):
+    """build.json as ``deck`` writes it after a build with ``helper`` and ``mosquito`` now."""
     wr.write_build_stamp(
-        folder, tool_versions=_stamp_tools(), deck_style=wr.deck_style_state(helper)
+        folder,
+        tool_versions=_stamp_tools(),
+        deck_style=wr.deck_style_state(helper),
+        spec=json.loads((folder / "spec.json").read_text(encoding="utf-8")),
+        mosquito_cfd=wr.mosquito_state(mosquito)[0],
     )
+
+
+def test_metadata_refuses_a_commit_made_after_the_build(metadata_setup, capsys):
+    """Scenario: Build stamp (mosquito-cfd committed between ``deck`` and ``metadata``)."""
+    _, folder, mosquito = metadata_setup
+    (mosquito / "y.py").write_bytes(b"y\n")
+    git(mosquito, "add", "y.py")
+    git(mosquito, "commit", "-q", "-m", "later")
+    code, _, err = _metadata(folder, mosquito, capsys)
+    assert code != 0 and "mosquito_cfd" in err and "build.json" in err, err
+    assert not (folder / "metadata.json").exists()
+
+
+def test_metadata_refuses_a_spec_edited_after_the_build(metadata_setup, capsys):
+    """Scenario: Build stamp (a caption edited in spec.json after ``deck``)."""
+    _, folder, mosquito = metadata_setup
+    path = folder / "spec.json"
+    spec = json.loads(path.read_text(encoding="utf-8"))
+    spec["figures"][0]["caption"] += " Edited."
+    path.write_text(json.dumps(spec, indent=2), encoding="utf-8")
+    code, _, err = _metadata(folder, mosquito, capsys)
+    assert code != 0 and "spec" in err and "build.json" in err, err
+    assert not (folder / "metadata.json").exists()
 
 
 def _metadata(folder, mosquito, capsys):
@@ -1389,7 +1450,7 @@ def test_metadata_with_another_helper_is_refused(
     )
     assert code != 0 and "deck_style" in err and "build.json" in err, err
     assert not (folder / "metadata.json").exists()
-    _stamp(folder, helper)  # a deck built with that helper
+    _stamp(folder, helper, mosquito)  # a deck built with that helper
     code, _, err = _run(
         [
             "metadata",
@@ -1448,7 +1509,7 @@ def test_vault_dirty_excludes_the_helper(metadata_setup, capsys):
     assert wr.deck_style_state(helper)["dirty"] is True
     code, _, err = _metadata(folder, mosquito, capsys)
     assert code != 0 and "deck_style" in err  # the helper changed after the build
-    _stamp(folder, helper)  # a deck built with the edited helper
+    _stamp(folder, helper, mosquito)  # a deck built with the edited helper
     code, _, err = _metadata(folder, mosquito, capsys)
     assert code == 0, err
     meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
@@ -1477,10 +1538,11 @@ def test_vault_dirty_ignores_the_report_and_untracked_files(metadata_setup, caps
 
 def test_failed_metadata_leaves_no_file(metadata_setup, capsys):
     """Scenario: Failed metadata leaves no file."""
-    _, folder, mosquito = metadata_setup
+    vault, folder, mosquito = metadata_setup
     spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
     spec["figures"][0]["sha256"] = "0" * 64
     (folder / "spec.json").write_text(json.dumps(spec), encoding="utf-8")
+    _stamp(folder, vault / "deck-style", mosquito)  # built from this spec
     code, _, err = _metadata(folder, mosquito, capsys)
     assert code != 0 and "sha256" in err
     assert not (folder / "metadata.json").exists()

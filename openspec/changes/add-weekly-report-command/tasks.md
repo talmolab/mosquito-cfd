@@ -882,8 +882,9 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
   - [x] 8.12d One "has a visible character" test for labels, bullets, parts, link text and
     the claim (b, c and d in one commit: one lint module and test file).
   - [x] 8.12e Atomic image swap: old images moved aside and restored on failure.
-  - [ ] 8.12f Build stamp records the spec's sha256 and the mosquito-cfd commit and dirty
-    state; `metadata` refuses a change in either.
+  - [x] 8.12f Build stamp records the spec's sha256 and the mosquito-cfd commit and dirty
+    state; `metadata` refuses a change in either. `deck` gains `--repo` (default: this
+    checkout, as for `metadata`).
   - [ ] 8.12g Deck check: pictures mapped to shapes by media hash; title, closing title,
     byline, footer and link text compared; fonts required to be Calibri. Helper names the byline
     and footer shapes (vault commit, after the user approves its diff); recapture `observed.json`.

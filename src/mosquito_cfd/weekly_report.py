@@ -2847,17 +2847,27 @@ def _stamp_files(root: Path) -> dict[str, str]:
     return files
 
 
+def spec_sha256(spec: Mapping[str, Any]) -> str:
+    """The sha256 of ``spec`` as canonical JSON: sorted keys, no spaces, UTF-8."""
+    text = json.dumps(spec, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def write_build_stamp(
     folder: Path | str,
     *,
     tool_versions: Mapping[str, str],
     deck_style: Mapping[str, Any],
+    spec: Mapping[str, Any],
+    mosquito_cfd: Mapping[str, Any],
 ) -> Path:
     """Write ``FOLDER/build.json`` after a deck build (Report Provenance Metadata).
 
     It records the sha256 of ``report.md``, ``deck.json``, ``make_deck.js``,
     ``report.pptx``, every plan image and every plan figure as they are now, with the tool
-    versions and helper state the build used. ``metadata`` checks every file against it.
+    versions and helper state the build used, the canonical sha256 of the SPEC it was built
+    from (:func:`spec_sha256`) and the mosquito-cfd ``commit`` and ``dirty`` state that built
+    it. ``metadata`` checks every file, the SPEC and the mosquito-cfd state against it.
     """
     root = Path(folder).resolve()
     stamp = {
@@ -2865,6 +2875,8 @@ def write_build_stamp(
         "files": _stamp_files(root),
         "tool_versions": dict(tool_versions),
         "deck_style": dict(deck_style),
+        "spec_sha256": spec_sha256(spec),
+        "mosquito_cfd": dict(mosquito_cfd),
     }
     path = root / BUILD_STAMP
     _write_atomic(path, json.dumps(stamp, sort_keys=True, indent=2) + "\n")
@@ -2872,7 +2884,9 @@ def write_build_stamp(
 
 
 def _check_build_stamp(root: Path, deck_style: Mapping[str, Any]) -> dict[str, Any]:
-    """Read ``build.json`` and check it against the folder now; return its tool versions.
+    """Read ``build.json`` and check it against the folder now; return the stamp.
+
+    The SPEC and mosquito-cfd state it records are checked by :func:`_check_build_inputs`.
 
     Raises:
         ValueError: the stamp is missing or malformed; a stamped file was changed, added or
@@ -2924,7 +2938,37 @@ def _check_build_stamp(root: Path, deck_style: Mapping[str, Any]) -> dict[str, A
             f"deck_style: the helper is now {dict(deck_style)}, but {where} records "
             f"{built}; {again}"
         )
-    return dict(tools)
+    return stamp
+
+
+def _check_build_inputs(
+    stamp: Mapping[str, Any], spec: Mapping[str, Any], mosquito_cfd: Mapping[str, Any]
+) -> None:
+    """The SPEC and mosquito-cfd state now must be those the deck was built from."""
+    where = BUILD_STAMP
+    again = "run deck again to rebuild the deck"
+    built_spec = stamp.get("spec_sha256")
+    if not isinstance(built_spec, str) or not _SHA256_HEX.fullmatch(built_spec):
+        raise ValueError(f"{where}: spec_sha256 must be a sha256")
+    built = stamp.get("mosquito_cfd")
+    if (
+        not isinstance(built, Mapping)
+        or set(built) != {"commit", "dirty"}
+        or not is_full_commit_sha(built.get("commit"))
+        or not isinstance(built.get("dirty"), bool)
+    ):
+        raise ValueError(
+            f"{where}: mosquito_cfd must be {{commit: a full commit, dirty: a bool}}"
+        )
+    if spec_sha256(spec) != built_spec:
+        raise ValueError(
+            f"{where}: the spec differs from the one the deck was built from; {again}"
+        )
+    if dict(built) != dict(mosquito_cfd):
+        raise ValueError(
+            f"{where}: mosquito_cfd is now {dict(mosquito_cfd)}, but the deck was built "
+            f"at {dict(built)}; {again}"
+        )
 
 
 def _check_deck_style(deck_style: Any) -> dict[str, Any]:
@@ -3176,7 +3220,8 @@ def build_metadata(
         raise ValueError(f"main_commit: not a full commit: {main_commit!r}")
     checked_repos = _check_repos(repos)
     checked_style = _check_deck_style(deck_style)
-    tool_versions = _check_build_stamp(root, checked_style)
+    stamp = _check_build_stamp(root, checked_style)
+    _check_build_inputs(stamp, spec, checked_repos["mosquito_cfd"])
     window = report_window(root.parent, day)
     references = [
         _check_reference(r, i, root)
@@ -3200,7 +3245,7 @@ def build_metadata(
         },
         "generated_at": now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "repos": checked_repos,
-        "tool_versions": tool_versions,
+        "tool_versions": dict(stamp["tool_versions"]),
         "outputs": _outputs(root),
         "deck_style": checked_style,
         "references": references,

@@ -2326,10 +2326,15 @@ Each report folder SHALL contain `metadata.json`, written by
 build stamp `deck` writes.
 
 **The build stamp.** After a build, once `report.pptx` is in place, `deck` calls
-`write_build_stamp(folder, *, tool_versions, deck_style)`, which writes `FOLDER/build.json`
-(sorted keys, 2-space indent, ASCII, LF, trailing newline, through a temporary file and
-`os.replace`): `{"schema_version": 1, "files": {<path>: <sha256>}, "tool_versions": {...},
-"deck_style": {...}}`. `files` holds `report.md`, `deck.json`, `make_deck.js`, `report.pptx`,
+`write_build_stamp(folder, *, tool_versions, deck_style, spec, mosquito_cfd)`, which writes
+`FOLDER/build.json` (sorted keys, 2-space indent, ASCII, LF, trailing newline, through a
+temporary file and `os.replace`): `{"schema_version": 1, "files": {<path>: <sha256>},
+"tool_versions": {...}, "deck_style": {...}, "spec_sha256": <sha256>, "mosquito_cfd":
+{"commit", "dirty"}}`. `spec_sha256` is `spec_sha256(spec)`, the sha256 of the SPEC as
+canonical JSON (sorted keys, separators `,` and `:`, `ensure_ascii=False`, UTF-8), so key order
+and indentation do not change it. `mosquito_cfd` is the commit and dirty state of the
+mosquito-cfd checkout that built the deck (`deck --repo`), because its `build_plan`, wrap widths
+and pinned matplotlib made the plan and the images. `files` holds `report.md`, `deck.json`, `make_deck.js`, `report.pptx`,
 every plan `image` and every plan item's `figure.file`, keyed by their paths relative to the
 folder with `/`. `tool_versions` and `deck_style` are the values the `deck` preflight read (see
 Report CLI), so they describe the build, not a later run. `--plan-only` writes no stamp, and a
@@ -2348,7 +2353,11 @@ stamp left by an earlier build then no longer matches and `metadata` refuses it.
   string; or any of `text_font`, `node`, `pptxgenjs` and `jszip` is `not installed` (a deck
   exists, so the tools that built it were present);
 - its `deck_style` fails the `deck_style` checks below, or differs from the `deck_style`
-  argument (the helper's state now); this one names `deck_style` and `build.json`.
+  argument (the helper's state now); this one names `deck_style` and `build.json`;
+- `spec_sha256` is not 64 hex, or differs from `spec_sha256(spec)` (the SPEC was edited after
+  the build, so the deck's notes may not show what `metadata` would record); or `mosquito_cfd`
+  is not exactly a full `commit` and a bool `dirty`, or differs from `repos.mosquito_cfd` (the
+  checkout moved on between `deck` and `metadata`). Each says to run `deck` again.
 
 **Output format:** JSON with sorted keys, 2-space indent, `ensure_ascii=False`, UTF-8, LF line
 endings and a trailing newline. It contains:
@@ -2477,16 +2486,21 @@ reference, and fill in no default, for each of:
   `build.json`; with one stamped file dropped from it, an extra one added, or a value that is not
   64 hex; with stamp `tool_versions` missing a key, holding an extra key, a non-string or an
   empty string; with each of `text_font`, `node`, `pptxgenjs` and `jszip` set to
-  `not installed`; and with a `deck_style` argument whose `commit` differs from the stamp's
-- **THEN** the stamp holds exactly `schema_version`, `files`, `tool_versions` and `deck_style`,
-  sorted, with LF; `files` maps each stamped path to its sha256; the unchanged run writes
+  `not installed`; with a `deck_style` argument whose `commit` differs from the stamp's; with a
+  SPEC whose first caption was edited after the stamp; with `repos.mosquito_cfd` at another
+  commit, or dirty; and with a stamp `spec_sha256` that is not 64 hex or missing, or a stamp
+  `mosquito_cfd` with a short commit, a non-bool `dirty` or missing
+- **THEN** the stamp holds exactly `schema_version`, `files`, `tool_versions`, `deck_style`,
+  `spec_sha256` and `mosquito_cfd`, sorted, with LF; `spec_sha256` does not change when the
+  SPEC's keys are reordered; `files` maps each stamped path to its sha256; the unchanged run writes
   `metadata.json` whose `tool_versions` equal the stamp's (not this machine's), and every other
   run raises a `ValueError` naming `build.json` (and the changed file, which it also says to
   rebuild with `deck` again; the not-installed key; or `deck_style`), writing no `metadata.json`.
   Through the CLI: `metadata` refuses a `report.md` edited after the stamp, and a
   `--deck-style` helper other than the stamp's until a stamp for that helper is written; it
   records the stamp's tool versions although the helper has no `node_modules` then; and a
-  helper edited after the build is refused until it is stamped again
+  helper edited after the build is refused until it is stamped again; a commit made in the
+  mosquito-cfd repo after the stamp, and a caption edited in `spec.json`, are refused
 
 #### Scenario: Helper state
 
@@ -2570,7 +2584,8 @@ stderr message and no traceback.
     nonzero.
 - `lint FOLDER SPEC.json` runs `lint_report` on `FOLDER/report.md`, read as `utf-8-sig`. It
   never reads or writes `metadata.json`.
-- `deck FOLDER SPEC.json [--deck-style DIR] [--preview DIR] [--plan-only]` builds the deck, in
+- `deck FOLDER SPEC.json [--repo PATH] [--deck-style DIR] [--preview DIR] [--plan-only]` builds
+  the deck (`--repo` as for `metadata`), in
   this order, stopping at the first failure:
   1. `FOLDER`'s name SHALL equal `report_date`, as for `metadata`; `window` is
      `report_window(FOLDER.resolve().parent, report_date)`; the helper folder is resolved
@@ -2591,7 +2606,9 @@ stderr message and no traceback.
      It then reads the build stamp's state: `_tool_versions(helper, node_version=<the version
      node --version printed>)`, refusing with "<key> is not installed" when any of
      `text_font`, `node`, `pptxgenjs` and `jszip` is `not installed`; and
-     `deck_style_state(helper)`, which refuses a helper outside a git repository;
+     `deck_style_state(helper)`, which refuses a helper outside a git repository; and
+     `mosquito_state(PATH)`'s commit and dirty state, which refuses a `--repo` without git
+     provenance or `origin/main`;
   3. `write_plan` writes `deck.json`;
   4. `write_math_images` renders the plan's math lines;
   5. `make_deck.js` is written if missing (House Style Deck);
@@ -2614,8 +2631,8 @@ stderr message and no traceback.
   9. it runs `compare_deck` on the JSON and `compare_media` on `<temp>`, fails on any problem
      from either, and keeps `extra_slides` for step 12;
   10. it moves the temporary file to `FOLDER/report.pptx` with `os.replace`;
-  11. it writes `FOLDER/build.json` with `write_build_stamp` and the state the preflight read
-      (Report Provenance Metadata);
+  11. it writes `FOLDER/build.json` with `write_build_stamp`, the state the preflight read and
+      the SPEC (Report Provenance Metadata);
   12. it prints `{"deck": <absolute path>, "uri": <file:/// link>, "preview": <folder>,
       "extra_slides": [...]}`.
 
@@ -2771,7 +2788,9 @@ agree, unless a case says otherwise.
   (the fake Node's bytes), `report.md`, `deck.json`, `make_deck.js` and `figures/lift.png`;
   `tool_versions.node` is the version the fake `node --version` printed, `pptxgenjs` and
   `jszip` are the helper's installed versions, `text_font` is not `not installed`; and
-  `deck_style` equals `deck_style_state(helper)` for the committed helper. A real build runs only
+  `deck_style` equals `deck_style_state(helper)` for the committed helper; `spec_sha256` is the
+  SPEC's and `mosquito_cfd` is the `--repo` checkout's commit, clean. A `--repo` that is not a
+  git repository is refused before anything is written or run. A real build runs only
   on the user's machine (task 8.4 and the acceptance run)
 
 #### Scenario: Failed metadata leaves no file

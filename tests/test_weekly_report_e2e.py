@@ -27,6 +27,8 @@ from pathlib import Path
 import pytest
 from _git_fakes import git, make_repo
 
+from mosquito_cfd import weekly_report as wr
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "weekly_report.py"
 GOOD = ROOT / "tests" / "fixtures" / "weekly_report" / "good"
@@ -81,6 +83,10 @@ def _skip_unless_tools() -> Path:
     return helper
 
 
+def _head(repo: Path) -> str:
+    return git(repo, "rev-parse", "HEAD").decode().strip()
+
+
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -132,7 +138,13 @@ def test_init_deck_metadata_end_to_end(tmp_path, monkeypatch):
 
     preview = tmp_path / "preview"
     built = run(
-        "deck", str(folder), str(folder / "spec.json"), "--preview", str(preview)
+        "deck",
+        str(folder),
+        str(folder / "spec.json"),
+        "--preview",
+        str(preview),
+        "--repo",
+        str(mosquito),
     )
     pptx = folder / "report.pptx"
     assert Path(built["deck"]) == pptx.resolve()
@@ -174,6 +186,9 @@ def test_init_deck_metadata_end_to_end(tmp_path, monkeypatch):
         assert stamp["tool_versions"][key] != "not installed", key
     assert stamp["deck_style"]["commit"] == helper_commit
     assert stamp["deck_style"]["dirty"] is False
+    spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
+    assert stamp["spec_sha256"] == wr.spec_sha256(spec)
+    assert stamp["mosquito_cfd"] == {"commit": _head(mosquito), "dirty": False}
 
     run("metadata", str(folder), str(folder / "spec.json"), "--repo", str(mosquito))
     meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
@@ -181,3 +196,4 @@ def test_init_deck_metadata_end_to_end(tmp_path, monkeypatch):
     assert meta["tool_versions"] == stamp["tool_versions"]
     assert meta["deck_style"] == stamp["deck_style"]
     assert meta["repos"]["vault"]["commit"] == helper_commit
+    assert meta["repos"]["mosquito_cfd"] == stamp["mosquito_cfd"]
