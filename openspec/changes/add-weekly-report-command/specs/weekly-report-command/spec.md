@@ -1900,6 +1900,16 @@ the helper throw; it never shrinks one.
   and two 20 pt lines at 300 dpi); the words resolve to a `dejavuserif` bold file; and the
   fontset was `cm` during the draw
 
+#### Scenario: Line rendered in Calibri where installed
+
+- **WHEN**, opting out of `hide_calibri` and without the stand-in, Calibri resolves (the
+  maintainer's machine; skipped elsewhere), and a line with words, math and `°` is rendered in
+  every `ROLE_STYLE` role at `WIDE_WIDTH_IN`, then every image of the `good/` plan is written
+- **THEN** each line's words are drawn in the Calibri family, in a Bold face exactly for a
+  bold role, with the `cm` fontset; every image, pad included, is at most its box's width
+  plus one pixel; and a long panel line is more than 1.5 times as tall at `PANEL_WIDTH_IN`
+  as at `WIDE_WIDTH_IN`
+
 #### Scenario: Role errors and missing word glyphs
 
 - **WHEN** `render_math_line` runs with `role="title"`; or, with the stand-in set to `cmr10` and
@@ -2000,7 +2010,8 @@ file name, and run copies their path inside the report folder.
 
 The deck SHALL be drawn by the vault helper from the plan, and checked against the plan through
 PowerPoint. CI runs neither Node nor PowerPoint. `compare_deck` and its fixtures are CI-tested;
-the helper is exercised by task 8.4, the acceptance run and every deck check.
+the helper is exercised by task 8.4, the acceptance run, every deck check and the opt-in
+end-to-end test below.
 
 **What is machine-checked.** `compare_deck` checks slide count, titles, links, pictures, notes,
 fonts, click builds and the text of every plan line drawn as text; `compare_media` checks that
@@ -2243,6 +2254,22 @@ deck unchanged, so a stale math image or figure, or one the helper resized, is c
   `-Depth 10`, `UTF8Encoding` and `MainSequence`; on Windows (skipped elsewhere) `powershell.exe` (5.1, not
   `pwsh`) parses it with `[System.Management.Automation.Language.Parser]::ParseFile` without
   errors, which rejects the 7-only `??`, `?.`, `&&`, `||` and ternary operators
+
+#### Scenario: Opt-in end-to-end build
+
+- **GIVEN** `WEEKLY_REPORT_DECK_STYLE` names the vault's `deck-style/` folder with its
+  `node_modules` installed, and Node 22, Windows PowerShell, PowerPoint and Calibri are present
+  (the test is skipped when the variable is unset or any of these is missing, and fails when
+  the variable names a folder without `house_style.js` or `node_modules`)
+- **WHEN** the helper is copied to `deck-style/` of a scratch vault repository and committed,
+  and `weekly_report.py` runs `init`, then `deck` and `metadata` as subprocesses on a copy of
+  `good/` (report, spec, figures, scripts) in the folder `init` made
+- **THEN** each exits 0; `deck.json` equals `good/deck.json`; `report.pptx` has as many slides
+  as `good/observed.json` and the preview as many PNGs; no `.report-*` or `.deck-*` is left;
+  `build.json` lists exactly the outputs, the plan images and the plan figures, each with
+  its current sha256, a `v22` Node, no deck tool `not installed`, and the scratch helper's
+  commit, clean; `metadata.json` lists `report.pptx` and records the stamp's tool versions
+  and helper state
 
 ### Requirement: Report Provenance Metadata
 

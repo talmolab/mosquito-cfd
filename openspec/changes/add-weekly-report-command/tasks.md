@@ -870,7 +870,8 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
   - [x] 8.11g Metadata: build stamp; `jszip` version; `not installed` refused when a deck
     exists. `deck` writes `build.json` (file hashes, deck-time tool versions and helper
     state); `metadata` checks it, records its tool versions and refuses a changed helper.
-  - [ ] 8.11h Opt-in end-to-end test and a Calibri math test.
+  - [x] 8.11h Opt-in end-to-end test (`tests/test_weekly_report_e2e.py`, run with
+    `WEEKLY_REPORT_DECK_STYLE`) and a Calibri math test (skipped without Calibri).
 - [ ] 8.10 Review. Run `/review-pr` rounds on #257 as before, and give the reviewers the vault
   helper's path and commit to review with the repo code. Blocking findings in the helper block
   marking #257 ready, like the repo code.

@@ -648,6 +648,80 @@ def test_math_images_fit_their_box(tmp_path, stand_in):
     assert deck.MATH_PAD_IN == 0.04
 
 
+@pytest.mark.keep_calibri
+def test_math_lines_render_in_calibri(tmp_path, monkeypatch):
+    """Math Lines with the real text font (skipped where Calibri does not resolve).
+
+    Every role draws its words in Calibri, Bold for a bold role, and its math in ``cm``; the
+    good plan's images, measured with Calibri's own metrics, each fit their box; a long panel
+    line wraps.
+    """
+    from matplotlib import font_manager
+    from matplotlib.figure import Figure
+    from matplotlib.ft2font import FT2Font
+    from PIL import Image
+
+    try:
+        calibri = font_manager.findfont(
+            font_manager.FontProperties(family="Calibri"), fallback_to_default=False
+        )
+    except ValueError:
+        pytest.skip("Calibri is not installed here")
+    if not Path(calibri).name.lower().startswith("calibri"):
+        pytest.skip(f"Calibri resolves to {Path(calibri).name}")
+    assert (wr.REPORT_TEXT_FONT, wr.REPORT_TEXT_FONT_FILE) == ("Calibri", "calibri")
+
+    seen = []
+    original = Figure.savefig
+
+    def spy(self, *args, **kwargs):
+        for text in self.texts:
+            path = font_manager.findfont(
+                text.get_fontproperties(), fallback_to_default=False
+            )
+            seen.append(
+                (
+                    FT2Font(path).family_name,
+                    FT2Font(path).style_name,
+                    matplotlib.rcParams["mathtext.fontset"],
+                )
+            )
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Figure, "savefig", spy)
+    line = r"Mosquito $\mathrm{Re}_P = 118.6$ and $k = 0.988$, about 19.5° per beat"
+    for role, style in wr.ROLE_STYLE.items():
+        seen.clear()
+        path = tmp_path / f"{role}.png"
+        deck.render_math_line(line, path, role=role, max_width_in=deck.WIDE_WIDTH_IN)
+        assert len(seen) == 1, seen
+        family, face, fontset = seen[0]
+        assert family == "Calibri" and fontset == "cm", seen
+        assert ("Bold" in face) is style["bold"], (role, face)
+        assert _png_width_in(path) <= deck.WIDE_WIDTH_IN + 1 / deck.MATH_DPI, role
+
+    folder = _copy_good(tmp_path / "good")
+    plan = deck.build_plan(folder, _spec(), window=WINDOW)
+    deck.write_math_images(folder, plan)
+    checked = 0
+    for _, width, item_line in deck._plan_lines(plan):
+        if item_line.get("image"):
+            image = folder / item_line["image"]
+            assert _png_width_in(image) <= width + 1 / deck.MATH_DPI, (image, width)
+            checked += 1
+    assert checked >= 5
+
+    long = (
+        r"Mosquito $\mathrm{Re}_P = 118.6$ and $k = 0.988$ against a corpus at "
+        r"$\nu^* = 0.115$"
+    )
+    narrow, wide = tmp_path / "narrow.png", tmp_path / "wide.png"
+    deck.render_math_line(long, narrow, role="panel", max_width_in=deck.PANEL_WIDTH_IN)
+    deck.render_math_line(long, wide, role="panel", max_width_in=deck.WIDE_WIDTH_IN)
+    with Image.open(narrow) as a, Image.open(wide) as b:
+        assert a.size[1] > 1.5 * b.size[1]  # wrapped onto more lines
+
+
 def test_wrap_width_and_save_pad_agree(tmp_path, monkeypatch, stand_in):
     """The line wraps at the box less both save pads, and is saved with that same pad,
     so the PNG, pad included, fits the box."""
