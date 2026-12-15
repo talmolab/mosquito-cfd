@@ -1674,7 +1674,9 @@ problem when the list is non-empty.
 - `layout`: the values the helper must draw with, written from this module's constants when
   the plan is built: `math_dpi` (`MATH_DPI`, 300), `math_pad_in` (`MATH_PAD_IN`, 0.04),
   `panel_width_in` (2.95), `wide_width_in` (9.2), `terms_width_in` (8.8), `build_seconds`
-  (`BUILD_SECONDS`, 0.3), `definitions_title` (`DEFINITIONS_TITLE`) and `text_font`
+  (`BUILD_SECONDS`, 0.3), `definitions_title` (`DEFINITIONS_TITLE`), `project_title`
+  (`PROJECT_TITLE`, `Physics surrogates for flapping-wing CFD`, the title slide's title),
+  `closing_title` (`CLOSING_TITLE`, `Also this week, and next`) and `text_font`
   (`DECK_FONT`, `Calibri`, which equals `REPORT_TEXT_FONT`). The helper refuses a plan whose
   `layout` differs from its own in any key, or holds a key it does not know, so the widths math
   is wrapped to are the widths it is drawn in.
@@ -2061,9 +2063,12 @@ PowerPoint. CI runs neither Node nor PowerPoint. `compare_deck` and its fixtures
 the helper is exercised by task 8.4, the acceptance run, every deck check and the opt-in
 end-to-end test below.
 
-**What is machine-checked.** `compare_deck` checks slide count, titles, links, pictures, notes,
-fonts, click builds and the text of every plan line drawn as text; `compare_media` checks that
-each plan image and figure is in the deck byte for byte. The geometry, colours, sizes and spacing below are not machine-checked;
+**What is machine-checked.** `compare_deck` checks slide count, every slide's title, links and
+link text, picture counts, notes, fonts, click builds, the text of every plan line drawn as
+text, and the byline's date and each footer's page and date; `compare_media` checks that each
+plan slide's pictures are exactly the plan's, each on its named shape, byte for byte. The
+helper names the byline `byline`, each footer `footer`, the link line `links` and the figure
+`figure`, besides the plan lines' names. The geometry, colours, sizes and spacing below are not machine-checked;
 they are accepted by the user's visual check (Deck Check Before Approval).
 
 **The helper** is the folder `<git -C FOLDER rev-parse --show-toplevel>/deck-style/`, or the
@@ -2077,7 +2082,8 @@ and the building blocks lab-meeting scripts can share: the title slide, the cont
 `Error` on a `schema_version` it does not know, a `layout` that differs from `LAYOUT`, and a
 missing or mistyped `title_slide`, `style` role, `items` field or `closing` field.
 `options.extraSlides(pres, blocks)`, when given, is called after the closing slide with the
-building blocks, so a week's `make_deck.js` can add a one-off slide after the plan's. Text roles take their size, colour and weight from the
+building blocks, so a week's `make_deck.js` can add a one-off slide after the plan's; it may be
+async, and the helper awaits it before writing the deck, so its slides are never lost. Text roles take their size, colour and weight from the
 plan's `style`. The README states the API, the `npm ci` step, the schema version it reads, and
 that a change to the helper is a vault commit recorded in every later report's metadata.
 
@@ -2173,9 +2179,12 @@ their shapes.
   `Timing.TriggerType` is on-page-click (1), whether its `Exit` is false, its `EffectType`
   (`msoAnimEffectFade` is 10) and its `Timing.Duration` in seconds. `texts` lists, in z-order,
   each shape with a text frame whose name matches
-  `^(key|scope|equation|(panel|term|also|next)-[0-9]+)$`, with its `TextFrame.TextRange.Text`
-  (a picture has no text frame, so a line drawn as an image is not listed). Every list is
-  wrapped in `@(...)`.
+  `^(key|scope|equation|links|(panel|term|also|next)-[0-9]+)$`, with its
+  `TextFrame.TextRange.Text` (a picture has no text frame, so a line drawn as an image is not
+  listed); and each shape named `byline` or `footer`, with only its page and date fields: its
+  text is split at `|` and each field trimmed; the byline gives its last field, and the footer
+  its first and last fields joined by ` | `. The other fields hold the presenter's name, which
+  the read-back (committed as a fixture) must not hold. Every list is wrapped in `@(...)`.
 - It writes the JSON with `ConvertTo-Json -Depth 10 -InputObject` and
   `[IO.File]::WriteAllText($Out, $json, [Text.UTF8Encoding]::new($false))`, so non-ASCII text
   survives; Python reads it as `utf-8-sig`, which accepts it with or without a BOM.
@@ -2191,24 +2200,31 @@ problem naming the slide and the key, never raising. It returns a problem, namin
 
 - fewer slides than the plan has: the title slide, then for each item its definitions slide
   (when `definitions` is set) and its item slide, then the closing slide;
-- an item slide whose title text differs from `claim`, or a definitions slide whose title is not
-  `Terms and symbols`;
+- a title slide whose title is not `PROJECT_TITLE`, an item slide whose title text differs from
+  `claim`, a definitions slide whose title is not `Terms and symbols`, or a closing slide whose
+  title is not `CLOSING_TITLE`;
 - an item slide whose hyperlinks differ from its `links` URLs followed by every `url` in its
   text lines' runs, in order; a definitions slide whose hyperlinks differ from its item's
   `links` URLs; or a closing slide whose hyperlinks differ from the `url`s in `also` and `next`,
   in order;
-- an item slide whose picture count differs from one per figure plus one per line image, or a
-  definitions slide whose picture count differs from one per line image;
+- an item slide whose picture count differs from one per figure plus one per line image, a
+  definitions slide whose picture count differs from one per line image, or a title or closing
+  slide with any picture, or with any hyperlink on the title slide;
 - a slide whose `builds` shape names differ from the plan's `builds`, in order, or with an
   effect that is not on click, not an entrance, not a Fade (`effect` 10), or whose `duration`
   is not 0.3 s within 0.01 s. A `builds` row that is not an object, lacks one of its five keys,
   or holds a value of the wrong type is one problem naming the slide and `builds`;
 - notes that differ from the plan's after CR, CRLF and U+000B are normalised to LF and trailing
   whitespace is stripped from each line;
-- a font other than `Calibri` in any text run of a plan slide;
-- `texts` that differ from the plan's lines drawn as text (`image` `null`), in order: on an item
-  slide `key`, `panel-<k>` and `scope`; on a definitions slide `equation` and `term-<k>`; on the
-  closing slide `also-<k>` and `next-<k>`; on the title slide none. A different list of names
+- `fonts` other than exactly `["Calibri"]` on a plan slide (each has text, so an empty list is
+  a problem too, not a pass);
+- `texts` that differ from the plan's, in order: on an item slide `links` (when the item has
+  links: their `text`s joined by three spaces), then its lines drawn as text (`image` `null`)
+  `key`, `panel-<k>` and `scope`, then `footer`; on a definitions slide `links`, `equation` and
+  `term-<k>`, then `footer`; on the closing slide `also-<k>` and `next-<k>`, then `footer`; on
+  the title slide `byline` alone. The byline's text is `title_slide.date`; a footer's is
+  `<page> | <report_date>`, where the page is the slide's number less one (the title slide has
+  no footer). A different list of names
   (a missing, extra, repeated or reordered shape, or a text shape where the plan has an image) is
   one problem naming the slide, both name lists and "named text shapes"; otherwise each line
   whose text is not exactly the concatenation of its runs' `text` is a problem naming the slide
@@ -2216,22 +2232,36 @@ problem naming the slide and the key, never raising. It returns a problem, namin
   not an object with string `name` and `text` is one problem naming the slide and `texts`.
 
 **`compare_media(plan, folder, deck_path) -> list[str]`** (same module, CI-tested) opens the
-built deck as a zip and hashes every `ppt/media/*` entry. Each file the plan names (every
-`image`, then every item `figure.file`, read from `folder`) whose sha256 is not among them is one
-problem, `media: <path> (sha256 <first 12 hex>) is not among the deck's pictures`. Media with
-other hashes are allowed, because hand-added slides may hold pictures. A deck that is not a
-readable zip is one problem naming `media` and `zip`. The helper copies picture files into the
-deck unchanged, so a stale math image or figure, or one the helper resized, is caught here.
+built deck as a zip and reads its slides in the order of `ppt/presentation.xml`'s slide list
+(through `ppt/_rels/presentation.xml.rels`). For each slide it lists the pictures (`p:pic`):
+each one's `p:cNvPr` name and the sha256 of the media file its `a:blip` `r:embed` names in the
+slide's relationships. The plan's pictures per slide are: on an item slide `key`,
+`panel-<k>` and `scope` for each line with an `image`, and `figure` for `figure.file`; on a
+definitions slide `equation` and `term-<k>` for each line with an `image`; none on the title
+and closing slides. On each plan slide, each of these is one problem starting `media: slide
+<n>`: a picture name present twice; a picture whose name is not the plan's (a stray picture);
+a plan picture that is missing; and a plan picture whose embedded bytes are not the plan file's
+(read from `folder`), naming the shape, the file and its sha256 prefix. Slides after the plan's
+(hand-added) are not checked. A deck that is not a readable zip is one problem naming `media`
+and `zip`; a zip without the slide parts, relationships or XML is one problem starting `media:`.
+The helper copies picture files into the deck unchanged, so a stale math image or figure, one
+the helper resized, and two pictures drawn on each other's shapes are all caught here.
 
 #### Scenario: Media match the plan files
 
-- **WHEN** `compare_media` reads zips built in `tmp_path` from a folder holding a distinct file
-  at each `good/` plan image and figure path: with all of them under `ppt/media`; with one more
-  unrelated picture; with `figures/lift.png` or `deck/1-term-3.png` dropped or changed by one
-  byte; with one file stored outside `ppt/media`; with none; and a file that is not a zip
-- **THEN** the first two give no problem; each dropped, changed or misplaced file is exactly one
-  problem naming it; the empty zip gives one problem per file, each naming its sha256 prefix; and
-  the last gives one problem naming `media` and `zip`
+- **WHEN** `compare_media` reads decks built in `tmp_path`, each slide holding named pictures,
+  from a folder holding a distinct file at each `good/` plan image and figure path: with the
+  plan's pictures on their slides (slide files numbered in reverse, so only the slide list gives
+  the order); with one more slide holding a hand-added picture; with `key` and `panel-1`
+  embedding each other's files; with `term-3` moved from the definitions slide to the item slide;
+  with a stray picture on the title, item, no-figure or closing slide; with `key` twice; with
+  only the first two slides; with `figures/lift.png` or `deck/1-term-3.png` changed by one byte;
+  a file that is not a zip; and a zip with no slides
+- **THEN** the first two give no problem; the swap names both shapes on slide 3; the move names
+  `term-3` on slides 2 and 3; each stray picture, the repeated name and the missing slide's
+  pictures are named with their slide; each changed file is exactly one problem naming it and
+  its sha256 prefix; and the last two give one problem each starting `media:` (the first also
+  naming `zip`)
 
 #### Scenario: Plan and deck agree
 

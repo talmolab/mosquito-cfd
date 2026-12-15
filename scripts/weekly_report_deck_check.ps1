@@ -13,7 +13,11 @@
 # the effect's shape name, whether it is triggered on page click (1), whether it is not an exit,
 # its EffectType (msoAnimEffectFade is 10) and its duration in seconds. "texts" lists, in
 # z-order, {"name", "text"} for each shape with a text frame whose name is one the helper gives
-# a plan line: key, scope, equation, panel-<k>, term-<k>, also-<k> or next-<k>. Exports slide-<n>.png at 1920 x 1080 into
+# a plan line or the link line: key, scope, equation, links, panel-<k>, term-<k>, also-<k> or
+# next-<k>; and for the shapes named byline and footer, only their page and date fields: the
+# byline's last '|' field, and the footer's first and last fields joined by ' | ' (the other
+# fields hold the presenter's name, which the read-back must not). Exports slide-<n>.png at
+# 1920 x 1080 into
 # -Preview (created if needed; old slide-*.png removed first).
 #
 # Exit codes: 0 ok; 1 any error (one line on stderr); 2 PowerPoint is not available.
@@ -65,10 +69,20 @@ try {
                 $title = [string]$shape.TextFrame.TextRange.Text
             }
             if ($shape.HasTextFrame -and
-                $shape.Name -match '^(key|scope|equation|(panel|term|also|next)-[0-9]+)$') {
+                $shape.Name -match '^(key|scope|equation|links|(panel|term|also|next)-[0-9]+)$') {
                 $texts += [pscustomobject]@{
                     name = [string]$shape.Name
                     text = [string]$shape.TextFrame.TextRange.Text
+                }
+            }
+            elseif ($shape.HasTextFrame -and $shape.Name -match '^(byline|footer)$') {
+                $fields = @(([string]$shape.TextFrame.TextRange.Text -split '\|') |
+                    ForEach-Object { $_.Trim() })
+                $kept = $fields[$fields.Count - 1]
+                if ($shape.Name -eq 'footer') { $kept = $fields[0] + ' | ' + $kept }
+                $texts += [pscustomobject]@{
+                    name = [string]$shape.Name
+                    text = $kept
                 }
             }
             if ($shape.HasTextFrame -and $shape.TextFrame.HasText) {

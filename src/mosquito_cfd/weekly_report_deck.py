@@ -441,6 +441,8 @@ def _layout() -> dict[str, Any]:
         "terms_width_in": TERMS_WIDTH_IN,
         "build_seconds": BUILD_SECONDS,
         "definitions_title": DEFINITIONS_TITLE,
+        "project_title": PROJECT_TITLE,
+        "closing_title": CLOSING_TITLE,
         "text_font": DECK_FONT,
     }
 
@@ -874,6 +876,10 @@ FADE_EFFECT = 10  # msoAnimEffectFade
 BUILD_SECONDS = 0.3
 BUILD_TOLERANCE_S = 0.01
 DEFINITIONS_TITLE = "Terms and symbols"
+# The title slide's and the closing slide's titles; the plan's layout block carries them so
+# the helper draws exactly these.
+PROJECT_TITLE = "Physics surrogates for flapping-wing CFD"
+CLOSING_TITLE = "Also this week, and next"
 _BUILD_KEYS = ("shape", "click", "entrance", "effect", "duration")
 
 
@@ -954,18 +960,26 @@ def _numbered(prefix: str, lines: Sequence[Any]) -> list[tuple[str, Any]]:
 
 def _expected_slides(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
     """One entry per plan slide; a key set to ``None`` is not checked on that slide."""
+    date = plan["report_date"]
     slides: list[dict[str, Any]] = [
         {
-            "title": None,
-            "hyperlinks": None,
-            "pictures": None,
+            "title": PROJECT_TITLE,
+            "hyperlinks": [],
+            "pictures": 0,
             "builds": [],
             "notes": plan["title_slide"]["notes"],
-            "texts": [],
+            "texts": [("byline", plan["title_slide"]["date"])],
         }
     ]
+
+    def footer() -> tuple[str, str]:
+        # The check script reports only the footer's first and last fields (page, date).
+        return ("footer", f"{len(slides)} | {date}")
+
     for item in plan["items"]:
         links = [link["url"] for link in item["links"]]
+        link_text = [("links", "   ".join(link["text"] for link in item["links"]))]
+        link_text = link_text if item["links"] else []
         definitions = item["definitions"]
         if definitions:
             slides.append(
@@ -977,12 +991,14 @@ def _expected_slides(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
                     ),
                     "builds": list(definitions["builds"]),
                     "notes": definitions["notes"],
-                    "texts": _named_texts(
+                    "texts": link_text
+                    + _named_texts(
                         [
                             ("equation", definitions["equation"]),
                             *_numbered("term", definitions["terms"]),
                         ]
-                    ),
+                    )
+                    + [footer()],
                 }
             )
         lines = [item["key"], *item["panel"], item["scope"]]
@@ -993,21 +1009,23 @@ def _expected_slides(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "pictures": (1 if item["figure"] else 0) + _image_count(lines),
                 "builds": list(item["builds"]),
                 "notes": item["notes"],
-                "texts": _named_texts(
+                "texts": link_text
+                + _named_texts(
                     [
                         ("key", item["key"]),
                         *_numbered("panel", item["panel"]),
                         ("scope", item["scope"]),
                     ]
-                ),
+                )
+                + [footer()],
             }
         )
     closing = plan["closing"]
     slides.append(
         {
-            "title": None,
+            "title": CLOSING_TITLE,
             "hyperlinks": _line_urls([*closing["also"], *closing["next"]]),
-            "pictures": None,
+            "pictures": 0,
             "builds": list(closing["builds"]),
             "notes": closing["notes"],
             "texts": _named_texts(
@@ -1015,7 +1033,8 @@ def _expected_slides(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
                     *_numbered("also", closing["also"]),
                     *_numbered("next", closing["next"]),
                 ]
-            ),
+            )
+            + [footer()],
         }
     )
     return slides
@@ -1081,12 +1100,12 @@ def _slide_problems(number: int, want: Mapping[str, Any], got: Any) -> list[str]
         want["notes"]
     ):
         problems.append(f"{where}: notes differ from the plan's")
-    if "fonts" in valid:
+    if "fonts" in valid and valid["fonts"] != [DECK_FONT]:
         others = sorted(set(valid["fonts"]) - {DECK_FONT})
-        if others:
-            problems.append(
-                f"{where}: fonts other than {DECK_FONT}: {', '.join(others)}"
-            )
+        problems.append(
+            f"{where}: fonts {valid['fonts']}, not exactly [{DECK_FONT!r}]"
+            + (f"; fonts other than {DECK_FONT}: {', '.join(others)}" if others else "")
+        )
     if "texts" in valid:
         problems.extend(_text_problems(where, want["texts"], valid["texts"]))
     if "builds" in valid:
@@ -1140,36 +1159,120 @@ def compare_deck(plan: Mapping[str, Any], observed: Any) -> tuple[list[str], lis
     return problems, extra
 
 
+def _deck_pictures(deck_path: Path | str) -> list[list[tuple[str, str]]]:
+    """Each slide's pictures, in the presentation's slide order, as ``(name, sha256)``.
+
+    The name is the picture's ``p:cNvPr`` name (the helper's ``objectName``); the hash is of the
+    media file its ``a:blip`` embeds, found through the slide's relationships.
+
+    Raises:
+        OSError, zipfile.BadZipFile, KeyError, ValueError: the file is not a readable deck.
+    """
+    import hashlib
+    import posixpath
+    import zipfile
+    from xml.etree import ElementTree
+
+    ns = {
+        "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
+        "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
+        "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+        "pr": "http://schemas.openxmlformats.org/package/2006/relationships",
+    }
+    rid = f"{{{ns['r']}}}id"
+    embed = f"{{{ns['r']}}}embed"
+
+    def targets(archive: zipfile.ZipFile, part: str) -> dict[str, str]:
+        folder, name = posixpath.split(part)
+        rels = posixpath.join(folder, "_rels", f"{name}.rels")
+        root = ElementTree.fromstring(archive.read(rels))
+        return {
+            rel.get("Id"): posixpath.normpath(posixpath.join(folder, rel.get("Target")))
+            for rel in root.findall("pr:Relationship", ns)
+        }
+
+    slides: list[list[tuple[str, str]]] = []
+    with zipfile.ZipFile(deck_path) as archive:
+        presentation = "ppt/presentation.xml"
+        links = targets(archive, presentation)
+        root = ElementTree.fromstring(archive.read(presentation))
+        for slide_id in root.findall("p:sldIdLst/p:sldId", ns):
+            part = links[slide_id.get(rid)]
+            media = targets(archive, part)
+            tree = ElementTree.fromstring(archive.read(part))
+            pictures = []
+            for pic in tree.iter(f"{{{ns['p']}}}pic"):
+                name = pic.find("p:nvPicPr/p:cNvPr", ns).get("name")
+                target = media[pic.find("p:blipFill/a:blip", ns).get(embed)]
+                pictures.append(
+                    (name, hashlib.sha256(archive.read(target)).hexdigest())
+                )
+            slides.append(pictures)
+    return slides
+
+
+def _expected_pictures(plan: Mapping[str, Any]) -> list[dict[str, str]]:
+    """``{shape name: plan file}`` of the pictures on each plan slide, in slide order."""
+    slides: list[dict[str, str]] = [{}]
+    for item in plan["items"]:
+        definitions = item["definitions"]
+        if definitions:
+            named = [
+                ("equation", definitions["equation"]),
+                *_numbered("term", definitions["terms"]),
+            ]
+            slides.append(
+                {n: line["image"] for n, line in named if line and line.get("image")}
+            )
+        named = [
+            ("key", item["key"]),
+            *_numbered("panel", item["panel"]),
+            ("scope", item["scope"]),
+        ]
+        pictures = {n: line["image"] for n, line in named if line and line.get("image")}
+        if item["figure"]:
+            pictures["figure"] = item["figure"]["file"]
+        slides.append(pictures)
+    slides.append({})
+    return slides
+
+
 def compare_media(
     plan: Mapping[str, Any], folder: Path | str, deck_path: Path | str
 ) -> list[str]:
-    """Check that each plan image and figure is in the deck's ``ppt/media`` byte for byte.
+    """Check each plan slide's pictures, by shape name, against the plan's files.
 
-    The helper copies each picture file into the deck unchanged, so the sha256 of every file
-    the plan names (math images and figures, read from ``folder``) must be among those of the
-    deck's ``ppt/media/*`` entries. Media with other hashes are allowed: hand-added slides
-    may hold pictures. Gives one problem per missing file, naming it and its sha256.
+    The helper copies each picture file into the deck unchanged and names its shape (``key``,
+    ``panel-<k>``, ``scope``, ``equation``, ``term-<k>``, ``figure``). On each plan slide the
+    pictures must be exactly the plan's, each name once, and each must embed the file the plan
+    names, byte for byte (by sha256, read from ``folder``). Slides after the plan's (hand-added)
+    are not checked. Gives one problem per difference, each starting ``media:``.
     """
     import hashlib
     import zipfile
 
     try:
-        with zipfile.ZipFile(deck_path) as archive:
-            found = {
-                hashlib.sha256(archive.read(info)).hexdigest()
-                for info in archive.infolist()
-                if info.filename.startswith("ppt/media/") and not info.is_dir()
-            }
-    except (OSError, zipfile.BadZipFile) as exc:
+        found = _deck_pictures(deck_path)
+    except zipfile.BadZipFile as exc:
         return [f"media: cannot read the deck as a zip: {exc}"]
-    names = wr._plan_images(plan) + [
-        item["figure"]["file"] for item in plan["items"] if item["figure"]
-    ]
-    problems = []
-    for name in names:
-        digest = hashlib.sha256((Path(folder) / name).read_bytes()).hexdigest()
-        if digest not in found:
-            problems.append(
-                f"media: {name} (sha256 {digest[:12]}) is not among the deck's pictures"
-            )
+    except (OSError, KeyError, ValueError, AttributeError, TypeError) as exc:
+        return [f"media: cannot read the deck's slides and pictures: {exc!r}"]
+    problems: list[str] = []
+    for number, want in enumerate(_expected_pictures(plan), start=1):
+        where = f"media: slide {number}"
+        got = found[number - 1] if number <= len(found) else []
+        names = [name for name, _ in got]
+        for name in sorted({n for n in names if names.count(n) > 1}):
+            problems.append(f"{where}: a picture named {name} is there twice")
+        shas = dict(got)
+        for name in sorted(set(shas) - set(want)):
+            problems.append(f"{where}: picture {name} is not in the plan")
+        for name, file in want.items():
+            digest = hashlib.sha256((Path(folder) / file).read_bytes()).hexdigest()
+            if name not in shas:
+                problems.append(f"{where}: no picture {name} ({file})")
+            elif shas[name] != digest:
+                problems.append(
+                    f"{where}: picture {name} is not {file} (sha256 {digest[:12]})"
+                )
     return problems

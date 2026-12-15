@@ -93,9 +93,13 @@ def test_plan_layout_block(tmp_path, monkeypatch):
         "terms_width_in": 8.8,
         "build_seconds": 0.3,
         "definitions_title": "Terms and symbols",
+        "project_title": "Physics surrogates for flapping-wing CFD",
+        "closing_title": "Also this week, and next",
         "text_font": "Calibri",
     }
     monkeypatch.setattr(deck, "PANEL_WIDTH_IN", 3.0)
+    monkeypatch.setattr(deck, "PROJECT_TITLE", "Another project")
+    monkeypatch.setattr(deck, "CLOSING_TITLE", "Later")
     monkeypatch.setattr(deck, "MATH_PAD_IN", 0.05)
     monkeypatch.setattr(deck, "BUILD_SECONDS", 0.4)
     monkeypatch.setattr(deck, "DEFINITIONS_TITLE", "Symbols")
@@ -107,7 +111,9 @@ def test_plan_layout_block(tmp_path, monkeypatch):
         layout["math_pad_in"],
         layout["build_seconds"],
         layout["definitions_title"],
-    ) == (3.0, 0.05, 0.4, "Symbols")
+        layout["project_title"],
+        layout["closing_title"],
+    ) == (3.0, 0.05, 0.4, "Symbols", "Another project", "Later")
 
 
 def test_deck_font_is_the_report_text_font():

@@ -22,6 +22,7 @@ import pytest
 from _git_fakes import git, make_repo, recording_run, write_file
 
 from mosquito_cfd import weekly_report as wr
+from mosquito_cfd import weekly_report_deck as deck_module
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "weekly_report.py"
@@ -469,25 +470,67 @@ HELPER_VERSIONS = {"pptxgenjs": "4.0.1", "image-size": "1.1.1", "jszip": "3.10.2
 
 
 def _fake_deck(folder: Path, change: str | None = None) -> bytes:
-    """A zip like the helper's deck: the plan's images and figures under ppt/media.
+    """A zip like the helper's deck: one slide per plan slide, each picture a named shape.
 
-    ``change`` names one plan file whose copy in the deck gets other bytes.
+    Each plan slide holds its plan pictures (``key``, ``panel-<k>``, ``figure``, ...), each
+    embedding a copy of the plan file under ``ppt/media``. ``change`` names one plan file whose
+    copy in the deck gets other bytes.
     """
     import io
     import zipfile
 
+    p = "http://schemas.openxmlformats.org/presentationml/2006/main"
+    a = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    pr = "http://schemas.openxmlformats.org/package/2006/relationships"
     plan = json.loads((folder / "deck.json").read_text(encoding="utf-8"))
-    names = wr._plan_images(plan) + [
-        item["figure"]["file"] for item in plan["items"] if item["figure"]
-    ]
+    slides = deck_module._expected_pictures(plan)
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("[Content_Types].xml", "<Types/>")
-        for index, name in enumerate(names, start=1):
-            data = (folder / name).read_bytes()
-            if name == change:
-                data += b"stale"
-            archive.writestr(f"ppt/media/image-{index}.png", data)
+        ids = "".join(
+            f'<p:sldId id="{256 + k}" r:id="rId{k + 1}"/>' for k in range(len(slides))
+        )
+        archive.writestr(
+            "ppt/presentation.xml",
+            f'<p:presentation xmlns:p="{p}" xmlns:r="{r}"><p:sldIdLst>{ids}'
+            "</p:sldIdLst></p:presentation>",
+        )
+        rels = "".join(
+            f'<Relationship Id="rId{k + 1}" Target="slides/slide{k + 1}.xml"/>'
+            for k in range(len(slides))
+        )
+        archive.writestr(
+            "ppt/_rels/presentation.xml.rels",
+            f'<Relationships xmlns="{pr}">{rels}</Relationships>',
+        )
+        media = 0
+        for k, pictures in enumerate(slides, start=1):
+            pics, links = [], []
+            for index, (name, file) in enumerate(pictures.items(), start=1):
+                media += 1
+                data = (folder / file).read_bytes()
+                if file == change:
+                    data += b"stale"
+                archive.writestr(f"ppt/media/image-{media}.png", data)
+                links.append(
+                    f'<Relationship Id="rId{index}" Target="../media/image-{media}.png"/>'
+                )
+                pics.append(
+                    f'<p:pic><p:nvPicPr><p:cNvPr id="{index + 1}" name="{name}"/>'
+                    f'</p:nvPicPr><p:blipFill><a:blip r:embed="rId{index}"/></p:blipFill>'
+                    "</p:pic>"
+                )
+            archive.writestr(
+                f"ppt/slides/slide{k}.xml",
+                f'<p:sld xmlns:p="{p}" xmlns:a="{a}" xmlns:r="{r}"><p:cSld><p:spTree>'
+                + "".join(pics)
+                + "</p:spTree></p:cSld></p:sld>",
+            )
+            archive.writestr(
+                f"ppt/slides/_rels/slide{k}.xml.rels",
+                f'<Relationships xmlns="{pr}">{"".join(links)}</Relationships>',
+            )
     return buffer.getvalue()
 
 

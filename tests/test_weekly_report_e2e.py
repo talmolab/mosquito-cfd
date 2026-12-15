@@ -197,3 +197,58 @@ def test_init_deck_metadata_end_to_end(tmp_path, monkeypatch):
     assert meta["deck_style"] == stamp["deck_style"]
     assert meta["repos"]["vault"]["commit"] == helper_commit
     assert meta["repos"]["mosquito_cfd"] == stamp["mosquito_cfd"]
+
+
+@pytest.mark.keep_calibri
+def test_async_extra_slides_are_kept(tmp_path):
+    """An async ``extraSlides`` that awaits before adding its slide still adds it (R14-I4)."""
+    helper = _skip_unless_tools()
+    folder = tmp_path / "reports" / DATE
+    shutil.copytree(GOOD, folder)
+    subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "deck",
+            str(folder),
+            str(folder / "spec.json"),
+            "--plan-only",
+            "--deck-style",
+            str(helper),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=TIMEOUT_S,
+    )
+    script = folder / "make_deck.js"
+    text = script.read_text(encoding="utf-8")
+    hook = "extraSlides: (pres, blocks) => {},"
+    assert text.count(hook) == 1
+    script.write_text(
+        text.replace(
+            hook,
+            "extraSlides: async (pres, blocks) => {\n"
+            "        await new Promise((resolve) => setTimeout(resolve, 50));\n"
+            '        blocks.contentSlide(pres, "A one-off slide");\n'
+            "      },",
+        ),
+        encoding="utf-8",
+    )
+    out = folder / "out.pptx"
+    env = dict(os.environ, NODE_PATH=str(helper / "node_modules"))
+    subprocess.run(
+        [shutil.which("node"), str(script), str(out)],
+        cwd=folder,
+        env=env,
+        check=True,
+        capture_output=True,
+        timeout=TIMEOUT_S,
+    )
+    with zipfile.ZipFile(out) as deck_zip:
+        slides = [
+            n
+            for n in deck_zip.namelist()
+            if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)
+        ]
+    planned = len(json.loads((GOOD / "observed.json").read_text(encoding="utf-8")))
+    assert len(slides) == planned + 1

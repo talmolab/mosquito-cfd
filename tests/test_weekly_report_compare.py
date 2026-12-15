@@ -49,8 +49,8 @@ def _observed() -> list:
 def test_plan_and_deck_agree():
     """Scenario: Plan and deck agree.
 
-    ``good/observed.json`` was captured on 2026-12-14 from the deck the vault helper built
-    (``deck-style`` at vault commit ``7b8ea60``; pptxgenjs 4.0.1, jszip 3.10.2, Node
+    ``good/observed.json`` was captured on 2026-12-15 from the deck the vault helper built
+    (``deck-style`` at vault commit ``0a3fc77``; pptxgenjs 4.0.1, jszip 3.10.2, Node
     v22.17.1) and read back by ``scripts/weekly_report_deck_check.ps1`` in PowerPoint 16.0
     (build 20625) on Windows 11, then saved with LF line endings. To recapture it, follow
     ``RECAPTURE``.
@@ -289,6 +289,45 @@ COMPARE_RULES = [
         _names(ITEM, "texts"),
     ),
     (
+        "title slide title changed",
+        _set_key(TITLE, "title", "Other"),
+        _names(TITLE, "title"),
+    ),
+    (
+        "closing title changed",
+        _set_key(CLOSING, "title", "Next"),
+        _names(CLOSING, "title"),
+    ),
+    (
+        "byline date changed",
+        _set_text(TITLE, "byline", "8 December 2026"),
+        _names(TITLE, "byline"),
+    ),
+    ("byline dropped", _drop_text(TITLE, "byline"), _names(TITLE, "text")),
+    (
+        "footer page changed",
+        _set_text(ITEM, "footer", "9 | 2026-12-07"),
+        _names(ITEM, "footer"),
+    ),
+    (
+        "footer date changed",
+        _set_text(CLOSING, "footer", "4 | 2026-12-08"),
+        _names(CLOSING, "footer"),
+    ),
+    ("footer dropped", _drop_text(TERMS, "footer"), _names(TERMS, "text")),
+    (
+        "link text changed",
+        _set_text(ITEM, "links", "#231   #999"),
+        _names(ITEM, "links"),
+    ),
+    (
+        "definitions link text changed",
+        _set_text(TERMS, "links", "#231"),
+        _names(TERMS, "links"),
+    ),
+    ("fonts empty", _set_key(ITEM, "fonts", []), _names(ITEM, "fonts")),
+    ("title slide fonts empty", _set_key(TITLE, "fonts", []), _names(TITLE, "fonts")),
+    (
         "title slide gains a named text",
         _set_key(TITLE, "texts", [{"name": "next-1", "text": "x"}]),
         _names(TITLE, "text"),
@@ -513,18 +552,33 @@ def test_named_text_shapes_follow_the_plan():
     observed = _observed()
     item = plan["items"][0]
     want = [
+        ("links", "#231   #237"),
         ("panel-2", _plain(item["panel"][1])),
         ("scope", _plain(item["scope"])),
+        ("footer", "2 | 2026-12-07"),
     ]
     assert [(e["name"], e["text"]) for e in _slide(observed, ITEM)["texts"]] == want
-    assert [e["name"] for e in _slide(observed, TERMS)["texts"]] == ["term-2"]
-    assert _slide(observed, TITLE)["texts"] == []
-    assert [e["name"] for e in _slide(observed, NO_FIGURE)["texts"]] == ["key"]
+    assert [e["name"] for e in _slide(observed, TERMS)["texts"]] == [
+        "links",
+        "term-2",
+        "footer",
+    ]
+    assert _slide(observed, TITLE)["texts"] == [
+        {"name": "byline", "text": "7 December 2026"}
+    ]
+    assert [e["name"] for e in _slide(observed, NO_FIGURE)["texts"]] == [
+        "links",
+        "key",
+        "footer",
+    ]
     assert [e["name"] for e in _slide(observed, CLOSING)["texts"]] == [
         "also-1",
         "also-2",
         "next-1",
+        "footer",
     ]
+    assert _slide(observed, TITLE)["title"] == deck.PROJECT_TITLE
+    assert _slide(observed, CLOSING)["title"] == deck.CLOSING_TITLE
 
 
 @pytest.mark.parametrize(
@@ -554,7 +608,8 @@ def test_text_equation_is_read_back_by_name():
     _slide(observed, TERMS)["pictures"] -= 1
     problems, _ = deck.compare_deck(plan, observed)
     assert _names(TERMS, "text")(problems), problems
-    _slide(observed, TERMS)["texts"].insert(0, {"name": "equation", "text": "L = q S"})
+    # After the link line, before the terms.
+    _slide(observed, TERMS)["texts"].insert(1, {"name": "equation", "text": "L = q S"})
     assert deck.compare_deck(plan, observed) == ([], [])
 
 
@@ -594,46 +649,160 @@ def _media_folder(tmp_path: Path) -> tuple[dict, Path, dict[str, bytes]]:
     return plan, folder, files
 
 
-def _zip(path: Path, media: list[bytes], extra: dict[str, bytes] | None = None) -> Path:
+# The pictures each plan slide of good/ holds, by shape name (the helper's objectName).
+GOOD_PICTURES = {
+    TERMS: {
+        "equation": "deck/1-equation.png",
+        "term-1": "deck/1-term-1.png",
+        "term-3": "deck/1-term-3.png",
+    },
+    ITEM: {
+        "figure": "figures/lift.png",
+        "key": "deck/1-key.png",
+        "panel-1": "deck/1-panel-1.png",
+    },
+}
+P = "http://schemas.openxmlformats.org/presentationml/2006/main"
+A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+PR = "http://schemas.openxmlformats.org/package/2006/relationships"
+
+
+def _pptx(path: Path, slides: list[list[tuple[str, bytes]]]) -> Path:
+    """A minimal deck: ``slides[k]`` holds the (shape name, picture bytes) of slide k + 1.
+
+    The slide files are numbered in reverse, so only the presentation's slide list gives the
+    order; each picture has its own media file.
+    """
+    count = len(slides)
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("[Content_Types].xml", "<Types/>")
-        for index, data in enumerate(media, start=1):
-            archive.writestr(f"ppt/media/image-{index}.png", data)
-        for name, data in (extra or {}).items():
-            archive.writestr(name, data)
+        ids = "".join(
+            f'<p:sldId id="{256 + k}" r:id="rId{k + 1}"/>' for k in range(count)
+        )
+        archive.writestr(
+            "ppt/presentation.xml",
+            f'<p:presentation xmlns:p="{P}" xmlns:r="{R}"><p:sldIdLst>{ids}'
+            "</p:sldIdLst></p:presentation>",
+        )
+        rels = "".join(
+            f'<Relationship Id="rId{k + 1}" Type="slide" Target="slides/slide{count - k}.xml"/>'
+            for k in range(count)
+        )
+        archive.writestr(
+            "ppt/_rels/presentation.xml.rels",
+            f'<Relationships xmlns="{PR}">{rels}</Relationships>',
+        )
+        media = 0
+        for k, pictures in enumerate(slides):
+            file = count - k
+            pics, links = [], []
+            for index, (name, data) in enumerate(pictures, start=1):
+                media += 1
+                archive.writestr(f"ppt/media/image-{media}.png", data)
+                links.append(
+                    f'<Relationship Id="rId{index}" Type="image" '
+                    f'Target="../media/image-{media}.png"/>'
+                )
+                pics.append(
+                    f'<p:pic><p:nvPicPr><p:cNvPr id="{index + 1}" name="{name}"/>'
+                    f'</p:nvPicPr><p:blipFill><a:blip r:embed="rId{index}"/></p:blipFill>'
+                    "</p:pic>"
+                )
+            archive.writestr(
+                f"ppt/slides/slide{file}.xml",
+                f'<p:sld xmlns:p="{P}" xmlns:a="{A}" xmlns:r="{R}"><p:cSld><p:spTree>'
+                + "".join(pics)
+                + "</p:spTree></p:cSld></p:sld>",
+            )
+            archive.writestr(
+                f"ppt/slides/_rels/slide{file}.xml.rels",
+                f'<Relationships xmlns="{PR}">{"".join(links)}</Relationships>',
+            )
     return path
+
+
+def _good_slides(files: dict[str, bytes], count: int = CLOSING) -> list:
+    return [
+        [(name, files[file]) for name, file in GOOD_PICTURES.get(number, {}).items()]
+        for number in range(1, count + 1)
+    ]
 
 
 def test_media_match_the_plan_files(tmp_path):
     plan, folder, files = _media_folder(tmp_path)
+    assert len(files) == 6  # 5 math images and the figure
     assert (
-        len(files) == 6
-    )  # 5 math images (key, panel-1, equation, term-1, term-3) and the figure
-    pptx = _zip(tmp_path / "deck.pptx", list(files.values()))
-    assert deck.compare_media(plan, folder, pptx) == []
+        deck.compare_media(
+            plan, folder, _pptx(tmp_path / "a.pptx", _good_slides(files))
+        )
+        == []
+    )
     # Pictures on hand-added slides are not the plan's business.
-    pptx = _zip(tmp_path / "extra.pptx", [*files.values(), b"a hand-added picture"])
-    assert deck.compare_media(plan, folder, pptx) == []
+    slides = [*_good_slides(files), [("photo", b"a hand-added picture")]]
+    assert deck.compare_media(plan, folder, _pptx(tmp_path / "b.pptx", slides)) == []
+
+
+def test_swapped_pictures_are_found(tmp_path):
+    """Both files are in the deck, but on each other's shapes: each shape is named."""
+    plan, folder, files = _media_folder(tmp_path)
+    slides = _good_slides(files)
+    item = dict(slides[ITEM - 1])
+    item["key"], item["panel-1"] = item["panel-1"], item["key"]
+    slides[ITEM - 1] = list(item.items())
+    problems = deck.compare_media(plan, folder, _pptx(tmp_path / "a.pptx", slides))
+    assert any(
+        "slide 3" in p and "key" in p and "deck/1-key.png" in p for p in problems
+    )
+    assert any("slide 3" in p and "panel-1" in p for p in problems), problems
+
+
+def test_picture_moved_to_another_slide_is_found(tmp_path):
+    plan, folder, files = _media_folder(tmp_path)
+    slides = _good_slides(files)
+    moved = slides[TERMS - 1].pop()
+    slides[ITEM - 1].append(moved)
+    problems = deck.compare_media(plan, folder, _pptx(tmp_path / "a.pptx", slides))
+    assert any("slide 2" in p and "term-3" in p for p in problems), problems
+    assert any("slide 3" in p and "term-3" in p for p in problems), problems
+
+
+@pytest.mark.parametrize("number", [TITLE, NO_FIGURE, CLOSING, ITEM])
+def test_extra_picture_on_a_plan_slide_is_found(tmp_path, number):
+    plan, folder, files = _media_folder(tmp_path)
+    slides = _good_slides(files)
+    slides[number - 1].append(("Picture 9", b"a stray picture"))
+    problems = deck.compare_media(plan, folder, _pptx(tmp_path / "a.pptx", slides))
+    assert any(f"slide {number}" in p and "Picture 9" in p for p in problems), problems
+
+
+def test_picture_named_twice_is_found(tmp_path):
+    plan, folder, files = _media_folder(tmp_path)
+    slides = _good_slides(files)
+    slides[ITEM - 1].append(("key", files["deck/1-key.png"]))
+    problems = deck.compare_media(plan, folder, _pptx(tmp_path / "a.pptx", slides))
+    assert any("slide 3" in p and "key" in p and "twice" in p for p in problems), (
+        problems
+    )
+
+
+def test_missing_slide_pictures_are_found(tmp_path):
+    plan, folder, files = _media_folder(tmp_path)
+    slides = _good_slides(files, count=TERMS)
+    problems = deck.compare_media(plan, folder, _pptx(tmp_path / "a.pptx", slides))
+    assert any("slide 3" in p and "figure" in p for p in problems), problems
 
 
 @pytest.mark.parametrize("name", ["figures/lift.png", "deck/1-term-3.png"])
-def test_media_missing_or_changed_is_named(tmp_path, name):
+def test_media_changed_is_named(tmp_path, name):
     plan, folder, files = _media_folder(tmp_path)
-    dropped = [data for key, data in files.items() if key != name]
-    problems = deck.compare_media(plan, folder, _zip(tmp_path / "a.pptx", dropped))
-    assert len(problems) == 1 and name in problems[0] and "media" in problems[0]
-    changed = [
-        data + b" changed" if key == name else data for key, data in files.items()
-    ]
-    problems = deck.compare_media(plan, folder, _zip(tmp_path / "b.pptx", changed))
-    assert len(problems) == 1 and name in problems[0], problems
-
-
-def test_media_outside_ppt_media_do_not_count(tmp_path):
-    plan, folder, files = _media_folder(tmp_path)
-    first, *rest = files.values()
-    pptx = _zip(tmp_path / "a.pptx", rest, {"ppt/other/image-1.png": first})
-    assert len(deck.compare_media(plan, folder, pptx)) == 1
+    changed = {k: v + b" changed" if k == name else v for k, v in files.items()}
+    problems = deck.compare_media(
+        plan, folder, _pptx(tmp_path / "a.pptx", _good_slides(changed))
+    )
+    digest = hashlib.sha256(files[name]).hexdigest()
+    assert len(problems) == 1 and name in problems[0] and digest[:12] in problems[0]
+    assert problems[0].startswith("media:"), problems
 
 
 def test_media_of_a_file_that_is_not_a_zip(tmp_path):
@@ -644,14 +813,12 @@ def test_media_of_a_file_that_is_not_a_zip(tmp_path):
     assert len(problems) == 1 and "media" in problems[0] and "zip" in problems[0]
 
 
-def test_media_hash_is_sha256(tmp_path):
-    """A problem names the plan file's sha256, so the user can find the stale copy."""
-    plan, folder, files = _media_folder(tmp_path)
-    problems = deck.compare_media(plan, folder, _zip(tmp_path / "a.pptx", []))
-    assert len(problems) == len(files)
-    for name, data in files.items():
-        digest = hashlib.sha256(data).hexdigest()
-        assert any(name in p and digest[:12] in p for p in problems), (name, problems)
+def test_media_of_a_zip_that_is_not_a_deck(tmp_path):
+    plan, folder, _ = _media_folder(tmp_path)
+    with zipfile.ZipFile(tmp_path / "a.pptx", "w") as archive:
+        archive.writestr("ppt/media/image-1.png", b"x")
+    problems = deck.compare_media(plan, folder, tmp_path / "a.pptx")
+    assert len(problems) == 1 and problems[0].startswith("media:"), problems
 
 
 def test_closing_without_also():
@@ -662,7 +829,9 @@ def test_closing_without_also():
     closing = _slide(observed, CLOSING)
     closing["hyperlinks"] = []
     closing["builds"] = [b for b in closing["builds"] if b["shape"] == "next-1"]
-    closing["texts"] = [e for e in closing["texts"] if e["name"] == "next-1"]
+    closing["texts"] = [
+        e for e in closing["texts"] if e["name"] in ("next-1", "footer")
+    ]
     assert deck.compare_deck(plan, observed) == ([], [])
 
 

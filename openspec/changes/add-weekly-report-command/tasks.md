@@ -872,7 +872,7 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     state); `metadata` checks it, records its tool versions and refuses a changed helper.
   - [x] 8.11h Opt-in end-to-end test (`tests/test_weekly_report_e2e.py`, run with
     `WEEKLY_REPORT_DECK_STYLE`) and a Calibri math test (skipped without Calibri).
-- [ ] 8.12 Round-14 fixes (review-reconciliation.md, Round 14). Same rules as 8.11.
+- [x] 8.12 Round-14 fixes (review-reconciliation.md, Round 14). Same rules as 8.11.
   - [x] 8.12a (`57df2b4`) Merge `main`; resolve `openspec/project.md`; CI green.
   - [x] 8.12b One XML-character check: lint for report lines and every spec string that
     reaches the plan; a last refusal in `build_plan`.
@@ -885,10 +885,10 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
   - [x] 8.12f Build stamp records the spec's sha256 and the mosquito-cfd commit and dirty
     state; `metadata` refuses a change in either. `deck` gains `--repo` (default: this
     checkout, as for `metadata`).
-  - [ ] 8.12g Deck check: pictures mapped to shapes by media hash; title, closing title,
+  - [x] 8.12g (helper vault `0a3fc77`, not pushed) Deck check: pictures mapped to shapes by media hash; title, closing title,
     byline, footer and link text compared; fonts required to be Calibri. Helper names the byline
     and footer shapes (vault commit, after the user approves its diff); recapture `observed.json`.
-  - [ ] 8.12h Helper awaits `extraSlides` (vault commit, after the user approves its diff).
+  - [x] 8.12h (helper vault `0a3fc77`, with 8.12g) Helper awaits `extraSlides` (vault commit, after the user approves its diff).
 - [ ] 8.10 Review. Run `/review-pr` rounds on #257 as before, and give the reviewers the vault
   helper's path and commit to review with the repo code. Blocking findings in the helper block
   marking #257 ready, like the repo code.
