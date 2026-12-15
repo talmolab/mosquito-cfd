@@ -215,7 +215,7 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
 PR 1d changes no gated file; its PR body shows that `git diff <PR 1c merge> -- pins.json
 PREREGISTRATION.md src/mosquito_cfd/benchmarks/production_settling.py` is empty.
 
-- [ ] 6.1 **Tests first** (`tests/test_production_settling_report.py`), scenarios "Report
+- [x] 6.1 **Tests first** (`tests/test_production_settling_report.py`), scenarios "Report
       regenerates and matches hand-computed values", "Reported items" and "Raw data disagrees",
       with a committed fixture generator (LF text; parquet compared as parsed data). Also:
       - figure sidecars;
@@ -226,9 +226,9 @@ PREREGISTRATION.md src/mosquito_cfd/benchmarks/production_settling.py` is empty.
 
       Mutate: the correlation including beat 2; no per-beat normalisation; no
       `PHASE_START` filter.
-- [ ] 6.2 **Tests first**, scenario "The decision matches the report". Then `report`, `figure` and
+- [x] 6.2 **Tests first**, scenario "The decision matches the report". Then `report`, `figure` and
       `decision`.
-- [ ] 6.3 `openspec/project.md`: tree entries for `examples/boundary_pilot/` and
+- [x] 6.3 `openspec/project.md`: tree entries for `examples/boundary_pilot/` and
       `examples/production_settling/` near line 41 (fixing the tree glyphs), and the `benchmarks/`
       lines 27 and 57. `docs/CHANGELOG.md` entry covering PRs 1a–1d.
 - [ ] 6.4 After PR 1d merges: draft the closing comment for #253 and a comment for #204; post and
