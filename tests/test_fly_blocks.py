@@ -956,6 +956,7 @@ def test_every_kind_of_fly_document_is_selected(tmp_path):
         "docs/superpowers/specs/2026-fly-x.md",
         "openspec/changes/add-fly-data-inventory/proposal.md",
         "openspec/changes/add-fly-data-inventory/specs/fly-data-inventory/spec.md",
+        "openspec/specs/fly-data-inventory/spec.md",
     ]
     for name in names:
         path = tmp_path / name
@@ -972,6 +973,8 @@ def test_the_committed_fly_documents_are_found():
         "docs/fly/data-inventory.md" in names and "docs/fly/sourced-values.md" in names
     )
     assert all("/plans/" not in name for name in names)
+    assert "openspec/specs/fly-data-inventory/spec.md" in names
+    assert all("/archive/" not in name for name in names)
 
 
 def test_finding_answers_are_scanned():
