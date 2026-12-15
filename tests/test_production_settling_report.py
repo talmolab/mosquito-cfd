@@ -298,6 +298,16 @@ def test_rows_before_phase_start_never_enter_the_correlation(spiked_run):
         assert rep.change_correlation(p, spiked(r3), "CF_x") == plain
 
 
+def test_the_interpolation_is_linear_and_not_periodic():
+    """S46: beyond the first or last node the node's value; no wrap through phase 1."""
+    phase, values = np.array([0.1, 0.5, 0.9]), np.array([1.0, 2.0, 3.0])
+    got = rep._interpolate(np.array([0.06, 0.3, 0.99]), phase, values)
+    assert got.tolist() == [1.0, 1.5, 3.0]
+    assert rep._interpolate(np.array([0.5]), np.array([]), np.array([])).tolist() == [
+        0.0
+    ]
+
+
 def test_the_correlation_interpolates_r3_at_the_production_phases():
     """R3 on another phase grid: its normalised change is read at P's phases."""
     p = _beats(lambda b, c, ph: _sin(ph) + 0.1 * 0.7**b * _q(ph))
