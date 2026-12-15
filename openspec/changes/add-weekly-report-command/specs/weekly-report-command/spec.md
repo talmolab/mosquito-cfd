@@ -1873,10 +1873,13 @@ registration of `report_style()` (Figure Lint). `check_math` and `ROLE_STYLE` li
     machine without Calibri it refuses rather than falling back.
 - **`write_math_images(folder, plan) -> list[Path]`** renders every line whose `image` is set,
   from its `runs`, into a new temporary folder `folder/.deck-<random>/`. Only when every line
-  has rendered does it create `folder/deck/` if needed, remove the `*.png` files directly in it,
-  and nothing else (so a removed line leaves no stale image), and move the new images in. Any
-  failure (a refusal, a missing glyph, a full disk) removes the temporary folder and leaves
-  `deck/` as it was. A key or panel line
+  has rendered does it create `folder/deck/` if needed, move the `*.png` files directly in it,
+  and nothing else, into a second temporary folder `folder/.deck-old-<random>/` (renames, so a
+  read-only old image does not stop the swap), move the new images in, and then remove the old
+  ones (so a removed line leaves no stale image). Any failure (a refusal, a missing glyph, a
+  full disk part way through the moves) removes the new images, moves the old ones back,
+  removes both temporary folders and leaves `deck/` as it was. If moving the old images back
+  fails too, the error carries a note naming the `.deck-old-` folder that keeps them. A key or panel line
   wraps at `PANEL_WIDTH_IN` (2.95) beside a figure and at `WIDE_WIDTH_IN` (9.2) in an item
   without one; the scope line and the definitions slide's equation always wrap at
   `WIDE_WIDTH_IN`, and its term lines at `TERMS_WIDTH_IN` (8.8), the width of their box on the
@@ -1957,6 +1960,14 @@ the helper throw; it never shrinks one.
 
 - **WHEN** `render_math_line` runs without the stand-in, with `hide_calibri` in force
 - **THEN** it raises a `ValueError` naming `Calibri`, and writes nothing
+
+#### Scenario: Failed swap restores the old images
+
+- **WHEN** `deck/` holds images, and the second move of a new image into `deck/` fails with a
+  full disk
+- **THEN** `write_math_images` raises, `deck/` holds exactly the old images with their old
+  bytes, and no `.deck-` folder is left; if moving the old images back fails too, the error's
+  note names the `.deck-old-` folder, which holds them
 
 #### Scenario: Stale images removed
 

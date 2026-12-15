@@ -21,6 +21,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 from datetime import date
 from pathlib import Path
@@ -823,6 +824,78 @@ def test_failed_render_keeps_the_old_images(tmp_path, monkeypatch, stand_in):
         deck.write_math_images(folder, plan)
     after = {p.name: p.read_bytes() for p in (folder / "deck").glob("*.png")}
     assert after == before
+    assert not [p for p in folder.iterdir() if p.name.startswith(".deck-")]
+
+
+def test_failed_swap_restores_the_old_images(tmp_path, monkeypatch, stand_in):
+    """A move that fails part way through the swap (a full disk) puts the old images back."""
+    folder = _copy_good(tmp_path)
+    plan = deck.build_plan(folder, _spec(), window=WINDOW)
+    deck.write_math_images(folder, plan)
+    # The old image's name is not in the new set, so a new image left behind (not
+    # overwritten by an old one moving back) shows.
+    for old in (folder / "deck").glob("*.png"):
+        old.unlink()
+    (folder / "deck" / "9-key.png").write_bytes(b"old extra")
+    before = {p.name: p.read_bytes() for p in (folder / "deck").iterdir()}
+    real = os.replace
+    moves_in = []
+
+    def full_disk_on_second(src, dst):
+        src, dst = Path(src), Path(dst)
+        staged = src.parent.name.startswith(
+            ".deck-"
+        ) and not src.parent.name.startswith(".deck-old-")
+        if staged and dst.parent.name == "deck":
+            moves_in.append(dst.name)
+            if len(moves_in) == 2:
+                raise OSError(28, "No space left on device")
+        return real(src, dst)
+
+    monkeypatch.setattr(deck.os, "replace", full_disk_on_second)
+    with pytest.raises(OSError, match="No space"):
+        deck.write_math_images(folder, plan)
+    after = {p.name: p.read_bytes() for p in (folder / "deck").iterdir()}
+    assert after == before
+    assert not [p for p in folder.iterdir() if p.name.startswith(".deck-")]
+
+
+def test_failed_restore_names_where_the_old_images_are(tmp_path, monkeypatch, stand_in):
+    """If the old images cannot be put back, the error names the folder that keeps them."""
+    folder = _copy_good(tmp_path)
+    plan = deck.build_plan(folder, _spec(), window=WINDOW)
+    deck.write_math_images(folder, plan)
+    before = {p.name: p.read_bytes() for p in (folder / "deck").glob("*.png")}
+    real = os.replace
+
+    def fail_in_and_back(src, dst):
+        src, dst = Path(src), Path(dst)
+        if src.parent.name.startswith(".deck-old-"):
+            raise PermissionError("locked")
+        if src.parent.name.startswith(".deck-") and dst.parent.name == "deck":
+            raise OSError(28, "No space left on device")
+        return real(src, dst)
+
+    monkeypatch.setattr(deck.os, "replace", fail_in_and_back)
+    with pytest.raises(OSError, match="No space") as caught:
+        deck.write_math_images(folder, plan)
+    notes = " ".join(getattr(caught.value, "__notes__", []))
+    kept = [p for p in folder.iterdir() if p.name.startswith(".deck-old-")]
+    assert len(kept) == 1 and str(kept[0]) in notes, (notes, kept)
+    assert {p.name: p.read_bytes() for p in kept[0].glob("*.png")} == before
+
+
+def test_read_only_old_image_is_replaced(tmp_path, stand_in):
+    """A read-only old image is moved aside and removed, not a failure half way."""
+    folder = _copy_good(tmp_path)
+    plan = deck.build_plan(folder, _spec(), window=WINDOW)
+    (folder / "deck").mkdir()
+    stale = folder / "deck" / "9-key.png"
+    stale.write_bytes(b"stale")
+    stale.chmod(stat.S_IREAD)
+    written = deck.write_math_images(folder, plan)
+    names = sorted(p.name for p in (folder / "deck").iterdir())
+    assert names == sorted(p.name for p in written)
     assert not [p for p in folder.iterdir() if p.name.startswith(".deck-")]
 
 

@@ -26,7 +26,9 @@ import json
 import os
 import re
 import shutil
+import stat
 import struct
+import sys
 import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -710,9 +712,10 @@ def write_math_images(folder: Path | str, plan: Mapping[str, Any]) -> list[Path]
 
     Every Terms entry is measured first, and one that would wrap raises before anything is
     written. Every image is then rendered into a temporary ``folder/.deck-*/``; only when all
-    have rendered is ``folder/deck/`` created if needed, its ``*.png`` files (only those)
-    removed, so a line that no longer holds math leaves no stale image, and the new images
-    moved in. Any failure leaves ``deck/`` as it was. Each line wraps at the width
+    have rendered is ``folder/deck/`` created if needed and the swap made (:func:`_swap_images`):
+    its ``*.png`` files (only those) moved aside, the new images moved in and the old ones
+    removed, so a line that no longer holds math leaves no stale image. Any failure leaves
+    ``deck/`` as it was. Each line wraps at the width
     :func:`_plan_lines` gives it; a line wider than that raises, naming its item.
     """
     folder = Path(folder)
@@ -735,16 +738,62 @@ def write_math_images(folder: Path | str, plan: Mapping[str, Any]) -> list[Path]
             images.append(line["image"])
         deck_dir = folder / "deck"
         deck_dir.mkdir(exist_ok=True)
-        for stale in deck_dir.glob("*.png"):
-            stale.unlink()
-        written: list[Path] = []
+        return _swap_images(folder, deck_dir, staging, images)
+    finally:
+        _remove_tree(staging)
+
+
+def _remove_tree(path: Path) -> None:
+    """Remove ``path`` and everything in it, read-only files included; never raise."""
+
+    def writable_then_retry(func, target, _exc_info) -> None:
+        with contextlib.suppress(OSError):
+            os.chmod(target, stat.S_IWRITE)
+            func(target)
+
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=writable_then_retry)
+    else:  # onerror is deprecated from 3.12; its third argument differs but is unused
+        shutil.rmtree(path, onerror=writable_then_retry)
+    with contextlib.suppress(OSError):
+        shutil.rmtree(path)
+
+
+def _swap_images(
+    folder: Path, deck_dir: Path, staging: Path, images: Sequence[str]
+) -> list[Path]:
+    """Move ``deck_dir``'s old PNGs aside, the staged ``images`` in, and drop the old ones.
+
+    Renames, not deletions, so a read-only or open old image does not stop the swap half way.
+    On any failure the new images are removed and the old ones moved back; the aside folder
+    is kept (and named) only if putting them back fails too.
+    """
+    aside = Path(tempfile.mkdtemp(prefix=".deck-old-", dir=folder))
+    moved: list[tuple[Path, Path]] = []
+    written: list[Path] = []
+    try:
+        for stale in sorted(deck_dir.glob("*.png")):
+            os.replace(stale, aside / stale.name)
+            moved.append((aside / stale.name, stale))
         for image in images:
             target = folder / image
             os.replace(staging / Path(image).name, target)
             written.append(target)
-        return written
-    finally:
-        shutil.rmtree(staging, ignore_errors=True)
+    except BaseException as exc:
+        try:
+            for target in written:
+                target.unlink(missing_ok=True)
+            for kept, original in moved:
+                os.replace(kept, original)
+        except OSError:
+            exc.add_note(
+                f"the old images could not all be put back; they are in {aside}"
+            )
+            raise exc from None
+        _remove_tree(aside)
+        raise
+    _remove_tree(aside)
+    return written
 
 
 # ---------------------------------------------------------------------------
