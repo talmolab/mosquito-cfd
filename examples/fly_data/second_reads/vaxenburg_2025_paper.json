@@ -429,6 +429,24 @@
     "question": "What does the paper say the baseline wing pattern of the wing-beat pattern generator follows?"
    }
   },
+  "flybody_wpg_results_citations": {
+   "answer": {
+    "quote": "The WPG produced a baseline, mirror-symmetric wing-beat pattern (Methods) derived from hovering D. melanogaster wing kinematics13,43 (Fig. 2a).",
+    "reading": "more than one reference"
+   },
+   "prompt": {
+    "file": "s41586-025-09029-4.pdf",
+    "locator": "page 6, right column, paragraph beginning 'Our flight controller design was inspired', sentence beginning 'The WPG produced a baseline'",
+    "member": "",
+    "name": "flybody_wpg_results_citations",
+    "options": [
+     "one reference",
+     "more than one reference",
+     "not stated"
+    ],
+    "question": "How many references does the Results text cite for the hovering wing kinematics that the baseline wing-beat pattern is derived from?"
+   }
+  },
   "vnl_air_density_code#unit": {
    "answer": {
     "convention": "",

@@ -2370,9 +2370,10 @@ _STATEMENTS = (
         ),
         quote="we did not attempt a direct quantitative comparison.",
         note=(
-            "The paragraph cites Fig. 2e and gives the reason: the two species' "
-            "baseline wing-beat frequencies differ (218 Hz D. melanogaster, 192 Hz D. "
-            "hydei)."
+            "The paragraph's first sentence says the model matched the CoM "
+            "trajectories using qualitatively similar wing trajectories. The paragraph "
+            "cites Fig. 2e and gives the reason: the two species' baseline wing-beat "
+            "frequencies differ (218 Hz D. melanogaster, 192 Hz D. hydei)."
         ),
     ),
     DocumentStatement(
@@ -2432,7 +2433,8 @@ _STATEMENTS = (
             "Supplementary material sections included)"
         ),
         note=(
-            "The supplement (JEB114280.pdf) holds figures only. Neither the "
+            "The supplement (JEB114280.pdf) holds figures and the captions of six "
+            "movies; the movies are separate files, not in hand. Neither the "
             "CaltechAUTHORS record nor the journal page lists a data file."
         ),
     ),
@@ -2546,10 +2548,15 @@ _STATEMENTS = (
         ),
         reading=NOT_STATED,
         locator=(
-            "README, setup.py, fmech/data/default_config.txt and the reader in "
-            "fmech/sim_util.py, searched for where yan_1.txt was recorded"
+            "every file of the repository at the pinned commit, searched for where "
+            "yan_1.txt was recorded"
         ),
-        note="sim_util.py says only that the file's angles are in degrees.",
+        note=(
+            "yan_1.txt is named only in setup.py and fmech/data/default_config.txt. "
+            "fmech/sim_util.py reads its angles as degrees, converts them to radians "
+            "and returns each row as the first, the third and the negated second "
+            "column."
+        ),
     ),
     DocumentStatement(
         name="dickson_2008_baseline_kinematics_source",
@@ -2601,11 +2608,55 @@ _STATEMENTS = (
             "melanogaster, using infrared three-dimensional (3D) high-speed video"
         ),
         note=(
-            "vaxenburg_2025_paper says the baseline pattern follows a recorded pattern "
-            "of a hovering D. melanogaster (flybody_wpg_pattern_source), citing "
-            "dickson_2008_paper, which cites this paper for its baseline kinematics in "
-            "general. Which recording yan_1.txt holds is not stated "
-            "(fmech_wing_kinematics_origin)."
+            "dickson_2008_paper cites this paper for baseline wing kinematics in "
+            "general (dickson_2008_baseline_kinematics_source). For its hovering "
+            "pattern, vaxenburg_2025_paper cites dickson_2008_paper and fry_2005_paper "
+            "(flybody_wpg_results_citations), which filmed hovering and slow forward "
+            "flight (fry_2005_recorded_flight). Which recording yan_1.txt holds is not "
+            "stated (fmech_wing_kinematics_origin)."
+        ),
+    ),
+    DocumentStatement(
+        name="flybody_wpg_results_citations",
+        source_id="vaxenburg_2025_paper",
+        file="s41586-025-09029-4.pdf",
+        question=(
+            "How many references does the Results text cite for the hovering wing "
+            "kinematics that the baseline wing-beat pattern is derived from?"
+        ),
+        options=("one reference", "more than one reference", NOT_STATED),
+        reading="more than one reference",
+        locator=(
+            "page 6, right column, paragraph beginning 'Our flight controller design "
+            "was inspired', sentence beginning 'The WPG produced a baseline'"
+        ),
+        quote=(
+            "The WPG produced a baseline, mirror-symmetric wing-beat pattern (Methods) "
+            "derived from hovering D. melanogaster wing kinematics13,43 (Fig. 2a)."
+        ),
+        note=(
+            "Reference 13 is dickson_2008_paper and reference 43 is fry_2005_paper "
+            "(The aerodynamics of hovering flight in Drosophila). The Methods cite "
+            "reference 13 alone for the recorded pattern (flybody_wpg_pattern_source) "
+            "and reference 43 for the wing-beat frequency."
+        ),
+    ),
+    DocumentStatement(
+        name="fry_2005_recorded_flight",
+        source_id="fry_2005_paper",
+        file="FRYjeb05.pdf",
+        question="What flight did the study film to record the wing kinematics?",
+        options=(
+            "free-flight saccades of D. melanogaster",
+            "hovering and slow forward free flight of D. melanogaster",
+            "tethered flight only",
+            NOT_STATED,
+        ),
+        reading="hovering and slow forward free flight of D. melanogaster",
+        locator="page 1, Summary, first sentence",
+        quote=(
+            "we captured the continuous wing and body kinematics of free-flying fruit "
+            "flies, Drosophila melanogaster, during hovering and slow forward flight."
         ),
     ),
 )

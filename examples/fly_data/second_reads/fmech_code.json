@@ -25,7 +25,7 @@
    },
    "prompt": {
     "file": "fmech/data/default_config.txt",
-    "locator": "README, setup.py, fmech/data/default_config.txt and the reader in fmech/sim_util.py, searched for where yan_1.txt was recorded",
+    "locator": "every file of the repository at the pinned commit, searched for where yan_1.txt was recorded",
     "member": "",
     "name": "fmech_wing_kinematics_origin",
     "options": [

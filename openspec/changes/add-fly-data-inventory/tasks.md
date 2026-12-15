@@ -577,7 +577,11 @@ by reproduction.
   question that its options did not fit, a page given by the journal's number, an option
   that the text could not decide). The robot findings stay unresolved: both robot papers
   describe a yaw-torque sensor only, and the robot wing of ref 29 is a D. melanogaster
-  planform; the unit cues are inferences from value ranges, which the findings say.
+  planform; the unit cues are inferences from value ranges, which the findings say. Its
+  re-review added: the Results text cites `fry_2005_paper`, a hovering study, beside
+  `dickson_2008_paper` for the baseline pattern, so two statements were added and the
+  provenance finding cites the chain; the fmech search names the whole repository and was
+  read again.
 - [ ] 12.6 The design gains "Data still to find" (what each missing item blocks and what
   proceeds without it); the handover goes in the PR description; 11.8 is ticked; the follow-up
   issues are filed.
