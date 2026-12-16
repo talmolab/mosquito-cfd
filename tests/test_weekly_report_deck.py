@@ -866,8 +866,41 @@ def test_failed_swap_restores_the_old_images(tmp_path, monkeypatch, stand_in):
     assert not [p for p in folder.iterdir() if p.name.startswith(".deck-")]
 
 
+def test_failed_swap_restores_old_images_that_share_new_names(
+    tmp_path, monkeypatch, stand_in
+):
+    """Old and new images with the same names (every week's case): the old bytes come back."""
+    folder = _copy_good(tmp_path)
+    plan = deck.build_plan(folder, _spec(), window=WINDOW)
+    deck.write_math_images(folder, plan)
+    for old in (folder / "deck").glob("*.png"):
+        old.write_bytes(b"old " + old.name.encode())
+    before = {p.name: p.read_bytes() for p in (folder / "deck").iterdir()}
+    real = os.replace
+    moves_in = []
+
+    def full_disk_on_second(src, dst):
+        src, dst = Path(src), Path(dst)
+        staged = src.parent.name.startswith(
+            ".deck-"
+        ) and not src.parent.name.startswith(".deck-old-")
+        if staged and dst.parent.name == "deck":
+            moves_in.append(dst.name)
+            if len(moves_in) == 2:
+                raise OSError(28, "No space left on device")
+        return real(src, dst)
+
+    monkeypatch.setattr(deck.os, "replace", full_disk_on_second)
+    with pytest.raises(OSError, match="No space"):
+        deck.write_math_images(folder, plan)
+    assert moves_in[0] in before  # the first new image did replace an old name
+    after = {p.name: p.read_bytes() for p in (folder / "deck").iterdir()}
+    assert after == before
+    assert not [p for p in folder.iterdir() if p.name.startswith(".deck-")]
+
+
 def test_failed_restore_names_where_the_old_images_are(tmp_path, monkeypatch, stand_in):
-    """If the old images cannot be put back, the error names the folder that keeps them."""
+    """If the old images cannot be put back, the error message names the folder keeping them."""
     folder = _copy_good(tmp_path)
     plan = deck.build_plan(folder, _spec(), window=WINDOW)
     deck.write_math_images(folder, plan)
@@ -885,10 +918,40 @@ def test_failed_restore_names_where_the_old_images_are(tmp_path, monkeypatch, st
     monkeypatch.setattr(deck.os, "replace", fail_in_and_back)
     with pytest.raises(OSError, match="No space") as caught:
         deck.write_math_images(folder, plan)
-    notes = " ".join(getattr(caught.value, "__notes__", []))
+    # In the message itself (the CLI prints str(error) on one line), with the restore's error.
+    message = str(caught.value)
     kept = [p for p in folder.iterdir() if p.name.startswith(".deck-old-")]
-    assert len(kept) == 1 and str(kept[0]) in notes, (notes, kept)
+    assert len(kept) == 1 and str(kept[0]) in message, (message, kept)
+    assert "locked" in message, message
     assert {p.name: p.read_bytes() for p in kept[0].glob("*.png")} == before
+
+
+def test_failed_restore_puts_back_every_image_it_can(tmp_path, monkeypatch, stand_in):
+    """One old image that cannot move back does not strand the others in the aside folder."""
+    folder = _copy_good(tmp_path)
+    plan = deck.build_plan(folder, _spec(), window=WINDOW)
+    deck.write_math_images(folder, plan)
+    before = {p.name: p.read_bytes() for p in (folder / "deck").glob("*.png")}
+    locked = sorted(before)[0]
+    real = os.replace
+
+    def fail_one_back(src, dst):
+        src, dst = Path(src), Path(dst)
+        if src.parent.name.startswith(".deck-old-") and src.name == locked:
+            raise PermissionError("locked")
+        if src.parent.name.startswith(".deck-") and dst.parent.name == "deck":
+            if not src.parent.name.startswith(".deck-old-"):
+                raise OSError(28, "No space left on device")
+        return real(src, dst)
+
+    monkeypatch.setattr(deck.os, "replace", fail_one_back)
+    with pytest.raises(OSError, match="No space") as caught:
+        deck.write_math_images(folder, plan)
+    after = {p.name: p.read_bytes() for p in (folder / "deck").glob("*.png")}
+    assert after == {k: v for k, v in before.items() if k != locked}
+    kept = [p for p in folder.iterdir() if p.name.startswith(".deck-old-")]
+    assert len(kept) == 1 and str(kept[0]) in str(caught.value)
+    assert [p.name for p in kept[0].iterdir()] == [locked]
 
 
 def test_read_only_old_image_is_replaced(tmp_path, stand_in):

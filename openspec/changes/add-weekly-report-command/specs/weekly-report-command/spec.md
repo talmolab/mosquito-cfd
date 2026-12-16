@@ -1889,9 +1889,12 @@ registration of `report_style()` (Figure Lint). `check_math` and `ROLE_STYLE` li
   and nothing else, into a second temporary folder `folder/.deck-old-<random>/` (renames, so a
   read-only old image does not stop the swap), move the new images in, and then remove the old
   ones (so a removed line leaves no stale image). Any failure (a refusal, a missing glyph, a
-  full disk part way through the moves) removes the new images, moves the old ones back,
-  removes both temporary folders and leaves `deck/` as it was. If moving the old images back
-  fails too, the error carries a note naming the `.deck-old-` folder that keeps them. A key or panel line
+  full disk part way through the moves) removes the new images, moves each old one back (one
+  that cannot move does not stop the others), removes both temporary folders and leaves `deck/`
+  as it was. If any old image cannot be put back, the `.deck-old-` folder is kept and the error
+  raised is an `OSError` whose message holds the first error, each restore error and the
+  folder's path, so the CLI's one-line error names it (an interrupt keeps its type and carries
+  that text as a note). A key or panel line
   wraps at `PANEL_WIDTH_IN` (2.95) beside a figure and at `WIDE_WIDTH_IN` (9.2) in an item
   without one; the scope line and the definitions slide's equation always wrap at
   `WIDE_WIDTH_IN`, and its term lines at `TERMS_WIDTH_IN` (8.8), the width of their box on the
@@ -1978,8 +1981,9 @@ the helper throw; it never shrinks one.
 - **WHEN** `deck/` holds images, and the second move of a new image into `deck/` fails with a
   full disk
 - **THEN** `write_math_images` raises, `deck/` holds exactly the old images with their old
-  bytes, and no `.deck-` folder is left; if moving the old images back fails too, the error's
-  note names the `.deck-old-` folder, which holds them
+  bytes, and no `.deck-` folder is left, also when old and new images share names; if moving
+  an old image back fails too, the error's message names the `.deck-old-` folder, which holds
+  that image, and the other old images are back in `deck/`
 
 #### Scenario: Stale images removed
 
@@ -2253,7 +2257,8 @@ and closing slides. On each plan slide, each of these is one problem starting `m
 a plan picture that is missing; and a plan picture whose embedded bytes are not the plan file's
 (read from `folder`), naming the shape, the file and its sha256 prefix. Slides after the plan's
 (hand-added) are not checked. A deck that is not a readable zip is one problem naming `media`
-and `zip`; a zip without the slide parts, relationships or XML is one problem starting `media:`.
+and `zip`; a zip without the slide parts or relationships, or with a part that is not well-formed XML, is
+one problem starting `media:`.
 The helper copies picture files into the deck unchanged, so a stale math image or figure, one
 the helper resized, and two pictures drawn on each other's shapes are all caught here.
 

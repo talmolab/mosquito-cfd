@@ -821,6 +821,28 @@ def test_media_of_a_zip_that_is_not_a_deck(tmp_path):
     assert len(problems) == 1 and problems[0].startswith("media:"), problems
 
 
+@pytest.mark.parametrize(
+    "part",
+    [
+        "ppt/presentation.xml",
+        "ppt/_rels/presentation.xml.rels",
+        "ppt/slides/slide1.xml",
+        "ppt/slides/_rels/slide3.xml.rels",
+    ],
+)
+def test_media_of_a_deck_with_malformed_xml(tmp_path, part):
+    """A part that is not well-formed XML is one ``media:`` problem, not a traceback."""
+    plan, folder, files = _media_folder(tmp_path)
+    good = _pptx(tmp_path / "good.pptx", _good_slides(files))
+    bad = tmp_path / "bad.pptx"
+    with zipfile.ZipFile(good) as src, zipfile.ZipFile(bad, "w") as dst:
+        for info in src.infolist():
+            data = src.read(info)
+            dst.writestr(info, data[:-7] if info.filename == part else data)
+    problems = deck.compare_media(plan, folder, bad)
+    assert len(problems) == 1 and problems[0].startswith("media:"), problems
+
+
 def test_closing_without_also():
     plan = _plan()
     plan["closing"]["also"] = []

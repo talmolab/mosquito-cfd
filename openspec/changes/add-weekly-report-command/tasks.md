@@ -895,8 +895,8 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     `\lt`, `\gt` count as relations; known-answer rows for every rule the spec states.
   - [x] 8.13b `has_visible`: the Hangul fillers, U+2800 and U+FFFC draw nothing; a combining-mark
     row (a and b in one commit: one lint module and test file).
-  - [ ] 8.13c `compare_media` reports malformed deck XML as a `media:` problem.
-  - [ ] 8.13d A failed restore names the folder holding the old images in the error message,
+  - [x] 8.13c `compare_media` reports malformed deck XML as a `media:` problem.
+  - [x] 8.13d A failed restore names the folder holding the old images in the error message,
     and each old image is put back on its own; a failed-swap test with shared names (c and d in
     one commit).
   - [ ] 8.13e `deck` drops `--repo`: `build.json` records the checkout of the imported

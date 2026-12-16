@@ -766,9 +766,10 @@ def _swap_images(
 ) -> list[Path]:
     """Move ``deck_dir``'s old PNGs aside, the staged ``images`` in, and drop the old ones.
 
-    Renames, not deletions, so a read-only or open old image does not stop the swap half way.
-    On any failure the new images are removed and the old ones moved back; the aside folder
-    is kept (and named) only if putting them back fails too.
+    Renames, not deletions, so a read-only old image does not stop the swap half way. On any
+    failure the new images are removed and each old one is moved back on its own. If any
+    cannot be put back, the aside folder is kept and the error raised instead is an OSError
+    whose message names it (the CLI prints only the message).
     """
     aside = Path(tempfile.mkdtemp(prefix=".deck-old-", dir=folder))
     moved: list[tuple[Path, Path]] = []
@@ -782,16 +783,26 @@ def _swap_images(
             os.replace(staging / Path(image).name, target)
             written.append(target)
     except BaseException as exc:
-        try:
-            for target in written:
+        failures: list[str] = []
+        for target in written:
+            try:
                 target.unlink(missing_ok=True)
-            for kept, original in moved:
+            except OSError as error:
+                failures.append(f"{target.name}: {error}")
+        for kept, original in moved:
+            try:
                 os.replace(kept, original)
-        except OSError:
-            exc.add_note(
-                f"the old images could not all be put back; they are in {aside}"
+            except OSError as error:
+                failures.append(f"{original.name}: {error}")
+        if failures:
+            message = (
+                f"the old images could not all be put back ({'; '.join(failures)}); "
+                f"they are in {aside}"
             )
-            raise exc from None
+            if isinstance(exc, Exception):
+                raise OSError(f"{exc}; {message}") from exc
+            exc.add_note(message)
+            raise
         _remove_tree(aside)
         raise
     _remove_tree(aside)
@@ -1166,7 +1177,8 @@ def _deck_pictures(deck_path: Path | str) -> list[list[tuple[str, str]]]:
     media file its ``a:blip`` embeds, found through the slide's relationships.
 
     Raises:
-        OSError, zipfile.BadZipFile, KeyError, ValueError: the file is not a readable deck.
+        OSError, zipfile.BadZipFile, KeyError, ValueError, ElementTree.ParseError: the file is
+            not a readable deck.
     """
     import hashlib
     import posixpath
@@ -1250,12 +1262,20 @@ def compare_media(
     """
     import hashlib
     import zipfile
+    from xml.etree import ElementTree
 
     try:
         found = _deck_pictures(deck_path)
     except zipfile.BadZipFile as exc:
         return [f"media: cannot read the deck as a zip: {exc}"]
-    except (OSError, KeyError, ValueError, AttributeError, TypeError) as exc:
+    except (
+        OSError,
+        KeyError,
+        ValueError,
+        AttributeError,
+        TypeError,
+        ElementTree.ParseError,
+    ) as exc:
         return [f"media: cannot read the deck's slides and pictures: {exc!r}"]
     problems: list[str] = []
     for number, want in enumerate(_expected_pictures(plan), start=1):
