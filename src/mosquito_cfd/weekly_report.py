@@ -1180,13 +1180,22 @@ def trigger_text(text: str) -> str:
     )
 
 
+# Letters and symbols that draw nothing: the Hangul fillers (the default-ignorable letters),
+# the braille blank and the object replacement character.
+_BLANK_LOOKING = frozenset("\u115f\u1160\u3164\uffa0\u2800\ufffc")
+
+
 def has_visible(text: str) -> bool:
     """Whether ``text`` holds a letter, digit, symbol or punctuation mark: something drawn.
 
-    Format characters (zero-width space, joiners, soft hyphen, BOM), spaces and combining marks
-    alone draw nothing.
+    Format characters (zero-width space, joiners, soft hyphen, BOM), spaces, combining marks
+    and the blank-looking letters and symbols (Hangul fillers, braille blank, U+FFFC) alone
+    draw nothing.
     """
-    return any(unicodedata.category(char)[0] in "LNSP" for char in text)
+    return any(
+        unicodedata.category(char)[0] in "LNSP" and char not in _BLANK_LOOKING
+        for char in text
+    )
 
 
 def count_words(text: str) -> int:
@@ -1284,22 +1293,30 @@ _AMBIGUOUS_DASH = re.compile(
     "(?:[\u2010\u2011\u2012\u2013\ufe63\uff0d\u2796\u02d7](?=[ \u00a0\u2009\u202f]*\\.?\\d)"
     "|[\u2014\ufe58](?=\\.?\\d))"
 )
-# Inside math: a sign, then spaces, thin-space commands or an empty group, then a digit. The
-# gap is dropped when nothing (or an operator or command) comes before the sign, so
-# `$C_L = - 1.2$` reads -1.2 while `$a - 1.2$` stays a subtraction.
-_MATH_SIGN_GAP = re.compile(
-    r"([-+])((?:\s|\\[,;:! ]|\\(?:thinspace|medspace|thickspace|quad|qquad)(?![A-Za-z])"
-    r"|\{\})+)(?=\.?\d)"
+# Outside math: '-' or U+2212, then spaces, then a digit, with no digit (and at most one space)
+# before the sign. It may be a minus sign or a subtraction, and `slide_numbers` reads the
+# number unsigned, so the lint refuses it. After a digit it is a range.
+_SPACED_MINUS = re.compile(
+    "(?<!\\d)(?<!\\d[ \u00a0\u2009\u202f])[-\u2212][ \u00a0\u2009\u202f]+(?=\\.?\\d)"
 )
+# Math spacing: spaces, thin-space commands, named spaces and empty groups.
+_SPACING = (
+    r"(?:\s|\\[,;:! ]|\\(?:thinspace|medspace|thickspace|quad|qquad)(?![A-Za-z])|\{\})"
+)
+# Inside math: a sign, then spacing, then a digit. The gap is dropped when nothing (or an
+# operator or command) comes before the sign, so `$C_L = - 1.2$` reads -1.2 while
+# `$a - 1.2$` stays a subtraction.
+_MATH_SIGN_GAP = re.compile(rf"([-+])({_SPACING}+)(?=\.?\d)")
 _BRACED_SIGN = re.compile(r"\{\s*([-+])\s*\}")
 # A math span whose last token is a sign (`$C_L = -$`), so the digit after it is outside.
-_MATH_ENDS_IN_SIGN = re.compile(r"[-+](?:\s|\\[,;:! ]|\{\})*\$$")
-# What may end the text before a binary minus: a letter, digit, closing bracket or bar.
-_OPERAND_END = re.compile(r"[A-Za-z0-9.)\]}|]\s*$")
+_MATH_ENDS_IN_SIGN = re.compile(rf"[-+]{_SPACING}*\$$")
+# What may end the text before a binary minus, spacing aside: a letter, digit, closing
+# bracket, bar, prime or `\%`.
+_OPERAND_END = re.compile(rf"(?:[A-Za-z0-9.)\]}}|']|\\%){_SPACING}*$")
 # Commands after which a sign is unary (relations and operators), as in `\approx - 1.2`.
 _RELATION_END = re.compile(
-    r"\\(?:approx|sim|simeq|eq|equiv|le|leq|ge|geq|ne|neq|lesssim|gtrsim|ll|gg|propto"
-    r"|times|cdot|pm|mp|to|in|colon)\s*$"
+    r"\\(?:approx|sim|simeq|eq|equiv|le|leq|ge|geq|ne|neq|lt|gt|leqslant|geqslant"
+    rf"|lesssim|gtrsim|ll|gg|propto|times|cdot|pm|mp|to|in|colon){_SPACING}*$"
 )
 
 
@@ -2306,6 +2323,13 @@ def _sign_problems(where: str, text: str) -> list[str]:
                 f"numbers: {where} has {match.group(0)!r} before a digit; write '-' or "
                 "'\u2212' for a minus sign (a dash between two numbers is a range)"
             )
+        if not run.math:
+            for match in _SPACED_MINUS.finditer(run.text):
+                problems.append(
+                    f"numbers: {where} has {match.group(0)[0]!r} and a space before a "
+                    "digit; write a minus sign touching the digit, or put a subtraction "
+                    "inside a math span"
+                )
         after = runs[index + 1].text if index + 1 < len(runs) else ""
         if (
             run.math

@@ -890,10 +890,10 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     and footer shapes (vault commit, after the user approves its diff); recapture `observed.json`.
   - [x] 8.12h (helper vault `0a3fc77`, with 8.12g) Helper awaits `extraSlides` (vault commit, after the user approves its diff).
 - [ ] 8.13 Round-15 fixes (review-reconciliation.md, Round 15). Same rules as 8.11.
-  - [ ] 8.13a Signs: the lint refuses `-` or U+2212 then a space before a digit outside math;
+  - [x] 8.13a Signs: the lint refuses `-` or U+2212 then a space before a digit outside math;
     in math, spacing commands before a sign are skipped and a prime or `\%` ends an operand;
     `\lt`, `\gt` count as relations; known-answer rows for every rule the spec states.
-  - [ ] 8.13b `has_visible`: the Hangul fillers, U+2800 and U+FFFC draw nothing; a combining-mark
+  - [x] 8.13b `has_visible`: the Hangul fillers, U+2800 and U+FFFC draw nothing; a combining-mark
     row (a and b in one commit: one lint module and test file).
   - [ ] 8.13c `compare_media` reports malformed deck XML as a `media:` problem.
   - [ ] 8.13d A failed restore names the folder holding the old images in the error message,

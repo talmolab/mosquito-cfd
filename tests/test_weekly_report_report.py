@@ -854,10 +854,32 @@ def test_slide_numbers_known_answers():
                 r"$C_L \approx - 1.2$",
                 r"$(-\,1.2)$",
                 "$- 1.2$",
+                r"$C_L = -\quad 1.2$",
+                r"$C_L = -\thinspace1.2$",
+                "$C_L = -{}1.2$",
+                r"$C_L \sim - 1.2$",
+                r"$C_L \le\, - 1.2$",
             ],
             ["-1.2"],
         ),
-        (["$a - 1.2$", "$x) - 1.2$", "$2 - 1.2$"], None),
+        ([r"$x \lt - 3$", r"$x \gt -\,3$"], ["-3"]),
+        (
+            [
+                "$a - 1.2$",
+                "$x) - 1.2$",
+                "$2 - 1.2$",
+                "$[x] - 1.2$",
+                r"$\{x\} - 1.2$",
+                "$|x| - 1.2$",
+                r"$a\,-\,1.2$",
+                r"$a \; - 1.2$",
+                r"$\alpha\, - 1.2$",
+                "$k' - 1.2$",
+                r"$5\% - 1$",
+                r"\$- 1.2$",
+            ],
+            None,
+        ),
     ]
     split = {
         "1,2": ["1", "2"],
@@ -867,6 +889,18 @@ def test_slide_numbers_known_answers():
         "$a - 1.2$": ["1.2"],
         "$x) - 1.2$": ["1.2"],
         "$2 - 1.2$": ["2", "1.2"],
+        "$[x] - 1.2$": ["1.2"],
+        r"$\{x\} - 1.2$": ["1.2"],
+        "$|x| - 1.2$": ["1.2"],
+        # Spacing commands before the minus do not make it a sign; a prime or \% ends an
+        # operand.
+        r"$a\,-\,1.2$": ["1.2"],
+        r"$a \; - 1.2$": ["1.2"],
+        r"$\alpha\, - 1.2$": ["1.2"],
+        "$k' - 1.2$": ["1.2"],
+        r"$5\% - 1$": ["5", "1"],
+        # An escaped dollar opens no math span, so the gap is not closed (the lint refuses it).
+        r"\$- 1.2$": ["1.2"],
     }
     for texts, expected in table:
         for text in texts:
@@ -894,6 +928,17 @@ def test_slide_numbers_known_answers():
         "Lift falls to \u2011 1.2 here.",
         "Lift falls to $C_L = -$1.2 here.",
         "Lift falls to $C_L = +$ 1.2 here.",
+        "Lift falls to - 1.2 here.",
+        "Lift falls to \u2212 1.2 here.",
+        "Lift falls to -\u00a01.2 here.",
+        "Lift falls to \u2212\u20091.2 here.",
+        "Lift falls to \u2212\u202f1.2 here.",
+        "Lift falls to \u2212  .5 here.",
+        "Lift falls to $C_L =$ \u2212 1.2 here.",
+        r"Lift falls to $C_L = -\,$1.2 here.",
+        "Lift falls to $C_L = - {}$1.2 here.",
+        "Lift falls to $C_L = -$\u00a01.2 here.",
+        "Lift falls to $C_L = -$  1.2 here.",
     ],
 )
 def test_ambiguous_sign_before_a_digit(line):
@@ -914,6 +959,15 @@ def test_ambiguous_sign_before_a_digit(line):
         "Range 42.6\u00a0\u2013 90.5 here.",
         "The drift \u2014 then 12 seeds.",
         "The drift \u2014 12 seeds later.",
+        "Range 42.6\u2009\u2013 90.5 here.",
+        "Range 42.6\u202f\u2013 90.5 here.",
+        "Range 42.6 - 90.5 here.",
+        "Range 42.6 \u2212 90.5 here.",
+        "Range 42.6\u00a0- 90.5 here.",
+        "Wait - then.",
+        "Lift falls to -1.2 here.",
+        "Lift falls by $a - 1.2$ here.",
+        "Lift falls to $C_L = - 1.2$ here.",
     ],
 )
 def test_range_dash_and_true_minus_accepted(line):
@@ -1003,6 +1057,14 @@ INVISIBLE = [
     "\u200e",
     "\u180e",
     "\u200b \u00a0\u2060",
+    "\u3164",
+    "\u115f",
+    "\u1160",
+    "\uffa0",
+    "\u2800",
+    "\ufffc",
+    "\u0301",
+    "\u3164\u2800 \u115f",
 ]
 
 

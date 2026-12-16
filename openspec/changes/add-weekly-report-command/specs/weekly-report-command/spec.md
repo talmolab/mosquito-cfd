@@ -514,8 +514,9 @@ Plan):
 counting the `**Label:**` prefix. Every token that holds a visible character (a letter, digit,
 symbol or punctuation mark: Unicode category L, N, S or P) counts, so `φ₀ = 19.5 deg` is 4
 words and `$\mathrm{Re}_P = 118.6$` is 3, while a token made only of format characters (U+200B,
-U+200D, U+200E, U+2060, U+FEFF, U+00AD, U+180E), spaces or combining marks counts for nothing:
-such text draws nothing on a slide. A title is counted without its link group.
+U+200D, U+200E, U+2060, U+FEFF, U+00AD, U+180E), spaces, combining marks or the blank-looking
+letters and symbols (the Hangul fillers U+115F, U+1160, U+3164 and U+FFA0, the braille blank
+U+2800 and U+FFFC) counts for nothing: such text draws nothing on a slide. A title is counted without its link group.
 
 **Math spans.** A math span is the text between an unescaped `$` and the next unescaped `$` on
 the same line (`\$` is a literal dollar). A line with an odd number of unescaped `$` is a
@@ -527,11 +528,14 @@ with sign and exponent, as normalised strings that are compared exactly. In orde
 1. U+2212 becomes `-`, `×` becomes `\times`, `·` becomes `\cdot`, `{,}` becomes `,`. Inside
    each math span, `{-}` and `{+}` (spaces allowed) become the bare sign, and a sign followed by
    spaces, `\,`, `\;`, `\:`, `\!`, `\ `, `\thinspace`, `\medspace`, `\thickspace`, `\quad`,
-   `\qquad` or `{}` and then a digit loses that gap, unless the text before the sign ends in a
-   letter, digit, `.`, `)`, `]`, `}` or `|` (an operand, so the sign is a subtraction) that is
-   not the end of a relation or operator command (`\approx`, `\sim`, `\le`, `\geq`, `\ne`,
-   `\times`, `\cdot`, `\pm`, `\to` and the like); so `$C_L = - 1.2$`, `$C_L = {-}1.2$` and
-   `$C_L \approx -\,1.2$` read `-1.2`, while `$a - 1.2$` reads `1.2`. Then link
+   `\qquad` or `{}` and then a digit loses that gap, unless the text before the sign, with that
+   same spacing at its end set aside, ends in a letter, digit, `.`, `)`, `]`, `}`, `|`, a prime
+   `'` or `\%` (an operand, so the sign is a subtraction) that is not the end of a relation or
+   operator command (`\approx`, `\sim`, `\le`, `\geq`, `\ne`, `\lt`, `\gt`, `\times`,
+   `\cdot`, `\pm`, `\to` and the like); so `$C_L = - 1.2$`, `$C_L = {-}1.2$`,
+   `$C_L \approx -\,1.2$` and `$x \lt - 3$` read `-1.2` and `-3`, while `$a - 1.2$`,
+   `$a\,-\,1.2$` and `$k' - 1.2$` read `1.2`. Outside math a sign is kept only when it touches
+   the digit; the lint refuses a spaced one (below). Then link
    text and autolinks are removed (so `[#231](url)` and `<https://…/pull/231>` give no number); `\,`, `\;`, `\!` and
    `\ ` become a space.
 2. Powers of ten become e-notation, the exponent written without `+`, spaces or leading zeros:
@@ -769,7 +773,11 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
   U+FE58 dash directly before one (a spaced em dash is prose). A dash directly after a digit,
   or after a digit and one space, is a range (`42.6–90.5`, `42.6 – 90.5`). Also a math span
   that ends in a sign (`$C_L = -$`), possibly followed by spaces, thin-space commands or `{}`,
-  with a digit after the span (spaces allowed). Problems in this group start with `numbers:`;
+  with a digit after the span (spaces allowed). Also, outside math, a `-` or U+2212 followed by
+  spaces (U+0020, U+00A0, U+2009, U+202F) and a digit (or `.` and a digit) when no digit, or no
+  digit and one space, comes before it: `C_L = − 1.2` may be a minus sign or a subtraction,
+  and `slide_numbers` reads it unsigned; a minus sign touches its digit, and a subtraction goes
+  inside a math span. Problems in this group start with `numbers:`;
 - an item whose Key, Panel, Scope, Equation or Terms holds a seed metric while none of Key,
   Panel and Scope holds a seed count. The item slide must state the seed count itself, because
   it is shown without its notes;
@@ -904,16 +912,18 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
 #### Scenario: Dash read as a minus
 
 - **WHEN** a Key reads `falls to –1.2` (U+2013), `falls to – 1.2`, `falls to ‑1.2` (U+2011),
-  `falls to —1.2` (U+2014), `falls to $-$1.2` or `falls to $C_L = -$1.2`
+  `falls to —1.2` (U+2014), `falls to $-$1.2`, `falls to $C_L = -$1.2`, `falls to - 1.2` or
+  `falls to − 1.2` (U+2212 and a space)
 - **THEN** a `numbers:` problem naming the item and the Key is returned; `42.6–90.5`,
-  `42.6 – 90.5`, `−1.2` (U+2212), `wait – then` and `the drift — then 12 seeds` give none
+  `42.6 – 90.5`, `42.6 - 90.5`, `−1.2` (U+2212), `wait – then`, `wait - then` and
+  `the drift — then 12 seeds` give none
 
 #### Scenario: Empty parts that the deck cannot draw
 
 - **WHEN** a label line has no words, a Next bullet is `- ` alone, `## Next` has no bullets, an
   Also part is empty (`a; ; b`), a line holds U+0007, a link has empty text (`[](url)`), a
-  title has no claim, or any of these holds only invisible characters (U+200B, U+FEFF, U+00AD
-  and the like)
+  title has no claim, or any of these holds only invisible characters (U+200B, U+FEFF, U+00AD,
+  the Hangul filler U+3164, the braille blank U+2800 and the like)
 - **THEN** a problem naming the place is returned for each, so no such report reaches the deck
   helper
 
