@@ -1249,3 +1249,48 @@ Not fixed in this change; recorded here for a follow-up issue.
 - Tests: an extra `mosquito_cfd` key and a 65-hex value in the stamp checks; a non-ASCII spec in
   the canonical-hash test; a KeyboardInterrupt mid-swap; `_remove_tree`'s chmod path on Linux.
 - Signs: `3  – 4` (two spaces before an en dash) is flagged although it is a range.
+
+## Round 16: narrow re-review of the round-15 fixes (2026-12-16)
+
+`/review-pr` on #257 at `e8d7036`, narrow: the fix commits 8.13a–e (`c0e1315`..`e8d7036`). Five
+reviewers; each fix was re-checked by reproducing its round-15 input against the fixed code, and
+the two blocking findings were reproduced again through `lint_report`. Posted as
+pullrequestreview-6379405197. The user chose (2026-12-16) to fix the blocking and important
+items in this round and to record the suggestions as follow-ups.
+
+- **Verdict: REQUEST_CHANGES**, 2 blocking, 5 important.
+- Closed: R15-I2. Closed with a new defect: R15-I4 (see R16-I2). Partly closed: R15-B1, I1, I3,
+  I5, I6 (carried on below).
+
+### BLOCKING
+
+| ID | Finding | Where addressed |
+|---|---|---|
+| R16-B1 | Outside math, a minus is still read as unsigned, with no problem, when the gap before its digit is a tab or another Unicode space (U+2002, U+2003, U+2007, U+205F, U+3000), an invisible format character (U+200B, U+200D, U+2060, U+00AD), or a span boundary (`−*1.2*`, `-$1.2$`); and after a math span ending in a sign when the gap is U+2009, U+202F or a tab. | 8.14a. |
+| R16-B2 | In math, a unary sign before a bracket, group or command (`-(1.2)`, `-{1.2}`, `-\mathrm{1.2}`, `-\left(1.2\right)`) or before `~` loses its sign; `$C_L = \quad - 1.2$` reads as a subtraction because the `d` of `\quad` counts as an operand. | 8.14b. |
+
+### IMPORTANT
+
+| ID | Finding | Where addressed |
+|---|---|---|
+| R16-I1 | The build stamp can name code that did not run: a package installed non-editable into the gitignored in-repo `.venv` is stamped with the enclosing checkout's commit as clean, and the script's own checkout (`REPO_ROOT`, the deck-check script, `metadata`'s default `--repo`) can differ from the package's. | 8.14e. |
+| R16-I2 | When deleting a new image fails during a failed swap, the error says the old images could not be put back and names an empty aside folder that is then kept; the new image is left in `deck/`. | 8.14c. |
+| R16-I3 | A deck part with an unknown XML encoding (`LookupError`) or a corrupt compressed stream (`zlib.error`) escapes `compare_media`; the second prints a traceback. | 8.14d. |
+| R16-I4 | `_OPERAND_END` is quadratic on runs of `{}` (3.7 s at 32k characters), and `_tighten_math_signs` re-searches every prefix. | 8.14b: the text before a sign is read right to left. |
+| R16-I5 | Mutants that survive: `_MATH_ENDS_IN_SIGN` reverted; the interrupt note removed; only the first restore error in the message; `unlink` failures swallowed; `(?<!\d)` removed from `_SPACED_MINUS`; U+2009/U+202F dropped from the range lookbehind; `\leqslant`/`\geqslant` dropped; `from None` for `from exc`. The test of `_code_checkout` restates its code. | 8.14a, b, c, e. |
+
+### SUGGESTIONS: follow-ups
+
+Not fixed in this change; recorded here for a follow-up issue.
+
+- `has_visible`: U+1D159 (musical null notehead) draws nothing but counts as visible.
+- Math: `\rightarrow`, `\mapsto`, `\coloneqq` before `- 3` would read as a subtraction if the
+  command allowlist ever admits them; `\hspace{…}` and `\mkern…` leave stray numbers.
+- Prose: the spaced-minus message could suggest an em dash for prose; link text is refused
+  although it is never read for numbers; `s55 - 12` reads unsigned because a digit comes first.
+- Swap: wrapping in `OSError` drops `errno`; a second interrupt during the restore leaves the
+  old images in the aside folder with no note.
+- `compare_media`: the entity-expansion guard comes from expat, not the code (`defusedxml` or
+  refuse a DOCTYPE); media members are read whole; the malformed-XML test asserts only `media:`.
+- Docstrings: `_sign_problems` does not mention the spaced-minus rule; some new lines exceed 88
+  characters.
