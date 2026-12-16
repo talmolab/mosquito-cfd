@@ -1,7 +1,9 @@
 """Tests for ``mosquito_cfd.fly.identify`` (add-fly-data-inventory, group 3).
 
 Spec requirements: "Files are identified by their content" and "Archives are extracted only when
-every member is safe". Every file is built in ``tmp_path`` from synthetic bytes.
+every member is safe" (fly-data-inventory), and "Named archive members are extracted under the
+safe-extraction rules" (fly-data-loaders). Every file is built in ``tmp_path`` from synthetic
+bytes.
 """
 
 from __future__ import annotations
@@ -10,6 +12,7 @@ import io
 import lzma
 import os
 import pickle
+import re
 import stat
 import struct
 import warnings
@@ -23,7 +26,12 @@ import pytest
 import scipy.io
 
 from mosquito_cfd.fly import identify as ident
-from mosquito_cfd.fly.identify import UnsafeArchive, identify, safe_extract
+from mosquito_cfd.fly.identify import (
+    UnsafeArchive,
+    extract_members,
+    identify,
+    safe_extract,
+)
 
 HDF5_SIGNATURE = b"\x89HDF\r\n\x1a\n"
 
@@ -649,3 +657,277 @@ def test_control_and_direction_characters_are_refused_in_names(name):
 @pytest.mark.parametrize("name", ["café.mat", "日本.mat", "fig 1 – data.xlsx", "a b"])
 def test_letters_and_punctuation_of_any_script_pass_in_names(name):
     assert ident.name_problem(name) is None
+
+
+# ----------------------------------------------------------------------------------------------
+# extract_members (fly-data-loaders: "Named archive members are extracted under the
+# safe-extraction rules")
+# ----------------------------------------------------------------------------------------------
+
+
+def _dest_with_prior_content(tmp_path: Path) -> Path:
+    dest = tmp_path / "dest"
+    (dest / "prior").mkdir(parents=True)
+    (dest / "prior" / "keep.txt").write_bytes(b"keep")
+    return dest
+
+
+def test_only_the_named_members_are_written(tmp_path):
+    archive_path = _zip(
+        tmp_path / "a.zip",
+        {"a.txt": b"alpha", "sub/b.txt": b"beta", "c.txt": b"gamma"},
+    )
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    written = extract_members(archive_path, ["sub/b.txt", "a.txt"], dest)
+    assert written == [dest / "sub" / "b.txt", dest / "a.txt"]
+    assert _listing(dest) == ["a.txt", "sub", "sub/b.txt"]
+    assert (dest / "a.txt").read_bytes() == b"alpha"
+    assert (dest / "sub" / "b.txt").read_bytes() == b"beta"
+
+
+def test_a_missing_destination_is_created(tmp_path):
+    archive_path = _zip(tmp_path / "a.zip", {"a.txt": b"alpha"})
+    dest = tmp_path / "dest"
+    assert extract_members(archive_path, ["a.txt"], dest) == [dest / "a.txt"]
+    assert _listing(dest) == ["a.txt"]
+
+
+@pytest.mark.parametrize("name", ["b.txt", "B.TXT", "Data/a.mat", "data/A.MAT"])
+def test_repeated_calls_fill_one_destination(tmp_path, name):
+    first = _zip(
+        tmp_path / "first.zip",
+        {"Data/a.mat": b"a", "b.txt": b"b", "Data/c.mat": b"c"},
+    )
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    extract_members(first, ["Data/a.mat", "b.txt"], dest)
+    extract_members(first, ["Data/c.mat"], dest)
+    assert _listing(dest) == ["Data", "Data/a.mat", "Data/c.mat", "b.txt"]
+    clash = _zip(tmp_path / "clash.zip", {"fresh.txt": b"f", name: b"other"})
+    before = _listing(tmp_path)
+    with pytest.raises(FileExistsError, match=re.escape(name)):
+        extract_members(clash, ["fresh.txt", name], dest)
+    assert _listing(tmp_path) == before
+    assert (dest / "b.txt").read_bytes() == b"b"
+    assert (dest / "Data" / "a.mat").read_bytes() == b"a"
+
+
+def _encrypted(path: Path) -> Path:
+    _zip(path, {"good.txt": b"x", "secret.txt": b"y"})
+    _patch_central(path, b"secret.txt", 8, "<H", 0x1)  # general-purpose flag bit 0
+    return path
+
+
+def _longer_than_declared(path: Path) -> Path:
+    _zip(path, {"good.txt": b"g", "a.txt": b"x" * 64})
+    _patch_central(path, b"a.txt", 24, "<I", 4)  # declared uncompressed size
+    return path
+
+
+def _damaged_second(path: Path) -> Path:
+    _zip(path, {"a.txt": b"first member", "b.txt": b"SECOND MEMBER"})
+    data = path.read_bytes()
+    assert data.count(b"SECOND MEMBER") == 1
+    path.write_bytes(data.replace(b"SECOND MEMBER", b"SECOND MEMBEX"))
+    return path
+
+
+def _empty(path: Path) -> Path:
+    with zipfile.ZipFile(path, "w"):
+        pass
+    return path
+
+
+def _corrupt(path: Path) -> Path:
+    path.write_bytes(b"PK\x03\x04" + b"not a zip at all" * 8)
+    return path
+
+
+def _fail_second_replace(monkeypatch) -> None:
+    real_replace = os.replace
+    calls = []
+
+    def replace(source, target, *args, **kwargs):
+        calls.append(target)
+        if len(calls) == 2:
+            raise PermissionError("move refused")
+        return real_replace(source, target, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", replace)
+
+
+# (id, archive builder, named members, monkeypatch setup, exception, message pattern)
+UNSAFE_EXTRACTIONS = [
+    (
+        "absolute",
+        lambda p: _archive(p, ["good.txt", "/abs.txt"]),
+        ["/abs.txt"],
+        None,
+        UnsafeArchive,
+        r"\babsolute\b",
+    ),
+    (
+        "parent",
+        lambda p: _archive(p, ["good.txt", "a/../b.txt"]),
+        ["a/../b.txt"],
+        None,
+        UnsafeArchive,
+        r"\bparent\b",
+    ),
+    (
+        "backslash",
+        lambda p: _archive(p, ["good.txt", "a\\b.txt"]),
+        ["a\\b.txt"],
+        None,
+        UnsafeArchive,
+        r"\bbackslash\b",
+    ),
+    (
+        "link",
+        lambda p: _mode_archive(p, stat.S_IFLNK | 0o777),
+        ["link"],
+        None,
+        UnsafeArchive,
+        r"\bsymlink\b",
+    ),
+    ("encrypted", _encrypted, ["secret.txt"], None, UnsafeArchive, r"\bencrypted\b"),
+    (
+        "declared-size",
+        lambda p: _zip(p, {"a.txt": b"123456", "b.txt": b"12345"}),
+        ["a.txt"],
+        lambda mp: mp.setattr(ident, "MAX_EXTRACT_BYTES", 10),
+        UnsafeArchive,
+        r"\bsize\b",
+    ),
+    (
+        "more-bytes-than-declared",
+        _longer_than_declared,
+        ["good.txt", "a.txt"],
+        None,
+        UnsafeArchive,
+        r"\b(declares|corrupt)\b",
+    ),
+    (
+        "unnamed-member-unsafe",
+        lambda p: _archive(p, ["good.txt", "../evil.txt"]),
+        ["good.txt"],
+        None,
+        UnsafeArchive,
+        r"\bparent\b",
+    ),
+    (
+        "member-limit",
+        lambda p: _archive(p, ["a.txt", "b.txt", "c.txt", "d.txt"]),
+        ["a.txt"],
+        lambda mp: mp.setattr(ident, "MAX_EXTRACT_MEMBERS", 3),
+        UnsafeArchive,
+        r"\bcount\b",
+    ),
+    (
+        "missing-name",
+        lambda p: _zip(p, {"a.txt": b"a"}),
+        ["a.txt", "absent.txt"],
+        None,
+        KeyError,
+        r"absent\.txt",
+    ),
+    ("corrupt", _corrupt, ["a.txt"], None, UnsafeArchive, r"\bcorrupt\b"),
+    ("empty", _empty, ["a.txt"], None, UnsafeArchive, r"\bempty\b"),
+    (
+        "damaged-second-member",
+        _damaged_second,
+        ["a.txt", "b.txt"],
+        None,
+        UnsafeArchive,
+        r"\bcorrupt\b",
+    ),
+    (
+        "failed-second-move",
+        lambda p: _zip(p, {"a.txt": b"a", "sub/b.txt": b"b", "c.txt": b"c"}),
+        ["a.txt", "sub/b.txt", "c.txt"],
+        _fail_second_replace,
+        OSError,
+        r"move refused",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("builder", "names", "setup", "error", "pattern"),
+    [case[1:] for case in UNSAFE_EXTRACTIONS],
+    ids=[case[0] for case in UNSAFE_EXTRACTIONS],
+)
+def test_any_unsafe_member_leaves_the_destination_as_it_was(
+    tmp_path, monkeypatch, builder, names, setup, error, pattern
+):
+    archive_path = builder(tmp_path / "a.zip")
+    dest = _dest_with_prior_content(tmp_path)
+    before = _listing(tmp_path)
+    if setup is not None:
+        setup(monkeypatch)
+    with pytest.raises(error, match=pattern):
+        extract_members(archive_path, names, dest)
+    assert _listing(tmp_path) == before
+    assert (dest / "prior" / "keep.txt").read_bytes() == b"keep"
+
+
+def test_a_failed_move_removes_a_destination_the_call_created(tmp_path, monkeypatch):
+    archive_path = _zip(tmp_path / "a.zip", {"a.txt": b"a", "b.txt": b"b"})
+    before = _listing(tmp_path)
+    _fail_second_replace(monkeypatch)
+    with pytest.raises(OSError, match="move refused"):
+        extract_members(archive_path, ["a.txt", "b.txt"], tmp_path / "dest")
+    assert _listing(tmp_path) == before
+
+
+def test_a_member_holding_more_bytes_than_it_declares_is_refused(tmp_path, monkeypatch):
+    # zipfile itself stops at the declared size; the extractor's own cap must not rely on it.
+    archive_path = _zip(tmp_path / "a.zip", {"a.txt": b"1234"})
+    dest = _dest_with_prior_content(tmp_path)
+    before = _listing(tmp_path)
+    real_open = zipfile.ZipFile.open
+
+    def longer(self, name, *args, **kwargs):
+        with real_open(self, name, *args, **kwargs) as handle:
+            data = handle.read()
+        return io.BytesIO(data + b"extra")
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", longer)
+    with pytest.raises(UnsafeArchive, match=r"a\.txt.*\bdeclares\b"):
+        extract_members(archive_path, ["a.txt"], dest)
+    assert _listing(tmp_path) == before
+
+
+def test_a_directory_member_cannot_be_named(tmp_path):
+    archive_path = _zip(tmp_path / "a.zip", {"sub/": b"", "sub/a.txt": b"a"})
+    before = _listing(tmp_path)
+    with pytest.raises(ValueError, match=r"sub/.*\bdirectory\b"):
+        extract_members(archive_path, ["sub/"], tmp_path / "dest")
+    assert _listing(tmp_path) == before
+
+
+def test_members_given_as_one_string_are_refused(tmp_path):
+    archive_path = _zip(tmp_path / "a.zip", {"a": b"a"})
+    with pytest.raises(TypeError, match="member names"):
+        extract_members(archive_path, "a", tmp_path / "dest")
+
+
+def test_a_destination_that_is_a_file_is_refused(tmp_path):
+    archive_path = _zip(tmp_path / "a.zip", {"a.txt": b"a"})
+    (tmp_path / "dest").write_bytes(b"keep")
+    with pytest.raises(UnsafeArchive, match="not a directory"):
+        extract_members(archive_path, ["a.txt"], tmp_path / "dest")
+    assert (tmp_path / "dest").read_bytes() == b"keep"
+
+
+def test_a_destination_that_is_a_link_is_refused(tmp_path):
+    archive_path = _zip(tmp_path / "a.zip", {"a.txt": b"a"})
+    (tmp_path / "real").mkdir()
+    try:
+        os.symlink(tmp_path / "real", tmp_path / "dest", target_is_directory=True)
+    except OSError as error:
+        pytest.skip(f"symlinks cannot be created here: {error}")
+    with pytest.raises(UnsafeArchive, match="not a directory"):
+        extract_members(archive_path, ["a.txt"], tmp_path / "dest")
+    assert _listing(tmp_path / "real") == []

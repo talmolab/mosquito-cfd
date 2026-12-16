@@ -2,7 +2,9 @@
 
 Downloaded files are untrusted. A file's kind is read from its leading bytes (and, for a zip, its
 member names), never from its extension. An archive is extracted only when every member is safe,
-into a temporary sibling directory that is renamed into place at the end.
+into a temporary sibling directory that is renamed into place at the end. ``extract_members``
+extracts only the members a loader names, under the same member rules, into a directory that
+repeated calls fill.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import tempfile
 import unicodedata
 import zipfile
 import zlib
+from collections.abc import Iterable
 from pathlib import Path
 
 from mosquito_cfd.fly.paths import WINDOWS_DEVICE_NAMES
@@ -295,3 +298,176 @@ def safe_extract(zip_path: Path | str, dest: Path | str) -> list[Path]:
         ) from error
     files = [path for path in dest.rglob("*") if path.is_file()]
     return sorted(files, key=lambda path: path.relative_to(dest).as_posix())
+
+
+def _lstat_mode(path: Path) -> int | None:
+    """Return the mode of ``path`` without following a link, or ``None`` when it is absent.
+
+    A Windows reparse point (a junction included) is reported as a link.
+    """
+    try:
+        status = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    if getattr(status, "st_reparse_tag", 0):
+        return stat.S_IFLNK
+    return status.st_mode
+
+
+def _folded_tree(dest: Path) -> dict[str, str]:
+    """Map the folded form of every path under ``dest`` to its POSIX path; links not followed."""
+    found: dict[str, str] = {}
+    for root, directories, files in os.walk(dest, followlinks=False):
+        base = Path(root).relative_to(dest)
+        for name in (*directories, *files):
+            relative = (base / name).as_posix()
+            found[fold_name(relative)] = relative
+    return found
+
+
+def _copy_capped(
+    archive: zipfile.ZipFile, info: zipfile.ZipInfo, out_path: Path
+) -> None:
+    """Copy one member, refusing it as soon as it holds more bytes than it declares."""
+    declared = info.file_size
+    written = 0
+    with archive.open(info) as source, open(out_path, "xb") as out:
+        while True:
+            try:
+                chunk = source.read(min(_COPY_BYTES, declared - written + 1))
+            except OSError as error:
+                # As in ``_extract_into``: a damaged stream, not a failure to write.
+                raise zipfile.BadZipFile(str(error)) from error
+            if not chunk:
+                break
+            written += len(chunk)
+            if written > declared:
+                raise UnsafeArchive(
+                    f"member {info.orig_filename!r} is unsafe: it holds more bytes than it "
+                    f"declares ({declared})"
+                )
+            out.write(chunk)
+
+
+def _missing_parents(dest: Path, name: str) -> list[Path]:
+    """Return the directories between ``dest`` and member ``name`` that do not exist yet."""
+    parts = name.split("/")
+    return [
+        dest.joinpath(*parts[:depth])
+        for depth in range(1, len(parts))
+        if _lstat_mode(dest.joinpath(*parts[:depth])) is None
+    ]
+
+
+def _extract_and_move(
+    archive: zipfile.ZipFile,
+    chosen: list[zipfile.ZipInfo],
+    dest: Path,
+    create_dest: bool,
+) -> None:
+    """Write ``chosen`` into a temporary directory under ``dest``, then move each into place.
+
+    On any failure every directory created and every member moved by this call is removed again.
+    """
+    created: list[Path] = []
+    moved: list[Path] = []
+    temporary: Path | None = None
+    try:
+        if create_dest:
+            dest.mkdir()
+            created.append(dest)
+        temporary = Path(tempfile.mkdtemp(prefix=".extracting-", dir=dest))
+        for info in chosen:
+            out_path = temporary / info.orig_filename
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            _copy_capped(archive, info, out_path)
+        for info in chosen:
+            for directory in _missing_parents(dest, info.orig_filename):
+                directory.mkdir()
+                created.append(directory)
+            target = dest / info.orig_filename
+            os.replace(temporary / info.orig_filename, target)
+            moved.append(target)
+        shutil.rmtree(temporary)
+    except BaseException:
+        for path in reversed(moved):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        if temporary is not None:
+            shutil.rmtree(temporary, ignore_errors=True)
+        for directory in reversed(created):
+            try:
+                directory.rmdir()
+            except OSError:
+                pass
+        raise
+
+
+def extract_members(
+    zip_path: Path | str, members: Iterable[str], dest: Path | str
+) -> list[Path]:
+    """Extract only the named members of a zip archive into ``dest``.
+
+    Every member of the archive, named or not, is checked under the rules of ``safe_extract``
+    before any is written. The named members are written into a new temporary directory under
+    ``dest``, each read with its size capped at its declared size, and then moved into place one
+    by one. On any failure ``dest`` is left as it was: no member this call moved in, no directory
+    it created and no temporary directory remain.
+
+    Args:
+        zip_path: The archive to read.
+        members: The member names, exactly as the archive stores them; directory entries cannot
+            be named.
+        dest: The directory to fill. It is created when absent; repeated calls may fill it.
+
+    Returns:
+        The extracted files, as paths under ``dest``, in the order named.
+
+    Raises:
+        UnsafeArchive: When a member breaks a rule, the archive is corrupt or empty, a member
+            holds more bytes than it declares, or ``dest`` is not a directory (a link included).
+        KeyError: When a named member is not in the archive.
+        FileExistsError: When a named member's path, compared case-insensitively, already
+            exists under ``dest``.
+        ValueError: When a named member is a directory entry.
+        TypeError: When ``members`` is one string instead of a collection of names.
+    """
+    if isinstance(members, (str, bytes)):
+        raise TypeError("members must be a collection of member names, not one string")
+    names = list(dict.fromkeys(members))
+    zip_path = Path(zip_path)
+    dest = Path(dest)
+    dest_mode = _lstat_mode(dest)
+    if dest_mode is not None and not stat.S_ISDIR(dest_mode):
+        raise UnsafeArchive(f"destination {dest} is not a directory")
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            infos = archive.infolist()
+            if not infos:
+                raise UnsafeArchive(f"archive {zip_path.name} is empty")
+            _check_members(infos)
+            by_name = {info.orig_filename: info for info in infos}
+            chosen: list[zipfile.ZipInfo] = []
+            for name in names:
+                if name not in by_name:
+                    raise KeyError(f"{name!r} is not a member of {zip_path.name}")
+                if name.endswith("/"):
+                    raise ValueError(
+                        f"member {name!r} is a directory entry; name files only"
+                    )
+                chosen.append(by_name[name])
+            existing = _folded_tree(dest) if dest_mode is not None else {}
+            for name in names:
+                present = existing.get(fold_name(name))
+                if present is not None:
+                    raise FileExistsError(
+                        f"member {name!r} already exists under {dest} as {present!r}"
+                    )
+            _extract_and_move(archive, chosen, dest, create_dest=dest_mode is None)
+    except _CORRUPT_ARCHIVE_ERRORS as error:
+        raise UnsafeArchive(
+            f"archive {zip_path.name} is corrupt or cannot be read: {error}"
+        ) from error
+    return [dest / name for name in names]
