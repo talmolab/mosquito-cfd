@@ -859,6 +859,19 @@ def test_slide_numbers_known_answers():
                 "$C_L = -{}1.2$",
                 r"$C_L \sim - 1.2$",
                 r"$C_L \le\, - 1.2$",
+                r"$C_L = \quad - 1.2$",
+                r"$C_L = \qquad -\,1.2$",
+                r"$C_L \approx \thinspace - 1.2$",
+                "$C_L = -~1.2$",
+                r"$C_L = -\enspace 1.2$",
+                r"$C_L = -\> 1.2$",
+                r"$C_L = -\/1.2$",
+                r"$C_L \geqslant - 1.2$",
+                r"$C_L \leqslant -\,1.2$",
+                "*\u22121.2*",
+                "\u2212*1.2*",
+                "*\u2212*1.2",
+                "\u2212`1.2`",
             ],
             ["-1.2"],
         ),
@@ -877,6 +890,11 @@ def test_slide_numbers_known_answers():
                 "$k' - 1.2$",
                 r"$5\% - 1$",
                 r"\$- 1.2$",
+                r"$a \quad - 1.2$",
+                r"$a~-~1.2$",
+                "$n! - 1.2$",
+                "$x. - 1.2$",
+                r"$a\ - 1.2$",
             ],
             None,
         ),
@@ -901,6 +919,13 @@ def test_slide_numbers_known_answers():
         r"$5\% - 1$": ["5", "1"],
         # An escaped dollar opens no math span, so the gap is not closed (the lint refuses it).
         r"\$- 1.2$": ["1.2"],
+        # Spacing commands after an operand are set aside, so the minus stays a subtraction;
+        # a factorial or a trailing '.' ends an operand.
+        r"$a \quad - 1.2$": ["1.2"],
+        r"$a~-~1.2$": ["1.2"],
+        "$n! - 1.2$": ["1.2"],
+        "$x. - 1.2$": ["1.2"],
+        r"$a\ - 1.2$": ["1.2"],
     }
     for texts, expected in table:
         for text in texts:
@@ -939,6 +964,32 @@ def test_slide_numbers_known_answers():
         "Lift falls to $C_L = - {}$1.2 here.",
         "Lift falls to $C_L = -$\u00a01.2 here.",
         "Lift falls to $C_L = -$  1.2 here.",
+        "Lift falls to \u2212\t1.2 here.",
+        "Lift falls to -\u20071.2 here.",
+        "Lift falls to \u2212\u30001.2 here.",
+        "Lift falls to \u2212\u20021.2 here.",
+        "Lift falls to \u2212\u205f1.2 here.",
+        "Lift falls to \u2212 *1.2* here.",
+        "Lift falls to *\u2212* 1.2 here.",
+        "Lift falls to \u2212 `1.2` here.",
+        "Lift falls to -$1.2$ here.",
+        "Lift falls to \u2212 $1.2$ here.",
+        r"Lift falls to -$\,1.2$ here.",
+        "Lift falls to $C_L = -$\u20091.2 here.",
+        "Lift falls to $C_L = -$\u202f1.2 here.",
+        "Lift falls to $C_L = -$\t1.2 here.",
+        "Lift falls to $C_L = -$*1.2* here.",
+        "Lift falls to $C_L = -$`1.2` here.",
+        r"Lift falls to $C_L = -\quad$1.2 here.",
+        r"Lift falls to $C_L = -\thinspace$ 1.2 here.",
+        "Lift falls to $C_L = -~$1.2 here.",
+        "Lift falls to $C_L = -(1.2)$ here.",
+        "Lift falls to $C_L = -{1.2}$ here.",
+        r"Lift falls to $C_L = -\mathrm{1.2}$ here.",
+        r"Lift falls to $C_L = -\left(1.2\right)$ here.",
+        r"Lift falls to $C_L \approx -\,(1.2)$ here.",
+        r"Lift falls to $C_L = \quad -(1.2)$ here.",
+        r"Lift falls to $-\frac{1}{2}$ here.",
     ],
 )
 def test_ambiguous_sign_before_a_digit(line):
@@ -968,6 +1019,20 @@ def test_ambiguous_sign_before_a_digit(line):
         "Lift falls to -1.2 here.",
         "Lift falls by $a - 1.2$ here.",
         "Lift falls to $C_L = - 1.2$ here.",
+        "Range 42.6- 90.5 here.",
+        "Range 42.6\u2009- 90.5 here.",
+        "Range 42.6\t- 90.5 here.",
+        "Range 42.6\u2007\u2212 90.5 here.",
+        "Range *42.6* - 90.5 here.",
+        "Range 42.6 - *90.5* here.",
+        "Lift falls to *\u22121.2* here.",
+        r"Lift falls to $C_L = -\,1.2$ here.",
+        "Lift falls to $C_L = -~1.2$ here.",
+        r"Lift falls by $a \quad - 1.2$ here.",
+        r"Lift falls by $a - (1.2)$ here.",
+        r"Lift falls by $a - \frac{1}{2}$ here.",
+        r"Lift falls to $C_L = -1.2 \pm 0.1$ here.",
+        "Range 42.6 - $90.5$ here.",
     ],
 )
 def test_range_dash_and_true_minus_accepted(line):
@@ -1002,6 +1067,43 @@ def test_ambiguous_sign_in_code_span_accepted():
     """A dash inside a code span is code, not a number on the slide."""
     problems = _lint_item(why="Ran `sweep --offset \u20131` again.")
     assert not _has(problems, "minus sign"), problems
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "Lift falls to \u2212*1.2* here.",
+        "Lift falls to *\u2212*1.2 here.",
+        "Lift falls to \u2212`1.2` here.",
+    ],
+)
+def test_sign_drawn_against_its_digit_is_traced(key):
+    """A minus drawn touching its digit across italics or a code span reads as a minus."""
+    problems = _lint_item(key=key, scope="One scope line.", result="Lift is 1.2 here.")
+    assert _has(problems, "numbers:", "'Item' Key", "-1.2"), problems
+
+
+@pytest.mark.parametrize(
+    "char", ["\u200b", "\u2060", "\u00ad", "\u200d", "\u202e", "\ufeff"]
+)
+@pytest.mark.parametrize("place", ["key", "claim", "also", "next"])
+def test_invisible_format_character_is_refused(char, place):
+    """A format character (Unicode Cf) draws nothing; between a sign and a digit it hides
+    the gap, and a direction override reorders digits, so slide text may not hold one."""
+    code = f"U+{ord(char):04X}"
+    if place == "key":
+        problems = _lint_item(key=f"Lift falls to \u2212{char}1.2 here.")
+        where = "'Item' Key"
+    elif place == "claim":
+        problems = _lint(_report([_item(f"Lift{char} falls")]))
+        where = "title"
+    elif place == "also":
+        problems = _lint(_report([_item("Item")], also=f"One{char} part; two"))
+        where = "Also part 1"
+    else:
+        problems = _lint(_report([_item("Item")], bullets=(f"Next{char} step.",)))
+        where = "Next bullet 1"
+    assert _has(problems, where, code, "invisible"), problems
 
 
 def test_link_with_blank_text_is_a_problem():

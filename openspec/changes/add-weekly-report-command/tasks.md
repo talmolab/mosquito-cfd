@@ -902,11 +902,11 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
   - [x] 8.13e `deck` drops `--repo`: `build.json` records the checkout of the imported
     `mosquito_cfd` package.
 - [ ] 8.14 Round-16 fixes (review-reconciliation.md, Round 16). Same rules as 8.11.
-  - [ ] 8.14a Signs outside math: any space but a newline counts as the gap of a spaced minus
+  - [x] 8.14a Signs outside math: any space but a newline counts as the gap of a spaced minus
     and of a range; an invisible format character (Unicode Cf) in slide text is refused; a sign
     at the end of one span with its digit at the start of the next (emphasis, math, link, code)
     is refused, also after a math span ending in a sign.
-  - [ ] 8.14b Signs in math: `~`, `\/`, `\>` and `\enspace` count as spacing; the text before a
+  - [x] 8.14b Signs in math: `~`, `\/`, `\>` and `\enspace` count as spacing; the text before a
     sign is read right to left with spacing skipped, so `= \quad - 1.2` keeps its sign and the
     scan is linear; `!` ends an operand; a unary sign before a bracket, group or command and
     then a digit is refused; rows for every mutant round 16 found alive (a and b in one commit).

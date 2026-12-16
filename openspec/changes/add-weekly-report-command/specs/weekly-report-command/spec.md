@@ -525,16 +525,17 @@ problem.
 **Slide numbers.** `slide_numbers(text) -> list[str]` returns the numbers of the rendered text,
 with sign and exponent, as normalised strings that are compared exactly. In order:
 
-1. U+2212 becomes `-`, `×` becomes `\times`, `·` becomes `\cdot`, `{,}` becomes `,`. Inside
+1. The `*` of italics and the backticks of code spans are dropped (outside math spans), so
+   `−*1.2*` and `` −`1.2` `` read `-1.2`. U+2212 becomes `-`, `×` becomes `\times`, `·` becomes `\cdot`, `{,}` becomes `,`. Inside
    each math span, `{-}` and `{+}` (spaces allowed) become the bare sign, and a sign followed by
-   spaces, `\,`, `\;`, `\:`, `\!`, `\ `, `\thinspace`, `\medspace`, `\thickspace`, `\quad`,
-   `\qquad` or `{}` and then a digit loses that gap, unless the text before the sign, with that
+   spaces, `\,`, `\;`, `\:`, `\!`, `\ `, `\/`, `\>`, `~`, `\thinspace`, `\medspace`,
+   `\thickspace`, `\enspace`, `\quad`, `\qquad` or `{}` and then a digit loses that gap, unless the text before the sign, with that
    same spacing at its end set aside, ends in a letter, digit, `.`, `)`, `]`, `}`, `|`, a prime
-   `'` or `\%` (an operand, so the sign is a subtraction) that is not the end of a relation or
+   `'`, a factorial `!` or `\%` (an operand, so the sign is a subtraction) that is not the end of a relation or
    operator command (`\approx`, `\sim`, `\le`, `\geq`, `\ne`, `\lt`, `\gt`, `\times`,
    `\cdot`, `\pm`, `\to` and the like); so `$C_L = - 1.2$`, `$C_L = {-}1.2$`,
-   `$C_L \approx -\,1.2$` and `$x \lt - 3$` read `-1.2` and `-3`, while `$a - 1.2$`,
-   `$a\,-\,1.2$` and `$k' - 1.2$` read `1.2`. Outside math a sign is kept only when it touches
+   `$C_L \approx -\,1.2$`, `$C_L = \quad - 1.2$` and `$x \lt - 3$` read `-1.2` and `-3`,
+   while `$a - 1.2$`, `$a\,-\,1.2$`, `$a \quad - 1.2$` and `$k' - 1.2$` read `1.2`. Outside math a sign is kept only when it touches
    the digit; the lint refuses a spaced one (below). Then link
    text and autolinks are removed (so `[#231](url)` and `<https://…/pull/231>` give no number); `\,`, `\;`, `\!` and
    `\ ` become a space.
@@ -574,7 +575,9 @@ Known answers:
 | `.7`, `$C_L = .7$`; `−.5`, `-.5` | `["0.7"]`; `["-0.5"]` |
 | `v1.2.3` | `[]` |
 | `$C_L = - 1.2$`, `$C_L = {-}1.2$`, `$C_L = -\,1.2$`, `$C_L \approx - 1.2$`, `$(-\,1.2)$` | `["-1.2"]` |
+| `$C_L = \quad - 1.2$`, `$C_L = -~1.2$`, `$C_L \geqslant - 1.2$`, `*−1.2*`, `−*1.2*`, `` −`1.2` `` | `["-1.2"]` |
 | `$a - 1.2$`, `$2 - 1.2$` | `["1.2"]`, `["2", "1.2"]` |
+| `$a \quad - 1.2$`, `$n! - 1.2$`, `$x. - 1.2$` | `["1.2"]` |
 
 **Terms entries.** The Terms line is split into entries at each `; ` outside a math span or a
 code span. An empty entry (for example from a trailing `; `) is a problem. An entry is either:
@@ -769,15 +772,26 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
 - **signs:** outside code spans, in a claim, a label line, an Also part or a Next bullet, a
   dash that reads as a minus but that `slide_numbers` does not read as one: a U+2010, U+2011,
   U+2012, U+2013, U+FE63, U+FF0D, U+2796 or U+02D7 dash before a digit (or before `.` and a
-  digit), with or without spaces (U+0020, U+00A0, U+2009, U+202F) between; or a U+2014 or
+  digit), with or without spaces between (here and below, a space is any space but a newline:
+  U+0020, tab, U+00A0, U+2009, U+202F, U+2007, U+3000 and the like); or a U+2014 or
   U+FE58 dash directly before one (a spaced em dash is prose). A dash directly after a digit,
   or after a digit and one space, is a range (`42.6–90.5`, `42.6 – 90.5`). Also a math span
-  that ends in a sign (`$C_L = -$`), possibly followed by spaces, thin-space commands or `{}`,
-  with a digit after the span (spaces allowed). Also, outside math, a `-` or U+2212 followed by
-  spaces (U+0020, U+00A0, U+2009, U+202F) and a digit (or `.` and a digit) when no digit, or no
-  digit and one space, comes before it: `C_L = − 1.2` may be a minus sign or a subtraction,
-  and `slide_numbers` reads it unsigned; a minus sign touches its digit, and a subtraction goes
-  inside a math span. Problems in this group start with `numbers:`;
+  whose last token is a sign (`$C_L = -$`), the math spacing of step 1 aside, with a digit
+  after the span (spaces allowed). Also, outside math, a `-` or U+2212 followed by spaces and
+  a digit (or `.` and a digit) when no digit, or no digit and one space, comes before it:
+  `C_L = − 1.2` may be a minus sign or a subtraction, and `slide_numbers` reads it unsigned; a
+  minus sign touches its digit, and a subtraction goes inside a math span. Also, outside math,
+  a `-` or U+2212 (spaces allowed after it, and the same range exception) directly before a
+  math span that starts with a digit, math spacing aside (`-$1.2$`). Also, in math, a sign that
+  is not after an operand (as in step 1) followed by brackets, groups, bars or commands,
+  spacing allowed, and then a digit (`$-(1.2)$`, `$-\mathrm{1.2}$`, `$-\frac{1}{2}$`):
+  `slide_numbers` reads the number unsigned, so the sign is written touching it (`$-1.2$`).
+  These rules read the rendered text: italics and code spans do not hide a sign or a gap, but
+  no problem starts inside a code span. Problems in this group start with `numbers:`;
+- a claim, label line, Also part or Next bullet holding a format character (Unicode category
+  Cf: U+200B, U+00AD, U+2060, U+202E, U+FEFF and the like): it draws nothing, so it can hide
+  the gap between a sign and its digit or reorder digits; a `grammar:` problem naming the
+  place and the code point;
 - an item whose Key, Panel, Scope, Equation or Terms holds a seed metric while none of Key,
   Panel and Scope holds a seed count. The item slide must state the seed count itself, because
   it is shown without its notes;
@@ -912,11 +926,20 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
 #### Scenario: Dash read as a minus
 
 - **WHEN** a Key reads `falls to –1.2` (U+2013), `falls to – 1.2`, `falls to ‑1.2` (U+2011),
-  `falls to —1.2` (U+2014), `falls to $-$1.2`, `falls to $C_L = -$1.2`, `falls to - 1.2` or
-  `falls to − 1.2` (U+2212 and a space)
+  `falls to —1.2` (U+2014), `falls to $-$1.2`, `falls to $C_L = -$1.2`, `falls to - 1.2`,
+  `falls to − 1.2` (U+2212 and a space), `falls to −` and a tab or U+3000 and `1.2`,
+  `falls to − *1.2*`, `falls to -$1.2$`, `falls to $C_L = -\quad$1.2`,
+  `falls to $C_L = -(1.2)$` or `falls to $C_L = -\mathrm{1.2}$`
 - **THEN** a `numbers:` problem naming the item and the Key is returned; `42.6–90.5`,
-  `42.6 – 90.5`, `42.6 - 90.5`, `−1.2` (U+2212), `wait – then`, `wait - then` and
-  `the drift — then 12 seeds` give none
+  `42.6 – 90.5`, `42.6 - 90.5`, `42.6- 90.5`, `−1.2` (U+2212), `*−1.2*`, `wait – then`,
+  `wait - then`, `the drift — then 12 seeds`, `$C_L = -~1.2$` and `$a - (1.2)$` give none
+
+#### Scenario: Invisible format character
+
+- **WHEN** a Key reads `falls to −` U+200B `1.2`, or a claim, an Also part or a Next bullet
+  holds U+200B, U+00AD, U+2060, U+200D, U+202E or U+FEFF
+- **THEN** a `grammar:` problem naming the place, the code point and that the character is
+  invisible is returned for each
 
 #### Scenario: Empty parts that the deck cannot draw
 
