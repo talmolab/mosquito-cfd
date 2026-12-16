@@ -3726,8 +3726,17 @@ def _tree_entries(data: bytes) -> dict[str, tuple[int, str]]:
     return entries
 
 
-def _show(repo: Path, commit: str, path: str) -> list[str]:
-    """Return the lines of a file at a commit, each object on the way checked by its hash.
+def read_blob(repo: Path | str, commit: str, path: str) -> bytes:
+    """Return the bytes of a file at a commit of a clone, each object on the way checked.
+
+    The commit, every tree on the path and the blob are read one object at a time with
+    ``git cat-file``, each checked against its name. Lazy fetch, replace refs, optional locks and
+    fsmonitor are off, and nothing from the clone is run.
+
+    Args:
+        repo: The clone.
+        commit: The commit to read, as the manifest pins it.
+        path: The file's path in the commit, with forward slashes.
 
     Raises:
         _ReadError: When the file cannot be read, with the reason.
@@ -3745,9 +3754,18 @@ def _show(repo: Path, commit: str, path: str) -> list[str]:
         if entry is None or entry[0] != wanted:
             raise _ReadError(f"{path} is not a file at {commit}")
         oid = entry[1]
+    return _object(repo, "blob", oid)
+
+
+def _show(repo: Path, commit: str, path: str) -> list[str]:
+    """Return the lines of a file at a commit, each object on the way checked by its hash.
+
+    Raises:
+        _ReadError: When the file cannot be read, with the reason.
+    """
     # Lines as git numbers them: only a newline ends one (str.splitlines would also split at a
     # form feed, a lone carriage return or a line separator).
-    text = _object(repo, "blob", oid).decode("utf-8", errors="replace")
+    text = read_blob(repo, commit, path).decode("utf-8", errors="replace")
     lines = text.split("\n")
     if lines[-1] == "":
         lines.pop()
