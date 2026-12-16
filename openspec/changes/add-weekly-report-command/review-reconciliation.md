@@ -1198,3 +1198,54 @@ Not fixed in this change; recorded here for a follow-up issue.
 - Tests (the `numbers:` prefix is asserted since 8.12c): `## Next ` with a trailing space; a span just over the inner panel width; a
   `1,1,101` known-answers row; a compare case changing only letter case; the entry name in the refused-deck test; the identifier
   guard scans decoded JSON strings.
+
+## Round 15: narrow re-review of the round-14 fixes (2026-12-15)
+
+`/review-pr` on #257 at `1bbebd9`, narrow: the fix commits 8.12a–h (`57df2b4`..`1bbebd9`) and
+the vault helper at `0a3fc77`. Five reviewers; each fix was re-checked by reproducing its
+round-14 input against the fixed code. Posted as pullrequestreview-6363117969. The user chose
+(2026-12-16) to fix the blocking and important items in this round and to record the
+suggestions as follow-ups.
+
+- **Verdict: REQUEST_CHANGES**, 1 blocking, 6 important.
+- Closed: R14-B1, B2, I1, I2 (but see R15-I5), I3, I4. Partly closed: R14-I5, I6 (carried on
+  below).
+
+### BLOCKING
+
+| ID | Finding | Where addressed |
+|---|---|---|
+| R15-B1 | Outside math, `-` or U+2212 then a space before a digit (`C_L = − 1.2`) reads as unsigned, and the lint accepts a Key showing −1.2 against a Result stating 1.2. | 8.13a: the lint refuses a spaced minus before a digit outside math. |
+
+### IMPORTANT
+
+| ID | Finding | Where addressed |
+|---|---|---|
+| R15-I1 | In math, a subtraction after a spacing command (`$a\,-\,1.2$`), a prime or `\%` reads as a negative number; `$x \lt - 3$` loses the sign. | 8.13a. |
+| R15-I2 | `has_visible` counts blank-looking characters: the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0), the braille blank U+2800 and U+FFFC. | 8.13b. |
+| R15-I3 | A deck with malformed XML gives a traceback (`ElementTree.ParseError` is a `SyntaxError`), not a `media:` problem. | 8.13c. |
+| R15-I4 | When putting the old images back fails, the CLI message does not name the folder that holds them (the path was only an exception note). | 8.13d. |
+| R15-I5 | `deck --repo` can stamp a checkout other than the one whose `mosquito_cfd` built the deck. | 8.13e: `deck` drops `--repo` and stamps the checkout of the imported package. |
+| R15-I6 | Tests narrower than the fixed behaviour: the failed swap with old and new images sharing a name; sign rules the spec states without a test; combining marks. | 8.13a, b, d. |
+
+### SUGGESTIONS: follow-ups
+
+Not fixed in this change; recorded here for a follow-up issue.
+
+- Provenance: a tree dirty at build and differently dirty at metadata passes (record a hash of
+  the diff and untracked files); the report window in the title notes is not stamped.
+- Messages: a pre-8.12f `build.json` gets only "spec_sha256 must be a sha256" (add "run deck
+  again"); a lone surrogate in an unused spec key surfaces as a raw `UnicodeEncodeError` after
+  `report.pptx` is replaced (check `non_xml_problems(spec)` in `cmd_deck`).
+- `compare_media`: a linked picture or one with no `cNvPr`, even on a hand-added slide, gives a
+  raw `KeyError(None)` / `AttributeError`; a blip-filled `p:sp` or slide background picture is
+  not seen; media members are read whole.
+- Check script: a byline with no `|` keeps the whole text in the temporary observed JSON; the
+  header comment's wrapping.
+- Swap: leftover `.deck-old-*` folders are not swept or reported; the docstring's claim about an
+  open old image is wrong on Windows; images are swapped in before `save_plan` and the build.
+- Code shape: `spec` reaches `write_build_stamp` by mutating the preflight dict;
+  `_expected_pictures` repeats the shape-name lists of `_expected_slides`.
+- Tests: an extra `mosquito_cfd` key and a 65-hex value in the stamp checks; a non-ASCII spec in
+  the canonical-hash test; a KeyboardInterrupt mid-swap; `_remove_tree`'s chmod path on Linux.
+- Signs: `3  – 4` (two spaces before an en dash) is flagged although it is a range.
