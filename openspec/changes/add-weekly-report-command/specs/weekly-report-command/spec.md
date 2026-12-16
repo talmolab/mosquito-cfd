@@ -2406,9 +2406,13 @@ temporary file and `os.replace`): `{"schema_version": 1, "files": {<path>: <sha2
 {"commit", "dirty"}}`. `spec_sha256` is `spec_sha256(spec)`, the sha256 of the SPEC as
 canonical JSON (sorted keys, separators `,` and `:`, `ensure_ascii=False`, UTF-8), so key order
 and indentation do not change it. `mosquito_cfd` is the commit and dirty state of the
-mosquito-cfd checkout whose `mosquito_cfd` package ran the build (the folder of the imported
-module; `deck` takes no `--repo`), because its `build_plan`, wrap widths and pinned matplotlib
-made the plan and the images. `files` holds `report.md`, `deck.json`, `make_deck.js`, `report.pptx`,
+mosquito-cfd checkout whose `mosquito_cfd` package ran the build (the code checkout: the top
+of the git checkout holding the imported module; `deck` takes no `--repo`), because its
+`build_plan`, wrap widths and pinned matplotlib made the plan and the images. The code
+checkout is refused unless `__init__.py`, `weekly_report.py` and `weekly_report_deck.py` of
+the imported package are tracked by it (a non-editable install copies them where git does
+not track them, so the commit would name code that did not run) and it is the checkout
+holding the running script (whose scripts build and check the deck). `files` holds `report.md`, `deck.json`, `make_deck.js`, `report.pptx`,
 every plan `image` and every plan item's `figure.file`, keyed by their paths relative to the
 folder with `/`. `tool_versions` and `deck_style` are the values the `deck` preflight read (see
 Report CLI), so they describe the build, not a later run. `--plan-only` writes no stamp, and a
@@ -2680,8 +2684,8 @@ stderr message and no traceback.
      node --version printed>)`, refusing with "<key> is not installed" when any of
      `text_font`, `node`, `pptxgenjs` and `jszip` is `not installed`; and
      `deck_style_state(helper)`, which refuses a helper outside a git repository; and
-     the commit and dirty state of `mosquito_state(<the folder of the imported mosquito_cfd
-     package>)`, which refuses a checkout without git provenance or `origin/main`;
+     the commit and dirty state of `mosquito_state(<the code checkout>)` (Build stamp), which
+     refuses a checkout without git provenance or `origin/main`;
   3. `write_plan` writes `deck.json`;
   4. `write_math_images` renders the plan's math lines;
   5. `make_deck.js` is written if missing (House Style Deck);
@@ -2718,8 +2722,8 @@ stderr message and no traceback.
   every failure; when one of these files cannot be removed (for example while PowerPoint still
   holds the deck open), the message names every leftover path.
 - `metadata FOLDER SPEC.json [--repo PATH] [--deck-style DIR]` writes `FOLDER/metadata.json`:
-  - the mosquito-cfd state comes from `get_git_info(PATH)`, where `PATH` defaults to the repo
-    containing `scripts/`;
+  - the mosquito-cfd state comes from `get_git_info(PATH)`, where `PATH` defaults to the code
+    checkout (Build stamp), with its refusals, so it reads the checkout `deck` stamped;
   - `main_commit` comes from `git -C PATH rev-parse origin/main`;
   - the vault state comes from `git -C FOLDER rev-parse --show-toplevel` and
     `git status --porcelain --untracked-files=no`, with the folder and the helper folder
@@ -2864,7 +2868,10 @@ agree, unless a case says otherwise.
   `deck_style` equals `deck_style_state(helper)` for the committed helper; `spec_sha256` is the
   SPEC's and `mosquito_cfd` is the code checkout's commit, clean (the tests point the code
   checkout at a temporary repository). A code checkout that is not a git repository is refused
-  before anything is written or run, and `deck --repo` is a usage error. A real build runs only
+  before anything is written or run, and `deck --repo` is a usage error. The code checkout is
+  refused for a package copied into an ignored or untracked folder of a checkout, a package
+  with one file untracked, a package outside git, and a script from another checkout (the
+  message names both); `metadata` without `--repo` reads the code checkout. A real build runs only
   on the user's machine (task 8.4 and the acceptance run)
 
 #### Scenario: Failed metadata leaves no file

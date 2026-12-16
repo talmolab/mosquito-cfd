@@ -250,9 +250,51 @@ def _node_major_ok(node: str) -> str:
     return version
 
 
-def _code_checkout() -> Path:
-    """The folder of the ``mosquito_cfd`` code that builds the plan: the checkout to stamp."""
-    return Path(wr.__file__).resolve().parent
+# The package files a build runs; each must be tracked by the stamped checkout.
+PACKAGE_FILES = ("__init__.py", "weekly_report.py", "weekly_report_deck.py")
+
+
+def _git_top(path: Path) -> Path | None:
+    """The top folder of the git checkout holding ``path``, or None outside one."""
+    proc = wr._run_git(path, "rev-parse", "--show-toplevel")
+    top = proc.stdout.decode().strip() if proc.returncode == 0 else ""
+    return Path(top).resolve() if top else None
+
+
+def _code_checkout(package: Path | None = None, script_root: Path = REPO_ROOT) -> Path:
+    """The git checkout whose ``mosquito_cfd`` package builds the plan: the checkout to stamp.
+
+    Args:
+        package: The imported package's folder (default: that of ``mosquito_cfd``).
+        script_root: The checkout holding this script and the deck-check script.
+
+    Raises:
+        CliError: the package is not in a git checkout; its files are not all tracked there
+            (a non-editable install copies them where git does not track them, so the
+            checkout's commit would name code that did not run); or the checkout is not the
+            one holding this script (whose scripts build and check the deck).
+    """
+    package = Path(wr.__file__).resolve().parent if package is None else package
+    top = _git_top(package)
+    if top is None:
+        raise CliError(
+            f"the mosquito_cfd package at {package} is not in a git checkout, so the "
+            "build cannot be stamped; install it editable from its checkout"
+        )
+    tracked = wr._run_git(package, "ls-files", "--error-unmatch", "--", *PACKAGE_FILES)
+    if tracked.returncode != 0:
+        raise CliError(
+            f"the mosquito_cfd package at {package} is not tracked by the checkout {top} "
+            "(an installed copy?), so the stamp would not name the code that runs; install "
+            "it editable from its checkout"
+        )
+    script_top = _git_top(Path(script_root))
+    if script_top != top:
+        raise CliError(
+            f"this script is in {script_top or script_root} but the mosquito_cfd it imports "
+            f"is in {top}; run the script of the checkout whose package runs"
+        )
+    return top
 
 
 def _build_preflight(helper: Path) -> tuple[str, str, dict[str, Any]]:
@@ -515,7 +557,8 @@ def cmd_metadata(args: argparse.Namespace) -> int:
     helper = _helper_dir(folder, args.deck_style)
     vault = wr.vault_state(folder, helper)
     deck_style = wr.deck_style_state(helper)
-    mosquito, main_commit = wr.mosquito_state(args.repo)
+    repo = _code_checkout() if args.repo is None else args.repo
+    mosquito, main_commit = wr.mosquito_state(repo)
     meta = wr.build_metadata(
         folder,
         spec,
@@ -582,7 +625,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("metadata")
     p.add_argument("folder")
     p.add_argument("spec")
-    p.add_argument("--repo", type=Path, default=REPO_ROOT)
+    p.add_argument("--repo", type=Path, default=None)
     p.add_argument(
         "--deck-style",
         type=Path,

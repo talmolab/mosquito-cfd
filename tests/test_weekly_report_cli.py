@@ -834,9 +834,87 @@ def test_deck_takes_no_repo(deck_fakes, capsys):
     assert deck_fakes.calls == []
 
 
-def test_code_checkout_is_the_imported_package():
-    """The stamped checkout is the folder of the ``mosquito_cfd`` code that builds the plan."""
-    assert cli._code_checkout() == Path(wr.__file__).resolve().parent
+PACKAGE_FILES = {
+    f"src/mosquito_cfd/{name}": b"x = 1\n"
+    for name in ("__init__.py", "weekly_report.py", "weekly_report_deck.py")
+}
+
+
+def _code_repo(root, monkeypatch, name="mosquito", files=None):
+    repo = make_repo(root, monkeypatch, {**PACKAGE_FILES, **(files or {})}, name=name)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(root))
+    return repo
+
+
+def test_code_checkout_is_the_package_checkout(tmp_path, monkeypatch):
+    """The stamped checkout is the top of the git checkout holding the imported package."""
+    repo = _code_repo(tmp_path, monkeypatch)
+    package = repo / "src" / "mosquito_cfd"
+    assert cli._code_checkout(package, script_root=repo) == repo.resolve()
+
+
+def test_code_checkout_of_this_run_is_this_repository():
+    """Run from this repository with its editable install, the stamp names this checkout."""
+    root = Path(cli.__file__).resolve().parents[1]
+    assert cli._code_checkout() == root
+    assert (root / "src" / "mosquito_cfd" / "weekly_report.py").is_file()
+
+
+@pytest.mark.parametrize("ignored", [True, False])
+def test_code_checkout_refuses_an_untracked_copy(tmp_path, monkeypatch, ignored):
+    """A package copied into the checkout (a non-editable install into an in-repo venv) is not
+    the commit's code, so the stamp would name code that did not run: refused."""
+    files = {".gitignore": b"venv/\n"} if ignored else {}
+    repo = _code_repo(tmp_path, monkeypatch, files=files)
+    copy = repo / "venv" / "site-packages" / "mosquito_cfd"
+    for name in ("__init__.py", "weekly_report.py", "weekly_report_deck.py"):
+        write_file(copy, name, b"x = 2\n")
+    with pytest.raises(cli.CliError, match="not tracked") as caught:
+        cli._code_checkout(copy, script_root=repo)
+    assert str(copy) in str(caught.value)
+
+
+def test_code_checkout_refuses_a_partly_tracked_package(tmp_path, monkeypatch):
+    """Every package file the build runs must be tracked, not only the first."""
+    files = dict(PACKAGE_FILES)
+    del files["src/mosquito_cfd/weekly_report_deck.py"]
+    repo = make_repo(tmp_path, monkeypatch, files, name="mosquito")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    package = repo / "src" / "mosquito_cfd"
+    write_file(package, "weekly_report_deck.py", b"x = 2\n")
+    with pytest.raises(cli.CliError, match="not tracked"):
+        cli._code_checkout(package, script_root=repo)
+
+
+def test_code_checkout_refuses_another_checkouts_script(tmp_path, monkeypatch):
+    """The script (and the deck-check script beside it) must come from the stamped checkout."""
+    repo = _code_repo(tmp_path, monkeypatch)
+    other = _code_repo(tmp_path, monkeypatch, name="other")
+    with pytest.raises(cli.CliError) as caught:
+        cli._code_checkout(repo / "src" / "mosquito_cfd", script_root=other)
+    message = str(caught.value)
+    assert str(other.resolve()) in message and str(repo.resolve()) in message, message
+
+
+def test_code_checkout_refuses_a_package_outside_git(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    package = tmp_path / "plain" / "mosquito_cfd"
+    write_file(package, "weekly_report.py", b"x = 1\n")
+    with pytest.raises(cli.CliError, match="not in a git checkout"):
+        cli._code_checkout(package, script_root=tmp_path)
+
+
+def test_metadata_repo_defaults_to_the_code_checkout(
+    metadata_setup, monkeypatch, capsys
+):
+    """``metadata`` without ``--repo`` reads the checkout ``deck`` stamped."""
+    _, folder, mosquito = metadata_setup
+    monkeypatch.setattr(cli, "_code_checkout", lambda: mosquito)
+    code, _, err = _run(["metadata", str(folder), str(folder / "spec.json")], capsys)
+    assert code == 0, err
+    meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+    head = git(mosquito, "rev-parse", "HEAD").decode().strip()
+    assert meta["repos"]["mosquito_cfd"]["commit"] == head
 
 
 def test_deck_written_with_a_hand_added_slide(deck_fakes, capsys):
