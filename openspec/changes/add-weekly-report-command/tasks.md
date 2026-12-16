@@ -910,10 +910,10 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     sign is read right to left with spacing skipped, so `= \quad - 1.2` keeps its sign and the
     scan is linear; `!` ends an operand; a unary sign before a bracket, group or command and
     then a digit is refused; rows for every mutant round 16 found alive (a and b in one commit).
-  - [ ] 8.14c A failed swap reports a new image it could not delete apart from an old image it
+  - [x] 8.14c A failed swap reports a new image it could not delete apart from an old image it
     could not put back, and keeps the aside folder only for the latter; tests for the interrupt
     note, each restore error and the chained cause.
-  - [ ] 8.14d `compare_media` reports a part with an unknown encoding or corrupt compressed data
+  - [x] 8.14d `compare_media` reports a part with an unknown encoding or corrupt compressed data
     as a `media:` problem (c and d in one commit).
   - [ ] 8.14e `deck` refuses unless the imported `mosquito_cfd` files are tracked by their
     checkout and that checkout is the script's own; `metadata --repo` defaults to it.

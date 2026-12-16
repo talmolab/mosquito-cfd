@@ -11,9 +11,11 @@ import getpass
 import hashlib
 import json
 import re
+import struct
 import subprocess
 import sys
 import zipfile
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 
@@ -839,6 +841,44 @@ def test_media_of_a_deck_with_malformed_xml(tmp_path, part):
         for info in src.infolist():
             data = src.read(info)
             dst.writestr(info, data[:-7] if info.filename == part else data)
+    problems = deck.compare_media(plan, folder, bad)
+    assert len(problems) == 1 and problems[0].startswith("media:"), problems
+
+
+def test_media_of_a_deck_with_an_unknown_encoding(tmp_path):
+    """A part declaring an encoding Python does not know is one ``media:`` problem."""
+    plan, folder, files = _media_folder(tmp_path)
+    good = _pptx(tmp_path / "good.pptx", _good_slides(files))
+    bad = tmp_path / "bad.pptx"
+    with zipfile.ZipFile(good) as src, zipfile.ZipFile(bad, "w") as dst:
+        for info in src.infolist():
+            data = src.read(info)
+            if info.filename == "ppt/presentation.xml":
+                data = b'<?xml version="1.0" encoding="bogus"?><a/>'
+            dst.writestr(info, data)
+    problems = deck.compare_media(plan, folder, bad)
+    assert len(problems) == 1 and problems[0].startswith("media:"), problems
+
+
+def test_media_of_a_deck_with_corrupt_compressed_data(tmp_path):
+    """A deflate stream that does not decompress is one ``media:`` problem."""
+    plan, folder, files = _media_folder(tmp_path)
+    good = _pptx(tmp_path / "good.pptx", _good_slides(files))
+    bad = tmp_path / "bad.pptx"
+    part = "ppt/presentation.xml"
+    with zipfile.ZipFile(good) as src, zipfile.ZipFile(bad, "w") as dst:
+        for info in src.infolist():
+            dst.writestr(info.filename, src.read(info), zipfile.ZIP_DEFLATED)
+    with zipfile.ZipFile(bad) as archive:
+        info = archive.getinfo(part)
+    raw = bytearray(bad.read_bytes())
+    header = info.header_offset
+    name_len, extra_len = struct.unpack("<HH", raw[header + 26 : header + 30])
+    # 0xFF opens a final block of the reserved type 3, which zlib refuses.
+    raw[header + 30 + name_len + extra_len] = 0xFF
+    bad.write_bytes(bytes(raw))
+    with zipfile.ZipFile(bad) as archive, pytest.raises(zlib.error):
+        archive.read(part)
     problems = deck.compare_media(plan, folder, bad)
     assert len(problems) == 1 and problems[0].startswith("media:"), problems
 

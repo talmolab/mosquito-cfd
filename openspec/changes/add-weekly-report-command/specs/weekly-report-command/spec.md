@@ -1916,8 +1916,10 @@ registration of `report_style()` (Figure Lint). `check_math` and `ROLE_STYLE` li
   that cannot move does not stop the others), removes both temporary folders and leaves `deck/`
   as it was. If any old image cannot be put back, the `.deck-old-` folder is kept and the error
   raised is an `OSError` whose message holds the first error, each restore error and the
-  folder's path, so the CLI's one-line error names it (an interrupt keeps its type and carries
-  that text as a note). A key or panel line
+  folder's path, so the CLI's one-line error names it. A new image that cannot be removed, and
+  that no old image of the same name replaced, is named in the message as left in `deck/`
+  with its error; the `.deck-old-` folder is then kept only if an old image is in it. An
+  interrupt keeps its type and carries that text as a note. A key or panel line
   wraps at `PANEL_WIDTH_IN` (2.95) beside a figure and at `WIDE_WIDTH_IN` (9.2) in an item
   without one; the scope line and the definitions slide's equation always wrap at
   `WIDE_WIDTH_IN`, and its term lines at `TERMS_WIDTH_IN` (8.8), the width of their box on the
@@ -2006,7 +2008,9 @@ the helper throw; it never shrinks one.
 - **THEN** `write_math_images` raises, `deck/` holds exactly the old images with their old
   bytes, and no `.deck-` folder is left, also when old and new images share names; if moving
   an old image back fails too, the error's message names the `.deck-old-` folder, which holds
-  that image, and the other old images are back in `deck/`
+  that image, and the other old images are back in `deck/`; if deleting the first new image
+  fails instead, the message names that image as not removed from `deck/` and says nothing of
+  old images, every old image is back and no `.deck-` folder is left
 
 #### Scenario: Stale images removed
 
@@ -2280,8 +2284,9 @@ and closing slides. On each plan slide, each of these is one problem starting `m
 a plan picture that is missing; and a plan picture whose embedded bytes are not the plan file's
 (read from `folder`), naming the shape, the file and its sha256 prefix. Slides after the plan's
 (hand-added) are not checked. A deck that is not a readable zip is one problem naming `media`
-and `zip`; a zip without the slide parts or relationships, or with a part that is not well-formed XML, is
-one problem starting `media:`.
+and `zip`; a zip without the slide parts or relationships, with a part that is not well-formed
+XML or declares an encoding Python does not know, or with compressed data that does not
+decompress, is one problem starting `media:`.
 The helper copies picture files into the deck unchanged, so a stale math image or figure, one
 the helper resized, and two pictures drawn on each other's shapes are all caught here.
 

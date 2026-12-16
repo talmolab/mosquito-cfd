@@ -767,9 +767,11 @@ def _swap_images(
     """Move ``deck_dir``'s old PNGs aside, the staged ``images`` in, and drop the old ones.
 
     Renames, not deletions, so a read-only old image does not stop the swap half way. On any
-    failure the new images are removed and each old one is moved back on its own. If any
-    cannot be put back, the aside folder is kept and the error raised instead is an OSError
-    whose message names it (the CLI prints only the message).
+    failure the new images are removed and each old one is moved back on its own. A new image
+    that cannot be removed (and that no old image replaced) is named as left in ``deck_dir``;
+    an old image that cannot be put back is named with the aside folder, which is then kept.
+    Either way the error raised is an OSError whose message says so (the CLI prints only the
+    message); an interrupt keeps its type and carries that text as a note.
     """
     aside = Path(tempfile.mkdtemp(prefix=".deck-old-", dir=folder))
     moved: list[tuple[Path, Path]] = []
@@ -783,27 +785,38 @@ def _swap_images(
             os.replace(staging / Path(image).name, target)
             written.append(target)
     except BaseException as exc:
-        failures: list[str] = []
+        left: dict[Path, str] = {}
         for target in written:
             try:
                 target.unlink(missing_ok=True)
             except OSError as error:
-                failures.append(f"{target.name}: {error}")
+                left[target] = f"{target.name}: {error}"
+        stranded: list[str] = []
         for kept, original in moved:
             try:
                 os.replace(kept, original)
             except OSError as error:
-                failures.append(f"{original.name}: {error}")
-        if failures:
-            message = (
-                f"the old images could not all be put back ({'; '.join(failures)}); "
+                stranded.append(f"{original.name}: {error}")
+            else:
+                left.pop(original, None)  # the old image replaced the stuck new one
+        notes: list[str] = []
+        if left:
+            notes.append(
+                f"new images could not be removed from {deck_dir} "
+                f"({'; '.join(left.values())})"
+            )
+        if stranded:
+            notes.append(
+                f"the old images could not all be put back ({'; '.join(stranded)}); "
                 f"they are in {aside}"
             )
+        else:
+            _remove_tree(aside)
+        if notes:
+            message = "; ".join(notes)
             if isinstance(exc, Exception):
                 raise OSError(f"{exc}; {message}") from exc
             exc.add_note(message)
-            raise
-        _remove_tree(aside)
         raise
     _remove_tree(aside)
     return written
@@ -1177,8 +1190,8 @@ def _deck_pictures(deck_path: Path | str) -> list[list[tuple[str, str]]]:
     media file its ``a:blip`` embeds, found through the slide's relationships.
 
     Raises:
-        OSError, zipfile.BadZipFile, KeyError, ValueError, ElementTree.ParseError: the file is
-            not a readable deck.
+        OSError, zipfile.BadZipFile, zlib.error, KeyError, ValueError, LookupError,
+            ElementTree.ParseError: the file is not a readable deck.
     """
     import hashlib
     import posixpath
@@ -1262,6 +1275,7 @@ def compare_media(
     """
     import hashlib
     import zipfile
+    import zlib
     from xml.etree import ElementTree
 
     try:
@@ -1274,6 +1288,8 @@ def compare_media(
         ValueError,
         AttributeError,
         TypeError,
+        LookupError,
+        zlib.error,
         ElementTree.ParseError,
     ) as exc:
         return [f"media: cannot read the deck's slides and pictures: {exc!r}"]

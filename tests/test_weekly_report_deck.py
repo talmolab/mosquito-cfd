@@ -923,7 +923,113 @@ def test_failed_restore_names_where_the_old_images_are(tmp_path, monkeypatch, st
     kept = [p for p in folder.iterdir() if p.name.startswith(".deck-old-")]
     assert len(kept) == 1 and str(kept[0]) in message, (message, kept)
     assert "locked" in message, message
+    assert len(before) > 1
+    for name in before:  # each restore error, not only the first
+        assert name in message, (name, message)
+    assert "could not be removed" not in message, message
+    assert "No space" in str(caught.value.__cause__)  # the first error stays chained
     assert {p.name: p.read_bytes() for p in kept[0].glob("*.png")} == before
+
+
+def _full_disk_on_second_move_in(monkeypatch, moves_in):
+    real = os.replace
+
+    def replace(src, dst):
+        src, dst = Path(src), Path(dst)
+        staged = src.parent.name.startswith(
+            ".deck-"
+        ) and not src.parent.name.startswith(".deck-old-")
+        if staged and dst.parent.name == "deck":
+            moves_in.append(dst.name)
+            if len(moves_in) == 2:
+                raise OSError(28, "No space left on device")
+        return real(src, dst)
+
+    monkeypatch.setattr(deck.os, "replace", replace)
+
+
+def _locked_new_image(monkeypatch, moves_in):
+    real = Path.unlink
+
+    def unlink(self, missing_ok=False):
+        if self.parent.name == "deck" and moves_in and self.name == moves_in[0]:
+            raise PermissionError("in use")
+        return real(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(deck.Path, "unlink", unlink)
+
+
+def test_failed_delete_of_a_new_image_is_reported_apart(
+    tmp_path, monkeypatch, stand_in
+):
+    """A new image that cannot be deleted is named as left in deck/, not as an old image that
+    could not be put back: every old image is back and no aside folder is kept."""
+    folder = _copy_good(tmp_path)
+    plan = deck.build_plan(folder, _spec(), window=WINDOW)
+    deck.write_math_images(folder, plan)
+    for old in (folder / "deck").glob("*.png"):  # no new image shares an old name
+        old.rename(old.with_name("old-" + old.name))
+    before = {p.name: p.read_bytes() for p in (folder / "deck").iterdir()}
+    moves_in: list[str] = []
+    _full_disk_on_second_move_in(monkeypatch, moves_in)
+    _locked_new_image(monkeypatch, moves_in)
+    with pytest.raises(OSError, match="No space") as caught:
+        deck.write_math_images(folder, plan)
+    message = str(caught.value)
+    assert moves_in[0] in message and "in use" in message, message
+    assert "could not be removed" in message, message
+    assert "put back" not in message and ".deck-old-" not in message, message
+    after = {p.name: p.read_bytes() for p in (folder / "deck").iterdir()}
+    assert after == {**before, moves_in[0]: after[moves_in[0]]}
+    assert not [p for p in folder.iterdir() if p.name.startswith(".deck-")]
+
+
+def test_stuck_new_image_replaced_by_its_old_one_is_not_reported(
+    tmp_path, monkeypatch, stand_in
+):
+    """A new image that could not be deleted but was replaced by the old image of the same
+    name is gone, so nothing is reported beyond the first error."""
+    folder = _copy_good(tmp_path)
+    plan = deck.build_plan(folder, _spec(), window=WINDOW)
+    deck.write_math_images(folder, plan)
+    for old in (folder / "deck").glob("*.png"):
+        old.write_bytes(b"old " + old.name.encode())
+    before = {p.name: p.read_bytes() for p in (folder / "deck").iterdir()}
+    moves_in: list[str] = []
+    _full_disk_on_second_move_in(monkeypatch, moves_in)
+    _locked_new_image(monkeypatch, moves_in)
+    with pytest.raises(OSError, match="No space") as caught:
+        deck.write_math_images(folder, plan)
+    assert moves_in[0] in before
+    assert "could not be removed" not in str(caught.value), str(caught.value)
+    assert {p.name: p.read_bytes() for p in (folder / "deck").iterdir()} == before
+    assert not [p for p in folder.iterdir() if p.name.startswith(".deck-")]
+
+
+def test_interrupted_swap_notes_where_the_old_images_are(
+    tmp_path, monkeypatch, stand_in
+):
+    """An interrupt keeps its type; the folder holding old images it could not put back is
+    in a note on it."""
+    folder = _copy_good(tmp_path)
+    plan = deck.build_plan(folder, _spec(), window=WINDOW)
+    deck.write_math_images(folder, plan)
+    real = os.replace
+
+    def interrupt_in_and_lock_back(src, dst):
+        src, dst = Path(src), Path(dst)
+        if src.parent.name.startswith(".deck-old-"):
+            raise PermissionError("locked")
+        if src.parent.name.startswith(".deck-") and dst.parent.name == "deck":
+            raise KeyboardInterrupt
+        return real(src, dst)
+
+    monkeypatch.setattr(deck.os, "replace", interrupt_in_and_lock_back)
+    with pytest.raises(KeyboardInterrupt) as caught:
+        deck.write_math_images(folder, plan)
+    kept = [p for p in folder.iterdir() if p.name.startswith(".deck-old-")]
+    notes = " ".join(getattr(caught.value, "__notes__", []))
+    assert len(kept) == 1 and str(kept[0]) in notes and "locked" in notes, notes
 
 
 def test_failed_restore_puts_back_every_image_it_can(tmp_path, monkeypatch, stand_in):
