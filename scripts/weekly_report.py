@@ -250,14 +250,21 @@ def _node_major_ok(node: str) -> str:
     return version
 
 
-def _build_preflight(helper: Path, repo: Path) -> tuple[str, str, dict[str, Any]]:
+def _code_checkout() -> Path:
+    """The folder of the ``mosquito_cfd`` code that builds the plan: the checkout to stamp."""
+    return Path(wr.__file__).resolve().parent
+
+
+def _build_preflight(helper: Path) -> tuple[str, str, dict[str, Any]]:
     """Node 22, PowerShell, the helper's installed packages and the build stamp's state.
 
     Returns both programs and ``{"tool_versions", "deck_style", "mosquito_cfd"}`` for
     ``build.json``, read now so that a machine that cannot record the build refuses before
-    anything is written. ``mosquito_cfd`` is ``repo``'s commit and dirty state.
+    anything is written. ``mosquito_cfd`` is the commit and dirty state of the checkout whose
+    ``mosquito_cfd`` package is running (``_code_checkout``), so the stamp names the code that
+    made the plan and images.
     """
-    mosquito, _ = wr.mosquito_state(repo)
+    mosquito, _ = wr.mosquito_state(_code_checkout())
     node = shutil.which("node")
     if node is None:
         raise CliError(
@@ -486,7 +493,7 @@ def cmd_deck(args: argparse.Namespace) -> int:
     helper = _helper_dir(folder, args.deck_style)
     _check_week_script(folder, helper, deck)
     _text_font_ok()
-    tools = None if args.plan_only else _build_preflight(helper, args.repo)
+    tools = None if args.plan_only else _build_preflight(helper)
     if tools is not None:
         tools[2]["spec"] = spec
     # Build and render everything before writing deck.json: a refused deck writes nothing.
@@ -555,12 +562,6 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("deck")
     p.add_argument("folder")
     p.add_argument("spec")
-    p.add_argument(
-        "--repo",
-        type=Path,
-        default=REPO_ROOT,
-        help="the mosquito-cfd checkout whose state build.json records (default: this one)",
-    )
     p.add_argument(
         "--deck-style",
         type=Path,

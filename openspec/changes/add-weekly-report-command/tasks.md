@@ -889,7 +889,7 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     byline, footer and link text compared; fonts required to be Calibri. Helper names the byline
     and footer shapes (vault commit, after the user approves its diff); recapture `observed.json`.
   - [x] 8.12h (helper vault `0a3fc77`, with 8.12g) Helper awaits `extraSlides` (vault commit, after the user approves its diff).
-- [ ] 8.13 Round-15 fixes (review-reconciliation.md, Round 15). Same rules as 8.11.
+- [x] 8.13 Round-15 fixes (review-reconciliation.md, Round 15). Same rules as 8.11.
   - [x] 8.13a Signs: the lint refuses `-` or U+2212 then a space before a digit outside math;
     in math, spacing commands before a sign are skipped and a prime or `\%` ends an operand;
     `\lt`, `\gt` count as relations; known-answer rows for every rule the spec states.
@@ -899,7 +899,7 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
   - [x] 8.13d A failed restore names the folder holding the old images in the error message,
     and each old image is put back on its own; a failed-swap test with shared names (c and d in
     one commit).
-  - [ ] 8.13e `deck` drops `--repo`: `build.json` records the checkout of the imported
+  - [x] 8.13e `deck` drops `--repo`: `build.json` records the checkout of the imported
     `mosquito_cfd` package.
 - [ ] 8.10 Review. Run `/review-pr` rounds on #257 as before, and give the reviewers the vault
   helper's path and commit to review with the repo code. Blocking findings in the helper block

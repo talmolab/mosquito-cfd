@@ -2,7 +2,9 @@
 
 ``main(argv)`` runs in-process (loaded with ``spec_from_file_location``, the scripts/ convention);
 one subprocess smoke run checks the real entry point. Git runs on temporary repositories only:
-the mosquito-cfd side is passed with ``--repo`` and ``origin/main`` is made with ``update-ref``.
+the mosquito-cfd side is ``--repo`` for ``metadata`` and, for ``deck``, the code checkout
+(``_code_checkout``, patched to a temporary repository); ``origin/main`` is made with
+``update-ref``.
 """
 
 from __future__ import annotations
@@ -712,6 +714,8 @@ def _install(tools, monkeypatch, run=None):
             CompletedProcess=subprocess.CompletedProcess,
         ),
     )
+    if getattr(tools, "repo", None) is not None:
+        monkeypatch.setattr(cli, "_code_checkout", lambda: tools.repo)
     monkeypatch.setattr(
         cli, "shutil", types.SimpleNamespace(which=tools.which, rmtree=shutil.rmtree)
     )
@@ -729,7 +733,7 @@ def deck_fakes(isolated, monkeypatch, stand_in):
 
 
 def _mosquito_repo(root, monkeypatch):
-    """A stand-in mosquito-cfd checkout with ``origin/main``, for ``deck --repo``."""
+    """A stand-in mosquito-cfd checkout with ``origin/main``: the code checkout ``deck`` stamps."""
     repo = make_repo(root, monkeypatch, {"x.py": b"x\n"}, name="mosquito")
     git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(root))
@@ -741,8 +745,6 @@ def _build_argv(tools, *extra):
         tools.folder,
         "--deck-style",
         str(tools.helper),
-        "--repo",
-        str(tools.repo),
         *extra,
     )
 
@@ -809,17 +811,32 @@ def _assert_build_stamp(tools) -> None:
     assert stamp["mosquito_cfd"] == {"commit": head, "dirty": False}
 
 
-def test_deck_refuses_a_repo_without_provenance(deck_fakes, tmp_path, capsys):
-    """``--repo`` must name a mosquito-cfd checkout with origin/main: refused before writing."""
+def test_deck_refuses_a_code_checkout_without_provenance(
+    deck_fakes, tmp_path, monkeypatch, capsys
+):
+    """The code checkout must be a git checkout with origin/main: refused before writing."""
     plain = tmp_path / "not-a-repo"
     plain.mkdir()
-    argv = _build_argv(deck_fakes)
-    argv[argv.index("--repo") + 1] = str(plain)
+    monkeypatch.setattr(cli, "_code_checkout", lambda: plain)
     before = sorted(p.name for p in deck_fakes.folder.iterdir())
-    code, _, err = _run(argv, capsys)
+    code, _, err = _run(_build_argv(deck_fakes), capsys)
     assert code != 0 and str(plain) in err, err
     assert sorted(p.name for p in deck_fakes.folder.iterdir()) == before
     assert deck_fakes.calls == []
+
+
+def test_deck_takes_no_repo(deck_fakes, capsys):
+    """``deck`` stamps the checkout whose code runs, so it takes no ``--repo`` to name another."""
+    with pytest.raises(SystemExit) as caught:
+        cli.main(_build_argv(deck_fakes, "--repo", str(deck_fakes.repo)))
+    assert caught.value.code != 0
+    assert "--repo" in capsys.readouterr().err
+    assert deck_fakes.calls == []
+
+
+def test_code_checkout_is_the_imported_package():
+    """The stamped checkout is the folder of the ``mosquito_cfd`` code that builds the plan."""
+    assert cli._code_checkout() == Path(wr.__file__).resolve().parent
 
 
 def test_deck_written_with_a_hand_added_slide(deck_fakes, capsys):

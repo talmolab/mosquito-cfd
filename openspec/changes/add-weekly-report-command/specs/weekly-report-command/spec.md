@@ -2378,8 +2378,9 @@ temporary file and `os.replace`): `{"schema_version": 1, "files": {<path>: <sha2
 {"commit", "dirty"}}`. `spec_sha256` is `spec_sha256(spec)`, the sha256 of the SPEC as
 canonical JSON (sorted keys, separators `,` and `:`, `ensure_ascii=False`, UTF-8), so key order
 and indentation do not change it. `mosquito_cfd` is the commit and dirty state of the
-mosquito-cfd checkout that built the deck (`deck --repo`), because its `build_plan`, wrap widths
-and pinned matplotlib made the plan and the images. `files` holds `report.md`, `deck.json`, `make_deck.js`, `report.pptx`,
+mosquito-cfd checkout whose `mosquito_cfd` package ran the build (the folder of the imported
+module; `deck` takes no `--repo`), because its `build_plan`, wrap widths and pinned matplotlib
+made the plan and the images. `files` holds `report.md`, `deck.json`, `make_deck.js`, `report.pptx`,
 every plan `image` and every plan item's `figure.file`, keyed by their paths relative to the
 folder with `/`. `tool_versions` and `deck_style` are the values the `deck` preflight read (see
 Report CLI), so they describe the build, not a later run. `--plan-only` writes no stamp, and a
@@ -2629,8 +2630,7 @@ stderr message and no traceback.
     nonzero.
 - `lint FOLDER SPEC.json` runs `lint_report` on `FOLDER/report.md`, read as `utf-8-sig`. It
   never reads or writes `metadata.json`.
-- `deck FOLDER SPEC.json [--repo PATH] [--deck-style DIR] [--preview DIR] [--plan-only]` builds
-  the deck (`--repo` as for `metadata`), in
+- `deck FOLDER SPEC.json [--deck-style DIR] [--preview DIR] [--plan-only]` builds the deck, in
   this order, stopping at the first failure:
   1. `FOLDER`'s name SHALL equal `report_date`, as for `metadata`; `window` is
      `report_window(FOLDER.resolve().parent, report_date)`; the helper folder is resolved
@@ -2652,8 +2652,8 @@ stderr message and no traceback.
      node --version printed>)`, refusing with "<key> is not installed" when any of
      `text_font`, `node`, `pptxgenjs` and `jszip` is `not installed`; and
      `deck_style_state(helper)`, which refuses a helper outside a git repository; and
-     `mosquito_state(PATH)`'s commit and dirty state, which refuses a `--repo` without git
-     provenance or `origin/main`;
+     the commit and dirty state of `mosquito_state(<the folder of the imported mosquito_cfd
+     package>)`, which refuses a checkout without git provenance or `origin/main`;
   3. `write_plan` writes `deck.json`;
   4. `write_math_images` renders the plan's math lines;
   5. `make_deck.js` is written if missing (House Style Deck);
@@ -2834,8 +2834,9 @@ agree, unless a case says otherwise.
   `tool_versions.node` is the version the fake `node --version` printed, `pptxgenjs` and
   `jszip` are the helper's installed versions, `text_font` is not `not installed`; and
   `deck_style` equals `deck_style_state(helper)` for the committed helper; `spec_sha256` is the
-  SPEC's and `mosquito_cfd` is the `--repo` checkout's commit, clean. A `--repo` that is not a
-  git repository is refused before anything is written or run. A real build runs only
+  SPEC's and `mosquito_cfd` is the code checkout's commit, clean (the tests point the code
+  checkout at a temporary repository). A code checkout that is not a git repository is refused
+  before anything is written or run, and `deck --repo` is a usage error. A real build runs only
   on the user's machine (task 8.4 and the acceptance run)
 
 #### Scenario: Failed metadata leaves no file

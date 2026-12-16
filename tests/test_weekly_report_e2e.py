@@ -83,10 +83,6 @@ def _skip_unless_tools() -> Path:
     return helper
 
 
-def _head(repo: Path) -> str:
-    return git(repo, "rev-parse", "HEAD").decode().strip()
-
-
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -106,8 +102,6 @@ def test_init_deck_metadata_end_to_end(tmp_path, monkeypatch):
     git(vault, "add", "-A")
     git(vault, "commit", "-q", "-m", "deck-style")
     helper_commit = git(vault, "rev-parse", "HEAD").decode().strip()
-    mosquito = make_repo(tmp_path, monkeypatch, {"x.py": b"x\n"}, name="mosquito")
-    git(mosquito, "update-ref", "refs/remotes/origin/main", "HEAD")
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
     env = dict(os.environ)
     if profile is not None:
@@ -143,8 +137,6 @@ def test_init_deck_metadata_end_to_end(tmp_path, monkeypatch):
         str(folder / "spec.json"),
         "--preview",
         str(preview),
-        "--repo",
-        str(mosquito),
     )
     pptx = folder / "report.pptx"
     assert Path(built["deck"]) == pptx.resolve()
@@ -188,9 +180,10 @@ def test_init_deck_metadata_end_to_end(tmp_path, monkeypatch):
     assert stamp["deck_style"]["dirty"] is False
     spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
     assert stamp["spec_sha256"] == wr.spec_sha256(spec)
-    assert stamp["mosquito_cfd"] == {"commit": _head(mosquito), "dirty": False}
+    # deck stamps the checkout whose code ran: this one.
+    assert stamp["mosquito_cfd"] == wr.mosquito_state(ROOT)[0]
 
-    run("metadata", str(folder), str(folder / "spec.json"), "--repo", str(mosquito))
+    run("metadata", str(folder), str(folder / "spec.json"), "--repo", str(ROOT))
     meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
     assert "report.pptx" in meta["outputs"]
     assert meta["tool_versions"] == stamp["tool_versions"]
