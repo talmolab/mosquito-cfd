@@ -601,13 +601,133 @@ def _matlab_empty(dataset) -> bool:
         return False
 
 
+class GuardedHdf5:
+    """An HDF5 or MATLAB v7.3 file opened read-only, without file locking, by ``open_hdf5``.
+
+    ``read`` and ``names`` follow hard links only: a soft or external link on the way to a node
+    is refused, and so is a dataset stored outside the file (external raw storage or a virtual
+    dataset). ``raw`` is the ``h5py.File`` itself, for the describer, which records links
+    instead of following them; loaders read through ``read`` and ``names``.
+    """
+
+    def __init__(self, h5py, raw, path: Path) -> None:
+        """Wrap an open file.
+
+        Args:
+            h5py: The h5py module.
+            raw: The ``h5py.File``, opened read-only without locking.
+            path: The file's path, named in every refusal.
+        """
+        self._h5py = h5py
+        self.raw = raw
+        self.path = path
+
+    def __enter__(self) -> GuardedHdf5:
+        """Return the open file."""
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        """Close the file."""
+        self.close()
+
+    def close(self) -> None:
+        """Close the file."""
+        self.raw.close()
+
+    def _refuse(self, node_path: str, reason: str) -> ValueError:
+        return ValueError(f"{self.path.name}: {node_path} is refused: {reason}")
+
+    def _node(self, node_path: str):
+        """Return the group or dataset at ``node_path``, reached through hard links only."""
+        h5py = self._h5py
+        node = self.raw["/"]
+        walked = ""
+        for part in node_path.strip("/").split("/"):
+            if not part:
+                continue
+            walked = f"{walked}/{part}"
+            if not isinstance(node, h5py.Group):
+                raise self._refuse(
+                    node_path, f"{walked} is under a node that is not a group"
+                )
+            link = node.get(part, getlink=True)
+            if link is None:
+                raise self._refuse(node_path, f"{walked} is missing")
+            if isinstance(link, (h5py.SoftLink, h5py.ExternalLink)):
+                raise self._refuse(
+                    node_path, f"{walked} is a link, which is not followed"
+                )
+            node = node[part]
+        return node
+
+    def names(self, node_path: str = "/") -> list[str]:
+        """Return the sorted names of a group's children, without following any of them.
+
+        Args:
+            node_path: The group's path, reached through hard links only.
+
+        Raises:
+            ValueError: Naming the file and path, when the path is missing, crosses a link or
+                is not a group.
+        """
+        node = self._node(node_path)
+        if not isinstance(node, self._h5py.Group):
+            raise self._refuse(node_path, "not a group")
+        return sorted(node)
+
+    def read(self, node_path: str) -> np.ndarray:
+        """Return a dataset's values as an array that owns its data.
+
+        Args:
+            node_path: The dataset's path, reached through hard links only.
+
+        Raises:
+            ValueError: Naming the file and path, when the path is missing, crosses a link, is
+                not a dataset, is stored outside the file, or holds no data.
+        """
+        h5py = self._h5py
+        node = self._node(node_path)
+        if not isinstance(node, h5py.Dataset):
+            raise self._refuse(node_path, "not a dataset")
+        storage = _storage(h5py, node)
+        if storage is not None:
+            raise self._refuse(
+                node_path, f"its data is stored outside the file ({storage})"
+            )
+        if node.shape is None:
+            raise self._refuse(node_path, "it holds no data")
+        return np.array(node[()], copy=True)
+
+
+def open_hdf5(path: Path | str) -> GuardedHdf5:
+    """Open an HDF5 or MATLAB v7.3 file read-only, without file locking.
+
+    Args:
+        path: The file, already verified by the caller.
+
+    Returns:
+        A ``GuardedHdf5``, usable as a context manager.
+
+    Raises:
+        ValueError: Naming the file, when its content is not HDF5 or MATLAB v7.3.
+        ImportError: Naming the install command, when h5py is missing.
+    """
+    path = Path(path)
+    h5py = _import_h5py()
+    kind = identify(path)
+    if kind not in ("hdf5", "mat73"):
+        raise ValueError(f"{path.name} is {kind}, not HDF5 or MATLAB v7.3")
+    return GuardedHdf5(h5py, h5py.File(path, "r", locking=False), path)
+
+
 def _describe_hdf5(path: Path, matlab: bool) -> list[dict]:
     h5py = _import_h5py()
     try:
-        handle = h5py.File(path, "r", locking=False)
+        guarded = open_hdf5(path)
     except Exception as error:
         return [_unreadable("/", error)]
-    with handle:
+    with guarded:
+        handle = guarded.raw
         walk = _Hdf5Walk(h5py, handle, matlab)
         try:
             walk.group(handle["/"], "/", 0)
@@ -767,17 +887,50 @@ def _mat5_declared_bytes(path: Path) -> int:
     return total
 
 
+def open_mat5(path: Path | str, mat_dtype: bool = False) -> dict:
+    """Load a MATLAB v5 file whole, after checking the bytes its variables declare.
+
+    The size guard reads only each variable's tag, so ``scipy.io.loadmat`` is never called on a
+    file that declares more than ``MAX_MAT5_BYTES`` once inflated.
+
+    Args:
+        path: The file, already verified by the caller.
+        mat_dtype: Load arrays in their MATLAB class dtypes instead of their stored dtypes.
+
+    Returns:
+        The variables as ``scipy.io.loadmat`` returns them, with structs as records, nothing
+        squeezed and characters kept as arrays.
+
+    Raises:
+        ValueError: Naming the file, when its content is not MATLAB v5 (a MATLAB v7.3 file is
+            opened with ``open_hdf5``), or when it ends inside a tag or a variable.
+        TooLargeToLoad: Naming the file, when it declares more than the budget.
+        ImportError: Naming the install command, when scipy is missing.
+    """
+    path = Path(path)
+    scipy = _import_scipy_io()
+    kind = identify(path)
+    if kind != "mat5":
+        raise ValueError(
+            f"{path.name} is {kind}, not MATLAB v5; HDF5 and MATLAB v7.3 files are opened "
+            "with open_hdf5"
+        )
+    declared = _mat5_declared_bytes(path)
+    if declared > MAX_MAT5_BYTES:
+        raise TooLargeToLoad(
+            f"{path.name} declares {declared} bytes, over the {MAX_MAT5_BYTES} allowed"
+        )
+    return _load_mat5(scipy, path, mat_dtype=mat_dtype)
+
+
 def _describe_mat5(path: Path) -> list[dict]:
     scipy = _import_scipy_io()
     try:
-        declared = _mat5_declared_bytes(path)
-        if declared > MAX_MAT5_BYTES:
-            raise TooLargeToLoad(f"{declared} bytes declared")
         # MATLAB stores a double array of small integers as small integers. Loading in class
         # dtypes reports the array's MATLAB class, but drops an imaginary part, so the stored
         # dtypes are loaded as well to tell which arrays are complex.
-        variables = _load_mat5(scipy, path, mat_dtype=True)
-        stored = _load_mat5(scipy, path, mat_dtype=False)
+        variables = open_mat5(path, mat_dtype=True)
+        stored = open_mat5(path, mat_dtype=False)
     except Exception as error:
         return [_unreadable("/", error)]
     nodes: list[dict] = []
