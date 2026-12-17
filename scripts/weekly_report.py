@@ -298,9 +298,10 @@ def _code_checkout(package: Path | None = None, script_root: Path = REPO_ROOT) -
             f"this script is in {script_top or script_root} but the mosquito_cfd it imports "
             f"is in {top}; run the script of the checkout whose package runs"
         )
-    scripts = Path(script_root).resolve() / "scripts"
-    names = [(scripts / name).relative_to(top).as_posix() for name in SCRIPT_FILES]
-    if wr._run_git(top, "ls-files", "--error-unmatch", "--", *names).returncode != 0:
+    # git reads the names from the scripts folder itself, so a copy is checked as itself.
+    scripts = Path(script_root) / "scripts"
+    tracked = wr._run_git(scripts, "ls-files", "--error-unmatch", "--", *SCRIPT_FILES)
+    if tracked.returncode != 0:
         raise CliError(
             f"a script in {scripts} is not tracked by the checkout {top} (a copy?), so "
             "the stamp would not name the code that runs; run the checkout's own scripts"

@@ -943,9 +943,10 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     `scripts/weekly_report_deck_check.ps1` to be tracked by git in the checkout
     (`ls-files --error-unmatch`, relative to its top); a spec line and a test with a script copy
     in a gitignored folder.
-    Done: the paths checked are those of the running script's folder, so a copy under an
-    ignored folder is checked as itself, not as the tracked original; each of the two scripts
-    is checked.
+    Done: `ls-files` runs in the running script's `scripts` folder with the bare names, so a
+    copy under an ignored folder is checked as itself, not as the tracked original, and git
+    resolves the path (a `\\?\`-prefixed path broke `relative_to` in the first version, a
+    `ValueError` in place of the refusal); each of the two scripts is checked.
 - [ ] 8.10 Review. Run `/review-pr` rounds on #257 as before, and give the reviewers the vault
   helper's path and commit to review with the repo code. Blocking findings in the helper block
   marking #257 ready, like the repo code.

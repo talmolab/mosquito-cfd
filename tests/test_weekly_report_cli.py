@@ -927,6 +927,17 @@ def test_code_checkout_refuses_an_untracked_script(tmp_path, monkeypatch, name):
         cli._code_checkout(repo / "src" / "mosquito_cfd", script_root=repo)
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="a Windows long-path prefix")
+def test_code_checkout_takes_a_long_path_prefix(tmp_path, monkeypatch):
+    """A script run through a ``\\\\?\\`` path is still checked, by git, as the checkout's."""
+    repo = _code_repo(tmp_path, monkeypatch)
+    root = Path("\\\\?\\" + str(repo))
+    assert (
+        cli._code_checkout(repo / "src" / "mosquito_cfd", script_root=root)
+        == repo.resolve()
+    )
+
+
 def test_code_checkout_refuses_a_package_outside_git(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
     package = tmp_path / "plain" / "mosquito_cfd"
