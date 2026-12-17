@@ -25,7 +25,7 @@ from types import MappingProxyType
 import numpy as np
 import pytest
 
-from mosquito_cfd.fly import describe, results
+from mosquito_cfd.fly import checks, describe, results, sources
 from mosquito_cfd.fly.extraction import ExtractionCache
 from mosquito_cfd.fly.results import LoadedResult, index_fields, nested_results
 
@@ -263,6 +263,7 @@ def test_results_are_frozen_read_only_and_in_the_files_unit(tmp_path, module):
     built = BUILDERS[module](tmp_path, omit=None)
     result = _loader(module)(source_dir=built.source_dir, manifest=built.manifest)
     assert frozen_problems(result) == []
+    assert provenance_problems(result, built.manifest) == []
     assert results.non_int64_index_fields(result) == []
     for name, stored in built.stored.items():
         np.testing.assert_array_equal(getattr(result, name), stored)
@@ -335,6 +336,140 @@ def test_a_view_is_reported():
     frames = Frames(frame=view, angle=np.zeros(3))
     frames.angle.flags.writeable = False
     assert frozen_problems(frames) == ["Frames.frame: writeable or not owning its data"]
+
+
+def provenance_problems(
+    result: LoadedResult, manifest: Mapping[str, object]
+) -> list[str]:
+    """Return how ``result``'s provenance differs from the manifest or misses a ``FILE_OF`` origin.
+
+    Each entry is checked as the results check checks a record's inputs. Each ``FILE_OF`` origin
+    of the result or a record it holds must be an input the result read, so a ``file:`` basis
+    resolves to the file the values came from.
+    """
+    where = type(result).__name__
+    entries = [
+        dict(entry) if isinstance(entry, Mapping) else entry
+        for entry in getattr(result, "provenance", ())
+    ]
+    if not entries:
+        return [f"{where}: no provenance"]
+    problems = [
+        problem
+        for entry in entries
+        for problem in checks._input_problems(where, entry, manifest)
+    ]
+    read = {
+        (entry.get("source_id"), entry.get("file"), entry.get("member"))
+        for entry in entries
+        if isinstance(entry, dict)
+    }
+    for cls in dict.fromkeys(type(item) for item in nested_results(result)):
+        for field, origin in cls.FILE_OF.items():
+            key = (origin.get("source_id"), origin.get("file"), origin.get("member"))
+            if key not in read:
+                problems.append(
+                    f"{cls.__name__}.{field}: FILE_OF names {key!r}, which the result did not read"
+                )
+    return problems
+
+
+def _listed_file() -> dict[str, str]:
+    manifest = sources.load_sources()
+    dataset = next(s for s in manifest.values() if s.kind == "dataset" and s.files)
+    listed = dataset.files[0]
+    return {"source_id": dataset.id, "file": listed.name, "sha256": listed.sha256}
+
+
+@dataclasses.dataclass(frozen=True)
+class Track(LoadedResult):
+    angle: np.ndarray
+    UNITS = MappingProxyType({"angle": "rad"})
+    BASIS = MappingProxyType({"angle": "file:/angle"})
+    FILE_OF = MappingProxyType({})
+
+
+@dataclasses.dataclass(frozen=True)
+class Read(LoadedResult):
+    angle: np.ndarray
+    tracks: tuple[Track, ...]
+    provenance: tuple
+    UNITS = MappingProxyType({"angle": "rad"})
+    BASIS = MappingProxyType({"angle": "file:/angle"})
+    FILE_OF = MappingProxyType({})
+
+
+def _read(entries, file_of=None, track_of=None) -> Read:
+    track_cls = type("Track", (Track,), {"FILE_OF": MappingProxyType(track_of or {})})
+    read_cls = type("Read", (Read,), {"FILE_OF": MappingProxyType(file_of or {})})
+    track = track_cls(angle=np.zeros(2))
+    return read_cls(angle=np.zeros(2), tracks=(track,), provenance=tuple(entries))
+
+
+def _origin(entry, **change) -> dict[str, str]:
+    origin = {k: entry[k] for k in ("source_id", "file") if k in entry}
+    origin.update(change)
+    return {k: v for k, v in origin.items() if v is not None}
+
+
+def test_provenance_matching_the_manifest_and_file_of_passes():
+    entry = _listed_file()
+    member_entry = {**entry, "member": "m/a.csv", "member_sha256": "0" * 64}
+    built = _read(
+        [entry, member_entry],
+        file_of={"angle": _origin(entry)},
+        track_of={"angle": _origin(entry, member="m/a.csv")},
+    )
+    assert provenance_problems(built, sources.load_sources()) == []
+
+
+def test_provenance_of_a_member_read_alone_satisfies_its_file_of():
+    entry = _listed_file()
+    member_entry = {**entry, "member": "m/a.csv", "member_sha256": "0" * 64}
+    built = _read([member_entry], file_of={"angle": _origin(entry, member="m/a.csv")})
+    assert provenance_problems(built, sources.load_sources()) == []
+
+
+def _cases():
+    entry = _listed_file()
+    other = {**entry, "sha256": "f" * 64}
+    member_entry = {**entry, "member": "m/a.csv"}
+    return [
+        pytest.param(_read([]), "Read: no provenance", id="none"),
+        pytest.param(_read([other]), "SHA-256 other than the manifest's", id="sha256"),
+        pytest.param(
+            _read([entry], file_of={"angle": _origin(entry, file="other.h5")}),
+            "Read.angle: FILE_OF names",
+            id="file-of-another-file",
+        ),
+        pytest.param(
+            _read([entry], file_of={"angle": _origin(entry, source_id="other_source")}),
+            "Read.angle: FILE_OF names",
+            id="file-of-another-source",
+        ),
+        pytest.param(
+            _read([member_entry], file_of={"angle": _origin(entry, member="m/b.csv")}),
+            "Read.angle: FILE_OF names",
+            id="file-of-another-member",
+        ),
+        pytest.param(
+            _read([member_entry], file_of={"angle": _origin(entry)}),
+            "Read.angle: FILE_OF names",
+            id="file-of-the-archive-not-the-member",
+        ),
+        pytest.param(
+            _read([entry], track_of={"angle": _origin(entry, file="other.h5")}),
+            "Track.angle: FILE_OF names",
+            id="file-of-on-a-held-record",
+        ),
+    ]
+
+
+@pytest.mark.parametrize(("built", "expected"), _cases())
+def test_provenance_problems_reports_each_mismatch(built, expected):
+    problems = provenance_problems(built, sources.load_sources())
+    assert len(problems) == 1
+    assert expected in problems[0]
 
 
 # ----------------------------------------------------------------------------------------------
