@@ -1,0 +1,361 @@
+"""The shared loader tests, run over every discovered loader (add-fly-data-loaders).
+
+Spec requirements: "Loaders read only verified files, through the guarded openers, executing
+nothing" (scenarios "A file that fails verification is never opened" and "A missing archive
+member is named") and "Loaded arrays carry their unit, the basis for that unit, and their
+provenance" (scenario "Results are frozen, read-only, and in the file's unit").
+
+Each loader's test file defines its synthetic builder; ``BUILDERS`` maps each loader module to
+it. A builder takes ``tmp_path`` and ``omit`` (a member to leave out of an archive, or ``None``)
+and returns a ``Built``.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import importlib
+import pkgutil
+import sys
+import uuid
+import zipfile
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from types import MappingProxyType
+
+import numpy as np
+import pytest
+
+from mosquito_cfd.fly import describe, results
+from mosquito_cfd.fly.extraction import ExtractionCache
+from mosquito_cfd.fly.results import LoadedResult, index_fields, nested_results
+
+
+@dataclasses.dataclass(frozen=True)
+class Built:
+    """A synthetic source for one loader.
+
+    Attributes:
+        source_dir: The directory holding the source's files.
+        manifest: The manifest the loader is given.
+        file: The file whose SHA-256 the verification test breaks.
+        member: For an archive loader, a member it needs; ``None`` otherwise.
+        stored: For each top-level array field, the values as stored, unscaled.
+    """
+
+    source_dir: Path
+    manifest: object
+    file: str
+    member: str | None
+    stored: Mapping[str, np.ndarray]
+
+
+# The loader modules, as "mosquito_cfd.fly.load_x", each mapped to its synthetic builder. Each
+# loader's (a) commit adds its entry here.
+BUILDERS: dict[str, Callable[..., Built]] = {}
+# The loaders that read an archive, which also get the warm-cache and missing-member tests.
+ARCHIVE_LOADERS: set[str] = set()
+# The loader modules discovery must find; not parametrised, so it runs with no loader.
+EXPECTED_LOADERS: set[str] = set()
+
+
+def loader_problems(package: str = "mosquito_cfd.fly") -> list[str]:
+    """Return every ``load_*`` module of ``package`` without a callable ``LOADER``.
+
+    Args:
+        package: The package whose ``load_*`` modules are checked.
+    """
+    found = importlib.import_module(package)
+    problems = []
+    for info in pkgutil.iter_modules(found.__path__):
+        if not info.name.startswith("load_"):
+            continue
+        module = importlib.import_module(f"{package}.{info.name}")
+        if not callable(getattr(module, "LOADER", None)):
+            problems.append(f"{module.__name__} has no LOADER")
+    return problems
+
+
+def discovered_loaders(package: str = "mosquito_cfd.fly") -> set[str]:
+    found = importlib.import_module(package)
+    return {
+        f"{package}.{info.name}"
+        for info in pkgutil.iter_modules(found.__path__)
+        if info.name.startswith("load_")
+    }
+
+
+def test_the_discovered_loaders_are_the_expected_ones():
+    assert discovered_loaders() == EXPECTED_LOADERS
+    assert loader_problems() == []
+
+
+@pytest.fixture
+def loader_package(tmp_path, monkeypatch):
+    name = f"fly_loaders_{uuid.uuid4().hex}"
+    package = tmp_path / "packages" / name
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "load_good.py").write_text(
+        "def load(source_dir=None, manifest=None, cache=None):\n    return None\n\n\n"
+        "LOADER = load\n",
+        encoding="utf-8",
+    )
+    (package / "load_bare.py").write_text("X = 1\n", encoding="utf-8")
+    (package / "load_text.py").write_text("LOADER = 'load'\n", encoding="utf-8")
+    (package / "helper.py").write_text("X = 1\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path / "packages"))
+    yield name
+    for module in [m for m in sys.modules if m == name or m.startswith(name + ".")]:
+        del sys.modules[module]
+
+
+def test_a_loader_module_without_loader_is_reported(loader_package):
+    assert loader_problems(loader_package) == [
+        f"{loader_package}.load_bare has no LOADER",
+        f"{loader_package}.load_text has no LOADER",
+    ]
+    assert discovered_loaders(loader_package) == {
+        f"{loader_package}.{name}" for name in ("load_bare", "load_good", "load_text")
+    }
+
+
+# ----------------------------------------------------------------------------------------------
+# The int64 rule for index fields
+# ----------------------------------------------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class Frames(LoadedResult):
+    frame: np.ndarray
+    angle: np.ndarray
+    UNITS = MappingProxyType({"frame": "1", "angle": "rad"})
+    BASIS = MappingProxyType({"frame": "index", "angle": "unresolved:f_open"})
+
+
+@dataclasses.dataclass(frozen=True)
+class Session(LoadedResult):
+    label: np.ndarray
+    sequences: Mapping[str, Frames]
+    clips: tuple[Frames, ...]
+    UNITS = MappingProxyType({"label": "1"})
+    BASIS = MappingProxyType({"label": "index"})
+
+
+def _frames(dtype) -> Frames:
+    return Frames(frame=np.arange(3, dtype=dtype), angle=np.zeros(3))
+
+
+def _session(label=np.int64, keyed=np.int64, clip=np.int64) -> Session:
+    return Session(
+        label=np.array(1, dtype=label),
+        sequences=MappingProxyType({"a": _frames(np.int64), "b": _frames(keyed)}),
+        clips=(_frames(np.int64), _frames(clip)),
+    )
+
+
+@pytest.mark.parametrize(
+    ("built", "named"),
+    [
+        pytest.param(_session(), [], id="all-int64"),
+        pytest.param(_session(label=np.float64), ["Session.label"], id="top-level"),
+        pytest.param(_session(keyed=np.float64), ["Frames.frame"], id="keyed-record"),
+        pytest.param(_session(clip=np.uint8), ["Frames.frame"], id="record-in-tuple"),
+    ],
+)
+def test_non_int64_index_fields_names_the_field(built, named):
+    assert results.non_int64_index_fields(built) == named
+
+
+def test_nested_results_walks_keyed_records_and_tuples():
+    built = _session()
+    assert [type(item).__name__ for item in nested_results(built)] == [
+        "Session",
+        "Frames",
+        "Frames",
+        "Frames",
+        "Frames",
+    ]
+    assert set(index_fields(built)) == {"Session.label", "Frames.frame"}
+
+
+def test_unit_of_refuses_an_unresolved_basis():
+    assert Frames.unit_of("frame") == ("1", "index")
+    with pytest.raises(ValueError, match="unresolved:f_open"):
+        Frames.unit_of("angle")
+    with pytest.raises(ValueError, match="unresolved:f_open"):
+        _frames(np.int64).unit_of("angle")
+    with pytest.raises(KeyError, match="sequences"):
+        Session.unit_of("sequences")
+
+
+# ----------------------------------------------------------------------------------------------
+# Over every discovered loader
+# ----------------------------------------------------------------------------------------------
+
+
+def _loader(module: str):
+    return importlib.import_module(module).LOADER
+
+
+def _break_sha256(path: Path) -> None:
+    data = bytearray(path.read_bytes())
+    data[-1] ^= 0xFF
+    path.write_bytes(bytes(data))
+
+
+@pytest.fixture
+def opener_calls(monkeypatch):
+    """A spy on every opener a loader may use, recording each call."""
+    calls: list[str] = []
+
+    def spy(owner, name):
+        original = getattr(owner, name)
+
+        def recorded(*args, **kwargs):
+            calls.append(name)
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(owner, name, recorded)
+
+    spy(describe, "open_mat5")
+    spy(describe, "open_hdf5")
+    spy(np, "load")
+    spy(zipfile, "ZipFile")
+    return calls
+
+
+@pytest.mark.parametrize("module", sorted(BUILDERS))
+def test_a_file_that_fails_verification_is_never_opened(tmp_path, module, opener_calls):
+    built = BUILDERS[module](tmp_path, omit=None)
+    _break_sha256(built.source_dir / built.file)
+    opener_calls.clear()
+    with pytest.raises(ValueError, match="sha256"):
+        _loader(module)(source_dir=built.source_dir, manifest=built.manifest)
+    assert opener_calls == []
+
+
+@pytest.mark.parametrize("module", sorted(ARCHIVE_LOADERS))
+def test_a_warm_cache_still_verifies_the_archive(tmp_path, module, opener_calls):
+    built = BUILDERS[module](tmp_path, omit=None)
+    with ExtractionCache(tmp_path / "cache") as cache:
+        _loader(module)(
+            source_dir=built.source_dir, manifest=built.manifest, cache=cache
+        )
+        _break_sha256(built.source_dir / built.file)
+        opener_calls.clear()
+        with pytest.raises(ValueError, match="sha256"):
+            _loader(module)(
+                source_dir=built.source_dir, manifest=built.manifest, cache=cache
+            )
+    assert opener_calls == []
+
+
+@pytest.mark.parametrize("module", sorted(ARCHIVE_LOADERS))
+def test_a_missing_archive_member_is_named(tmp_path, module):
+    member = BUILDERS[module](tmp_path / "probe", omit=None).member
+    built = BUILDERS[module](tmp_path / "built", omit=member)
+    with pytest.raises(ValueError, match=member):
+        _loader(module)(source_dir=built.source_dir, manifest=built.manifest)
+
+
+@pytest.mark.parametrize("module", sorted(BUILDERS))
+def test_results_are_frozen_read_only_and_in_the_files_unit(tmp_path, module):
+    built = BUILDERS[module](tmp_path, omit=None)
+    result = _loader(module)(source_dir=built.source_dir, manifest=built.manifest)
+    assert frozen_problems(result) == []
+    assert results.non_int64_index_fields(result) == []
+    for name, stored in built.stored.items():
+        np.testing.assert_array_equal(getattr(result, name), stored)
+
+
+def frozen_problems(result: LoadedResult) -> list[str]:
+    """Return every way ``result`` or a record it holds can be changed, or leaks a unit."""
+    problems = []
+    for item in nested_results(result):
+        cls = type(item)
+        where = cls.__name__
+        for field in dataclasses.fields(item):
+            value = getattr(item, field.name)
+            try:
+                setattr(item, field.name, value)
+            except dataclasses.FrozenInstanceError:
+                pass
+            else:
+                problems.append(f"{where}.{field.name}: assignment did not raise")
+            if isinstance(value, Mapping) and not isinstance(value, MappingProxyType):
+                problems.append(
+                    f"{where}.{field.name}: a keyed collection that is not read-only"
+                )
+            if isinstance(value, list):
+                problems.append(f"{where}.{field.name}: a list, not a tuple")
+        for name in cls.array_fields():
+            array = getattr(item, name)
+            if not isinstance(array, np.ndarray):
+                problems.append(f"{where}.{name}: not an array")
+            elif array.flags.writeable or not array.flags.owndata:
+                problems.append(f"{where}.{name}: writeable or not owning its data")
+            if cls.BASIS.get(name, "").startswith("unresolved:"):
+                try:
+                    cls.unit_of(name)
+                except ValueError:
+                    pass
+                else:
+                    problems.append(f"{where}.{name}: unit_of took an unresolved unit")
+    return problems
+
+
+def test_frozen_problems_reports_each_way_a_result_can_change():
+    @dataclasses.dataclass
+    class Loose(LoadedResult):
+        angle: np.ndarray
+        keyed: Mapping[str, int]
+        items: list
+        UNITS = MappingProxyType({"angle": "rad"})
+        BASIS = MappingProxyType({"angle": "unresolved:f_open"})
+
+    loose = Loose(angle=np.zeros(2), keyed={"a": 1}, items=[1])
+    problems = frozen_problems(loose)
+    assert any("Loose.angle: assignment did not raise" in p for p in problems)
+    assert "Loose.keyed: a keyed collection that is not read-only" in problems
+    assert "Loose.items: a list, not a tuple" in problems
+    assert "Loose.angle: writeable or not owning its data" in problems
+
+
+def test_frozen_problems_passes_a_frozen_result():
+    frames = _frames(np.int64)
+    for name in Frames.array_fields():
+        getattr(frames, name).flags.writeable = False
+    assert frozen_problems(frames) == []
+
+
+def test_a_view_is_reported():
+    base = np.arange(6, dtype=np.int64)
+    view = base[:3]
+    view.flags.writeable = False
+    frames = Frames(frame=view, angle=np.zeros(3))
+    frames.angle.flags.writeable = False
+    assert frozen_problems(frames) == ["Frames.frame: writeable or not owning its data"]
+
+
+# ----------------------------------------------------------------------------------------------
+# On the data
+# ----------------------------------------------------------------------------------------------
+
+
+def test_every_index_field_on_the_data_is_int64(fly_loaded):
+    from test_fly_loader_basis import loader_modules, result_classes
+
+    classes, _ = result_classes(loader_modules())
+    expected = {
+        f"{cls.__qualname__}.{field}"
+        for cls in classes
+        for field, basis in cls.BASIS.items()
+        if basis == "index"
+    }
+    checked: dict[str, set[str]] = {}
+    for module in sorted(discovered_loaders()):
+        result = fly_loaded[module.rpartition(".")[2]]
+        for name, dtypes in index_fields(result).items():
+            checked.setdefault(name, set()).update(dtypes)
+    assert sorted(n for n, d in checked.items() if d != {"int64"}) == []
+    assert set(checked) == expected

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import typing
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from types import MappingProxyType
 from typing import ClassVar
 
@@ -23,6 +23,9 @@ class LoadedResult:
 
     UNITS: ClassVar[Mapping[str, str]] = MappingProxyType({})
     BASIS: ClassVar[Mapping[str, str]] = MappingProxyType({})
+    # For each field with a ``file:`` basis: the ``source_id``, ``file`` and, for an archive
+    # member, ``member`` its provenance entry names, so the basis test resolves it without data.
+    FILE_OF: ClassVar[Mapping[str, Mapping[str, str]]] = MappingProxyType({})
 
     @classmethod
     def array_fields(cls) -> tuple[str, ...]:
@@ -40,6 +43,24 @@ class LoadedResult:
             if hints.get(field.name) is np.ndarray
         )
 
+    @classmethod
+    def unit_of(cls, field: str) -> tuple[str, str]:
+        """Return the unit of array field ``field`` and the basis for that unit.
+
+        Raises:
+            KeyError: When ``field`` is not an array field of the class.
+            ValueError: When its basis is ``unresolved:``, so no code takes that unit as known.
+        """
+        if field not in cls.array_fields():
+            raise KeyError(f"{cls.__qualname__} has no array field {field!r}")
+        basis = cls.BASIS[field]
+        if basis.startswith("unresolved:"):
+            raise ValueError(
+                f"{cls.__qualname__}.{field}: its unit {cls.UNITS[field]!r} rests on {basis}, "
+                "which is not settled"
+            )
+        return cls.UNITS[field], basis
+
 
 def is_result_class(candidate: object) -> bool:
     """Say whether ``candidate`` is a dataclass built on ``LoadedResult``.
@@ -51,4 +72,64 @@ def is_result_class(candidate: object) -> bool:
         isinstance(candidate, type)
         and issubclass(candidate, LoadedResult)
         and dataclasses.is_dataclass(candidate)
+    )
+
+
+def nested_results(result: LoadedResult) -> Iterator[LoadedResult]:
+    """Yield ``result`` and every result record held in its fields, keyed or in a sequence.
+
+    Args:
+        result: A loaded result.
+    """
+    yield result
+    for field in dataclasses.fields(result):
+        yield from _held(getattr(result, field.name))
+
+
+def _held(value: object) -> Iterator[LoadedResult]:
+    if isinstance(value, LoadedResult):
+        yield from nested_results(value)
+    elif isinstance(value, Mapping):
+        for item in value.values():
+            yield from _held(item)
+    elif isinstance(value, (tuple, list)):
+        for item in value:
+            yield from _held(item)
+
+
+def index_fields(result: LoadedResult) -> dict[str, set[str]]:
+    """Return the dtypes found in each ``index`` field of ``result`` and its records.
+
+    Args:
+        result: A loaded result.
+
+    Returns:
+        ``"Class.field"`` mapped to the dtype names its arrays hold, over every record.
+    """
+    found: dict[str, set[str]] = {}
+    for item in nested_results(result):
+        cls = type(item)
+        for name in cls.array_fields():
+            if cls.BASIS.get(name) == "index":
+                array = getattr(item, name)
+                dtype = (
+                    array.dtype.name
+                    if isinstance(array, np.ndarray)
+                    else type(array).__name__
+                )
+                found.setdefault(f"{cls.__qualname__}.{name}", set()).add(dtype)
+    return found
+
+
+def non_int64_index_fields(result: LoadedResult) -> list[str]:
+    """Return every ``index`` field, in ``result`` or a record it holds, not held as ``int64``.
+
+    Args:
+        result: A loaded result.
+
+    Returns:
+        The fields as ``"Class.field"``, sorted.
+    """
+    return sorted(
+        name for name, dtypes in index_fields(result).items() if dtypes != {"int64"}
     )
