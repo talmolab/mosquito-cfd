@@ -12,8 +12,10 @@ and returns a ``Built``.
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 import importlib
+import importlib.util
 import pkgutil
 import re
 import sys
@@ -25,6 +27,7 @@ from types import MappingProxyType
 
 import numpy as np
 import pytest
+import test_fly_load_muijres_s1
 
 from mosquito_cfd.fly import checks, describe, results, sources
 from mosquito_cfd.fly.extraction import ExtractionCache
@@ -52,11 +55,13 @@ class Built:
 
 # The loader modules, as "mosquito_cfd.fly.load_x", each mapped to its synthetic builder. Each
 # loader's (a) commit adds its entry here.
-BUILDERS: dict[str, Callable[..., Built]] = {}
+BUILDERS: dict[str, Callable[..., Built]] = {
+    "mosquito_cfd.fly.load_muijres_s1": test_fly_load_muijres_s1.build,
+}
 # The loaders that read an archive, which also get the warm-cache and missing-member tests.
-ARCHIVE_LOADERS: set[str] = set()
+ARCHIVE_LOADERS: set[str] = {"mosquito_cfd.fly.load_muijres_s1"}
 # The loader modules discovery must find; not parametrised, so it runs with no loader.
-EXPECTED_LOADERS: set[str] = set()
+EXPECTED_LOADERS: set[str] = {"mosquito_cfd.fly.load_muijres_s1"}
 
 
 def loader_problems(
@@ -519,6 +524,153 @@ def test_provenance_problems_reports_each_mismatch(built, expected):
     problems = provenance_problems(built, sources.load_sources())
     assert len(problems) == 1
     assert expected in problems[0]
+
+
+# ----------------------------------------------------------------------------------------------
+# Loaders open files only through the guarded openers (task 5.4, deferred from the PR 2a review)
+# ----------------------------------------------------------------------------------------------
+
+# Names whose from-import would let a call escape the attribute checks below.
+_OPENER_NAMES = {
+    "describe": {"open_mat5", "open_hdf5"},
+    "scipy.io": {"loadmat"},
+    "h5py": {"File"},
+    "numpy": {"load"},
+}
+
+
+def _allows_pickle(call: ast.Call) -> bool:
+    """Say whether ``call`` may load a pickle: no ``allow_pickle=False`` keyword."""
+    return not any(
+        keyword.arg == "allow_pickle"
+        and isinstance(keyword.value, ast.Constant)
+        and keyword.value.value is False
+        for keyword in call.keywords
+    )
+
+
+def opener_problems(text: str, where: str) -> list[str]:
+    """Return each way the module source ``text`` opens a file other than the guarded openers.
+
+    Refused: a from-import of an opener (``open_mat5``, ``open_hdf5``, ``loadmat``, h5py's
+    ``File``, numpy's ``load``); a ``loadmat`` call; an ``h5py.File`` call; and a numpy ``load``
+    call without ``allow_pickle=False``. Module aliases (``import numpy as np``) are followed.
+    """
+    tree = ast.parse(text)
+    aliases: dict[str, str] = {}
+    problems = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                aliases[alias.asname or alias.name.split(".")[0]] = alias.name
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            for key, names in _OPENER_NAMES.items():
+                if module == key or module.endswith(f".{key}"):
+                    for alias in node.names:
+                        if alias.name in names:
+                            problems.append(
+                                f"{where}:{node.lineno}: from-import of {alias.name}"
+                            )
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        attribute = node.func.attr
+        owner = node.func.value
+        module = aliases.get(owner.id, "") if isinstance(owner, ast.Name) else ""
+        if attribute == "loadmat":
+            problems.append(f"{where}:{node.lineno}: a loadmat call")
+        elif attribute == "File" and module == "h5py":
+            problems.append(f"{where}:{node.lineno}: an h5py.File call")
+        elif attribute == "load" and module == "numpy" and _allows_pickle(node):
+            problems.append(
+                f"{where}:{node.lineno}: a numpy load without allow_pickle=False"
+            )
+    return problems
+
+
+def test_every_loader_opens_files_only_through_the_guarded_openers():
+    problems = []
+    scanned = set()
+    for name in sorted(discovered_loaders()):
+        scanned.add(name)
+        spec = importlib.util.find_spec(name)
+        text = Path(spec.origin).read_text(encoding="utf-8")
+        problems += opener_problems(text, name)
+    assert scanned == EXPECTED_LOADERS
+    assert problems == []
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(
+            "from mosquito_cfd.fly.describe import open_mat5\n",
+            "from-import of open_mat5",
+            id="from-import-open-mat5",
+        ),
+        pytest.param(
+            "from .describe import open_hdf5 as opener\n",
+            "from-import of open_hdf5",
+            id="relative-from-import-open-hdf5",
+        ),
+        pytest.param(
+            "from scipy.io import loadmat\n",
+            "from-import of loadmat",
+            id="from-import-loadmat",
+        ),
+        pytest.param(
+            "from h5py import File\n", "from-import of File", id="from-import-file"
+        ),
+        pytest.param(
+            "from numpy import load\n", "from-import of load", id="from-import-load"
+        ),
+        pytest.param(
+            "import scipy.io\nscipy.io.loadmat('x.mat')\n",
+            "a loadmat call",
+            id="loadmat",
+        ),
+        pytest.param(
+            "import scipy.io as sio\nsio.loadmat('x.mat')\n",
+            "a loadmat call",
+            id="sio-loadmat",
+        ),
+        pytest.param(
+            "import h5py\nh5py.File('x.h5')\n", "an h5py.File call", id="h5py-file"
+        ),
+        pytest.param(
+            "import h5py as h\nh.File('x.h5', 'r')\n",
+            "an h5py.File call",
+            id="aliased-file",
+        ),
+        pytest.param(
+            "import numpy as np\nnp.load('x.npy')\n",
+            "a numpy load without allow_pickle=False",
+            id="np-load",
+        ),
+        pytest.param(
+            "import numpy\nnumpy.load('x.npy', allow_pickle=True)\n",
+            "a numpy load without allow_pickle=False",
+            id="np-load-pickle-true",
+        ),
+    ],
+)
+def test_opener_problems_reports_each_way_round_the_openers(text, expected):
+    problems = opener_problems(text, "m")
+    assert len(problems) == 1
+    assert expected in problems[0]
+
+
+def test_opener_problems_passes_the_guarded_forms():
+    text = (
+        "import numpy as np\n"
+        "from mosquito_cfd.fly import describe\n"
+        "describe.open_mat5('x.mat')\n"
+        "describe.open_hdf5('x.h5')\n"
+        "np.load('x.npy', allow_pickle=False)\n"
+        "json.load(handle)\n"
+    )
+    assert opener_problems(text, "m") == []
 
 
 # ----------------------------------------------------------------------------------------------

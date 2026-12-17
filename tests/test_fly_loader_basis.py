@@ -27,7 +27,16 @@ from mosquito_cfd.fly.results import LoadedResult, is_result_class
 
 # The result classes the committed loaders define, as "module.Class". Each loader's (a) commit
 # adds its classes here.
-EXPECTED_RESULT_CLASSES: set[str] = set()
+EXPECTED_RESULT_CLASSES: set[str] = {
+    "mosquito_cfd.fly.load_muijres_s1.MuijresS1",
+    "mosquito_cfd.fly.load_muijres_s1.S1Expansion",
+    "mosquito_cfd.fly.load_muijres_s1.S1ForceModulations",
+    "mosquito_cfd.fly.load_muijres_s1.S1PitchModulations",
+    "mosquito_cfd.fly.load_muijres_s1.S1RollModulations",
+    "mosquito_cfd.fly.load_muijres_s1.S1Sequence",
+    "mosquito_cfd.fly.load_muijres_s1.S1Settings",
+    "mosquito_cfd.fly.load_muijres_s1.S1WingModel",
+}
 
 PREFIXES = ("file", "field_unit", "statement", "check", "unresolved")
 
