@@ -28,7 +28,8 @@ mosquito-cfd/
 │   ├── force_surrogate/      # Track B force-surrogate prep (normalization, sweep, dataset, train)
 │   ├── visualization/        # Video and figure builders (viz group; see "Visualization Tooling")
 │   ├── field_surrogate/      # Stage-2 field reader (snapshot, corpus, DoMINO adapter)
-│   ├── fly/                  # Fruit fly proving ground: data sources, inventories, sourced values (fly group)
+│   ├── fly/                  # Fruit fly proving ground: data sources, inventories, sourced values (fly group);
+│   │                         #   extraction.py, units.py, results.py, checks.py, registered_checks.py, findings.py
 │   └── surrogate_bench/      # F3a comparison bench (splits, ridge, metrics, gate, runner; see "Surrogate Comparison Bench")
 ├── scripts/                  # Thin CLI drivers over the tested library (e.g. run_sweep.py, extract_forces.py)
 ├── docker/                   # Container infrastructure
@@ -39,7 +40,7 @@ mosquito-cfd/
 │   ├── flow_past_sphere/     # Classic CFD validation case
 │   ├── flapping_wing/        # Validated flapping-wing demo (generic sinusoidal kinematics, van Veen axis convention)
 │   ├── prelim_sweep/         # Force-surrogate kinematic sweep corpus + dataset contract
-│   ├── fly_data/             # Fruit fly data records: sources manifest, inventories, findings (no downloaded data)
+│   ├── fly_data/             # Fruit fly data records: sources manifest, inventories, findings, checks.json (no downloaded data)
 │   ├── mosquito_reference/   # Mosquito reference pilot: pre-registration, decks, protected files, cluster workflow (see its README)
 │   ├── boundary_pilot/       # Boundary-model pilot: decks, records, report, figures and DECISION.md (#247, #248)
 │   ├── production_settling/  # Production-box settling study: pre-registration, decks, pins, records, report (#204; see its README)
@@ -229,6 +230,7 @@ uv run python script.py
 uv run pytest
 uv run ruff check src/ tests/ scripts/ examples/prelim_sweep/ examples/prelim_sweep_fine_pilot/ examples/prelim_sweep_fine/ examples/settling_check/
 uv run generate-wing-planform --output wing.vertex
+FLY_DATA_ROOT=... uv run --frozen --group viz --group fly python -I -m mosquito_cfd.fly.checks --write  # fly loader checks -> examples/fly_data/checks.json
 ```
 
 ### Cluster Path Mappings
@@ -240,7 +242,8 @@ uv run generate-wing-planform --output wing.vertex
 
 Downloaded fruit fly data lives in the folder `fly-proving-ground` on this share, beside the
 `mosquito-cfd` folder. The environment variable `FLY_DATA_ROOT` names it; it must be outside
-every git work tree.
+every git work tree. Tests that read the data skip when it is unset (as in CI), and the checks
+command (`python -I -m mosquito_cfd.fly.checks --write`) refuses to run without it.
 
 `Z:` = `\\multilab-na.ad.salk.edu\hpi_dev` (mapped network drive, Salk VPN required).
 Cluster data mounted on Windows via `Z:` is accessible for local Python analysis.
