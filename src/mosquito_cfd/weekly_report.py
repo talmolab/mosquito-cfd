@@ -3616,12 +3616,14 @@ def init_report_folder(
     name = report_date.isoformat()
     folder = root / name
     kept: list[str] = []
+    # Checked whether or not the folder is on disk: a committed report deleted from the
+    # working tree is still in HEAD, and is not recreated as a draft.
+    if date_folder_tracked(root, name):
+        raise ValueError(
+            f"report folder {folder} is tracked in git; a committed report is never "
+            "overwritten"
+        )
     if folder.exists():
-        if date_folder_tracked(root, name):
-            raise ValueError(
-                f"report folder {folder} is tracked in git; a committed report is never "
-                "overwritten"
-            )
         if not overwrite_draft:
             raise ValueError(
                 f"draft report folder {folder} exists; pass --overwrite-draft (after the user "

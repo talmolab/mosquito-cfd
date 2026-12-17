@@ -174,6 +174,10 @@ The `/weekly-report` command SHALL collect only these sources, each filtered wit
   repo (for example on the cluster share or a lab machine) is copied into the report folder as
   `runs/<name>.json` and cited from there (Report Provenance Metadata).
 
+Every `gh pr list` and `gh issue list` call passes `--limit` (`gh` returns 30 items without
+it), and the command checks each count is below its limit, raising it and collecting again
+when one reaches it.
+
 Every source becomes a `references` entry (see Report Provenance Metadata).
 
 #### Scenario: Step 0 asks about unrecorded runs
@@ -185,7 +189,7 @@ Every source becomes a `references` entry (see Report Provenance Metadata).
 
 - **WHEN** the command file is read
 - **THEN** Step 2 names `in_window`, `mergedAt`, `updatedAt`, `createdAt`, `closedAt` and
-  `committer date`
+  `committer date`, and every `gh pr list` or `gh issue list` line there has `--limit`
 
 ### Requirement: Report Window
 
@@ -2965,7 +2969,8 @@ Each report SHALL be written to `<reports_dir>/<YYYY-MM-DD>/`, named for the mee
 
   A folder outside any repo is untracked. A reverted report is in neither the index nor HEAD,
   so it counts as a draft. `init` SHALL refuse, exiting nonzero, when the date folder is
-  tracked.
+  tracked, whether or not it is on disk: a committed report deleted from the working tree is
+  still in HEAD and is not recreated as a draft.
 - **An untracked folder (a draft).** `init` refuses unless `--overwrite-draft` is given.
   - That flag deletes only the draft's `report.md`, `report.pptx`, `deck.json`, `build.json`
     and `metadata.json`, and the contents of `figures/`, `scripts/`, `deck/` and `runs/`, then
@@ -3223,7 +3228,7 @@ No other `## ` heading is allowed.
 - the Report Content Rules anchors, in Content rules;
 - the Report Sources question, in Step 0;
 - `in_window`, `mergedAt`, `updatedAt`, `createdAt`, `closedAt` and `committer date`, in
-  Step 2;
+  Step 2, where every `gh pr list` or `gh issue list` line also has `--limit`;
 - `gh api --paginate`, in Step 3;
 - the deck-check anchors, in Step 7:
   - `file:///`, `slide-<n>.png`, "scratch folder", "crowding";

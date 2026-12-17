@@ -156,6 +156,8 @@ ANCHORS: dict[str, tuple[str, ...]] = {
 
 GATE = "only after the user's explicit OK"
 GATE_SECTIONS = ("## Step 8: Vault commit gate", "## Step 9: Port-issue gate")
+# gh returns 30 items unless told otherwise, so every list call names its limit.
+LIST_CALL = re.compile(r"gh (?:pr|issue) list\b")
 GOOGLE = "never write to Google Docs or Google Drive"
 RETIRED = (
     "report.html",
@@ -243,10 +245,14 @@ def check_document(doc: str) -> None:
             raise AssertionError(
                 f"gate anchor {GATE!r} missing or negated in {heading!r}"
             )
-    if _norm(GATE) in _norm(_section(secs, "## Step 7: Review gate")):
-        raise AssertionError(
-            f"gate anchor {GATE!r} must not be in Step 7 (deck check first)"
-        )
+    for heading in HEADINGS[: HEADINGS.index("## Step 8: Vault commit gate")]:
+        if _norm(GATE) in _norm(_section(secs, heading)):
+            raise AssertionError(
+                f"gate anchor {GATE!r} must not be in {heading!r} (deck check first)"
+            )
+    for line in _section(secs, "## Step 2: Collect").splitlines():
+        if LIST_CALL.search(line) and "--limit" not in line:
+            raise AssertionError(f"a gh list call in Step 2 has no --limit: {line!r}")
     if _norm(GOOGLE) not in _norm(_section(secs, "## Step 9: Port-issue gate")):
         raise AssertionError(f"anchor {GOOGLE!r} missing from Step 9")
     for pattern in RETIRED:
@@ -363,13 +369,7 @@ def find_path_leaks(value: str, roots: list[Path]) -> list[Path]:
     leaks = []
     for root in roots:
         for path in sorted(root.rglob("*")):
-            if path.is_file() and path.suffix in {
-                ".py",
-                ".md",
-                ".json",
-                ".toml",
-                ".txt",
-            }:
+            if path.is_file() and "__pycache__" not in path.parts:
                 if value in path.read_text(encoding="utf-8", errors="replace"):
                     leaks.append(path)
     return leaks
@@ -388,6 +388,16 @@ def test_path_leak_fails(tmp_path):
     leak = tmp_path / "scripts" / "x.py"
     leak.parent.mkdir()
     leak.write_text(f'DEFAULT = r"{value}"\n', encoding="utf-8")
+    assert find_path_leaks(value, [tmp_path / "scripts"]) == [leak]
+
+
+@pytest.mark.parametrize("name", ["check.ps1", "make.js", "run.sh", "notes"])
+def test_path_leak_in_any_file_fails(tmp_path, name):
+    """Every file under the roots is read, not only Python and Markdown."""
+    value = _maintainer_path(_doc())
+    leak = tmp_path / "scripts" / name
+    leak.parent.mkdir()
+    leak.write_text(f'$Dir = "{value}"\n', encoding="utf-8")
     assert find_path_leaks(value, [tmp_path / "scripts"]) == [leak]
 
 
@@ -532,6 +542,36 @@ def test_commit_gate_in_step_7_fails():
         f"{STEP8_GATE_LINE}\nShow the user",
     )
     with pytest.raises(AssertionError, match="Step 7"):
+        check_document(doc)
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "## Step 0: Confirm the meeting date and unrecorded runs",
+        "## Step 5: Draft the report",
+    ],
+)
+def test_commit_gate_before_the_deck_check_fails(heading):
+    """Scenario: Deck check comes before the commit OK (the commit gate is in no earlier
+    section)."""
+    secs = sections(_doc())
+    first = _section(secs, heading).splitlines()[1]
+    doc = _replace_in(_doc(), heading, first, f"{STEP8_GATE_LINE}\n{first}")
+    with pytest.raises(AssertionError, match=re.escape(heading)):
+        check_document(doc)
+
+
+@pytest.mark.parametrize(
+    "call", ["gh pr list --state open", "gh issue list --state all"]
+)
+def test_list_call_without_a_limit_fails(call):
+    """Scenario: every gh list call in Step 2 passes --limit (gh returns 30 by default)."""
+    step = _section(sections(_doc()), "## Step 2: Collect")
+    line = next(x for x in step.splitlines() if call in x)
+    doc = _doc().replace(line, re.sub(r" --limit \d+", "", line))
+    assert doc != _doc()
+    with pytest.raises(AssertionError, match="--limit"):
         check_document(doc)
 
 

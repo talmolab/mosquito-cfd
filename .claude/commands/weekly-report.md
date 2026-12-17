@@ -197,9 +197,12 @@ Collect only these sources, keeping each item that `in_window` places in the win
 
 - **Merged PRs**, by `mergedAt`: `gh pr list --state merged --limit 200 --search "merged:>=<start>" --json number,title,url,mergedAt,files > prs.json`
   (write it to a scratch location, not the report folder); check the count is below the limit.
-- **Open and draft PRs**, by `updatedAt`: `gh pr list --state open --json number,title,url,updatedAt,isDraft`.
+- **Open and draft PRs**, by `updatedAt`: `gh pr list --state open --limit 1000 --json number,title,url,updatedAt,isDraft`.
 - **Issues** opened or closed in the window, by `createdAt` or `closedAt`:
-  `gh issue list --state all --json number,title,url,createdAt,closedAt`.
+  `gh issue list --state all --limit 1000 --json number,title,url,createdAt,closedAt`.
+
+`gh` returns only 30 items without `--limit`; check each count is below its limit, and if one
+reaches it, raise the limit and collect again.
 - **Vault commits** in the reports-folder repository, by committer date:
   `git -C <vault root> log --since <start> --until <end> --format="%H %cI %s"`.
 - **Runs**: each `run_metadata.json` linked from a PR or issue in the window, plus the paths the

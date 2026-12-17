@@ -224,6 +224,20 @@ def test_committed_folder_removed_from_the_index_is_still_tracked(
     assert _snapshot(reports / DATE) == before
 
 
+def test_committed_folder_deleted_from_disk_is_still_tracked(
+    tmp_path, monkeypatch, capsys
+):
+    """A committed report folder deleted from the working tree is still in HEAD: refused, and
+    not recreated as a draft."""
+    _, reports = _vault(
+        tmp_path, monkeypatch, {f"notes/weekly-reports/{DATE}/report.md": b"done\n"}
+    )
+    shutil.rmtree(reports / DATE)
+    code, _, err = _init(reports, capsys)
+    assert code != 0 and "tracked" in err, err
+    assert not (reports / DATE).exists()
+
+
 def test_draft_cleared_in_an_unborn_repo(tmp_path, monkeypatch, capsys):
     """Scenario: Draft cleared in an unborn repo."""
     _, reports = _vault(tmp_path, monkeypatch, commit=False)
@@ -423,7 +437,7 @@ def test_refused_deck_leaves_the_plan_and_images_unchanged(isolated, capsys, sta
     code, _, err = _run(
         _deck_argv(folder, "--plan-only", "--deck-style", str(helper)), capsys
     )
-    assert code != 0 and "wraps" in err, err
+    assert code != 0 and "wraps" in err and "Terms entry" in err, err
     after = {
         p.relative_to(folder).as_posix(): p.read_bytes()
         for p in [folder / "deck.json", *sorted((folder / "deck").glob("*.png"))]
