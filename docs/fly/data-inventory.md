@@ -28,6 +28,8 @@ uv run --frozen --group viz --group fly python tests/_fly_blocks.py
 - The data itself is not in the repository. It is downloaded to a directory outside every git
   work tree, named by the `FLY_DATA_ROOT` environment variable, and verified against the
   checksums before it is read.
+- Conventions the loaders confirm are on [loader checks](loader-checks.md); until a check
+  passes they may not be relied on.
 
 ## Sources
 
