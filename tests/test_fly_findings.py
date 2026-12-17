@@ -10,16 +10,26 @@ findings, a synthetic inventory and stand-in entries; the last test runs it on t
 from __future__ import annotations
 
 import ast
+import itertools
 import json
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
+from mosquito_cfd.fly import findings as fnd
 from mosquito_cfd.fly import inventory as inv
 from mosquito_cfd.fly import registry as reg
 from mosquito_cfd.fly.findings import (
+    CLIP_FINDING,
+    CONFIRMED_GATE_IDS,
+    FAILED_PHRASE,
+    GATE_CHECK,
     GATE_IDS,
-    GATE_STATUSES,
-    HELD_OPEN,
+    MATCHED_PHRASE,
+    NOT_RUN_PHRASE,
     REQUIRED_IDS,
     finding_problems,
     findings_problems,
@@ -37,6 +47,13 @@ MOVED = (
     "FINDING_KEYS",
     "HELD_OPEN",
     "GATE_IDS",
+    "CONFIRMED_GATE_IDS",
+    "CLIP_FINDING",
+    "GATE_CHECK",
+    "MATCHED_PHRASE",
+    "FAILED_PHRASE",
+    "NOT_RUN_PHRASE",
+    "PHRASES",
     "_token",
     "_inventory_problems",
     "finding_problems",
@@ -88,6 +105,13 @@ STATEMENTS = {
 }
 
 
+RESULTS = {
+    "demo_pass": {"id": "demo_pass", "result": "pass"},
+    "demo_fail": {"id": "demo_fail", "result": "fail"},
+    "demo_report": {"id": "demo_report", "result": "report"},
+}
+
+
 def _inventory_item(path="/t", file="demo.h5", **extra):
     return {
         "inventory": {"source_id": "demo_source", "file": file, "path": path, **extra}
@@ -107,8 +131,8 @@ def _finding(**changes):
     return finding
 
 
-def _problems(finding):
-    return finding_problems(finding, INVENTORIES, SOURCED, STATEMENTS)
+def _problems(finding, results=RESULTS):
+    return finding_problems(finding, INVENTORIES, SOURCED, STATEMENTS, results=results)
 
 
 # ----------------------------------------------------------------------------------------------
@@ -138,92 +162,282 @@ def test_the_findings_cover_exactly_the_required_questions():
     assert id_problems([{"id": "first"}, {"id": "second"}], ("first", "second")) == []
 
 
-def test_the_required_ids_are_the_spec_list():
-    assert len(REQUIRED_IDS) == len(set(REQUIRED_IDS)) == 33
-    assert set(GATE_IDS) <= set(REQUIRED_IDS)
-
-
-def _gate_findings() -> list[dict]:
-    return [
-        {
-            "id": name,
-            "status": status,
-            "note": HELD_OPEN if status != "confirmed" else "",
-        }
-        for name, status in GATE_STATUSES.items()
-    ]
-
-
-GATE_DESIGN = (
-    "- **Stage 0 is a gate, with fallbacks.** "
-    + " ".join(f"`{name}`" for name in GATE_STATUSES)
-    + " held open, not failed.\n- **Next rule.**"
+NEW_IDS = (
+    "flybody_2025_file_units",
+    "muijres_s1_file_units",
+    "melis_robot_gravity_subtraction",
+    "whitehead_2022_file_units",
+    "van_veen_2019_wing_motion",
+    "van_veen_2019_file_units",
 )
 
 
-def test_a_gate_finding_off_its_accepted_status_is_caught():
-    assert gate_problems(_gate_findings(), GATE_DESIGN) == []
-    flipped = _gate_findings()
-    flipped[0]["status"] = "refuted"
-    assert gate_problems(flipped, GATE_DESIGN) == [
-        "gate muijres_s1_force_sets_exist: status 'refuted', not 'confirmed'"
-    ]
-    silent = _gate_findings()
-    silent[3]["note"] = "a loader settles it"
-    assert gate_problems(silent, GATE_DESIGN) == [
-        f"gate flybody_clips_map_to_muijres_sequences: the note does not say {HELD_OPEN!r}"
-    ]
-    unnamed = GATE_DESIGN.replace(
-        "`paired_wing_body_free_flight`", "the pairing finding"
+def test_the_required_ids_are_the_spec_list():
+    assert len(REQUIRED_IDS) == len(set(REQUIRED_IDS)) == 39
+    assert set(NEW_IDS) <= set(REQUIRED_IDS)
+    assert set(GATE_IDS) <= set(REQUIRED_IDS)
+    assert set(GATE_IDS) == {*CONFIRMED_GATE_IDS, CLIP_FINDING}
+    assert set(GATE_IDS) == {
+        "muijres_s1_force_sets_exist",
+        "muijres_s1_force_scaling",
+        "paired_wing_body_free_flight",
+        "flybody_clips_map_to_muijres_sequences",
+        "melis_robot_scaling_disagreement",
+    }
+    assert CLIP_FINDING == "flybody_clips_map_to_muijres_sequences"
+    assert GATE_CHECK == "flybody_evasion_match"
+    assert (MATCHED_PHRASE, FAILED_PHRASE, NOT_RUN_PHRASE) == (
+        "the saccade clips have no wing data in hand",
+        "the design's fallback is taken",
+        "held open, not failed",
     )
-    assert gate_problems(_gate_findings(), unnamed) == [
-        "gate paired_wing_body_free_flight: the design's gate section does not name it"
+
+
+PHRASE_OF = {
+    "matched": MATCHED_PHRASE,
+    "failed": FAILED_PHRASE,
+    "not yet run": NOT_RUN_PHRASE,
+}
+RECORD_OF = {
+    "matched": {GATE_CHECK: {"id": GATE_CHECK, "result": "pass"}},
+    "failed": {GATE_CHECK: {"id": GATE_CHECK, "result": "fail"}},
+    "not yet run": {},
+}
+VALID = {
+    ("matched", "confirmed", "matched", True),
+    ("failed", "unresolved", "failed", True),
+    ("not yet run", "unresolved", "not yet run", False),
+}
+
+
+def _gate_findings(status="unresolved", phrase=NOT_RUN_PHRASE, cites=False):
+    findings = [
+        {"id": name, "status": "confirmed", "note": "", "evidence": []}
+        for name in CONFIRMED_GATE_IDS
     ]
-    # A name outside the gate section does not count.
-    outside = unnamed + " `paired_wing_body_free_flight`"
-    assert len(gate_problems(_gate_findings(), outside)) == 1
-    plain = GATE_DESIGN.replace("held open, not failed", "open")
-    assert gate_problems(_gate_findings(), plain) == [
-        "gate: the design's gate section does not say it is held open"
-    ]
-    # The section ends at a heading as well as at the next rule.
-    after_heading = (
-        unnamed.replace("\n- **Next rule.**", "\n### Next heading\n")
-        + " `paired_wing_body_free_flight`"
+    evidence = [{"check": GATE_CHECK}] if cites else []
+    findings.append(
+        {
+            "id": CLIP_FINDING,
+            "status": status,
+            "note": f"This gate finding: {phrase} (user, 2026-12-14).",
+            "evidence": evidence,
+        }
     )
-    assert len(gate_problems(_gate_findings(), after_heading)) == 1
-    # The wording must be in the item that names the open finding, and may wrap.
-    open_id = "flybody_clips_map_to_muijres_sequences"
-    items = (
+    return findings
+
+
+def _design(phrase=NOT_RUN_PHRASE, extra=""):
+    return (
         "- **Stage 0 is a gate, with fallbacks.**\n"
-        "  - First fallback: "
-        + " ".join(f"`{n}`" for n in GATE_STATUSES if n != open_id)
-        + " held open, not failed.\n"
-        + f"  - Second fallback: `{open_id}` is open.\n"
+        "  - First: "
+        + " ".join(f"`{n}`" for n in CONFIRMED_GATE_IDS)
+        + " are confirmed.\n"
+        + f"  - Second: `{CLIP_FINDING}` is {phrase}{extra}.\n"
         + "- **Next rule.**"
     )
-    assert gate_problems(_gate_findings(), items) == [
-        "gate: the design's gate section does not say it is held open"
-    ]
-    wrapped = items.replace(" held open, not failed.", ".").replace(
-        "is open.", "is held open,\n    not failed."
+
+
+@pytest.mark.parametrize(
+    ("state", "status", "phrase", "cites"),
+    list(
+        itertools.product(
+            PHRASE_OF, ("confirmed", "unresolved"), PHRASE_OF, (True, False)
+        )
+    ),
+)
+def test_the_clip_mapping_gate_follows_the_gate_check(state, status, phrase, cites):
+    findings = _gate_findings(status, PHRASE_OF[phrase], cites)
+    problems = gate_problems(findings, _design(PHRASE_OF[phrase]), RECORD_OF[state])
+    if (state, status, phrase, cites) in VALID:
+        assert problems == []
+    else:
+        assert problems, (state, status, phrase, cites)
+        assert all(p.startswith(f"gate {CLIP_FINDING}: ") for p in problems), problems
+
+
+@pytest.mark.parametrize("state", list(PHRASE_OF))
+@pytest.mark.parametrize("design_phrase", list(PHRASE_OF))
+def test_the_design_item_holds_the_states_phrase(state, design_phrase):
+    status = "confirmed" if state == "matched" else "unresolved"
+    findings = _gate_findings(status, PHRASE_OF[state], state != "not yet run")
+    problems = gate_problems(
+        findings, _design(PHRASE_OF[design_phrase]), RECORD_OF[state]
     )
-    assert gate_problems(_gate_findings(), wrapped) == []
-    # Wording in a list item after the gate section does not count.
-    outside = (
-        "- **Stage 0 is a gate, with fallbacks.** "
-        + " ".join(f"`{n}`" for n in GATE_STATUSES)
-        + " is open.\n"
-        + f"- **Next rule.** `{open_id}` held open, not failed.\n"
+    if design_phrase == state:
+        assert problems == []
+    else:
+        assert problems == [
+            f"gate {CLIP_FINDING}: the design's list item naming it does not hold "
+            f"{PHRASE_OF[state]!r}",
+            f"gate {CLIP_FINDING}: the design's list item naming it also holds "
+            f"{PHRASE_OF[design_phrase]!r}",
+        ]
+
+
+@pytest.mark.parametrize("state", list(PHRASE_OF))
+@pytest.mark.parametrize("second", list(PHRASE_OF))
+def test_a_second_phrase_in_the_note_or_the_design_item_is_caught(state, second):
+    if second == state:
+        return
+    status = "confirmed" if state == "matched" else "unresolved"
+    cites = state != "not yet run"
+    findings = _gate_findings(
+        status, PHRASE_OF[state] + "; " + PHRASE_OF[second], cites
     )
-    assert gate_problems(_gate_findings(), outside) == [
-        "gate: the design's gate section does not say it is held open"
+    problems = gate_problems(findings, _design(PHRASE_OF[state]), RECORD_OF[state])
+    assert problems == [
+        f"gate {CLIP_FINDING}: the note also holds {PHRASE_OF[second]!r}"
     ]
+    findings = _gate_findings(status, PHRASE_OF[state], cites)
+    design = _design(PHRASE_OF[state], extra="; " + PHRASE_OF[second])
+    problems = gate_problems(findings, design, RECORD_OF[state])
+    assert problems == [
+        f"gate {CLIP_FINDING}: the design's list item naming it also holds "
+        f"{PHRASE_OF[second]!r}"
+    ]
+
+
+@pytest.mark.parametrize("state", list(PHRASE_OF))
+def test_a_note_holding_no_phrase_is_caught(state):
+    status = "confirmed" if state == "matched" else "unresolved"
+    findings = _gate_findings(status, "the match is pending", state != "not yet run")
+    problems = gate_problems(findings, _design(PHRASE_OF[state]), RECORD_OF[state])
+    assert problems == [
+        f"gate {CLIP_FINDING}: the note does not hold {PHRASE_OF[state]!r}"
+    ]
+
+
+def test_phrases_are_matched_across_line_breaks():
+    findings = _gate_findings(phrase="held open,\n   not failed")
+    design = _design("held\n    open, not failed")
+    assert gate_problems(findings, design, {}) == []
+
+
+def test_the_other_gate_findings_must_be_confirmed():
+    findings = _gate_findings()
+    findings[0]["status"] = "refuted"
+    assert gate_problems(findings, _design(), {}) == [
+        f"gate {CONFIRMED_GATE_IDS[0]}: status 'refuted', not 'confirmed'"
+    ]
+    missing = _gate_findings()[1:]
+    assert gate_problems(missing, _design(), {}) == [
+        f"gate {CONFIRMED_GATE_IDS[0]}: status None, not 'confirmed'"
+    ]
+
+
+def test_a_failing_gate_check_the_finding_does_not_cite_is_caught():
+    findings = _gate_findings("unresolved", FAILED_PHRASE, cites=False)
+    assert gate_problems(findings, _design(FAILED_PHRASE), RECORD_OF["failed"]) == [
+        f"gate {CLIP_FINDING}: the gate check {GATE_CHECK!r} has a record, which the "
+        "finding does not cite"
+    ]
+
+
+def test_a_passing_gate_check_with_the_finding_unresolved_is_caught():
+    findings = _gate_findings("unresolved", MATCHED_PHRASE, cites=True)
+    assert gate_problems(findings, _design(MATCHED_PHRASE), RECORD_OF["matched"]) == [
+        f"gate {CLIP_FINDING}: status 'unresolved', but the gate check is matched, so it "
+        "must be 'confirmed'"
+    ]
+
+
+def test_the_design_must_name_every_gate_finding_in_its_gate_section():
+    findings = _gate_findings()
+    unnamed = _design().replace(f"`{CONFIRMED_GATE_IDS[2]}`", "the pairing finding")
+    assert gate_problems(findings, unnamed, {}) == [
+        f"gate {CONFIRMED_GATE_IDS[2]}: the design's gate section does not name it"
+    ]
+    # A name outside the gate section does not count, and the section ends at a heading too.
+    outside = unnamed + f" `{CONFIRMED_GATE_IDS[2]}`"
+    assert len(gate_problems(findings, outside, {})) == 1
+    heading = unnamed.replace("\n- **Next rule.**", "\n### Next\n") + (
+        f" `{CONFIRMED_GATE_IDS[2]}`"
+    )
+    assert len(gate_problems(findings, heading, {})) == 1
+
+
+def test_a_design_without_an_item_naming_the_clip_finding_is_caught():
+    findings = _gate_findings()
+    design = _design().replace(f"`{CLIP_FINDING}`", "the clip finding")
+    problems = gate_problems(findings, design, {})
+    assert (
+        f"gate {CLIP_FINDING}: the design's gate section does not name it" in problems
+    )
+    assert (
+        f"gate {CLIP_FINDING}: the design's list item naming it does not hold "
+        f"{NOT_RUN_PHRASE!r}"
+    ) in problems
 
 
 def test_the_gate_findings_have_the_accepted_statuses():
     data = json.loads((reg.REPO_DATA_DIR / "findings.json").read_text(encoding="utf-8"))
-    assert gate_problems(data["findings"], DESIGN.read_text(encoding="utf-8")) == []
+    design = DESIGN.read_text(encoding="utf-8")
+    assert gate_problems(data["findings"], design, fnd.load_check_results()) == []
+
+
+# Check evidence
+
+
+def test_check_evidence_must_name_a_record():
+    for status in ("confirmed", "refuted", "unresolved"):
+        finding = _finding(
+            status=status,
+            note="a check settles it",
+            answer="`demo_missing`",
+            evidence=[{"check": "demo_missing"}],
+        )
+        problems = _problems(finding)
+        assert problems == [
+            "finding demo_finding evidence 0: no committed check record 'demo_missing'"
+        ], status
+
+
+def test_a_failed_check_cannot_decide_a_finding():
+    for status in ("confirmed", "refuted"):
+        finding = _finding(
+            status=status, answer="`demo_fail`", evidence=[{"check": "demo_fail"}]
+        )
+        assert _problems(finding) == [
+            "finding demo_finding evidence 0: demo_fail failed, so it cannot decide a "
+            "finding"
+        ], status
+
+
+def test_an_unresolved_finding_may_cite_a_failed_check():
+    failed = _finding(
+        status="unresolved",
+        note="the authors could settle it",
+        answer="`demo_fail` failed.",
+        evidence=[{"check": "demo_fail"}],
+    )
+    assert _problems(failed) == []
+
+
+@pytest.mark.parametrize("status", ["confirmed", "refuted"])
+@pytest.mark.parametrize("check", ["demo_pass", "demo_report"])
+def test_passing_and_report_checks_may_decide_a_finding(status, check):
+    finding = _finding(status=status, answer=f"`{check}`", evidence=[{"check": check}])
+    assert _problems(finding) == []
+
+
+def test_a_check_id_not_in_backticks_is_caught():
+    bare = _finding(answer="As demo_pass shows.", evidence=[{"check": "demo_pass"}])
+    assert _problems(bare) == [
+        "finding demo_finding evidence 0: the answer does not name `demo_pass` in backticks"
+    ]
+
+
+def test_the_findings_check_imports_without_the_data_libraries():
+    code = (
+        "import sys, mosquito_cfd.fly.findings\n"
+        "print(sorted(m for m in ('h5py', 'scipy') if m in sys.modules))\n"
+    )
+    run = subprocess.run(
+        [sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=120
+    )
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == "[]"
 
 
 def test_status_and_text_are_required():
@@ -268,6 +482,7 @@ def test_evidence_points_at_something_that_exists():
         "has no value": [{"registry": "demo_unprinted"}],
         "no statement entry": [{"statement": "demo_unknown"}],
         "exactly one": [{"registry": "demo_rate", "statement": "demo_species"}],
+        "needs exactly one": [{"check": "demo_pass", "registry": "demo_rate"}],
         "exactly one of": [{}],
         "unknown key": [{"table": "demo_rate"}],
         "inventory evidence has unknown keys": [_inventory_item("/t", column="a")],
@@ -338,7 +553,7 @@ def test_the_file_shape_is_checked():
         {"schema": 1, "findings": {}},
     ):
         problems = findings_problems(
-            data, INVENTORIES, SOURCED, STATEMENTS, required=()
+            data, INVENTORIES, SOURCED, STATEMENTS, results=RESULTS, required=()
         )
         assert len(problems) == 1 and problems[0].startswith("findings:"), data
 
@@ -346,9 +561,25 @@ def test_the_file_shape_is_checked():
 def test_the_committed_findings_pass():
     data = json.loads((reg.REPO_DATA_DIR / "findings.json").read_text(encoding="utf-8"))
     problems = findings_problems(
-        data, inv.load_inventories(), reg.SOURCED, reg.STATEMENTS
+        data,
+        inv.load_inventories(),
+        reg.SOURCED,
+        reg.STATEMENTS,
+        results=fnd.load_check_results(),
     )
     assert problems == []
+
+
+def test_the_committed_check_results_are_read_by_id(tmp_path):
+    path = tmp_path / "checks.json"
+    path.write_text(
+        json.dumps({"checks": [RESULTS["demo_pass"]], "schema": 1}), encoding="utf-8"
+    )
+    assert fnd.load_check_results(path) == {"demo_pass": RESULTS["demo_pass"]}
+    committed = json.loads(
+        (reg.REPO_DATA_DIR / "checks.json").read_text(encoding="utf-8")
+    )
+    assert fnd.load_check_results() == {r["id"]: r for r in committed["checks"]}
 
 
 # ----------------------------------------------------------------------------------------------
@@ -373,10 +604,43 @@ def test_the_design_is_corrected():
     assert "Corrections from stage 0" in headings
 
 
-def test_the_design_names_only_findings_that_exist():
-    # A finding id the design names in backticks must be one of the required ids.
-    text = DESIGN.read_text(encoding="utf-8")
-    named = {
+# The check ids of the fly-data-loaders spec, which the design may name beside finding ids.
+SPEC_CHECK_IDS = frozenset(
+    {
+        "s1_settings_vs_print",
+        "s1_robot_steady_force_weight",
+        "s1_robot_kinematics_table_s1",
+        "s1_robot_frequency",
+        "s1_fly_wing_angles",
+        "s1_body_pitch",
+        "s1_robot_constant_offset",
+        "s1_robot_torque_slopes",
+        "s1_robot_reynolds_reproduction",
+        "s1_robot_operating_point",
+        "flybody_clip_counts",
+        "flybody_reflection_pairs",
+        "flybody_timestep",
+        "flybody_wing_pattern_from_fmech",
+        "flybody_evasion_match",
+        "melis_ft_out_is_trace_minus_gravity",
+        "melis_wingkin_derivatives",
+        "melis_baseline_repeats",
+        "melis_time_base",
+        "melis_camber_column",
+        "van_veen_planform_moments",
+        "van_veen_span",
+        "van_veen_force_coefficient",
+        "s1_wing_outline_comparison",
+        "whitehead_frame_rate",
+        "whitehead_angle_columns",
+        "whitehead_grand_means",
+        "whitehead_body_mass_formula",
+    }
+)
+
+
+def _named_findings(text: str) -> set[str]:
+    return {
         token
         for token in text.split("`")[1::2]
         if token.startswith(
@@ -389,12 +653,34 @@ def test_the_design_names_only_findings_that_exist():
                 "paired_",
                 "van_veen_2019_a",
                 "van_veen_2019_f",
+                "van_veen_2019_w",
+                "flybody_2025_file",
+                "whitehead_2022_file",
                 "drosophila_body_inertia_source",
             )
         )
         and token not in reg.SOURCED
         and token not in reg.STATEMENTS
+        and token not in SPEC_CHECK_IDS
     }
+
+
+def test_the_design_name_scan_reads_new_ids_and_skips_check_ids():
+    text = (
+        "`flybody_2025_file_units` `whitehead_2022_file_units` `van_veen_2019_wing_motion` "
+        "`flybody_clip_counts` `flybody_evasion_match` `flybody_clip_scale`"
+    )
+    assert _named_findings(text) == {
+        "flybody_2025_file_units",
+        "whitehead_2022_file_units",
+        "van_veen_2019_wing_motion",
+        "flybody_clip_scale",
+    }
+
+
+def test_the_design_names_only_findings_that_exist():
+    # A finding id the design names in backticks must be one of the required ids.
+    named = _named_findings(DESIGN.read_text(encoding="utf-8"))
     assert named <= set(REQUIRED_IDS), sorted(named - set(REQUIRED_IDS))
 
 
