@@ -852,6 +852,7 @@ def test_slide_numbers_known_answers():
                 r"$C_L = -\,1.2$",
                 r"$C_L = -\; 1.2$",
                 r"$C_L \approx - 1.2$",
+                r"$C_L \approx -\,1.2$",
                 r"$(-\,1.2)$",
                 "$- 1.2$",
                 r"$C_L = -\quad 1.2$",
@@ -1013,6 +1014,12 @@ def test_slide_numbers_known_answers():
         "Lift falls to -*1.2 here.",
         r"Lift falls to $C_L = -\left|1.2\right|$ here.",
         r"Lift falls to $C_L = -\{1.2\}$ here.",
+        "Lift falls to \u2013$1.2$ here.",
+        "Lift falls to \u2013 $1.2$ here.",
+        "Lift falls to \u2011$1.2$ here.",
+        "Lift falls to \u2014$1.2$ here.",
+        "Lift falls to \u2013(1.2) here.",
+        "Lift falls to \u2013$\\,1.2$ here.",
         "Lift falls to $C_L = -[1.2]$ here.",
     ],
 )
@@ -1073,6 +1080,10 @@ def test_ambiguous_sign_before_a_digit(line):
         "Range 42.6 -$90.5$ here.",
         "Ran `sweep - 1` and `x -$1` again.",
         "See <https://x.org/a-*1> here.",
+        "Range 42.6\u2013$90.5$ here.",
+        "Range 42.6 \u2013 $90.5$ here.",
+        "The drift \u2014 $12$ seeds later.",
+        "Lift falls to $C_L = {-} 1.2$ here.",
         "See [run](https://x.org/a-*1) here.",
     ],
 )
@@ -1127,6 +1138,32 @@ def test_sign_before_frac_advises_the_numerator():
 def test_function_command_reads_unsigned(line):
     """A function command after a sign: the number it takes is read unsigned, and no problem."""
     assert all(not n.startswith("-") for n in wr.slide_numbers(line)), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["Lift falls to \u2013 1.2 here.", "Lift falls to \u2013$1.2$ here."],
+)
+def test_dash_before_a_digit_is_one_problem(line):
+    """A dash read as a minus gives one problem, which says to write '-' or U+2212."""
+    problems = _lint_item(key=line, scope="One scope line.", result="1.2 and -1.2.")
+    signs = [p for p in problems if p.startswith("numbers:") and "Key" in p]
+    assert len(signs) == 1, problems
+    assert "'-'" in signs[0] and "'\u2212'" in signs[0], signs
+
+
+def test_dash_inside_math_is_left_to_the_math_rule():
+    """An en dash in math is refused once, by the math rule, not again as a split sign."""
+    line = "$C_L = \u2013(1.2)$"
+    assert wr._sign_problems("K", line) == []
+    problems = _lint_item(key=line, scope="One scope line.", result="-1.2.")
+    assert _has(problems, "en dash"), problems
+
+
+def test_trigger_text_examples():
+    """Scenario examples: a math percent and a spaced exponent normalise for the triggers."""
+    assert wr.normalize_trigger("$12$%") == "12%"
+    assert wr.normalize_trigger(r"$R^{\,2}$") == "R^2"
 
 
 def test_ambiguous_sign_in_claim_also_and_next():
@@ -1686,6 +1723,9 @@ def test_term_entries_split_outside_code_spans():
     [
         ("the flow slides along it", ("Terms entry 2", "neither")),
         ("$k$", ("Terms entry 2", "no meaning")),
+        ("$k$ \u3164", ("Terms entry 2", "no meaning")),
+        ("$k$ \u2800", ("Terms entry 2", "no meaning")),
+        ("slip: \u3164", ("Terms entry 2", "neither")),
         ("slip $k$: a term", ("Terms entry 2", "neither")),
         (f"no-slip wall: see [#231]({URL_231})", ("Terms holds a link",)),
         (r"$^\circ$ degrees", ("Terms entry 2", "no atom")),

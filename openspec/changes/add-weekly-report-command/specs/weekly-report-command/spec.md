@@ -786,7 +786,10 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
   not attach to the number after it, when a digit (or `.` and a digit) follows it with only
   non-content between: spaces (here a newline too), format characters, combining marks, the
   blank-looking characters, `*`, backticks, dollars (a math span's edge), braces, brackets,
-  bars, and commands other than function commands. The text is read as `slide_numbers` reads
+  bars, and commands other than function commands. Outside math, the dashes above are
+  refused the same way when their gap holds more than spaces (`falls to –$1.2$`); a U+2014 or
+  U+FE58 dash with a space in its gap is prose (`the drift — $12$ seeds`). The text is read
+  as `slide_numbers` reads
   it, with the italics and code markers of step 1 dropped. A sign is attached when it touches
   its digit, or when, inside one math span, only the math spacing of step 1 separates them
   (`{-}` and `{+}` count as the bare sign). Not refused:
@@ -949,14 +952,16 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
   `falls to − *1.2*`, `falls to -$1.2$`, `falls to $C_L = -\quad$1.2`,
   `falls to $C_L = -(1.2)$`, `falls to $C_L = -\mathrm{1.2}$`, `falls to $C_L = {-}{1.2}$`,
   `falls to $C_L = -$ $1.2$`, `falls to −$(1.2)$`, `falls to −$\frac{1}{2}$`,
-  `falls to -$~1.2$`, `falls to -(1.2)` or `falls to −` and U+034F, U+FE0F or U+3164 and
-  `1.2`
+  `falls to -$~1.2$`, `falls to -(1.2)`, `falls to −` and U+034F, U+FE0F or U+3164 and
+  `1.2`, or `falls to –$1.2$`, `falls to – $1.2$`, `falls to —$1.2$` or
+  `falls to –(1.2)`
 - **THEN** a `numbers:` problem naming the item and the Key is returned, and for the fraction
   it says to put the sign in the numerator, `$\frac{-1}{2}$`; `42.6–90.5`,
   `42.6 – 90.5`, `42.6 - 90.5`, `42.6- 90.5`, `42.6-$90.5$`, `−1.2` (U+2212), `*−1.2*`,
   `` −`1.2` ``, `wait – then`, `wait - then`, `the drift — then 12 seeds`, `$C_L = -~1.2$`,
   `$C_L = {-} 1.2$`, `$a - (1.2)$`, `$a -$ 1.2`, `$\Delta G = -\ln 2$`, `$y = -\sin 30$`,
-  `$-\sqrt{2}$`, `$-\log_{10} 2$` and a code span `` `sweep - 1` `` give none; and
+  `$-\sqrt{2}$`, `$-\log_{10} 2$`, `42.6–$90.5$`, `the drift — $12$ seeds` and a code span
+  `` `sweep - 1` `` give none; each refused dash gives one problem; and
   `$C_L = \mathrm{-}\,1.2$` and `$\left| - 1.2 \right|$` read `-1.2`
 
 #### Scenario: Invisible format character

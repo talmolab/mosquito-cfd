@@ -1291,10 +1291,12 @@ _GAP = "[^\\S\\n]"
 # hyphen, figure and en dash, small and full-width hyphen-minus, heavy minus and modifier
 # minus may have spaces before the digit; the em dashes must touch it (a spaced em dash is
 # prose). A dash after a digit, with or without one space, is a range.
+_SPACED_DASHES = "\u2010\u2011\u2012\u2013\ufe63\uff0d\u2796\u02d7"
+_TOUCHING_DASHES = "\u2014\ufe58"
 _AMBIGUOUS_DASH = re.compile(
     f"(?<!\\d)(?<!\\d{_GAP})"
-    f"(?:[\u2010\u2011\u2012\u2013\ufe63\uff0d\u2796\u02d7](?={_GAP}*\\.?\\d)"
-    "|[\u2014\ufe58](?=\\.?\\d))"
+    f"(?:[{_SPACED_DASHES}](?={_GAP}*\\.?\\d)"
+    f"|[{_TOUCHING_DASHES}](?=\\.?\\d))"
 )
 # Math spacing: spaces, thin-space commands, named spaces, `~` and empty groups (the spaces
 # mathtext draws, with `\medspace` and `\thickspace`).
@@ -1429,11 +1431,13 @@ def unattached_signs(text: str) -> list[tuple[str, str]]:
     A ``-`` or U+2212 (and, in math, a ``+``) is returned when a digit follows it with only
     things that draw nothing or are not content between them: spaces, format characters,
     combining marks, blank-looking characters, ``*``, backticks, dollars, braces, brackets,
-    bars and commands. Not returned: a sign touching its digit; in math, a sign with only
-    spacing before the digit (read signed, or a subtraction); a sign before a function
-    command (``$-\ln 2$``); in math, a sign after an operand (a subtraction); outside math, a
-    sign after a digit or a digit and one space (a range). Signs in code spans and URLs are
-    skipped. Every scan is linear in the length of the text.
+    bars and commands. Outside math, a dash that reads as a minus (U+2013 and the like) is
+    returned too when its gap holds more than spaces (a spaced dash is the dash rule's,
+    and a spaced em dash is prose). Not returned: a sign touching its digit; in math, a sign
+    with only spacing before the digit (read signed, or a subtraction); a sign before a
+    function command (``$-\ln 2$``); in math, a sign after an operand (a subtraction);
+    outside math, a sign after a digit or a digit and one space (a range). Signs in code
+    spans and URLs are skipped. Every scan is linear in the length of the text.
 
     Returns:
         ``(sign, gap)`` pairs: the sign and the text between it and the digit.
@@ -1459,7 +1463,9 @@ def unattached_signs(text: str) -> list[tuple[str, str]]:
     skipped += [match.span(1) for match in _LINK_URL.finditer(t)]
     skipped += [match.span(1) for match in _AUTOLINK_URL.finditer(t)]
     maths = [match.span() for match in re.finditer(r"(?<!\\)\$[^$]*\$", t)]
-    signs = list(re.finditer("[-+\N{MINUS SIGN}]", t))
+    signs = list(
+        re.finditer(f"[-+\N{MINUS SIGN}{_SPACED_DASHES}{_TOUCHING_DASHES}]", t)
+    )
     flags = _in_spans([sign.start() for sign in signs], _merged(skipped))
     found: list[tuple[str, str]] = []
     m = 0
@@ -1468,7 +1474,8 @@ def unattached_signs(text: str) -> list[tuple[str, str]]:
         while m < len(maths) and maths[m][1] <= i:
             m += 1
         in_math = m < len(maths) and maths[m][0] < i
-        if skip or (sign.group(0) == "+" and not in_math):
+        dash = sign.group(0) in _SPACED_DASHES + _TOUCHING_DASHES
+        if skip or (sign.group(0) == "+" and not in_math) or (dash and in_math):
             continue
         # A braced sign, `{-}`, is read as the bare sign: its gap starts after the brace.
         start, gap_start, lo, close = i, i + 1, 0, 0
@@ -1508,7 +1515,15 @@ def unattached_signs(text: str) -> list[tuple[str, str]]:
             continue
         if not in_math and _range_before(t, i):
             continue
-        found.append((sign.group(0), t[gap_start:k]))
+        gap = t[gap_start:k]
+        # A dash with only spaces before its digit is the dash rule's; a spaced em dash
+        # is prose.
+        if dash and (
+            gap.isspace()
+            or (sign.group(0) in _TOUCHING_DASHES and any(c.isspace() for c in gap))
+        ):
+            continue
+        found.append((sign.group(0), gap))
     return found
 
 
@@ -2207,7 +2222,7 @@ def _item_terms(item: ReportItem, name: str) -> list[str]:
             spans = math_spans(entry)
             first = _MATH_SPAN_RE.match(entry)
             if first:
-                if not entry[first.end() :].split():
+                if not count_words(entry[first.end() :]):
                     problems.append(
                         f"terms: {where} gives a symbol but no meaning: {entry!r}"
                     )
@@ -2227,7 +2242,7 @@ def _item_terms(item: ReportItem, name: str) -> list[str]:
                     or "$" in split[0]
                     or any(run.url for run in inline_runs(split[0]))
                     or not split[0]
-                    or not split[1].split()
+                    or not count_words(split[1])
                 ):
                     problems.append(
                         f"terms: {where} is neither '$symbol$ meaning' nor "
@@ -2580,7 +2595,9 @@ def _sign_problems(where: str, text: str) -> list[str]:
         ]
     for sign, gap in unattached_signs(text):
         advice = (
-            r"put the sign in the numerator, as in $\frac{-1}{2}$"
+            "write '-' or '\u2212' for a minus sign, touching the digit, as in $-1.2$"
+            if sign not in "-+\N{MINUS SIGN}"
+            else r"put the sign in the numerator, as in $\frac{-1}{2}$"
             if r"\frac" in gap
             else "write the sign touching the digit, as in $-1.2$, or put a subtraction "
             "inside one math span"

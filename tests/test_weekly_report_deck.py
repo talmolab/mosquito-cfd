@@ -295,9 +295,9 @@ def test_line_endings_and_bom(tmp_path):
 def test_lint_failure_blocks_the_plan(tmp_path):
     """Scenario: Lint failure blocks the plan."""
     md = (GOOD / "report.md").read_text(encoding="utf-8")
-    old = "**Conclusion:** The curve is synthetic, so it supports no physical claim."
-    assert old in md
-    long = "**Conclusion:** " + " ".join(["word"] * 31)
+    old = "**Result:** Lab-frame C_L"
+    old = md[md.index(old) : md.index("\n", md.index(old))]
+    long = "**Result:** " + " ".join(["word"] * 31)
     folder = _copy_good(tmp_path)
     (folder / "report.md").write_text(md.replace(old, long), encoding="utf-8")
     with pytest.raises(ValueError, match=re.escape("has 31 words")):

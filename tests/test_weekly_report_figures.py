@@ -882,6 +882,7 @@ def test_non_ascii_inside_figure_math(label, codepoint, hint):
     """Scenario: Non-ASCII inside figure math (drawn as a wrong glyph with no warning)."""
     problems = _label_problems(label)
     assert _has(problems, codepoint) and _has(problems, hint), problems
+    assert not _has(problems, "missing glyph"), problems
 
 
 @pytest.mark.parametrize(
@@ -965,6 +966,7 @@ def test_tick_numbers_in_computer_modern(tmp_path, math_fonts_used):
     assert math_fonts_used and all(f.startswith("cm") for f in math_fonts_used), (
         math_fonts_used
     )
+    assert "cmmi10.ttf" in math_fonts_used, math_fonts_used  # the decimal point
     if power_limits is not None:
         assert fig.axes[0].yaxis.get_major_formatter().get_powerlimits() == power_limits
 
