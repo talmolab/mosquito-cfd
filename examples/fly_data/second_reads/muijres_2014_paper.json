@@ -38,6 +38,46 @@
     "name": "muijres_2014_animal_body_pitch"
    }
   },
+  "muijres_2014_animal_pitch_inertia_normalised": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "The empirically derived radian-based estimates (Iroll f²/mgl = 1.43 and Ipitch f²/mgl = 2.06) are roughly twice the values expected from a simple rigid body model",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "2.06"
+   },
+   "prompt": {
+    "description": "the flies' normalised moment of inertia about the pitch axis",
+    "file": "science.1248955.pdf",
+    "locator": "page 5, middle column, paragraph beginning 'The stroke-averaged flight forces generated', sentence beginning 'The empirically derived radian-based'",
+    "name": "muijres_2014_animal_pitch_inertia_normalised"
+   }
+  },
+  "muijres_2014_animal_roll_inertia_normalised": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "The empirically derived radian-based estimates (Iroll f²/mgl = 1.43 and Ipitch f²/mgl = 2.06) are roughly twice the values expected from a simple rigid body model",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "1.43"
+   },
+   "prompt": {
+    "description": "the flies' normalised moment of inertia about the roll axis",
+    "file": "science.1248955.pdf",
+    "locator": "page 5, middle column, paragraph beginning 'The stroke-averaged flight forces generated', sentence beginning 'The empirically derived radian-based'",
+    "name": "muijres_2014_animal_roll_inertia_normalised"
+   }
+  },
   "muijres_2014_animal_stroke_amplitude": {
    "answer": "no number printed there",
    "prompt": {
@@ -299,6 +339,1554 @@
      "not stated"
     ],
     "question": "Which species are the flies whose flights Database S1 holds?"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a0": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 0,
+    "qualifier": "=",
+    "quote": "-6.173 6.5682 6.1335 -0.352 0.0447 0.5257 -0.3202 -0.2993 0.0221",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "-6.173"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the deviation coefficient a_n for N = 0; the list is the deviation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_deviation_a0"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a0#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "30°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4C, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_deviation_a0"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a1": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 1,
+    "qualifier": "=",
+    "quote": "-6.173 6.5682 6.1335 -0.352 0.0447 0.5257 -0.3202 -0.2993 0.0221",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "6.5682"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the deviation coefficient a_n for N = 1; the list is the deviation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_deviation_a1"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a1#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "30°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4C, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_deviation_a1"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a2": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 2,
+    "qualifier": "=",
+    "quote": "-6.173 6.5682 6.1335 -0.352 0.0447 0.5257 -0.3202 -0.2993 0.0221",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "6.1335"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the deviation coefficient a_n for N = 2; the list is the deviation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_deviation_a2"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a2#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "30°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4C, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_deviation_a2"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a3": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 3,
+    "qualifier": "=",
+    "quote": "-6.173 6.5682 6.1335 -0.352 0.0447 0.5257 -0.3202 -0.2993 0.0221",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "-0.352"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the deviation coefficient a_n for N = 3; the list is the deviation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_deviation_a3"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a3#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "30°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4C, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_deviation_a3"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a4": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 4,
+    "qualifier": "=",
+    "quote": "-6.173 6.5682 6.1335 -0.352 0.0447 0.5257 -0.3202 -0.2993 0.0221",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.0447"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the deviation coefficient a_n for N = 4; the list is the deviation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_deviation_a4"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a4#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "30°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4C, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_deviation_a4"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a5": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 5,
+    "qualifier": "=",
+    "quote": "-6.173 6.5682 6.1335 -0.352 0.0447 0.5257 -0.3202 -0.2993 0.0221",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.5257"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the deviation coefficient a_n for N = 5; the list is the deviation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_deviation_a5"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a5#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "30°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4C, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_deviation_a5"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a6": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 6,
+    "qualifier": "=",
+    "quote": "-6.173 6.5682 6.1335 -0.352 0.0447 0.5257 -0.3202 -0.2993 0.0221",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "-0.3202"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the deviation coefficient a_n for N = 6; the list is the deviation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_deviation_a6"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a6#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "30°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4C, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_deviation_a6"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a7": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 7,
+    "qualifier": "=",
+    "quote": "-6.173 6.5682 6.1335 -0.352 0.0447 0.5257 -0.3202 -0.2993 0.0221",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "-0.2993"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the deviation coefficient a_n for N = 7; the list is the deviation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_deviation_a7"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a7#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "30°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4C, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_deviation_a7"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a8": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 8,
+    "qualifier": "=",
+    "quote": "-6.173 6.5682 6.1335 -0.352 0.0447 0.5257 -0.3202 -0.2993 0.0221",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.0221"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the deviation coefficient a_n for N = 8; the list is the deviation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_deviation_a8"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_a8#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "30°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4C, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_deviation_a8"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_b1": {
+   "answer": {
+    "convention": "",
+    "list_length": 8,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 0,
+    "qualifier": "=",
+    "quote": "- 3.7788 0.8717 -0.6606 1.2816 0.3556 -0.2039 0.1891 0.0379",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "3.7788"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the deviation coefficient b_n for N = 1; the list is the numbers printed in the deviation b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_deviation_b1"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_b1#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "30°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4C, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_deviation_b1"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_b2": {
+   "answer": {
+    "convention": "",
+    "list_length": 8,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 1,
+    "qualifier": "=",
+    "quote": "- 3.7788 0.8717 -0.6606 1.2816 0.3556 -0.2039 0.1891 0.0379",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.8717"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the deviation coefficient b_n for N = 2; the list is the numbers printed in the deviation b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_deviation_b2"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_b2#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "30°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4C, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_deviation_b2"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_b3": {
+   "answer": {
+    "convention": "",
+    "list_length": 8,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 2,
+    "qualifier": "=",
+    "quote": "- 3.7788 0.8717 -0.6606 1.2816 0.3556 -0.2039 0.1891 0.0379",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "-0.6606"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the deviation coefficient b_n for N = 3; the list is the numbers printed in the deviation b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_deviation_b3"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_b3#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "30°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4C, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_deviation_b3"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_b4": {
+   "answer": {
+    "convention": "",
+    "list_length": 8,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 3,
+    "qualifier": "=",
+    "quote": "- 3.7788 0.8717 -0.6606 1.2816 0.3556 -0.2039 0.1891 0.0379",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "1.2816"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the deviation coefficient b_n for N = 4; the list is the numbers printed in the deviation b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_deviation_b4"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_b4#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "30°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4C, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_deviation_b4"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_b5": {
+   "answer": {
+    "convention": "",
+    "list_length": 8,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 4,
+    "qualifier": "=",
+    "quote": "- 3.7788 0.8717 -0.6606 1.2816 0.3556 -0.2039 0.1891 0.0379",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.3556"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the deviation coefficient b_n for N = 5; the list is the numbers printed in the deviation b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_deviation_b5"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_b5#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "30°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4C, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_deviation_b5"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_b6": {
+   "answer": {
+    "convention": "",
+    "list_length": 8,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 5,
+    "qualifier": "=",
+    "quote": "- 3.7788 0.8717 -0.6606 1.2816 0.3556 -0.2039 0.1891 0.0379",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "-0.2039"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the deviation coefficient b_n for N = 6; the list is the numbers printed in the deviation b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_deviation_b6"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_b6#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "30°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4C, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_deviation_b6"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_b7": {
+   "answer": {
+    "convention": "",
+    "list_length": 8,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 6,
+    "qualifier": "=",
+    "quote": "- 3.7788 0.8717 -0.6606 1.2816 0.3556 -0.2039 0.1891 0.0379",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.1891"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the deviation coefficient b_n for N = 7; the list is the numbers printed in the deviation b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_deviation_b7"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_b7#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "30°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4C, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_deviation_b7"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_b8": {
+   "answer": {
+    "convention": "",
+    "list_length": 8,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 7,
+    "qualifier": "=",
+    "quote": "- 3.7788 0.8717 -0.6606 1.2816 0.3556 -0.2039 0.1891 0.0379",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.0379"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the deviation coefficient b_n for N = 8; the list is the numbers printed in the deviation b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_deviation_b8"
+   }
+  },
+  "muijres_2014_table_s1_steady_deviation_b8#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "30°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4C, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_deviation_b8"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a0": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 0,
+    "qualifier": "=",
+    "quote": "4.2936 1.8536 5.1852 -8.4569 3.9562 -3.0337 -2.8771 0.8649 0.0771",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "4.2936"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the rotation coefficient a_n for N = 0; the list is the rotation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_rotation_a0"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a0#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4B, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_rotation_a0"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a1": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 1,
+    "qualifier": "=",
+    "quote": "4.2936 1.8536 5.1852 -8.4569 3.9562 -3.0337 -2.8771 0.8649 0.0771",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "1.8536"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the rotation coefficient a_n for N = 1; the list is the rotation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_rotation_a1"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a1#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4B, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_rotation_a1"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a2": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 2,
+    "qualifier": "=",
+    "quote": "4.2936 1.8536 5.1852 -8.4569 3.9562 -3.0337 -2.8771 0.8649 0.0771",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "5.1852"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the rotation coefficient a_n for N = 2; the list is the rotation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_rotation_a2"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a2#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4B, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_rotation_a2"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a3": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 3,
+    "qualifier": "=",
+    "quote": "4.2936 1.8536 5.1852 -8.4569 3.9562 -3.0337 -2.8771 0.8649 0.0771",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "-8.4569"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the rotation coefficient a_n for N = 3; the list is the rotation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_rotation_a3"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a3#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4B, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_rotation_a3"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a4": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 4,
+    "qualifier": "=",
+    "quote": "4.2936 1.8536 5.1852 -8.4569 3.9562 -3.0337 -2.8771 0.8649 0.0771",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "3.9562"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the rotation coefficient a_n for N = 4; the list is the rotation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_rotation_a4"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a4#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4B, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_rotation_a4"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a5": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 5,
+    "qualifier": "=",
+    "quote": "4.2936 1.8536 5.1852 -8.4569 3.9562 -3.0337 -2.8771 0.8649 0.0771",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "-3.0337"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the rotation coefficient a_n for N = 5; the list is the rotation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_rotation_a5"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a5#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4B, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_rotation_a5"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a6": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 6,
+    "qualifier": "=",
+    "quote": "4.2936 1.8536 5.1852 -8.4569 3.9562 -3.0337 -2.8771 0.8649 0.0771",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "-2.8771"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the rotation coefficient a_n for N = 6; the list is the rotation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_rotation_a6"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a6#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4B, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_rotation_a6"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a7": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 7,
+    "qualifier": "=",
+    "quote": "4.2936 1.8536 5.1852 -8.4569 3.9562 -3.0337 -2.8771 0.8649 0.0771",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.8649"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the rotation coefficient a_n for N = 7; the list is the rotation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_rotation_a7"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a7#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4B, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_rotation_a7"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a8": {
+   "answer": {
+    "convention": "",
+    "list_length": 9,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 8,
+    "qualifier": "=",
+    "quote": "4.2936 1.8536 5.1852 -8.4569 3.9562 -3.0337 -2.8771 0.8649 0.0771",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.0771"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the rotation coefficient a_n for N = 8; the list is the rotation a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_rotation_a8"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_a8#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4B, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_rotation_a8"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_b1": {
+   "answer": {
+    "convention": "",
+    "list_length": 8,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 0,
+    "qualifier": "=",
+    "quote": "- 59.6529 1.6095 9.8057 5.8064 -2.8749 0.6686 -0.6137 -1.0007",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "59.6529"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the rotation coefficient b_n for N = 1; the list is the numbers printed in the rotation b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_rotation_b1"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_b1#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4B, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_rotation_b1"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_b2": {
+   "answer": {
+    "convention": "",
+    "list_length": 8,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 1,
+    "qualifier": "=",
+    "quote": "- 59.6529 1.6095 9.8057 5.8064 -2.8749 0.6686 -0.6137 -1.0007",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "1.6095"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the rotation coefficient b_n for N = 2; the list is the numbers printed in the rotation b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_rotation_b2"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_b2#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4B, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_rotation_b2"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_b3": {
+   "answer": {
+    "convention": "",
+    "list_length": 8,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 2,
+    "qualifier": "=",
+    "quote": "- 59.6529 1.6095 9.8057 5.8064 -2.8749 0.6686 -0.6137 -1.0007",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "9.8057"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the rotation coefficient b_n for N = 3; the list is the numbers printed in the rotation b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_rotation_b3"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_b3#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4B, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_rotation_b3"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_b4": {
+   "answer": {
+    "convention": "",
+    "list_length": 8,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 3,
+    "qualifier": "=",
+    "quote": "- 59.6529 1.6095 9.8057 5.8064 -2.8749 0.6686 -0.6137 -1.0007",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "5.8064"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the rotation coefficient b_n for N = 4; the list is the numbers printed in the rotation b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_rotation_b4"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_b4#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4B, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_rotation_b4"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_b5": {
+   "answer": {
+    "convention": "",
+    "list_length": 8,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 4,
+    "qualifier": "=",
+    "quote": "- 59.6529 1.6095 9.8057 5.8064 -2.8749 0.6686 -0.6137 -1.0007",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "-2.8749"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the rotation coefficient b_n for N = 5; the list is the numbers printed in the rotation b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_rotation_b5"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_b5#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4B, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_rotation_b5"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_b6": {
+   "answer": {
+    "convention": "",
+    "list_length": 8,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 5,
+    "qualifier": "=",
+    "quote": "- 59.6529 1.6095 9.8057 5.8064 -2.8749 0.6686 -0.6137 -1.0007",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.6686"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the rotation coefficient b_n for N = 6; the list is the numbers printed in the rotation b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_rotation_b6"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_b6#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4B, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_rotation_b6"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_b7": {
+   "answer": {
+    "convention": "",
+    "list_length": 8,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 6,
+    "qualifier": "=",
+    "quote": "- 59.6529 1.6095 9.8057 5.8064 -2.8749 0.6686 -0.6137 -1.0007",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "-0.6137"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the rotation coefficient b_n for N = 7; the list is the numbers printed in the rotation b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_rotation_b7"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_b7#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4B, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_rotation_b7"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_b8": {
+   "answer": {
+    "convention": "",
+    "list_length": 8,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 7,
+    "qualifier": "=",
+    "quote": "- 59.6529 1.6095 9.8057 5.8064 -2.8749 0.6686 -0.6137 -1.0007",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "-1.0007"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the rotation coefficient b_n for N = 8; the list is the numbers printed in the rotation b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_rotation_b8"
+   }
+  },
+  "muijres_2014_table_s1_steady_rotation_b8#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4B, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_rotation_b8"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_a0": {
+   "answer": {
+    "convention": "",
+    "list_length": 5,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 0,
+    "qualifier": "=",
+    "quote": "3.9008 65.0445 3.5806 0.1319 0.7844 - - - -",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "3.9008"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the stroke coefficient a_n for N = 0; the list is the stroke a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_stroke_a0"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_a0#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4A, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_stroke_a0"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_a1": {
+   "answer": {
+    "convention": "",
+    "list_length": 5,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 1,
+    "qualifier": "=",
+    "quote": "3.9008 65.0445 3.5806 0.1319 0.7844 - - - -",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "65.0445"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the stroke coefficient a_n for N = 1; the list is the stroke a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_stroke_a1"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_a1#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4A, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_stroke_a1"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_a2": {
+   "answer": {
+    "convention": "",
+    "list_length": 5,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 2,
+    "qualifier": "=",
+    "quote": "3.9008 65.0445 3.5806 0.1319 0.7844 - - - -",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "3.5806"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the stroke coefficient a_n for N = 2; the list is the stroke a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_stroke_a2"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_a2#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4A, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_stroke_a2"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_a3": {
+   "answer": {
+    "convention": "",
+    "list_length": 5,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 3,
+    "qualifier": "=",
+    "quote": "3.9008 65.0445 3.5806 0.1319 0.7844 - - - -",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.1319"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the stroke coefficient a_n for N = 3; the list is the stroke a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_stroke_a3"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_a3#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4A, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_stroke_a3"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_a4": {
+   "answer": {
+    "convention": "",
+    "list_length": 5,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 4,
+    "qualifier": "=",
+    "quote": "3.9008 65.0445 3.5806 0.1319 0.7844 - - - -",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.7844"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the stroke coefficient a_n for N = 4; the list is the stroke a_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_stroke_a4"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_a4#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4A, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_stroke_a4"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_b1": {
+   "answer": {
+    "convention": "",
+    "list_length": 4,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 0,
+    "qualifier": "=",
+    "quote": "- 4.2642 -2.9492 0.3639 0.2098 - - - -",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "4.2642"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the stroke coefficient b_n for N = 1; the list is the numbers printed in the stroke b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_stroke_b1"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_b1#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4A, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_stroke_b1"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_b2": {
+   "answer": {
+    "convention": "",
+    "list_length": 4,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 1,
+    "qualifier": "=",
+    "quote": "- 4.2642 -2.9492 0.3639 0.2098 - - - -",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "-2.9492"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the stroke coefficient b_n for N = 2; the list is the numbers printed in the stroke b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_stroke_b2"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_b2#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4A, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_stroke_b2"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_b3": {
+   "answer": {
+    "convention": "",
+    "list_length": 4,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 2,
+    "qualifier": "=",
+    "quote": "- 4.2642 -2.9492 0.3639 0.2098 - - - -",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.3639"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the stroke coefficient b_n for N = 3; the list is the numbers printed in the stroke b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_stroke_b3"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_b3#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4A, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_stroke_b3"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_b4": {
+   "answer": {
+    "convention": "",
+    "list_length": 4,
+    "n": 1603,
+    "n_of": "wingbeats",
+    "position": 3,
+    "qualifier": "=",
+    "quote": "- 4.2642 -2.9492 0.3639 0.2098 - - - -",
+    "side": "animal",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "0.2098"
+   },
+   "prompt": {
+    "description": "in the steady-wingbeat Fourier table, the stroke coefficient b_n for N = 4; the list is the numbers printed in the stroke b_n column",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 11, Table S1, Steady wingbeat kinematics",
+    "name": "muijres_2014_table_s1_steady_stroke_b4"
+   }
+  },
+  "muijres_2014_table_s1_steady_stroke_b4#unit": {
+   "answer": {
+    "convention": "absolute",
+    "quote": "90°",
+    "units_stated": [
+     "°"
+    ]
+   },
+   "prompt": {
+    "file": "science.1248955.pdf",
+    "locator": "page 4, Fig. 4A, vertical axis, the top tick label",
+    "name": "muijres_2014_table_s1_steady_stroke_b4"
    }
   }
  },

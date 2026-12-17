@@ -91,6 +91,7 @@ def _quantities() -> dict[str, Quantity]:
         "tracking_orientation_error_median": ("angle", ("orientation error",)),
         "body_pitch_angle": ("angle", ("body pitch", "pitch angle")),
         "stroke_amplitude": ("angle", ("stroke amplitude",)),
+        "wingbeat_fourier_coefficient": ("angle", ("fourier coefficient",)),
         # Masses and inertia.
         "body_mass": ("mass", ("body mass", "mass")),
         "wing_inertial_mass": ("mass", ("wing mass", "mass")),
@@ -129,6 +130,8 @@ def _quantities() -> dict[str, Quantity]:
         "wingbeat_count": ("dimensionless", ("wingbeats",)),
         "legendre_coefficient_count": ("dimensionless", ("coefficients", "legendre")),
         "robot_run_count": ("dimensionless", ("runs", "experiments")),
+        "normalised_roll_moment_of_inertia": ("dimensionless", ("moment of inertia",)),
+        "normalised_pitch_moment_of_inertia": ("dimensionless", ("moment of inertia",)),
         "robot_force_body_weight_percentage": (
             "dimensionless",
             ("body weight", "weight support"),
@@ -937,6 +940,18 @@ _VNL_CGS = (
     " Units: README.md:81 names the model as the one of Vaxenburg et al. 2025, whose "
     "supplement states CGS model units."
 )
+_MUIJRES_INERTIA_SENTENCE = (
+    "page 5, middle column, paragraph beginning 'The stroke-averaged flight forces generated', "
+    "sentence beginning 'The empirically derived radian-based'"
+)
+_MUIJRES_INERTIA_QUOTE = (
+    "The empirically derived radian-based estimates (Iroll f²/mgl = 1.43 and Ipitch f²/mgl = "
+    "2.06) are roughly twice the values expected from a simple rigid body model"
+)
+_MUIJRES_INERTIA_NOTE = (
+    "Derived from the ratio of the robot's normalised torque to the flies' normalised angular "
+    "acceleration, with the acceleration in radians."
+)
 _INERTIA_NOTE = (
     "vaxenburg_2025_paper prints no body moment of inertia and cites no source for one: body "
     "moments of inertia were computed by MuJoCo from the mesh geometries and empirical masses, "
@@ -1094,6 +1109,71 @@ def _muijres_not_printed(
         file="science.1248955.pdf",
         locator=locator,
         note=note,
+    )
+
+
+# Table S1 of the Database S1 supplement, steady wingbeat kinematics: per angle, the panel of
+# Fig. 4 whose axis prints the unit, the column of a_n (N from 0) and the column of b_n (N from
+# 1), each read top to bottom as printed, the dash of b_0 included.
+_TABLE_S1_STEADY = (
+    (
+        "stroke",
+        "A",
+        "3.9008 65.0445 3.5806 0.1319 0.7844",
+        "- 4.2642 -2.9492 0.3639 0.2098",
+    ),
+    (
+        "rotation",
+        "B",
+        "4.2936 1.8536 5.1852 -8.4569 3.9562 -3.0337 -2.8771 0.8649 0.0771",
+        "- 59.6529 1.6095 9.8057 5.8064 -2.8749 0.6686 -0.6137 -1.0007",
+    ),
+    (
+        "deviation",
+        "C",
+        "-6.173 6.5682 6.1335 -0.352 0.0447 0.5257 -0.3202 -0.2993 0.0221",
+        "- 3.7788 0.8717 -0.6606 1.2816 0.3556 -0.2039 0.1891 0.0379",
+    ),
+)
+
+
+def _table_s1_steady(angle: str, panel: str, column: str, order: int) -> FlyValue:
+    """Return one steady Table S1 coefficient: ``column`` is ``a`` or ``b``, ``order`` is N."""
+    a_list, b_list = next((a, b) for name, _, a, b in _TABLE_S1_STEADY if name == angle)
+    quote = a_list if column == "a" else b_list
+    printed = numbers_in(quote)
+    element = order if column == "a" else order - 1
+    return FlyValue(
+        name=f"muijres_2014_table_s1_steady_{angle}_{column}{order}",
+        quantity="wingbeat_fourier_coefficient",
+        value=printed[element],
+        unit="°",
+        unit_basis="documented elsewhere",
+        unit_source_id="muijres_2014_paper",
+        unit_file="science.1248955.pdf",
+        unit_locator=f"page 4, Fig. 4{panel}, vertical axis, the top tick label",
+        unit_quote="30°" if panel == "C" else "90°",
+        convention="absolute",
+        subject="animal",
+        species="D. hydei",
+        condition="steady free flight",
+        n=1603,
+        n_of="wingbeats",
+        source_id="muijres_2014_paper",
+        file="Muijres_SM.pdf",
+        # One locator for the table: a cell's column and row are in the reader's description,
+        # and entries sharing a locator are not paired as disagreements on the review block.
+        locator="page 11, Table S1, Steady wingbeat kinematics",
+        quote=quote,
+        element=element,
+        list_start=0,
+        of_length=len(printed),
+        note=(
+            "Table S1 prints no unit; Fig. 4A to C plot the same steady wingbeat (the "
+            "supplement, page 4, cites both together) on axes in degrees. The series is eq. S1 "
+            "(supplement page 4), with harmonic n at phase 2πnτ and τ = tf. The b column's list "
+            "starts at N = 1: its N = 0 cell prints a dash."
+        ),
     )
 
 
@@ -1540,6 +1620,40 @@ _SOURCED = (
             "prints the steady stroke only as Fourier coefficients (Table S1, page 11), and "
             "its Fig. S2 to S6 plot the amplitude with no number in the text."
         ),
+    ),
+    *(
+        _table_s1_steady(angle, panel, column, order)
+        for angle, panel, a_list, b_list in _TABLE_S1_STEADY
+        for column, first, printed in (("a", 0, a_list), ("b", 1, b_list))
+        for order in range(first, first + len(numbers_in(printed)))
+    ),
+    FlyValue(
+        name="muijres_2014_animal_roll_inertia_normalised",
+        quantity="normalised_roll_moment_of_inertia",
+        value=1.43,
+        unit="",
+        subject="animal",
+        species="D. hydei",
+        condition="morphology",
+        source_id="muijres_2014_paper",
+        file="science.1248955.pdf",
+        locator=_MUIJRES_INERTIA_SENTENCE,
+        quote=_MUIJRES_INERTIA_QUOTE,
+        note=_MUIJRES_INERTIA_NOTE,
+    ),
+    FlyValue(
+        name="muijres_2014_animal_pitch_inertia_normalised",
+        quantity="normalised_pitch_moment_of_inertia",
+        value=2.06,
+        unit="",
+        subject="animal",
+        species="D. hydei",
+        condition="morphology",
+        source_id="muijres_2014_paper",
+        file="science.1248955.pdf",
+        locator=_MUIJRES_INERTIA_SENTENCE,
+        quote=_MUIJRES_INERTIA_QUOTE,
+        note=_MUIJRES_INERTIA_NOTE,
     ),
     # Melis 2024: supplement and robofly code.
     FlyValue(
