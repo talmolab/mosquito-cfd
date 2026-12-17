@@ -245,9 +245,11 @@ solver iterations, so the estimate should be conservative).
   exactly its 18 h `maxDuration` ("Max duration limit exceeded", exit 143). At 8 h both fine runs
   would be ended at hour 8. `maxDuration` is now 36 h, equal to `activeDeadlineSeconds`; it counts
   from the first attempt's start, no earlier than the workflow's, so the 36 h window above is the
-  only limit. A retry reruns from step 0: one that starts after about hour 18 (D6's step cap)
-  cannot finish by hour 36, and `maxDuration` cannot forbid late retries without ending running
-  attempts, so the operator stops such a workflow by hand. The records do not hash
+  only limit. A retry reruns from step 0: one that starts after about hour 18 (36 h minus the
+  17.7 h above; earlier on a slow node) cannot finish by hour 36, and `maxDuration` cannot forbid
+  late retries without ending running attempts. Both fine runs are tasks of one workflow, so
+  stopping it ends both: the operator stops it by hand only once the other run has finished. The
+  records do not hash
   `fine_runs.yaml`; the launch commit (task 4.2) and the submitted workflow kept beside the raw run
   (task 4.3) show which version ran. The window, the priority and every frozen file
   (`PREREGISTRATION.md`, `mosquito_reference.py`, the pins) are unchanged, so `deviations.json`
@@ -318,7 +320,9 @@ on the PR diff by /pre-merge-check. Pinned definitions inside unprotected files 
 
 **Launch.** `launch` runs on gh-04 from a clean checkout of one commit on `origin/main` and writes
 `launch.json` (start commit) outside the checkout. The cluster runs use the committed workflow
-manifest from the same commit, and their records name it in `orchestration`.
+manifest from the same commit. Their records name the Argo workflow in `orchestration` (uid, pod,
+node, retry), not the manifest's version: that comes from the launch commit and the submitted
+workflow kept beside the raw run (D6, "Retry window").
 
 **Freeze.** From PR 2b's merge to PR 3's merge, as in the spec. **Line endings:**
 `.gitattributes` gets `examples/mosquito_reference/** eol=lf`.

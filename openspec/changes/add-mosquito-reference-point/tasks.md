@@ -272,9 +272,9 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       (non-preemptible, 36 h window). Green. Commit (B).
       Notes: the globs are matched with `:(glob)` pathspecs, so `*` does not cross `/` (79
       files). `fine_runs.yaml` holds both fine runs as parallel tasks, `high`, 36 h, retry limit
-      5 with `maxDuration` 8 h (36 h since 4.0); the probes go through the standard single-config template
-      (user, 2026-12-11). `cluster/argo/README.md` names it beside #204's R3 workflow;
-      `deviations.json` is `[]`. Red: no `.gitattributes` rule (`unspecified`), no
+      5 with `maxDuration` 8 h (36 h since 4.0); the probes go through the standard
+      single-config template (user, 2026-12-11). `cluster/argo/README.md` names it beside #204's
+      R3 workflow; `deviations.json` is `[]`. Red: no `.gitattributes` rule (`unspecified`), no
       `deviations.json`, the README did not name the file.
 - [x] 3.8 Commit (C), `git add`-ed before running `test_boundary_table_matches_every_flapping_wing_deck`:
       the nine decks and the manifest; the `docs/coordinate-convention.md` row (family "Mosquito
@@ -384,12 +384,14 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       stating hosts, hours (design D6), the A40 window and the image digest.
 - [ ] 4.2 `launch` from a clean checkout of a commit on `origin/main` that contains 4.0
       (`fine_runs.yaml` has `maxDuration: "36h"`; PR 2b's merge commit has 8 h and must not be
-      used), and submit `fine_runs.yaml` from that same checkout; `launch.json` records that SHA. Run, in order, on the A40: `VAL_F_PROBE` and `MREF_F_PROBE` (check
-      admissibility and memory), and `VAL_C_PROBE`. Start the six runs only if both fine probes are
+      used), and submit `fine_runs.yaml` from that same checkout; `launch.json` records that SHA.
+      Run, in order, on the A40: `VAL_F_PROBE` and `MREF_F_PROBE` (check admissibility and
+      memory), and `VAL_C_PROBE`. Start the six runs only if both fine probes are
       admissible. Check each run's admissibility as it finishes.
 - [ ] 4.3 `record` each run and probe (under CI's Python minor). Copy raw run directories to `Z:`
       and check file count and CSV sha256 before deleting any local copy, with the maintainer's OK
-      asked again. For each cluster workflow, keep `argo get -o yaml <workflow>` beside its raw run
+      asked again. For each cluster workflow, save `argo get -o yaml <workflow>` right after the
+      submit (before any cleanup removes the workflow object) and keep it beside its raw run
       directory on `Z:`; the records do not hash `fine_runs.yaml`, so this shows the `maxDuration`
       and `activeDeadlineSeconds` that ran.
 - [ ] 4.4 In one commit (the stage check pairs the report with the stage): the records, the reduced
