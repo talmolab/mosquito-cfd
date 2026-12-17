@@ -89,6 +89,8 @@ def _quantities() -> dict[str, Quantity]:
         "camera_frame_rate": ("1/time", ("frame rate", "frames")),
         # Angles.
         "tracking_orientation_error_median": ("angle", ("orientation error",)),
+        "body_pitch_angle": ("angle", ("body pitch", "pitch angle")),
+        "stroke_amplitude": ("angle", ("stroke amplitude",)),
         # Masses and inertia.
         "body_mass": ("mass", ("body mass", "mass")),
         "wing_inertial_mass": ("mass", ("wing mass", "mass")),
@@ -127,6 +129,10 @@ def _quantities() -> dict[str, Quantity]:
         "wingbeat_count": ("dimensionless", ("wingbeats",)),
         "legendre_coefficient_count": ("dimensionless", ("coefficients", "legendre")),
         "robot_run_count": ("dimensionless", ("runs", "experiments")),
+        "robot_force_body_weight_percentage": (
+            "dimensionless",
+            ("body weight", "weight support"),
+        ),
     }
     return {
         name: Quantity(dimension, keywords)
@@ -214,6 +220,7 @@ def _unit_aliases() -> dict[str, Unit]:
         ("N mm", "mass*length^2/time^2", ("N mm", "N\N{MIDDLE DOT}mm")),
         ("mN mm", "mass*length^2/time^2", ("mN mm", "mN\N{MIDDLE DOT}mm")),
         ("dyn cm", "mass*length^2/time^2", ("dyn cm", "dyn\N{MIDDLE DOT}cm")),
+        ("%", "dimensionless", ("%", "percent")),
     ]
     return {
         spelling: Unit(canonical, dimension)
@@ -1462,6 +1469,76 @@ _SOURCED = (
             "A property of the animals, not stated as an input to the robot's scaling: "
             "neither document says which frequency the robot scaling used. The article "
             "repeats it (page 4)."
+        ),
+    ),
+    FlyValue(
+        name="muijres_2014_robot_steady_force_weight",
+        quantity="robot_force_body_weight_percentage",
+        value=102,
+        unit="%",
+        subject="robot",
+        species="D. hydei",
+        condition="robot experiment",
+        side="robot",
+        source_id="muijres_2014_paper",
+        file="science.1248955.pdf",
+        locator=(
+            "page 4, right column, paragraph beginning 'To determine which parameters of wing "
+            "motion', sentence beginning 'The averaged aerodynamic force'"
+        ),
+        quote=(
+            "The averaged aerodynamic force closely matched (102%) the average body weight of "
+            "the flies (Fig. 4G)."
+        ),
+        note=(
+            "The robot replaying the steady wingbeat (Fig. 4G); the force is the averaged "
+            "aerodynamic force, scaled to the fly and divided by the flies' average weight."
+        ),
+    ),
+    FlyValue(
+        name="muijres_2014_animal_body_pitch",
+        quantity="body_pitch_angle",
+        value=47.6,
+        unit="°",
+        convention="mean",
+        subject="animal",
+        species="D. hydei",
+        condition="steady free flight",
+        spread=0.2,
+        spread_kind="sd",
+        n=1603,
+        n_of="wingbeats",
+        source_id="muijres_2014_paper",
+        file="Muijres_SM.pdf",
+        locator="page 4, Analysis of wingbeat kinematics, third paragraph, first sentence",
+        quote=(
+            "The average body pitch angle and wingbeat frequency for the 1603 steady "
+            "wingbeats were 47.6°±0.2° (mean±SD) and 188.7±0.5 Hz, respectively."
+        ),
+        note=(
+            "The supplement defines the stroke plane's angle to the body axis as this average "
+            "body pitch (page 4, second paragraph of the same section)."
+        ),
+    ),
+    FlyValue(
+        name="muijres_2014_animal_stroke_amplitude",
+        quantity="stroke_amplitude",
+        value=None,
+        unit="°",
+        convention="peak-to-peak",
+        subject="animal",
+        species="D. hydei",
+        condition="steady free flight",
+        source_id="muijres_2014_paper",
+        file="science.1248955.pdf",
+        locator=(
+            "page 5, right column, first paragraph, sentence beginning 'Increases in stroke "
+            "amplitude and frequency'"
+        ),
+        note=(
+            "Not printed: the article names stroke amplitude without a number. The supplement "
+            "prints the steady stroke only as Fourier coefficients (Table S1, page 11), and "
+            "its Fig. S2 to S6 plot the amplitude with no number in the text."
         ),
     ),
     # Melis 2024: supplement and robofly code.

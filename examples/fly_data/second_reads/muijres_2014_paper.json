@@ -18,6 +18,35 @@
     "name": "muijres_2014_animal_air_kinematic_viscosity"
    }
   },
+  "muijres_2014_animal_body_pitch": {
+   "answer": {
+    "convention": "mean",
+    "n": 1603,
+    "n_of": "wingbeats",
+    "qualifier": "=",
+    "quote": "The average body pitch angle and wingbeat frequency for the 1603 steady wingbeats were 47.6°±0.2° (mean±SD) and 188.7±0.5 Hz, respectively.",
+    "side": "animal",
+    "spread": 0.2,
+    "spread_kind": "sd",
+    "unit": "°",
+    "value_text": "47.6"
+   },
+   "prompt": {
+    "description": "the flies' body pitch averaged over their steady wingbeats",
+    "file": "Muijres_SM.pdf",
+    "locator": "page 4, Analysis of wingbeat kinematics, third paragraph, first sentence",
+    "name": "muijres_2014_animal_body_pitch"
+   }
+  },
+  "muijres_2014_animal_stroke_amplitude": {
+   "answer": "no number printed there",
+   "prompt": {
+    "description": "a number for the flies' wing stroke amplitude",
+    "file": "science.1248955.pdf",
+    "locator": "page 5, right column, first paragraph, sentence beginning 'Increases in stroke amplitude and frequency'",
+    "name": "muijres_2014_animal_stroke_amplitude"
+   }
+  },
   "muijres_2014_animal_wing_length": {
    "answer": "no number printed there",
    "prompt": {
@@ -121,6 +150,26 @@
      "not stated"
     ],
     "question": "How is the robot wing's outline (planform) defined, and does the source say where the outline data is?"
+   }
+  },
+  "muijres_2014_robot_steady_force_weight": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "The averaged aerodynamic force closely matched (102%) the average body weight of the flies (Fig. 4G).",
+    "side": "robot",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "%",
+    "value_text": "102"
+   },
+   "prompt": {
+    "description": "the robot's averaged aerodynamic force for the steady wingbeat, given relative to the flies' weight",
+    "file": "science.1248955.pdf",
+    "locator": "page 4, right column, paragraph beginning 'To determine which parameters of wing motion', sentence beginning 'The averaged aerodynamic force'",
+    "name": "muijres_2014_robot_steady_force_weight"
    }
   },
   "muijres_2014_robot_wing_length": {

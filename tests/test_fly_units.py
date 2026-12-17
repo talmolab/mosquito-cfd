@@ -66,6 +66,8 @@ EXPECTED_FACTORS = {
     "N mm": ("dyn cm", 4),
     "mN mm": ("dyn cm", 1),
     "dyn cm": ("dyn cm", 0),
+    # A percentage converts to a plain fraction, whose unit is empty.
+    "%": ("", -2),
 }
 
 
