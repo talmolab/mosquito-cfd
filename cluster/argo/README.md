@@ -116,7 +116,8 @@ deadline-kill partway through** (this is exactly what happened to
 - **The mosquito reference pilot's two fine runs** (`MREF_F` and `VAL_F`, about 13-18 h each)
   have their own complete workflow, `examples/mosquito_reference/cluster/fine_runs.yaml`, with
   the two runs as parallel tasks, the run step inlined, `priorityClassName: high`,
-  `activeDeadlineSeconds` of 36 h and a retry `maxDuration` of 8 h. Its three probes are not in
+  `activeDeadlineSeconds` of 36 h and a retry `maxDuration` of 36 h, equal to the deadline,
+  because Argo's `maxDuration` also ends the running attempt. Its three probes are not in
   it: they go through this template first. Submit it only through `/submit-cluster-sweep`'s
   checks and gates, with the user's go-ahead.
 

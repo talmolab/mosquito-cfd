@@ -271,7 +271,7 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       (non-preemptible, 36 h window). Green. Commit (B).
       Notes: the globs are matched with `:(glob)` pathspecs, so `*` does not cross `/` (79
       files). `fine_runs.yaml` holds both fine runs as parallel tasks, `high`, 36 h, retry limit
-      5 with `maxDuration` 8 h; the probes go through the standard single-config template
+      5 with `maxDuration` 8 h (36 h since 4.0); the probes go through the standard single-config template
       (user, 2026-12-11). `cluster/argo/README.md` names it beside #204's R3 workflow;
       `deviations.json` is `[]`. Red: no `.gitattributes` rule (`unspecified`), no
       `deviations.json`, the README did not name the file.
@@ -370,6 +370,13 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       diff; coverage 99% (gated module) and 97% (report module).
 
 ## 4. PR 3: runs and decision (only after #204 frees gh-04 and the maintainer's GPU go-ahead)
+
+- [x] 4.0 Before any submit (own PR, 2026-12-17): `fine_runs.yaml` retry `maxDuration` 8 h -> 36 h,
+      equal to the deadline, because Argo's `maxDuration` also ends the running attempt (#204's R3,
+      2026-12-16); design D6 "Retry window". Test first: the workflow test asserts 36 h (red on
+      8 h); the YAML comment, the pilot README and `cluster/argo/README.md` corrected. No frozen
+      file changes, so no `deviations.json` entry. The launch for 4.2 uses a commit that contains
+      this change.
 
 - [ ] 4.1 Check that gh-04 is free (no #204 run active). Ask the maintainer for the GPU go-ahead,
       stating hosts, hours (design D6), the A40 window and the image digest.
