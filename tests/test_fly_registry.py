@@ -1607,6 +1607,7 @@ def test_the_committed_reads_agree():
 
 SHORT_LINE = '<option timestep="-0.00037"/>'
 LONG_LINE = "x = [" + ", ".join(f"-{n}.5" for n in range(60)) + "]"
+CLONE_TEXT = f"<mujoco>\n  {SHORT_LINE}  \n{LONG_LINE}\n</mujoco>\n"
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -1624,8 +1625,7 @@ def _git(repo: Path, *args: str) -> str:
 def clone(tmp_path):
     repo = tmp_path / "root" / "demo_code"
     (repo / "a").mkdir(parents=True)
-    text = f"<mujoco>\n  {SHORT_LINE}  \n{LONG_LINE}\n</mujoco>\n"
-    (repo / "a" / "model.xml").write_text(text, encoding="utf-8", newline="\n")
+    (repo / "a" / "model.xml").write_text(CLONE_TEXT, encoding="utf-8", newline="\n")
     _git(repo, "init", "-q")
     _git(repo, "add", "a/model.xml")
     _git(repo, "commit", "-q", "-m", "one")
@@ -3164,3 +3164,46 @@ def test_a_malformed_inventory_record_verifies_nothing(tmp_path, inventories):
         )
     good = {"demo": {"files": [{"name": "a.txt", "bytes": 1, "sha256": digest}]}}
     reg._verify_against_inventory(good, "demo", "a.txt", tmp_path / "a.txt")
+
+
+# ----------------------------------------------------------------------------------------------
+# read_blob (fly-data-loaders: "Git reads go through the hardened reader")
+# ----------------------------------------------------------------------------------------------
+
+
+def test_read_blob_returns_the_committed_bytes_without_fetching(clone, tmp_path):
+    repo, commit = clone
+    # A replace ref over the blob, and a promisor remote whose upload-pack command leaves a
+    # marker when git runs it to fetch a missing object.
+    forged = repo / "forged.txt"
+    forged.write_bytes(FORGED)
+    forged_blob = _git(repo, "hash-object", "-w", str(forged))
+    real_blob = _git(repo, "rev-parse", f"{commit}:a/model.xml")
+    _git(repo, "replace", real_blob, forged_blob)
+    marker = tmp_path / "marker"
+    script = tmp_path / "fetch.sh"
+    script.write_text(
+        f'#!/bin/sh\necho ran > "{marker.as_posix()}"\nexit 1\n', encoding="utf-8"
+    )
+    _git(repo, "config", "extensions.partialClone", "origin")
+    _git(repo, "config", "remote.origin.url", (tmp_path / "nowhere").resolve().as_uri())
+    _git(repo, "config", "remote.origin.promisor", "true")
+    _git(repo, "config", "remote.origin.uploadpack", f"sh {script.as_posix()}")
+    _git(repo, "config", "protocol.file.allow", "always")
+    missing = "1" * 40
+    # Positive controls: plain git shows the forged bytes, and runs the command for the missing
+    # commit.
+    assert "forged line" in _git(repo, "show", f"{commit}:a/model.xml")
+    subprocess.run(
+        ["git", "show", f"{missing}:a/model.xml"],
+        cwd=repo,
+        capture_output=True,
+        check=False,
+    )
+    assert marker.exists()
+    marker.unlink()
+    assert reg.read_blob(repo, commit, "a/model.xml") == CLONE_TEXT.encode("utf-8")
+    assert not marker.exists()
+    with pytest.raises(reg._ReadError):
+        reg.read_blob(repo, missing, "a/model.xml")
+    assert not marker.exists()
