@@ -1350,3 +1350,20 @@ Not fixed in this change; recorded in the follow-up issue #285.
   no note.
 - About 18 new comment and docstring lines exceed 88 characters; `slide_numbers`' docstring does
   not mention the step that drops italics and backticks.
+
+## Implementation reconciliation (new-feature step 9)
+
+After round 17 and fix round 8.15, `proposal.md`, `design.md`, `tasks.md` and the spec were read
+against the code, the tests and the helper at `0a3fc77`, in five slices.
+
+| Finding | Resolution |
+|---|---|
+| A dash that reads as a minus before a math span (`–$1.2$`) read `1.2` with no problem. | Fixed in `69ed630`: refused outside math when its gap holds more than spaces; each dash gives one problem. |
+| A Terms meaning of only blank-looking characters (U+3164, U+2800) passed. | Fixed in `69ed630`: the meaning needs a visible word. |
+| The command's open-PR and issue lists had no `--limit` (gh returns 30). | Fixed in `15d8297`: `--limit 1000` and a count check; the checker requires `--limit` on every Step 2 list call. |
+| `init` checked tracking only when the folder was on disk. | Fixed in `15d8297`. |
+| The maintainer-path finder skipped the `.ps1` script. | Fixed in `15d8297`: every file under `src/` and `scripts/` is read. |
+| The commit-OK anchor was kept out of Step 7 only. | Fixed in `15d8297`: out of every section before Step 8. |
+| Shared-axis label exemption without `label_outer`; image errors name the decoded reference; a deleted output is refused by the output read; `(N-seeds)`. | The code is kept; the spec follows it (`4a6d98f`). |
+| Text the code had moved past: the deck step order, `init`'s `kept`, the vault gate's eight steps, the extra-heading rule, vault `dirty` scope, `deck_style` checks, the SOURCES format, the `make_deck.js` wrapper, the backslash rule, the odd-`$` scope, two design figures. | Updated in `cf87073`. |
+| Named cases with no test: `$12$%`, `$R^{\,2}$`, `$C_L \approx -\,1.2$`, a 31-word Result, `cmmi10.ttf`, no missing-glyph problem for `°` in math, the refused deck naming the Terms entry. | Tests added in `69ed630` and `15d8297`. |
