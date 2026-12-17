@@ -11,13 +11,18 @@ test happened to import.
 
 from __future__ import annotations
 
+import ast
+import contextlib
 import importlib
+import importlib.util
 import math
 import pkgutil
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 from mosquito_cfd.fly import registry
+from mosquito_cfd.fly.extraction import ExtractionCache
 from mosquito_cfd.fly.results import is_result_class
 
 KINDS = ("pass-fail", "report")
@@ -308,3 +313,172 @@ def discover(package: str = "mosquito_cfd.fly") -> tuple[str, ...]:
     for name in names:
         importlib.import_module(name)
     return tuple(names)
+
+
+# ----------------------------------------------------------------------------------------------
+# Static imports, and the loaded session
+# ----------------------------------------------------------------------------------------------
+
+
+def _is_package(name: str) -> bool:
+    spec = importlib.util.find_spec(name)
+    return spec is not None and spec.submodule_search_locations is not None
+
+
+def _module_path(name: str) -> Path:
+    spec = importlib.util.find_spec(name)
+    if spec is None or spec.origin is None:
+        raise ValueError(f"module {name!r} has no source file")
+    return Path(spec.origin)
+
+
+def _resolved(module: str | None, level: int, package: str) -> str:
+    """Return the absolute module a ``from`` import names."""
+    if level == 0:
+        return module or ""
+    parts = package.split(".")
+    if level - 1 >= len(parts):
+        raise ValueError(f"a relative import goes above the package {package!r}")
+    base = ".".join(parts[: len(parts) - (level - 1)])
+    return f"{base}.{module}" if module else base
+
+
+def direct_imports(name: str) -> set[str]:
+    """Return every module ``name`` imports, read statically from its source.
+
+    Imports inside functions and classes count. Each form resolves to the submodule it names:
+    ``import a.b``, ``from a import b``, ``from . import b`` and ``from .b import f``; a name
+    imported from a package that is not a submodule resolves to the package.
+
+    Args:
+        name: The module's name.
+    """
+    path = _module_path(name)
+    package = name if path.name == "__init__.py" else name.rpartition(".")[0]
+    tree = ast.parse(path.read_bytes(), filename=str(path))
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            base = _resolved(node.module, node.level, package)
+            if _is_package(base):
+                for alias in node.names:
+                    candidate = f"{base}.{alias.name}"
+                    is_module = importlib.util.find_spec(candidate) is not None
+                    found.add(candidate if is_module else base)
+            else:
+                found.add(base)
+    return found
+
+
+def import_closure(name: str, package: str = "mosquito_cfd.fly") -> tuple[str, ...]:
+    """Return ``name`` and every module of ``package`` it imports, directly or through another.
+
+    The imports are found statically (``direct_imports``), repeated over each module found until
+    no new one is found.
+
+    Args:
+        name: The module to start from.
+        package: Only modules of this package (and the package itself) are followed.
+
+    Returns:
+        The module names, sorted.
+    """
+
+    def inside(module: str) -> bool:
+        return module == package or module.startswith(package + ".")
+
+    seen = {name}
+    todo = [name]
+    while todo:
+        for module in direct_imports(todo.pop()):
+            if inside(module) and module not in seen:
+                seen.add(module)
+                todo.append(module)
+    return tuple(sorted(seen))
+
+
+def closure_problems(module: str, package: str = "mosquito_cfd.fly") -> list[str]:
+    """Return every ``load_*`` module and ``registered_checks`` in ``module``'s import closure.
+
+    A family module imports ``checks``, so a loader or the registered list reached from
+    ``checks`` would enter every check's ``code_sha256``; ``checks`` finds both by name at run
+    time instead.
+
+    Args:
+        module: The module whose closure is walked, by name.
+        package: The package the walk stays in.
+    """
+    return [
+        found
+        for found in import_closure(module, package)
+        if found != module
+        and (
+            found.rpartition(".")[2].startswith("load_")
+            or found.rpartition(".")[2] == "registered_checks"
+        )
+    ]
+
+
+class LoadedSession:
+    """One extraction cache and one loaded result per loader, each loaded on first use."""
+
+    def __init__(self, root: Path, package: str, cache: ExtractionCache) -> None:
+        """Find the package's loaders.
+
+        Args:
+            root: The fly data root.
+            package: The package whose ``load_*`` modules are the loaders.
+            cache: The extraction cache every loader is given.
+        """
+        self.root = root
+        self.package = package
+        self.cache = cache
+        found = importlib.import_module(package)
+        self._modules = {
+            info.name: importlib.import_module(f"{package}.{info.name}")
+            for info in pkgutil.iter_modules(found.__path__)
+            if info.name.startswith("load_")
+        }
+        self._results: dict[str, object] = {}
+
+    @property
+    def loaders(self) -> tuple[str, ...]:
+        """The loader modules' names (``load_*``), sorted."""
+        return tuple(sorted(self._modules))
+
+    def __getitem__(self, name: str) -> object:
+        """Return the result of loader module ``name``, loading it on first use.
+
+        Raises:
+            KeyError: For a name that is not a loader module of the package.
+            ValueError: For a loader module without ``LOADER``.
+        """
+        if name not in self._results:
+            module = self._modules[name]
+            loader = getattr(module, "LOADER", None)
+            if loader is None:
+                raise ValueError(f"loader module {module.__name__} has no LOADER")
+            self._results[name] = loader(cache=self.cache)
+        return self._results[name]
+
+
+@contextlib.contextmanager
+def loaded_session(
+    root: Path | str, package: str = "mosquito_cfd.fly"
+) -> Iterator[LoadedSession]:
+    """Yield a ``LoadedSession`` and close its extraction cache on exit, raised or not.
+
+    The loaders are found by importing every ``load_*`` module of ``package`` by name at run
+    time, never by a static import, and each is called with the session's cache.
+
+    Args:
+        root: The fly data root.
+        package: The package whose ``load_*`` modules are the loaders.
+    """
+    cache = ExtractionCache()
+    try:
+        yield LoadedSession(Path(root), package, cache)
+    finally:
+        cache.close()

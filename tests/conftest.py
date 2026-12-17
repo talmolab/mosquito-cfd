@@ -131,3 +131,17 @@ def fly_data_root_value() -> Path:
 def fly_data_root() -> Path:
     """The fly data root, for tests that read downloaded fly data."""
     return fly_data_root_value()
+
+
+@pytest.fixture(scope="session")
+def fly_loaded():
+    """One extraction cache and one loaded result per loader, for the data tests.
+
+    Skips as ``fly_data_root`` does. A thin wrapper over ``checks.loaded_session``, which closes
+    the cache at teardown (add-fly-data-loaders).
+    """
+    root = fly_data_root_value()
+    from mosquito_cfd.fly.checks import loaded_session
+
+    with loaded_session(root) as session:
+        yield session

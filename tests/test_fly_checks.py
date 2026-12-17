@@ -10,6 +10,11 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import importlib
+import sys
+import tempfile
+import uuid
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -414,3 +419,143 @@ def test_every_defined_check_has_its_cases():
 def test_each_case_does_what_its_label_says(case):
     checks.discover()
     assert outcome_problem(checks.DEFINED[case.check], case) is None
+
+
+# ----------------------------------------------------------------------------------------------
+# The loaded session and the import closure (spec: "Tests that read downloaded data skip visibly
+# and share one extraction per session")
+# ----------------------------------------------------------------------------------------------
+
+# Each import form, at top level and inside a function, reaching load_a and registered_checks.
+IMPORT_FORMS = {
+    "import_dotted": "import {pkg}.load_a\nimport {pkg}.registered_checks\n",
+    "from_package": "from {pkg} import load_a, registered_checks\n",
+    "from_dot": "from . import load_a, registered_checks\n",
+    "from_dot_module": (
+        "from .load_a import LOADER\nfrom .registered_checks import REGISTERED\n"
+    ),
+}
+
+
+def _inside_function(source: str) -> str:
+    body = "".join(f"    {line}\n" for line in source.splitlines())
+    return f"def later():\n{body}    return None\n"
+
+
+@pytest.fixture
+def synthetic_package(tmp_path, monkeypatch):
+    """A package of two loaders, a registered list and checks-like modules, by unique name."""
+    name = f"fly_synthetic_{uuid.uuid4().hex}"
+    root = tmp_path / "packages"
+    package = root / name
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    for loader in ("load_a", "load_b"):
+        (package / f"{loader}.py").write_text(
+            "def load(source_dir=None, manifest=None, cache=None):\n"
+            f"    return ({loader!r}, cache)\n\n\nLOADER = load\n",
+            encoding="utf-8",
+        )
+    (package / "registered_checks.py").write_text("REGISTERED = ()\n", encoding="utf-8")
+    (package / "helper.py").write_text("from . import load_a\n", encoding="utf-8")
+    (package / "via_helper.py").write_text("from . import helper\n", encoding="utf-8")
+    (package / "clean.py").write_text(
+        "import json\nfrom . import helper_free\n", encoding="utf-8"
+    )
+    (package / "helper_free.py").write_text("X = 1\n", encoding="utf-8")
+    for form, source in IMPORT_FORMS.items():
+        text = source.format(pkg=name)
+        (package / f"top_{form}.py").write_text(text, encoding="utf-8")
+        (package / f"inner_{form}.py").write_text(
+            _inside_function(text), encoding="utf-8"
+        )
+    monkeypatch.syspath_prepend(str(root))
+    yield name
+    for module in [m for m in sys.modules if m == name or m.startswith(name + ".")]:
+        del sys.modules[module]
+
+
+def test_loaded_session_loads_each_loader_once_keyed_by_module_name(
+    tmp_path, synthetic_package
+):
+    with checks.loaded_session(tmp_path, package=synthetic_package) as session:
+        assert session.loaders == ("load_a", "load_b")
+        first = session["load_a"]
+        assert first == ("load_a", session.cache)
+        assert session["load_a"] is first
+        assert session["load_b"][0] == "load_b"
+        assert session.root == tmp_path
+        with pytest.raises(KeyError):
+            session["registered_checks"]
+
+
+def test_loaded_session_reports_a_loader_module_without_loader(
+    tmp_path, synthetic_package
+):
+    package = Path(importlib.import_module(synthetic_package).__path__[0])
+    (package / "load_c.py").write_text("X = 1\n", encoding="utf-8")
+    with checks.loaded_session(tmp_path, package=synthetic_package) as session:
+        with pytest.raises(ValueError, match=r"load_c has no LOADER"):
+            session["load_c"]
+
+
+def _member_archive(path: Path) -> Path:
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("a.bin", b"a")
+    return path
+
+
+def test_the_session_closes_its_cache_on_a_normal_exit(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temp"))
+    (tmp_path / "temp").mkdir()
+    archive = _member_archive(tmp_path / "a.zip")
+    with checks.loaded_session(tmp_path) as session:
+        extracted = session.cache.member(archive, "a.bin")
+        assert extracted.read_bytes() == b"a"
+        directory = session.cache.directory
+    assert not directory.exists()
+    assert list((tmp_path / "temp").iterdir()) == []
+
+
+def test_the_session_closes_its_cache_when_the_block_raises(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temp"))
+    (tmp_path / "temp").mkdir()
+    archive = _member_archive(tmp_path / "a.zip")
+    with pytest.raises(RuntimeError, match="stop"):
+        with checks.loaded_session(tmp_path) as session:
+            session.cache.member(archive, "a.bin")
+            directory = session.cache.directory
+            raise RuntimeError("stop")
+    assert not directory.exists()
+    assert list((tmp_path / "temp").iterdir()) == []
+
+
+@pytest.mark.parametrize("placement", ["top", "inner"])
+@pytest.mark.parametrize("form", sorted(IMPORT_FORMS))
+def test_closure_problems_names_what_each_import_form_reaches(
+    synthetic_package, form, placement
+):
+    module = f"{synthetic_package}.{placement}_{form}"
+    assert checks.closure_problems(module, synthetic_package) == [
+        f"{synthetic_package}.load_a",
+        f"{synthetic_package}.registered_checks",
+    ]
+
+
+def test_closure_problems_follows_a_helper_and_passes_a_clean_module(
+    synthetic_package,
+):
+    assert checks.closure_problems(
+        f"{synthetic_package}.via_helper", synthetic_package
+    ) == [f"{synthetic_package}.load_a"]
+    assert (
+        checks.closure_problems(f"{synthetic_package}.clean", synthetic_package) == []
+    )
+    assert checks.import_closure(f"{synthetic_package}.clean", synthetic_package) == (
+        f"{synthetic_package}.clean",
+        f"{synthetic_package}.helper_free",
+    )
+
+
+def test_the_checks_framework_reaches_no_loader_and_no_registered_list():
+    assert checks.closure_problems("mosquito_cfd.fly.checks") == []
