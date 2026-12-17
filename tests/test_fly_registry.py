@@ -3207,3 +3207,54 @@ def test_read_blob_returns_the_committed_bytes_without_fetching(clone, tmp_path)
     with pytest.raises(reg._ReadError):
         reg.read_blob(repo, missing, "a/model.xml")
     assert not marker.exists()
+
+
+# ----------------------------------------------------------------------------------------------
+# New unit spellings (fly-data-loaders: "Units are converted in one module")
+# ----------------------------------------------------------------------------------------------
+
+NEW_SPELLINGS = [
+    ("m/s", "m/s", "length/time"),
+    ("cm/s", "cm/s", "length/time"),
+    ("mm/s", "mm/s", "length/time"),
+    ("deg/s", "deg/s", "angle/time"),
+    ("m^2", "m^2", "length^2"),
+    ("cm^2", "cm^2", "length^2"),
+    ("mm^2", "mm^2", "length^2"),
+    ("m^4", "m^4", "length^4"),
+    ("mm^4", "mm^4", "length^4"),
+    ("N", "N", "mass*length/time^2"),
+    ("mN", "mN", "mass*length/time^2"),
+    ("uN", "uN", "mass*length/time^2"),
+    ("\N{MICRO SIGN}N", "uN", "mass*length/time^2"),
+    ("\N{GREEK SMALL LETTER MU}N", "uN", "mass*length/time^2"),
+    ("dyn", "dyn", "mass*length/time^2"),
+    ("N m", "N m", "mass*length^2/time^2"),
+    ("N\N{MIDDLE DOT}m", "N m", "mass*length^2/time^2"),
+    ("N mm", "N mm", "mass*length^2/time^2"),
+    ("N\N{MIDDLE DOT}mm", "N mm", "mass*length^2/time^2"),
+    ("mN mm", "mN mm", "mass*length^2/time^2"),
+    ("mN\N{MIDDLE DOT}mm", "mN mm", "mass*length^2/time^2"),
+    ("dyn cm", "dyn cm", "mass*length^2/time^2"),
+    ("dyn\N{MIDDLE DOT}cm", "dyn cm", "mass*length^2/time^2"),
+]
+
+
+@pytest.mark.parametrize(("spelling", "canonical", "dimension"), NEW_SPELLINGS)
+def test_new_spellings_normalise(spelling, canonical, dimension):
+    assert reg.normalise_unit(spelling) == canonical
+    assert reg.UNIT_ALIASES[spelling] == reg.Unit(canonical, dimension)
+
+
+def test_the_two_micro_signs_are_different_characters():
+    micro, mu = NEW_SPELLINGS[12][0], NEW_SPELLINGS[13][0]
+    assert [ord(micro[0]), ord(mu[0])] == [0xB5, 0x3BC]
+
+
+def test_an_entry_in_degrees_per_second_is_refused():
+    # rad/s, the same dimension, is accepted: the refusal is of deg/s itself.
+    assert _rate(unit="rad/s", convention="angular", quote="-317.25 rad/s").unit == (
+        "rad/s"
+    )
+    with pytest.raises(ValueError, match=r"deg/s.*loader units only"):
+        _rate(unit="deg/s", convention="angular", quote="-317.25 deg/s")

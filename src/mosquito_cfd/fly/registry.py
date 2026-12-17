@@ -190,6 +190,28 @@ def _unit_aliases() -> dict[str, Unit]:
         ("cm/s^2", "length/time^2", ("cm/s^2", "cm/s²", "cm s^-2", "cm s⁻²")),
         ("kg m^2", "mass*length^2", ("kg m^2", "kg m²", "kg·m²", "kg*m^2")),
         ("g cm^2", "mass*length^2", ("g cm^2", "g cm²", "g·cm²", "g*cm^2")),
+        ("m/s", "length/time", ("m/s",)),
+        ("cm/s", "length/time", ("cm/s",)),
+        ("mm/s", "length/time", ("mm/s",)),
+        # For loader units only: a registry entry in deg/s is refused.
+        ("deg/s", "angle/time", ("deg/s",)),
+        ("m^2", "length^2", ("m^2",)),
+        ("cm^2", "length^2", ("cm^2",)),
+        ("mm^2", "length^2", ("mm^2",)),
+        ("m^4", "length^4", ("m^4",)),
+        ("mm^4", "length^4", ("mm^4",)),
+        ("N", "mass*length/time^2", ("N",)),
+        ("mN", "mass*length/time^2", ("mN",)),
+        (
+            "uN",
+            "mass*length/time^2",
+            ("uN", "\N{MICRO SIGN}N", "\N{GREEK SMALL LETTER MU}N"),
+        ),
+        ("dyn", "mass*length/time^2", ("dyn",)),
+        ("N m", "mass*length^2/time^2", ("N m", "N\N{MIDDLE DOT}m")),
+        ("N mm", "mass*length^2/time^2", ("N mm", "N\N{MIDDLE DOT}mm")),
+        ("mN mm", "mass*length^2/time^2", ("mN mm", "mN\N{MIDDLE DOT}mm")),
+        ("dyn cm", "mass*length^2/time^2", ("dyn cm", "dyn\N{MIDDLE DOT}cm")),
     ]
     return {
         spelling: Unit(canonical, dimension)
@@ -201,6 +223,10 @@ def _unit_aliases() -> dict[str, Unit]:
 # Each spelling of a unit with its canonical spelling and dimension. Angular and cyclic units
 # never share a canonical spelling. Tests that use made-up units patch this table.
 UNIT_ALIASES: dict[str, Unit] = _unit_aliases()
+
+# Units the loaders may return but no registry entry may use: the registry keeps its rule
+# that a rate is in rad/s or a cyclic unit.
+LOADER_ONLY_UNITS = frozenset({"deg/s"})
 
 # A unit system named in a unit quote, by its name in capitals -> the base units it states.
 # A `#unit` read of an entry whose basis is `implied by unit system` may name one of these in
@@ -617,6 +643,11 @@ class FlyValue:
             known = UNIT_ALIASES.get(self.unit)
             if known is None:
                 fail(f"field 'unit' {self.unit!r} is not in UNIT_ALIASES")
+            if known.canonical in LOADER_ONLY_UNITS:
+                fail(
+                    f"field 'unit' {self.unit!r} is for loader units only; a registry "
+                    "rate is in rad/s or a cyclic unit"
+                )
             if _comparable_dimension(known.dimension) != _comparable_dimension(
                 dimension
             ):
