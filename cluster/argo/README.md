@@ -111,7 +111,8 @@ deadline-kill partway through** (this is exactly what happened to
   has its own complete workflow, `examples/production_settling/cluster/R3_s55.yaml`, with the
   run step inlined, `priorityClassName: high`, `activeDeadlineSeconds` of 60 h and a
   retry `maxDuration` of 18 h (a retry that starts later cannot finish inside the
-  deadline). It does not use this template's preemptible class or its 20h window. Submit it
+  deadline). That 18 h value assumed Argo checks `maxDuration` only before a retry; it also
+  ends the running attempt (see the next bullet), and the study's own results PR corrects it. It does not use this template's preemptible class or its 20h window. Submit it
   only through `/submit-cluster-sweep`'s checks and gates.
 - **The mosquito reference pilot's two fine runs** (`MREF_F` and `VAL_F`, about 13-18 h each)
   have their own complete workflow, `examples/mosquito_reference/cluster/fine_runs.yaml`, with

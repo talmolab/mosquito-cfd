@@ -224,6 +224,10 @@ def test_the_workflow_is_non_preemptible_with_a_36_hour_window():
     # 2026-12-16), so any shorter value would end a fine run before its deadline.
     assert values(text, "maxDuration") == ["36h"]
     assert paths(text, "maxDuration") == [RUN_TEMPLATE + ("retryStrategy", "backoff")]
+    max_hours = values(text, "maxDuration")[0].removesuffix("h")
+    assert int(max_hours) * 3600 == int(values(text, "activeDeadlineSeconds")[0])
+    # The deadline is the only limit on a running attempt: no template or default timeout.
+    assert values(text, "timeout") == []
     assert values(text, "limit") == ["5"]
     assert values(text, "nvidia.com/gpu") == ["1"]
     assert "nodeSelector" not in text and "affinity" not in text

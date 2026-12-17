@@ -166,12 +166,14 @@ spec:
       backoff:
         duration: "2m"
         factor: 2
-        # 36 h, the workflow deadline, measured from the first attempt's start. Argo enforces it
-        # on the RUNNING attempt as well, not only before a retry: #204's R3 workflow was ended
-        # mid-run at exactly its 18 h maxDuration on 2026-12-16 ("Max duration limit exceeded",
-        # exit 143). A shorter value would end a fine run (17.7 h at design D6's step cap, 27.2 h
-        # on the slowest fine-corpus node) before its deadline, so the 36 h deadline is the only
-        # limit. A retry restarts from step 0 and fits only if the failure came early enough to
-        # finish by hour 36; run_one_config replaces the force CSV, and the record reads only the
-        # CSV, run.log and run_metadata.json.
+        # 36 h, equal to activeDeadlineSeconds. maxDuration counts from the first attempt's start,
+        # which is no earlier than the workflow's, so the workflow deadline always fires first and
+        # is the only limit. Argo enforces maxDuration on the RUNNING attempt as well, not only
+        # before a retry: #204's R3 workflow (production-settling-r3-s55-5l5bg, Argo v3.6.5) was
+        # ended mid-run at exactly its 18 h maxDuration on 2026-12-16 ("Max duration limit
+        # exceeded", exit 143). A shorter value would end a fine run (17.7 h at design D6's step
+        # cap, 27.2 h on the slowest fine-corpus node) before its deadline. A retry restarts from
+        # step 0: one that starts after about hour 18 cannot finish by hour 36, so stop the
+        # workflow by hand rather than let it hold the A40 to the deadline. run_one_config
+        # replaces the force CSV, and the record reads only the CSV, run.log and run_metadata.json.
         maxDuration: "36h"

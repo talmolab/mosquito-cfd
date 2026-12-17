@@ -241,12 +241,17 @@ solver iterations, so the estimate should be conservative).
   a workflow manifest PR 2b commits as `examples/mosquito_reference/cluster/fine_runs.yaml`.
 - **Retry window (changed before PR 3, 2026-12-17).** PR 2b set the retry `maxDuration` to 8 h on
   the premise that Argo checks it only before starting a retry. That premise is false: on
-  2026-12-16 Argo ended #204's running R3 attempt at exactly its 18 h `maxDuration` ("Max duration
-  limit exceeded", exit 143). At 8 h both fine runs would be ended at hour 8. `maxDuration` is now
-  36 h, equal to `activeDeadlineSeconds`, so the 36 h window above is the only limit; a retry fits
-  only if the failure came early enough to rerun from step 0 by hour 36. The window, the priority
-  and every frozen file (`PREREGISTRATION.md`, `mosquito_reference.py`, the pins) are unchanged,
-  so `deviations.json` gets no entry.
+  2026-12-16 Argo (v3.6.5) ended #204's running R3 attempt (`production-settling-r3-s55-5l5bg`) at
+  exactly its 18 h `maxDuration` ("Max duration limit exceeded", exit 143). At 8 h both fine runs
+  would be ended at hour 8. `maxDuration` is now 36 h, equal to `activeDeadlineSeconds`; it counts
+  from the first attempt's start, no earlier than the workflow's, so the 36 h window above is the
+  only limit. A retry reruns from step 0: one that starts after about hour 18 (D6's step cap)
+  cannot finish by hour 36, and `maxDuration` cannot forbid late retries without ending running
+  attempts, so the operator stops such a workflow by hand. The records do not hash
+  `fine_runs.yaml`; the launch commit (task 4.2) and the submitted workflow kept beside the raw run
+  (task 4.3) show which version ran. The window, the priority and every frozen file
+  (`PREREGISTRATION.md`, `mosquito_reference.py`, the pins) are unchanged, so `deviations.json`
+  gets no entry.
 
 **Memory.** The fine corpus reported `arena_max_mib` 7,998 at 8,388,608 cells on the A40, with no
 `amrex.the_arena_init_size` set. The fine pilot grid has exactly 3× those cells, so about 23.4 GiB.
