@@ -184,6 +184,29 @@ it and reports a `file:` basis with no `FILE_OF` entry. The per-loader test on a
 asserts that every `FILE_OF` origin of the result and of each record it holds is an input in its
 provenance, so the entry names the file the values came from (PR 2a).
 
+### Why a `SOURCE_ID` module constant beside `LOADER`?
+
+The spec gave each loader `source_dir=None` defaulting to `paths.source_dir`, which reads
+`FLY_DATA_ROOT`, so a session rooted elsewhere would load from the environment's root, not its
+own. Each `load_*` module now also names its manifest source in `SOURCE_ID`, and
+`loaded_session` calls the loader with `<session root>/<SOURCE_ID>`. The shared loader test
+reports a `SOURCE_ID` that is not a manifest source (PR 2a review fix).
+
+### Why the loaders a check takes are hashed through its parameters?
+
+The spec put "its loaders" in the closure of the family module, but a family module reaches its
+loaders only at run time, through the session, with no import, so the static walk found none and
+a loader change left its checks' records current. A check now names each loader it takes as a
+parameter, and `code_sha256(module, loaders)` adds the closure of each named `load_*` module; a
+parameter that names no loader module is refused when the record is built (PR 2a review fix).
+
+### Why registry reads are recorded inside `registry.value`?
+
+The spec listed every registry entry a check reads. Recording only reads made through the checks
+module's own helper missed a read made by calling `registry.value` directly, from a check or a
+helper it calls. `registry.recording_reads()` now records each read inside `registry.value`
+itself, so every read path is recorded; a test asserts it for each path (PR 2a review fix).
+
 ## Impact
 
 - **Affected specs:** a new capability, `fly-data-loaders`; `fly-data-inventory` is modified (two

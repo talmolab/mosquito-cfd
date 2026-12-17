@@ -215,13 +215,20 @@ def reduced_frequency(
     length: tuple[float, str],
     speed: tuple[float, str],
 ) -> float:
-    """Return ``pi * frequency * length / speed``, the definition ``flight_scale`` uses.
+    """Return ``k = pi * frequency * length / speed``, Definition L of ``flight_scale``.
+
+    Definition L is this project's own; no literature source defines it, so it has no locator.
+    It equals ``omega * length / (2 * speed)`` with ``omega = 2 * pi * frequency``, which is why
+    the frequency must be in cycles per second. Under Definition L, ``length`` is the mean chord
+    ``cbar = S / R`` (wing area over wing length) and ``speed`` is the mean stroke speed at the
+    radius of gyration, ``U = 2 * stroke * f * r2``, with ``stroke`` the total peak-to-peak stroke
+    angle in radians; another length or speed gives another quantity under the same name.
 
     Args:
         frequency: ``(value, unit)`` in ``Hz`` or ``kHz``: the unit is read before conversion,
             and an angular rate, ``s^-1`` or ``fps`` is refused.
-        length: ``(value, unit)`` of dimension ``length``.
-        speed: ``(value, unit)`` of dimension ``length/time``.
+        length: ``(value, unit)`` of dimension ``length``: the mean chord, for Definition L.
+        speed: ``(value, unit)`` of dimension ``length/time``: ``U``, for Definition L.
 
     Raises:
         ValueError: For a frequency in any other unit, or a bad value or dimension.

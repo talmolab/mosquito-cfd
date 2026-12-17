@@ -439,8 +439,12 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
     - frozen, read-only (keyed collections included), file unit, provenance;
     - the `index` cast: integer-valued floats become `int64`; a non-integer value, NaN and
       infinity each raise naming the field.
-  - Implement `load_muijres_s1.py` with `LOADER` and the bases the Database S1 loader
-    requirement lists.
+  - Implement `load_muijres_s1.py` with `LOADER`, `SOURCE_ID` and the bases the Database S1
+    loader requirement lists.
+  - Add, with this first loader, a static test that every `load_*` module opens files only
+    through the guarded openers: it refuses a `from`-import of an opener, a direct
+    `scipy.io.loadmat` or `h5py.File` call, and an `np.load` without `allow_pickle=False`
+    (deferred from the PR 2a review).
   - Mutation:
     - skip `verify_file`;
     - verify only on a cold cache;

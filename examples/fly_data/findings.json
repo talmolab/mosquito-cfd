@@ -1294,9 +1294,9 @@
   {
    "id": "melis_robot_gravity_subtraction",
    "question": "Is FT_out in the Melis robot runs the aerodynamic force alone, with gravity and the wing's inertial force removed?",
-   "answer": "Not settled from the committed records. The robot code subtracts a slower replay's trace from the fast trace; what that removes is not yet confirmed by a check.",
+   "answer": "Not settled from the committed records: no committed statement or check records how FT_out is made.",
    "status": "unresolved",
-   "note": "`melis_ft_out_is_trace_minus_gravity` settles how FT_out is made (task 7.5). This note then states what the slow replay still carries.",
+   "note": "`melis_ft_out_is_trace_minus_gravity` is to test how FT_out is made from the traces the deposit holds (task 7.5). This note then states what that leaves in FT_out.",
    "evidence": []
   },
   {

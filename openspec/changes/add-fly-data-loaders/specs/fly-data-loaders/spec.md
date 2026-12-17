@@ -54,7 +54,10 @@ this call and no temporary directory remain.
 Each `load_*` module SHALL name its loader function in a module constant `LOADER`, with the
 signature `(source_dir=None, manifest=None, cache=None)`: the source directory and manifest
 default to `paths.source_dir` and `sources.load_sources()`, and the extraction cache is
-optional. A `load_*` module without `LOADER` is reported by the shared loader test. Each loader
+optional. Each `load_*` module SHALL also name, in a module constant `SOURCE_ID`, the manifest
+source it reads; the session loads it from `<session root>/<SOURCE_ID>`. A `load_*` module
+without a callable `LOADER`, or whose `SOURCE_ID` is not a manifest source, is reported by the
+shared loader test. Each loader
 SHALL pass
 every file it opens through `sources.verify_file` before opening it, and extract archive members
 only through `extract_members`, either directly or through the cache.
@@ -471,8 +474,10 @@ ensure_ascii=False) + "\n"`, in UTF-8 with LF line endings. Each record holds:
   name, each entering as its name, a NUL, its length in bytes, a NUL and its bytes, of the
   check's family module and every module of `mosquito_cfd.fly`, or of the family module's own
   top-level package, that it imports, directly or
-  through another, which includes its loaders, `checks.py`, `units.py`, `registry.py` and any
-  other family module whose check it calls. The imports are found statically: an `ast` walk of
+  through another, which includes `checks.py`, `units.py`, `registry.py` and any other family
+  module whose check it calls, together with the same closure of each loader the check takes:
+  each parameter of the check names a `load_*` module of the family's package, and a parameter
+  that names none is refused. The imports are found statically: an `ast` walk of
   each module's source that includes imports inside functions, repeated over each module found
   until no new module is found. The walk resolves every import form to the submodule it names:
   `import a.b`, `from a import b`, `from . import b` and `from .b import f`;
@@ -480,9 +485,13 @@ ensure_ascii=False) + "\n"`, in UTF-8 with LF line endings. Each record holds:
 - `values`: named numbers rounded with `float(f"{v:.12g}")`, strings, or lists of these; NaN,
   infinities and bools are refused at write time, and so are a value the definition does not
   declare and a declared value not recorded;
-- `inputs`: the provenance of every file, member and blob read, as the loaders give it;
-- `registry`: each registry entry read, including those read by any check it calls, with its
-  name and its value as read.
+- `inputs`: the provenance of every file, member and blob read, as the loaders give it, each
+  in exactly one of three forms: a file `{source_id, file, sha256}`, a member, which adds
+  `member` and `member_sha256`, or a blob `{source_id, path, commit}`, a blob only for a git
+  source and a file or member only for any other; a loaded value without provenance, or with an
+  entry of no form, is refused at write time;
+- `registry`: each registry entry read through `registry.value`, including those read by any
+  check it calls, with its name and its value as read.
 
 When a check raises, `main` SHALL exit non-zero, leave the output file unchanged, and close its
 extraction cache. When a `pass-fail` check fails, `main` SHALL write the record with `result`
@@ -507,7 +516,7 @@ A test that runs everywhere SHALL report:
 
 Each check's data test, `test_<check id>_on_data`, SHALL take the session fixture `fly_loaded`,
 rebuild that check's record on the data, and compare it with the committed record. It reports a
-`result` or `failed` that differs, or a value differing by more than `1e-9 × max(|a|, |b|)` plus
+`result`, `failed`, `inputs` or `registry` that differs, or a value differing by more than `1e-9 × max(|a|, |b|)` plus
 that value's absolute tolerance. A committed `fail` record therefore keeps its data test green
 for as long as the data still fails the same way.
 
