@@ -1,7 +1,8 @@
 """The findings check: the rules ``examples/fly_data/findings.json`` must meet.
 
-Moved unchanged from ``tests/test_fly_findings.py`` (add-fly-data-loaders, task 4.1; issue #280),
-so a loader change can be checked against the findings from ``src/``. It reads only committed
+Moved from ``tests/test_fly_findings.py`` in add-fly-data-loaders task 4.1, and extended in
+task 4.3 with check evidence and the gate's three states (issue #280), so a loader change can be
+checked against the findings from ``src/``. It reads only committed
 records (the findings, the inventories, the registry, the statements, the check results and the
 design's text) and imports neither h5py nor scipy.
 """
@@ -276,10 +277,23 @@ def load_check_results(path: Path | str | None = None) -> dict[str, Mapping]:
 
     Args:
         path: The results file; ``examples/fly_data/checks.json`` when omitted.
+
+    Raises:
+        ValueError: When the checks are not a list of records with text ids, or an id is
+            recorded twice.
     """
     path = CHECK_RESULTS_PATH if path is None else Path(path)
     document = json.loads(path.read_text(encoding="utf-8"))
-    return {record["id"]: record for record in document["checks"]}
+    records = document["checks"] if isinstance(document, dict) else None
+    if not isinstance(records, list) or not all(
+        isinstance(record, dict) and isinstance(record.get("id"), str)
+        for record in records
+    ):
+        raise ValueError(f"{path}: the checks are not a list of records with text ids")
+    by_id = {record["id"]: record for record in records}
+    if len(by_id) != len(records):
+        raise ValueError(f"{path}: a check id is recorded twice")
+    return by_id
 
 
 def gate_state(results: Mapping[str, Mapping]) -> str:
@@ -289,13 +303,23 @@ def gate_state(results: Mapping[str, Mapping]) -> str:
         results: The committed check records, by id.
 
     Returns:
-        ``matched`` when the record passed, ``failed`` when it has another result, and
+        ``matched`` when the record's result is ``pass``, ``failed`` when it is ``fail``, and
         ``not yet run`` when there is no record.
+
+    Raises:
+        ValueError: For a record with any other result.
     """
     record = results.get(GATE_CHECK)
     if record is None:
         return "not yet run"
-    return "matched" if record.get("result") == "pass" else "failed"
+    result = record.get("result")
+    if result == "pass":
+        return "matched"
+    if result == "fail":
+        return "failed"
+    raise ValueError(
+        f"gate check {GATE_CHECK!r} has result {result!r}, not pass or fail"
+    )
 
 
 def _flat(text: object) -> str:
@@ -324,7 +348,10 @@ def gate_problems(
         status = by_id.get(name, {}).get("status")
         if status != "confirmed":
             problems.append(f"gate {name}: status {status!r}, not 'confirmed'")
-    state = gate_state(results)
+    try:
+        state = gate_state(results)
+    except ValueError as error:
+        return [*problems, f"gate {CLIP_FINDING}: {error}"]
     phrase = PHRASES[state]
     others = [other for other in PHRASES.values() if other != phrase]
     label = f"gate {CLIP_FINDING}"

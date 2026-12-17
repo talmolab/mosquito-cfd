@@ -275,11 +275,11 @@ def test_the_design_item_holds_the_states_phrase(state, design_phrase):
         ]
 
 
-@pytest.mark.parametrize("state", list(PHRASE_OF))
-@pytest.mark.parametrize("second", list(PHRASE_OF))
+@pytest.mark.parametrize(
+    ("state", "second"),
+    [(a, b) for a in PHRASE_OF for b in PHRASE_OF if a != b],
+)
 def test_a_second_phrase_in_the_note_or_the_design_item_is_caught(state, second):
-    if second == state:
-        return
     status = "confirmed" if state == "matched" else "unresolved"
     cites = state != "not yet run"
     findings = _gate_findings(
@@ -312,6 +312,50 @@ def test_phrases_are_matched_across_line_breaks():
     findings = _gate_findings(phrase="held open,\n   not failed")
     design = _design("held\n    open, not failed")
     assert gate_problems(findings, design, {}) == []
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        pytest.param({"id": GATE_CHECK, "result": "report"}, id="report"),
+        pytest.param({"id": GATE_CHECK}, id="no-result"),
+        pytest.param({"id": GATE_CHECK, "result": "PASS"}, id="other-case"),
+    ],
+)
+def test_a_gate_record_neither_pass_nor_fail_is_refused(record):
+    with pytest.raises(ValueError, match="not pass or fail"):
+        fnd.gate_state({GATE_CHECK: record})
+    findings = _gate_findings("unresolved", FAILED_PHRASE, True)
+    problems = gate_problems(findings, _design(FAILED_PHRASE), {GATE_CHECK: record})
+    assert len(problems) == 1 and "not pass or fail" in problems[0], problems
+
+
+@pytest.mark.parametrize(
+    ("document", "reason"),
+    [
+        pytest.param(
+            {"schema": 1, "checks": [{"id": "a"}, {"id": "a"}]}, "twice", id="duplicate"
+        ),
+        pytest.param(
+            {"schema": 1, "checks": [{"id": ["a"]}]}, "text ids", id="id-list"
+        ),
+        pytest.param({"schema": 1, "checks": ["a"]}, "text ids", id="not-a-record"),
+        pytest.param({"schema": 1, "checks": {}}, "text ids", id="checks-mapping"),
+        pytest.param([], "text ids", id="not-a-document"),
+    ],
+)
+def test_malformed_check_results_are_refused_when_loaded(tmp_path, document, reason):
+    path = tmp_path / "checks.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(ValueError, match=reason):
+        fnd.load_check_results(path)
+
+
+def test_check_results_load_by_id(tmp_path):
+    path = tmp_path / "checks.json"
+    records = [{"id": "a", "result": "pass"}, {"id": "b", "result": "fail"}]
+    path.write_text(json.dumps({"schema": 1, "checks": records}), encoding="utf-8")
+    assert fnd.load_check_results(path) == {"a": records[0], "b": records[1]}
 
 
 def test_the_other_gate_findings_must_be_confirmed():
