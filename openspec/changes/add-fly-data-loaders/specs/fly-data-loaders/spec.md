@@ -54,7 +54,10 @@ this call and no temporary directory remain.
 Each `load_*` module SHALL name its loader function in a module constant `LOADER`, with the
 signature `(source_dir=None, manifest=None, cache=None)`: the source directory and manifest
 default to `paths.source_dir` and `sources.load_sources()`, and the extraction cache is
-optional. A `load_*` module without `LOADER` is reported by the shared loader test. Each loader
+optional. Each `load_*` module SHALL also name, in a module constant `SOURCE_ID`, the manifest
+source it reads; the session loads it from `<session root>/<SOURCE_ID>`. A `load_*` module
+without a callable `LOADER`, or whose `SOURCE_ID` is not a manifest source, is reported by the
+shared loader test. Each loader
 SHALL pass
 every file it opens through `sources.verify_file` before opening it, and extract archive members
 only through `extract_members`, either directly or through the cache.
@@ -141,7 +144,8 @@ Each class declares two class-level constants:
 - `BASIS`: for each array field, how its unit and sign are known. The basis is exactly one
   of:
   - `file:<path>`: the path is a node of the inventory of the file or member the field's
-    provenance entry names (its `source_id`, `file` and, for a member, `member`), and that node
+    provenance entry names (its `source_id`, `file` and, for a member, `member`), as the
+    class's `FILE_OF` entry for the field states them, and that node
     carries a unit attribute (`inventory.UNIT_ATTRIBUTE_NAMES`) whose value, normalised, equals
     the field's unit in `UNITS`;
   - `field_unit:<name>`: a `FieldUnit` in `FIELD_UNITS`;
@@ -236,7 +240,7 @@ on `fly_loaded`, that every `index` field is `int64`.
   - assigning into a keyed collection or a tuple raises `TypeError`;
   - each array owns its data;
   - the values equal the stored values unscaled;
-  - the provenance equals the manifest's;
+  - the provenance equals the manifest's, and every `FILE_OF` origin is an input in it;
   - `unit_of` raises for a field with an `unresolved:` basis;
   - every `index` field is `int64`
 
@@ -466,10 +470,14 @@ sorted by `id`. It is serialised as `json.dumps(data, sort_keys=True, indent=2,
 ensure_ascii=False) + "\n"`, in UTF-8 with LF line endings. Each record holds:
 - `id`, `kind`, `role`, `conditions` (the named tolerance texts) and `test` (a node id with
   forward slashes), copied from the check's definition;
-- `code_sha256`: the SHA-256 over the source files' bytes with LF line endings, sorted by module
-  name, of the check's family module and every `mosquito_cfd.fly` module it imports, directly or
-  through another, which includes its loaders, `checks.py`, `units.py`, `registry.py` and any
-  other family module whose check it calls. The imports are found statically: an `ast` walk of
+- `code_sha256`: the SHA-256 over the source files with LF line endings, sorted by module
+  name, each entering as its name, a NUL, its length in bytes, a NUL and its bytes, of the
+  check's family module and every module of `mosquito_cfd.fly`, or of the family module's own
+  top-level package, that it imports, directly or
+  through another, which includes `checks.py`, `units.py`, `registry.py` and any other family
+  module whose check it calls, together with the same closure of each loader the check takes:
+  each parameter of the check names a `load_*` module of the family's package, and a parameter
+  that names none is refused. The imports are found statically: an `ast` walk of
   each module's source that includes imports inside functions, repeated over each module found
   until no new module is found. The walk resolves every import form to the submodule it names:
   `import a.b`, `from a import b`, `from . import b` and `from .b import f`;
@@ -477,9 +485,13 @@ ensure_ascii=False) + "\n"`, in UTF-8 with LF line endings. Each record holds:
 - `values`: named numbers rounded with `float(f"{v:.12g}")`, strings, or lists of these; NaN,
   infinities and bools are refused at write time, and so are a value the definition does not
   declare and a declared value not recorded;
-- `inputs`: the provenance of every file, member and blob read, as the loaders give it;
-- `registry`: each registry entry read, including those read by any check it calls, with its
-  name and its value as read.
+- `inputs`: the provenance of every file, member and blob read, as the loaders give it, each
+  in exactly one of three forms: a file `{source_id, file, sha256}`, a member, which adds
+  `member` and `member_sha256`, or a blob `{source_id, path, commit}`, a blob only for a git
+  source and a file or member only for any other; a loaded value without provenance, or with an
+  entry of no form, is refused at write time;
+- `registry`: each registry entry read through `registry.value`, including those read by any
+  check it calls, with its name and its value as read.
 
 When a check raises, `main` SHALL exit non-zero, leave the output file unchanged, and close its
 extraction cache. When a `pass-fail` check fails, `main` SHALL write the record with `result`
@@ -504,7 +516,7 @@ A test that runs everywhere SHALL report:
 
 Each check's data test, `test_<check id>_on_data`, SHALL take the session fixture `fly_loaded`,
 rebuild that check's record on the data, and compare it with the committed record. It reports a
-`result` or `failed` that differs, or a value differing by more than `1e-9 × max(|a|, |b|)` plus
+`result`, `failed`, `inputs` or `registry` that differs, or a value differing by more than `1e-9 × max(|a|, |b|)` plus
 that value's absolute tolerance. A committed `fail` record therefore keeps its data test green
 for as long as the data still fails the same way.
 

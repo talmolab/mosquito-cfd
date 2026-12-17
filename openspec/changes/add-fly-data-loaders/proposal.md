@@ -157,6 +157,56 @@ This is the one list of stop points; `tasks.md` refers to it.
   last commit (#279).
 - **An input a check needs that no source in hand prints.** Getting it is a new download.
 
+## Deviations found in implementation
+
+### Why each module framed by its name and length instead of the bytes alone, in `code_sha256`?
+
+The spec read "the SHA-256 over the source files' bytes with LF line endings, sorted by module
+name". Bytes alone, joined, give the same digest when code moves from the end of one module to the
+start of the next, so a check's record would not go stale when its code changed module. Each
+module now enters as its name, a NUL, its length in bytes, a NUL, then its LF bytes (PR 2a, task
+3.1b). The set of modules and their order are unchanged.
+
+### Why the family module's own top-level package as well as `mosquito_cfd.fly`, in the hashed set?
+
+The tests build synthetic family packages outside `mosquito_cfd`, and the helper-change scenario
+needs their helpers hashed. `hashed_modules` therefore walks `mosquito_cfd.fly` and the family
+module's own top-level package. For a real family that package is `mosquito_cfd`: today no
+`mosquito_cfd.fly` module imports a module outside `mosquito_cfd.fly`, so the set is the spec's.
+Should one ever do so, that module is hashed too; a record then goes stale more often, never less.
+
+### Why a `FILE_OF` class constant instead of reading the field's provenance entry, for a `file:` basis?
+
+The basis test runs on the result classes, without data, but provenance belongs to a loaded
+instance. Each class therefore declares, in `FILE_OF`, the `source_id`, `file` and, for a member,
+`member` of each field with a `file:` basis; the basis test resolves the inventory node through
+it and reports a `file:` basis with no `FILE_OF` entry. The per-loader test on a synthetic file
+asserts that every `FILE_OF` origin of the result and of each record it holds is an input in its
+provenance, so the entry names the file the values came from (PR 2a).
+
+### Why a `SOURCE_ID` module constant beside `LOADER`?
+
+The spec gave each loader `source_dir=None` defaulting to `paths.source_dir`, which reads
+`FLY_DATA_ROOT`, so a session rooted elsewhere would load from the environment's root, not its
+own. Each `load_*` module now also names its manifest source in `SOURCE_ID`, and
+`loaded_session` calls the loader with `<session root>/<SOURCE_ID>`. The shared loader test
+reports a `SOURCE_ID` that is not a manifest source (PR 2a review fix).
+
+### Why the loaders a check takes are hashed through its parameters?
+
+The spec put "its loaders" in the closure of the family module, but a family module reaches its
+loaders only at run time, through the session, with no import, so the static walk found none and
+a loader change left its checks' records current. A check now names each loader it takes as a
+parameter, and `code_sha256(module, loaders)` adds the closure of each named `load_*` module; a
+parameter that names no loader module is refused when the record is built (PR 2a review fix).
+
+### Why registry reads are recorded inside `registry.value`?
+
+The spec listed every registry entry a check reads. Recording only reads made through the checks
+module's own helper missed a read made by calling `registry.value` directly, from a check or a
+helper it calls. `registry.recording_reads()` now records each read inside `registry.value`
+itself, so every read path is recorded; a test asserts it for each path (PR 2a review fix).
+
 ## Impact
 
 - **Affected specs:** a new capability, `fly-data-loaders`; `fly-data-inventory` is modified (two

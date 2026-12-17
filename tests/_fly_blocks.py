@@ -1,9 +1,10 @@
-"""Render the generated blocks of docs/fly/data-inventory.md and docs/fly/sourced-values.md.
+"""Render the generated blocks of the three fly pages under docs/fly/.
 
-Everything on the two pages that comes from a committed input sits between ``begin(name)`` and
-``end(name)`` markers, and ``tests/test_fly_blocks.py`` requires each block to equal its
-rendering here. The inputs are the sources manifest, the inventories, the findings, the registry
-of ``mosquito_cfd.fly.registry``, the second reads and the fly documents.
+The pages are ``data-inventory.md``, ``sourced-values.md`` and ``loader-checks.md``. Everything on
+them that comes from a committed input sits between ``begin(name)`` and ``end(name)`` markers,
+and ``tests/test_fly_blocks.py`` requires each block to equal its rendering here. The inputs are
+the sources manifest, the inventories, the findings, the registry of
+``mosquito_cfd.fly.registry``, the second reads, the fly documents and the check results.
 
 The ``review`` block lists what three heuristic checks found. Two are in the registry module;
 the third, the restatement scan, is here. An item is for a person to read and fails no test.
@@ -29,7 +30,9 @@ from mosquito_cfd.fly.numbers import number_tokens
 _REPO = Path(__file__).resolve().parents[1]
 DATA_PAGE = _REPO / "docs" / "fly" / "data-inventory.md"
 VALUES_PAGE = _REPO / "docs" / "fly" / "sourced-values.md"
+CHECKS_PAGE = _REPO / "docs" / "fly" / "loader-checks.md"
 FINDINGS_PATH = _REPO / "examples" / "fly_data" / "findings.json"
+RESULTS_PATH = _REPO / "examples" / "fly_data" / "checks.json"
 
 BLOCKS = {
     "sources": "data",
@@ -38,6 +41,7 @@ BLOCKS = {
     "values": "values",
     "statements": "values",
     "review": "values",
+    "checks": "checks",
 }
 
 # The fly documents the restatement scan reads, as globs from the repository root.
@@ -129,6 +133,7 @@ class Inputs:
     statements: Mapping[str, reg.DocumentStatement] = field(default_factory=dict)
     reads: Mapping[str, Mapping[str, Mapping]] = field(default_factory=dict)
     documents: Mapping[str, str] = field(default_factory=dict)
+    results: tuple[Mapping, ...] = ()
 
 
 def empty_manifest() -> sources.Manifest:
@@ -144,6 +149,15 @@ def load_findings(path: Path | None = None) -> tuple[Mapping, ...]:
         f"{path}: findings must be a list"
     )
     return tuple(document["findings"])
+
+
+def load_results(path: Path | None = None) -> tuple[Mapping, ...]:
+    """The records of ``checks.json`` (its content is checked by the checks tests)."""
+    path = RESULTS_PATH if path is None else path
+    document = sources.parse_strict_json(path.read_text(encoding="utf-8"), str(path))
+    assert isinstance(document, dict) and document.get("schema") == 1, f"{path}: schema"
+    assert isinstance(document.get("checks"), list), f"{path}: checks must be a list"
+    return tuple(document["checks"])
 
 
 def fly_document_paths(root: Path) -> list[str]:
@@ -179,6 +193,7 @@ def committed_inputs(paths: Mapping[str, Path] | None = None) -> Inputs:
     replaced = {
         DATA_PAGE.relative_to(_REPO).as_posix(): files["data"],
         VALUES_PAGE.relative_to(_REPO).as_posix(): files["values"],
+        CHECKS_PAGE.relative_to(_REPO).as_posix(): files["checks"],
     }
     return Inputs(
         manifest=sources.load_sources(),
@@ -189,6 +204,7 @@ def committed_inputs(paths: Mapping[str, Path] | None = None) -> Inputs:
         statements=reg.STATEMENTS,
         reads=reg.load_second_reads(),
         documents=fly_documents(_REPO, replaced),
+        results=load_results(),
     )
 
 
@@ -403,6 +419,8 @@ def _evidence(item: Mapping) -> str:
         return f"{where['source_id']}/{where['file']}{member} {_code(where['path'])}"
     if "registry" in item:
         return f"registry {_code(item['registry'])}"
+    if "check" in item:
+        return f"check {_code(item['check'])}"
     return f"statement {_code(item.get('statement'))}"
 
 
@@ -699,6 +717,42 @@ def _review(inputs: Inputs) -> str:
     return "\n\n".join(parts)
 
 
+# --- the loader checks page -------------------------------------------------------------------
+
+
+def _check_value(value: object) -> str:
+    if isinstance(value, list):
+        return "[" + ", ".join(_check_value(item) for item in value) + "]"
+    if isinstance(value, float):
+        return number(value)
+    return str(value)
+
+
+def _checks(inputs: Inputs) -> str:
+    if not inputs.results:
+        return NONE_YET
+    rows = [
+        [
+            _code(record["id"]),
+            record["role"],
+            record["kind"],
+            record["result"],
+            ", ".join(record["failed"]),
+            "; ".join(
+                f"{name}: {text}" for name, text in sorted(record["conditions"].items())
+            ),
+            "; ".join(
+                f"{name} = {_check_value(value)}"
+                for name, value in sorted(record["values"].items())
+            ),
+        ]
+        for record in inputs.results
+    ]
+    return _table(
+        ["Id", "Role", "Kind", "Result", "Failed", "Conditions", "Values"], rows
+    )
+
+
 _RENDERERS = {
     "sources": _sources,
     "inventory": _inventory,
@@ -706,6 +760,7 @@ _RENDERERS = {
     "values": _values,
     "statements": _statements,
     "review": _review,
+    "checks": _checks,
 }
 
 
@@ -722,7 +777,9 @@ def render(name: str, inputs: Inputs | None = None) -> str:
 
 def _paths(paths: Mapping[str, Path] | None) -> dict[str, Path]:
     return (
-        dict(paths) if paths is not None else {"data": DATA_PAGE, "values": VALUES_PAGE}
+        dict(paths)
+        if paths is not None
+        else {"data": DATA_PAGE, "values": VALUES_PAGE, "checks": CHECKS_PAGE}
     )
 
 

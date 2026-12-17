@@ -13,13 +13,15 @@ page renderer in ``tests/_fly_blocks.py``).
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import hashlib
 import math
 import os
 import re
 import signal
 import subprocess
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
@@ -190,6 +192,28 @@ def _unit_aliases() -> dict[str, Unit]:
         ("cm/s^2", "length/time^2", ("cm/s^2", "cm/s²", "cm s^-2", "cm s⁻²")),
         ("kg m^2", "mass*length^2", ("kg m^2", "kg m²", "kg·m²", "kg*m^2")),
         ("g cm^2", "mass*length^2", ("g cm^2", "g cm²", "g·cm²", "g*cm^2")),
+        ("m/s", "length/time", ("m/s",)),
+        ("cm/s", "length/time", ("cm/s",)),
+        ("mm/s", "length/time", ("mm/s",)),
+        # For loader units only: a registry entry in deg/s is refused.
+        ("deg/s", "angle/time", ("deg/s",)),
+        ("m^2", "length^2", ("m^2",)),
+        ("cm^2", "length^2", ("cm^2",)),
+        ("mm^2", "length^2", ("mm^2",)),
+        ("m^4", "length^4", ("m^4",)),
+        ("mm^4", "length^4", ("mm^4",)),
+        ("N", "mass*length/time^2", ("N",)),
+        ("mN", "mass*length/time^2", ("mN",)),
+        (
+            "uN",
+            "mass*length/time^2",
+            ("uN", "\N{MICRO SIGN}N", "\N{GREEK SMALL LETTER MU}N"),
+        ),
+        ("dyn", "mass*length/time^2", ("dyn",)),
+        ("N m", "mass*length^2/time^2", ("N m", "N\N{MIDDLE DOT}m")),
+        ("N mm", "mass*length^2/time^2", ("N mm", "N\N{MIDDLE DOT}mm")),
+        ("mN mm", "mass*length^2/time^2", ("mN mm", "mN\N{MIDDLE DOT}mm")),
+        ("dyn cm", "mass*length^2/time^2", ("dyn cm", "dyn\N{MIDDLE DOT}cm")),
     ]
     return {
         spelling: Unit(canonical, dimension)
@@ -201,6 +225,10 @@ def _unit_aliases() -> dict[str, Unit]:
 # Each spelling of a unit with its canonical spelling and dimension. Angular and cyclic units
 # never share a canonical spelling. Tests that use made-up units patch this table.
 UNIT_ALIASES: dict[str, Unit] = _unit_aliases()
+
+# Units the loaders may return but no registry entry may use: the registry keeps its rule
+# that a rate is in rad/s or a cyclic unit.
+LOADER_ONLY_UNITS = frozenset({"deg/s"})
 
 # A unit system named in a unit quote, by its name in capitals -> the base units it states.
 # A `#unit` read of an entry whose basis is `implied by unit system` may name one of these in
@@ -617,6 +645,11 @@ class FlyValue:
             known = UNIT_ALIASES.get(self.unit)
             if known is None:
                 fail(f"field 'unit' {self.unit!r} is not in UNIT_ALIASES")
+            if known.canonical in LOADER_ONLY_UNITS:
+                fail(
+                    f"field 'unit' {self.unit!r} is for loader units only; a registry "
+                    "rate is in rad/s or a cyclic unit"
+                )
             if _comparable_dimension(known.dimension) != _comparable_dimension(
                 dimension
             ):
@@ -2690,6 +2723,29 @@ TOTALS: dict[str, tuple[str, ...]] = {
 CONFLICT_RESOLUTIONS: dict[str, dict[str, str]] = {}
 
 
+_READS: contextvars.ContextVar[dict[str, float] | None] = contextvars.ContextVar(
+    "fly_registry_reads", default=None
+)
+
+
+@contextlib.contextmanager
+def recording_reads() -> Iterator[dict[str, float]]:
+    """Record, by name, every value ``value`` returns inside the block.
+
+    A check's record holds the reads made while it runs, by any path: ``value`` itself,
+    ``checks.registry_value`` or ``units.registry_cgs``.
+
+    Yields:
+        The reads, filled as they are made.
+    """
+    reads: dict[str, float] = {}
+    token = _READS.set(reads)
+    try:
+        yield reads
+    finally:
+        _READS.reset(token)
+
+
 def value(
     name: str,
     sourced: Mapping[str, FlyValue] | None = None,
@@ -2732,6 +2788,9 @@ def value(
                 f"{name}: conflict group {entry.conflict_group!r} is resolved in favour of "
                 f"{resolution.get('chosen')!r}"
             )
+    reads = _READS.get()
+    if reads is not None:
+        reads[name] = entry.value
     return entry.value
 
 
@@ -3560,7 +3619,7 @@ def quote_at_line(text: str, n: int, quote: str) -> list[str]:
     return []
 
 
-class _ReadError(Exception):
+class ReadError(ValueError):
     """A file of a clone could not be read at a commit, with the reason."""
 
 
@@ -3579,6 +3638,8 @@ _GIT_LOCATION_VARIABLES = (
 GIT_READ_TIMEOUT = 60
 # The program run for a read, with any arguments before git's own; tests stand another in.
 _GIT_COMMAND: tuple[str, ...] = ("git",)
+# The oldest git that knows every option a read passes (--no-lazy-fetch came in 2.45).
+_READING_GIT = "git 2.45 or later"
 # Seconds to wait for a killed read's output pipes to close.
 _KILL_WAIT = 5
 # The file-type bits of a tree entry's mode, and the kinds read through.
@@ -3599,7 +3660,7 @@ def _run_git(
     leave the read waiting on them.
 
     Raises:
-        _ReadError: When git cannot be run or does not finish in time.
+        ReadError: When git cannot be run or does not finish in time.
     """
     windows = os.name == "nt"
     try:
@@ -3613,7 +3674,7 @@ def _run_git(
             start_new_session=not windows,
         )
     except OSError as error:
-        raise _ReadError(f"cannot run git: {error}") from None
+        raise ReadError(f"cannot run git: {error}") from None
     try:
         stdout, stderr = process.communicate(timeout=GIT_READ_TIMEOUT)
     except subprocess.TimeoutExpired:
@@ -3629,7 +3690,7 @@ def _run_git(
             process.communicate(timeout=_KILL_WAIT)
         except subprocess.TimeoutExpired:
             pass
-        raise _ReadError(
+        raise ReadError(
             f"git did not finish reading the {what} in {GIT_READ_TIMEOUT} s"
         ) from None
     return process.returncode, stdout, stderr
@@ -3639,7 +3700,7 @@ def _object(repo: Path, kind: str, oid: str) -> bytes:
     """Return the data of one object, checked against its name.
 
     Raises:
-        _ReadError: When git cannot read it, or its data does not hash to its name.
+        ReadError: When git cannot read it, or its data does not hash to its name.
     """
     # The repository is named outright (--git-dir): a clone whose .git is not a repository is
     # reported rather than read from a repository in a folder above it, and git checks the
@@ -3655,7 +3716,8 @@ def _object(repo: Path, kind: str, oid: str) -> bytes:
     #   object is read on its own, from the pinned commit down to the file, and hashed here;
     # - fsmonitor, which names a command, is off.
     # The first two are options to git itself: a git older than 2.45 does not know
-    # --no-lazy-fetch and exits with an error, which is reported with the quote. Variables that
+    # --no-lazy-fetch and refuses every read, reported as its "unknown option" line and the
+    # version a read needs, rather than the last line of its usage text. Variables that
     # name another repository (set by a git hook, for one) are dropped, so the clone is read.
     environment = {
         name: value
@@ -3679,11 +3741,17 @@ def _object(repo: Path, kind: str, oid: str) -> bytes:
         lines = stderr.decode("utf-8", errors="replace").strip().splitlines()
         # Git's warnings come first; its error is the last fatal line.
         fatal = [line for line in lines if line.startswith("fatal: ")]
-        reason = fatal[-1] if fatal else (lines[-1] if lines else "")
-        raise _ReadError(reason or f"git exited with {returncode}")
+        unknown = [line for line in lines if line.startswith("unknown option: ")]
+        if fatal:
+            reason = fatal[-1]
+        elif unknown:
+            reason = f"{unknown[0]} (reading a clone needs {_READING_GIT})"
+        else:
+            reason = lines[-1] if lines else ""
+        raise ReadError(reason or f"git exited with {returncode}")
     data = stdout
     if hashlib.sha1(f"{kind} {len(data)}\0".encode() + data).hexdigest() != oid:
-        raise _ReadError(f"the {kind} {oid} does not match its name")
+        raise ReadError(f"the {kind} {oid} does not match its name")
     return data
 
 
@@ -3697,7 +3765,7 @@ def _tree_entries(data: bytes) -> dict[str, tuple[int, str]]:
     is refused. An empty name sorts before every other, so the order check refuses it.
 
     Raises:
-        _ReadError: When the tree is malformed, names one entry twice, has a name git does not
+        ReadError: When the tree is malformed, names one entry twice, has a name git does not
             allow, or is out of git's order.
     """
     entries = {}
@@ -3707,35 +3775,45 @@ def _tree_entries(data: bytes) -> dict[str, tuple[int, str]]:
         space = data.find(b" ", at)
         nul = data.find(b"\0", space + 1) if space >= 0 else -1
         if space < 0 or nul < 0 or nul + 21 > len(data):
-            raise _ReadError("a tree on the path is malformed")
+            raise ReadError("a tree on the path is malformed")
         mode, raw = data[at:space], data[space + 1 : nul]
         if not mode or any(digit not in b"01234567" for digit in mode):
-            raise _ReadError("a tree on the path is malformed")
+            raise ReadError("a tree on the path is malformed")
         kind = int(mode, 8) & _MODE_KIND
         name = raw.decode("utf-8", errors="surrogateescape")
         if name in entries:
-            raise _ReadError(f"a tree on the path names {name!r} twice")
+            raise ReadError(f"a tree on the path names {name!r} twice")
         if raw in (b".", b".."):
-            raise _ReadError(f"a tree on the path has the name {name!r}")
+            raise ReadError(f"a tree on the path has the name {name!r}")
         key = raw + b"/" if kind == _TREE else raw
         if key <= previous:
-            raise _ReadError(f"a tree on the path is out of order at {name!r}")
+            raise ReadError(f"a tree on the path is out of order at {name!r}")
         previous = key
         entries[name] = (kind, data[nul + 1 : nul + 21].hex())
         at = nul + 21
     return entries
 
 
-def _show(repo: Path, commit: str, path: str) -> list[str]:
-    """Return the lines of a file at a commit, each object on the way checked by its hash.
+def read_blob(repo: Path | str, commit: str, path: str) -> bytes:
+    """Return the bytes of a file at a commit of a clone, each object on the way checked.
+
+    The commit, every tree on the path and the blob are read one object at a time with
+    ``git cat-file``, each checked against its name. Lazy fetch, replace refs, optional locks and
+    fsmonitor are off, and nothing from the clone is run. It needs git 2.45 or later; an older
+    git refuses every read, and the reason names the option it does not know.
+
+    Args:
+        repo: The clone.
+        commit: The commit to read, as the manifest pins it.
+        path: The file's path in the commit, with forward slashes.
 
     Raises:
-        _ReadError: When the file cannot be read, with the reason.
+        ReadError: When the file cannot be read, with the reason.
     """
     # A commit object, checked against its name, starts with "tree <name>".
     head = _object(repo, "commit", commit).split(b"\n", 1)[0]
     if _COMMIT_TREE_LINE.fullmatch(head) is None:
-        raise _ReadError(f"the commit {commit} names no tree")
+        raise ReadError(f"the commit {commit} names no tree")
     oid = head[5:].decode("ascii")
     parts = path.split("/")
     for index, part in enumerate(parts):
@@ -3743,11 +3821,20 @@ def _show(repo: Path, commit: str, path: str) -> list[str]:
         last = index == len(parts) - 1
         wanted = _REGULAR_FILE if last else _TREE
         if entry is None or entry[0] != wanted:
-            raise _ReadError(f"{path} is not a file at {commit}")
+            raise ReadError(f"{path} is not a file at {commit}")
         oid = entry[1]
+    return _object(repo, "blob", oid)
+
+
+def _show(repo: Path, commit: str, path: str) -> list[str]:
+    """Return the lines of a file at a commit, each object on the way checked by its hash.
+
+    Raises:
+        ReadError: When the file cannot be read, with the reason.
+    """
     # Lines as git numbers them: only a newline ends one (str.splitlines would also split at a
     # form feed, a lone carriage return or a line separator).
-    text = _object(repo, "blob", oid).decode("utf-8", errors="replace")
+    text = read_blob(repo, commit, path).decode("utf-8", errors="replace")
     lines = text.split("\n")
     if lines[-1] == "":
         lines.pop()
@@ -3783,7 +3870,7 @@ def code_quote_problems(
         if path not in files:
             try:
                 files[path] = _show(repo, commit, path)
-            except _ReadError as error:
+            except ReadError as error:
                 files[path] = str(error)
         lines = files[path]
         if isinstance(lines, str):

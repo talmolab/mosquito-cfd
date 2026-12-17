@@ -91,7 +91,7 @@
    "question": "Does each flybody flight trajectory map to a named Muijres 2014 Database S1 sequence, so that the recorded wing motion of a test clip can be looked up?",
    "answer": "Not from the records. The paper names only the source studies, not the sequence behind each trajectory (`flybody_clips_muijres_mapping`). The file splits its trajectories into evasion and saccade sets, each with a reflected copy (`/trajectory_type_indices/evasion_original`, `/trajectory_type_indices/saccade_original`); the evasion originals are as many as the Database S1 sequences (`/settings_variables/seq`), which fits a one-to-one mapping but does not show it. The saccade set's source study is in hand (muijres_2015_paper): its flies are D. hydei (`muijres_2015_species`) and its methods are those of the 2014 study (`muijres_2015_methods_as_muijres_2014`), but it names no public deposit of its flight data (`muijres_2015_data_deposit`), so nothing in hand matches the saccade set. The saccade originals are as many as the flight sequences that study tracked (`muijres_2015_flight_sequence_count`, `/trajectory_type_indices/saccade_original`), which fits a one-to-one mapping but does not show it. No field names a source sequence.",
    "status": "unresolved",
-   "note": "This gate finding is held open, not failed (user, 2026-12-14): the design's fallback is taken only if the match below fails. A stage 0b loader settles it by matching each evasion_original trajectory's com_qpos against the Database S1 body positions (`/body_data/pos`), allowing for the resampling and frame change. The saccade trajectories' recorded wing motion is not in hand: their study names no data deposit, so only the evasion set can be matched.",
+   "note": "This gate finding is held open, not failed (user, 2026-12-14): its fallback applies only if the match below fails. The gate check `flybody_evasion_match` settles it by matching each evasion_original trajectory's com_qpos against the Database S1 body positions (`/body_data/pos`), allowing for the resampling and frame change. The saccade trajectories' recorded wing motion is not in hand: their study names no data deposit, so only the evasion set can be matched.",
    "evidence": [
     {
      "statement": "flybody_clips_muijres_mapping"
@@ -1274,6 +1274,54 @@
      }
     }
    ]
+  },
+  {
+   "id": "flybody_2025_file_units",
+   "question": "In which units does the flybody flight dataset store its positions and velocities?",
+   "answer": "Not stated in the file: the committed inventory lists no unit attribute for any of its fields, so each unit is inferred until a check settles it.",
+   "status": "unresolved",
+   "note": "A code statement on the clip positions' unit (task 6.1) and the gate check `flybody_evasion_match` settle the positions. No check is specified for the velocities, so they keep this finding as their basis.",
+   "evidence": []
+  },
+  {
+   "id": "muijres_s1_file_units",
+   "question": "In which units does Database S1 store its lengths, angles and times?",
+   "answer": "Not stated in the file: the committed inventory lists no unit attribute for any of its fields, so each unit is inferred until a check settles it.",
+   "status": "unresolved",
+   "note": "`s1_settings_vs_print` settles the time base, and the gate check's unit factor settles the body positions. A field that no check grades, such as strokeplane_angle, keeps this finding as its basis, so it stays unresolved while any does.",
+   "evidence": []
+  },
+  {
+   "id": "melis_robot_gravity_subtraction",
+   "question": "Is FT_out in the Melis robot runs the aerodynamic force alone, with gravity and the wing's inertial force removed?",
+   "answer": "Not settled from the committed records: no committed statement or check records how FT_out is made.",
+   "status": "unresolved",
+   "note": "`melis_ft_out_is_trace_minus_gravity` is to test how FT_out is made from the traces the deposit holds (task 7.5). This note then states what that leaves in FT_out.",
+   "evidence": []
+  },
+  {
+   "id": "whitehead_2022_file_units",
+   "question": "In which units does the Whitehead 2022 deposit store its angles, times and accelerations?",
+   "answer": "Not stated in the file: the committed inventory lists no unit attribute for any of its fields, so each unit is inferred until a check settles it.",
+   "status": "unresolved",
+   "note": "The Whitehead checks settle the fields their Settles lines name. The angles and accelerations are on no Settles line, so they keep this finding as their basis.",
+   "evidence": []
+  },
+  {
+   "id": "van_veen_2019_wing_motion",
+   "question": "Do the van Veen 2019 simulations flap the wing through wingbeats, or move it otherwise?",
+   "answer": "Not settled from the committed records: no registry statement on the simulated wing motion is entered yet.",
+   "status": "unresolved",
+   "note": "A statement on the wing motion simulated, with its second read (task 8.1), settles it.",
+   "evidence": []
+  },
+  {
+   "id": "van_veen_2019_file_units",
+   "question": "In which units does the van Veen 2019 deposit store its forces, kinematics and planform points?",
+   "answer": "Not stated in the file: the committed inventory lists no unit attribute for any of its fields, so each unit is inferred until a check settles it.",
+   "status": "unresolved",
+   "note": "The van Veen checks settle the fields their Settles lines name. The force and kinematics fields, and the direction of the planform's chordwise x, are graded by no check, so they keep this finding as their basis.",
+   "evidence": []
   }
  ]
 }
