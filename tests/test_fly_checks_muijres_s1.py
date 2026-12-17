@@ -1,0 +1,431 @@
+"""Tests for the Database S1 checks, ``mosquito_cfd.fly.checks_muijres_s1`` (add-fly-data-loaders).
+
+Spec requirement: "The Database S1 checks", with its scenarios. The pass, fail and boundary cases
+of every check are in ``tests/_fly_check_cases.py``; this file holds the family's definition
+tests and the scenarios that need more than one case. Every number is made up.
+"""
+
+from __future__ import annotations
+
+import math
+
+import _fly_s1_synthetic as syn
+import numpy as np
+import pytest
+from _fly_check_cases import registry_in_place
+
+from mosquito_cfd.fly import checks
+
+S1 = "load_muijres_s1"
+
+# Each check's settled fields, written from its Settles line in the spec: (class, field, unit or
+# the recorded value naming the unit).
+SETTLED = {
+    "s1_settings_vs_print": {("S1Settings", "fps", "fps"), ("MuijresS1", "t", "s")},
+    "s1_robot_steady_force_weight": {("S1ForceModulations", "Fz_norm_all", "1")},
+    "s1_robot_kinematics_table_s1": {
+        ("S1ForceModulations", "stroke", "deg"),
+        ("S1ForceModulations", "deviation", "deg"),
+        ("S1ForceModulations", "rotation", "deg"),
+    },
+    "s1_robot_frequency": {("S1ForceModulations", "t_NOfreq", "s")},
+    "s1_fly_wing_angles": {
+        ("S1Sequence", "stroke_L", "unit_L"),
+        ("S1Sequence", "dev_L", "unit_L"),
+        ("S1Sequence", "pitch_L", "unit_L"),
+        ("S1Sequence", "stroke_R", "unit_R"),
+        ("S1Sequence", "dev_R", "unit_R"),
+        ("S1Sequence", "pitch_R", "unit_R"),
+    },
+    "s1_body_pitch": {("S1Sequence", "qbody", "1")},
+    "s1_robot_constant_offset": set(),
+    "s1_robot_torque_slopes": set(),
+    "s1_robot_reynolds_reproduction": set(),
+    "s1_robot_operating_point": set(),
+}
+
+# The family's numeric conditions, by check.
+NUMERIC = {
+    "s1_settings_vs_print": {"frame_rate", "time_step"},
+    "s1_robot_steady_force_weight": {"steady_column", "weight"},
+    "s1_robot_kinematics_table_s1": {"agreement", "margin"},
+    "s1_robot_frequency": {"frequency"},
+    "s1_fly_wing_angles": {"agreement", "margin"},
+    "s1_body_pitch": {"agreement", "margin"},
+}
+
+
+def _definitions():
+    checks.discover()
+    return {
+        check_id: checks.DEFINED[check_id]
+        for check_id in checks.DEFINED
+        if checks.DEFINED[check_id].module == "mosquito_cfd.fly.checks_muijres_s1"
+    }
+
+
+def test_the_family_defines_the_checks_the_spec_names():
+    assert set(_definitions()) == set(SETTLED)
+
+
+def test_each_check_settles_the_fields_of_its_settles_line():
+    for check_id, definition in _definitions().items():
+        settled = {
+            (s.result_class.__name__, s.field, s.unit or s.unit_value)
+            for s in definition.settles
+        }
+        assert settled == SETTLED[check_id], check_id
+        assert all(s.grades == "unit and sign" for s in definition.settles)
+
+
+def test_the_numeric_conditions_are_the_spec_s():
+    numeric = {
+        check_id: {c.name for c in definition.conditions if c.numeric}
+        for check_id, definition in _definitions().items()
+        if definition.conditions
+    }
+    assert numeric == NUMERIC
+    margin = next(
+        c for c in _definitions()["s1_fly_wing_angles"].conditions if c.name == "margin"
+    )
+    assert margin.bounds == 2
+
+
+def _run(check_id, result, sourced=None):
+    with registry_in_place(syn.sourced() if sourced is None else sourced):
+        return checks.DEFINED[check_id].function(**{S1: result})
+
+
+# ----------------------------------------------------------------------------------------------
+# s1_fly_wing_angles: the rule, restated, and its scenarios
+# ----------------------------------------------------------------------------------------------
+
+
+def _restated_mean(result, side, series):
+    """The mean wingbeat of one wing, by the spec's splitting and averaging rule."""
+    half = math.floor(syn.FPS / syn.FREQUENCY / 2)
+    phases = np.arange(100) / 100
+    beats = []
+    for key, sequence in result.sequences.items():
+        rising = np.flatnonzero(result.teta[:, key] > result.teta[0, key])
+        if rising.size == 0:
+            continue
+        stimulus = rising[0]
+        stroke = getattr(sequence, f"stroke_{side}")
+        starts = [
+            i
+            for i in range(half, stroke.size - half)
+            if stroke[i] == stroke[i - half : i + half + 1].max()
+        ]
+        for first, last in zip(starts, starts[1:], strict=False):
+            if int(sequence.wing_start) + last >= stimulus:
+                continue
+            x = first + phases * (last - first)
+            beats.append(
+                {
+                    name: np.interp(
+                        x, np.arange(stroke.size), getattr(sequence, f"{name}_{side}")
+                    )
+                    for name, _ in syn.FLY_ANGLES
+                }
+            )
+    return {
+        name: np.mean([b[name] for b in beats], axis=0) for name, _ in syn.FLY_ANGLES
+    }, len(beats)
+
+
+def _stored_six_ways():
+    radians = dict(syn.CORRECT, k=syn.RADIANS)
+    return {
+        "radians": ({"L": radians, "R": radians}, {"start": "max", "unit": "rad"}),
+        "no-pitch-offset": (
+            {"L": dict(syn.CORRECT, offset=0.0), "R": dict(syn.CORRECT, offset=0.0)},
+            {"offset": 0},
+        ),
+        "deviation-reversed": (
+            {
+                side: dict(syn.CORRECT, signs={"stroke": 1, "dev": -1, "pitch": 1})
+                for side in "LR"
+            },
+            {"signs": (1, -1, 1)},
+        ),
+        "stroke-reversed": (
+            {
+                side: dict(syn.CORRECT, signs={"stroke": -1, "dev": 1, "pitch": 1})
+                for side in "LR"
+            },
+            {"start": "min", "signs": (-1, 1, 1)},
+        ),
+        "mixed-units": ({"L": syn.CORRECT, "R": radians}, {}),
+        "correct": (
+            {"L": syn.CORRECT, "R": syn.CORRECT},
+            {"start": "max", "signs": (1, 1, 1), "offset": 90, "unit": "deg"},
+        ),
+    }
+
+
+def _six_way_result(stores):
+    sequences = [
+        syn.sequence((96, 104, 100, 98, 102), stores=stores),
+        syn.sequence((102, 97, 100, 103, 99), stores=stores, wing_start=7),
+    ]
+    return syn.result(sequences, [600, 620])
+
+
+@pytest.mark.parametrize("way", list(_stored_six_ways()))
+def test_the_stored_convention_is_chosen_each_way(way):
+    stores, expected = _stored_six_ways()[way]
+    result = _six_way_result(stores)
+    outcome = _run("s1_fly_wing_angles", result)
+    assert outcome.result == "pass", outcome
+    values = outcome.values
+    for side in "LR":
+        if "start" in expected:
+            assert values[f"start_{side}"] == expected["start"]
+        if "signs" in expected:
+            got = tuple(values[f"s_{name}_{side}"] for name, _ in syn.FLY_ANGLES)
+            assert got == expected["signs"]
+        if "offset" in expected:
+            assert values[f"o_{side}"] == expected["offset"]
+        if "unit" in expected:
+            assert values[f"unit_{side}"] == expected["unit"]
+        store = stores[side]
+        assert values[f"k_{side}"] == store["k"]
+    if way == "mixed-units":
+        assert values["unit_L"] == "deg" and values["unit_R"] == "rad"
+    if way == "correct":
+        for side in "LR":
+            mean, count = _restated_mean(result, side, syn.SERIES)
+            best = syn.candidate_scores(mean, syn.SERIES)[0][1]
+            assert values[f"wingbeats_{side}"] == count
+            for name, _ in syn.FLY_ANGLES:
+                assert values[f"score_{name}_{side}"] == pytest.approx(
+                    best["scores"][name], rel=0, abs=1e-9
+                )
+
+
+def _odd(names):
+    return {
+        angle: syn.odd_only(s) if angle in names else s
+        for angle, s in syn.SERIES.items()
+    }
+
+
+@pytest.mark.parametrize(
+    ("odd", "signs", "result", "start"),
+    [
+        pytest.param(
+            ("stroke",),
+            {"stroke": -1, "dev": 1, "pitch": 1},
+            "pass",
+            "min",
+            id="stroke",
+        ),
+        pytest.param(
+            ("stroke", "deviation", "rotation"),
+            {"stroke": -1, "dev": 1, "pitch": 1},
+            "fail",
+            None,
+            id="all-reversed",
+        ),
+        pytest.param(
+            ("stroke", "deviation", "rotation"),
+            {"stroke": 1, "dev": 1, "pitch": 1},
+            "fail",
+            None,
+            id="all-correct",
+        ),
+    ],
+)
+def test_only_a_fully_odd_wingbeat_cannot_fix_the_stroke_sign(
+    odd, signs, result, start
+):
+    series = _odd(odd)
+    store = dict(syn.CORRECT, signs=signs)
+    sequences = [
+        syn.sequence(
+            (96, 104, 100, 98, 102), series=series, stores={"L": store, "R": store}
+        ),
+        syn.sequence(
+            (102, 97, 100, 103, 99),
+            series=series,
+            stores={"L": store, "R": store},
+            wing_start=7,
+        ),
+    ]
+    outcome = _run(
+        "s1_fly_wing_angles", syn.result(sequences, [600, 620]), syn.sourced(series)
+    )
+    assert outcome.result == result
+    if result == "pass":
+        assert outcome.values["start_L"] == start and outcome.values["s_stroke_L"] == -1
+    else:
+        assert "margin" in outcome.failed
+
+
+def test_wingbeats_are_taken_only_before_the_stimulus():
+    durations = (96, 104, 100, 98, 102)
+    never = syn.sequence(durations)
+    late = syn.sequence(durations, wing_start=7)
+    early = syn.sequence(durations, lead=30, wing_start=5)
+    # In ``late`` the stimulus starts inside the last wingbeat: its next start is local sample
+    # 60 + 500 = 560, at sample 567 of the grid.
+    result = syn.result([never, late, early], [None, 540, 620])
+    outcome = _run("s1_fly_wing_angles", result)
+    # never: none; late: its first four of five; early: its last four of five (the first
+    # maximum's window starts before the valid span).
+    assert outcome.values["wingbeats_L"] == 4 + 4
+    assert outcome.values["wingbeats_R"] == 4 + 4
+    with pytest.raises(ValueError, match="no usable wingbeat"):
+        _run("s1_fly_wing_angles", syn.result([never], [None]))
+
+
+# ----------------------------------------------------------------------------------------------
+# s1_robot_constant_offset
+# ----------------------------------------------------------------------------------------------
+
+LENGTHS = (60, 50, 40, 30, 24)
+RATIOS = np.array([60 / n for n in LENGTHS])
+NOISE = np.array([0.004, -0.003, 0.002, -0.004, 0.001])
+
+FREQUENCY_SERIES = {
+    "quadratic": 0.8 * RATIOS**2 + NOISE,
+    "constant": 0.8 * RATIOS**2 + 0.3 + NOISE,
+    "power": 0.8 * RATIOS**1.7 + NOISE,
+    "negative": -(0.8 * RATIOS**2.3) + NOISE,
+    "sign-changing": 0.5 * RATIOS**2 - 1.2 + NOISE,
+}
+
+
+def _closed_form(x, y):
+    design = np.stack([x, np.ones_like(x)], axis=1)
+    (a, b), rss, *_ = np.linalg.lstsq(design, y, rcond=None)
+    residuals = y - design @ np.array([a, b])
+    s2 = float(residuals @ residuals) / (x.size - 2)
+    covariance = s2 * np.linalg.inv(design.T @ design)
+    return a, b, math.sqrt(covariance[0, 0]), math.sqrt(covariance[1, 1])
+
+
+@pytest.mark.parametrize("name", list(FREQUENCY_SERIES))
+def test_the_frequency_series_report_follows_its_definitions(name, monkeypatch):
+    import scipy.optimize
+    from scipy.optimize import curve_fit
+
+    starts = []
+
+    def spy(function, x, y, p0, **kwargs):
+        starts.append(tuple(p0))
+        return curve_fit(function, x, y, p0=p0, **kwargs)
+
+    # The check imports curve_fit when it fits, so the spy is the one it reaches.
+    monkeypatch.setattr(scipy.optimize, "curve_fit", spy)
+    means = FREQUENCY_SERIES[name]
+    force = syn.frequency_series(
+        {"Fz": list(means), "My": list(means)}, lengths=LENGTHS, steady=60, spacing=0.5
+    )
+    outcome = _run("s1_robot_constant_offset", syn.result(force=force))
+    monkeypatch.undo()
+    values = outcome.values
+    np.testing.assert_allclose(values["ratios"], RATIOS, rtol=1e-12)
+    a, b, a_se, b_se = _closed_form(RATIOS**2, means)
+    for component in ("Fz", "My"):
+        got = [
+            values[f"{component}_quadratic_{key}"] for key in ("a", "b", "a_se", "b_se")
+        ]
+        np.testing.assert_allclose(got, [a, b, a_se, b_se], rtol=1e-9)
+        fitted = values[f"{component}_power_law_fitted"]
+        if name == "sign-changing":
+            assert fitted == 0 and values[f"{component}_power_law_a"] == []
+            continue
+        assert fitted == 1
+        slope, intercept = np.polyfit(np.log(RATIOS), np.log(np.abs(means)), 1)
+        start = (np.sign(means[0]) * math.exp(intercept), slope)
+        # Each component is fitted once, from the start the definition names.
+        np.testing.assert_allclose(starts.pop(0), start, rtol=1e-12)
+        (expected_a, expected_p), _ = curve_fit(
+            lambda r, a, p: a * r**p, RATIOS, means, p0=start
+        )
+        np.testing.assert_allclose(
+            [
+                values[f"{component}_power_law_a"][0],
+                values[f"{component}_power_law_p"][0],
+            ],
+            [expected_a, expected_p],
+            rtol=1e-6,
+        )
+        if name == "negative":
+            assert values[f"{component}_power_law_a"][0] < 0
+    assert starts == []
+
+
+# ----------------------------------------------------------------------------------------------
+# s1_robot_operating_point and s1_robot_reynolds_reproduction
+# ----------------------------------------------------------------------------------------------
+
+ROBOT_RE = 2 * 30 * math.radians(150) * 0.2 * 8 / 0.9
+FLY_RE = 2 * 0.25 * math.radians(140) * 12.5 * 0.08 / 0.15
+FLY_GEOMETRY = ("muijres_2014_animal_wing_length", "muijres_2014_animal_mean_chord")
+ROBOT_FREQUENCY = "muijres_2014_robot_flapping_frequency"
+
+
+@pytest.mark.parametrize("fly", [True, False], ids=["fly-printed", "fly-not-printed"])
+@pytest.mark.parametrize(
+    "robot", [True, False], ids=["robot-printed", "robot-not-printed"]
+)
+def test_the_operating_point_covers_both_branches(fly, robot):
+    drop = ()
+    if not fly:
+        drop += FLY_GEOMETRY
+    if not robot:
+        drop += (ROBOT_FREQUENCY,)
+    sourced = syn.sourced(drop=drop, **syn.BOTH_BRANCHES)
+    values = _run("s1_robot_operating_point", syn.result(), sourced).values
+    assert values["fly_geometry_printed"] == int(fly)
+    assert values["robot_frequency_printed"] == int(robot)
+    assert values["fly_reynolds_number"] == pytest.approx(
+        [FLY_RE] if fly else [], rel=1e-12
+    )
+    assert values["robot_reynolds_number"] == pytest.approx(
+        [ROBOT_RE] if robot else [], rel=1e-12
+    )
+
+
+def test_an_unprinted_entry_closes_its_branch_like_a_missing_one():
+    # The committed registry's 2014 robot frequency and fly geometry print no value.
+    changes = {
+        name: fields
+        for name, fields in syn.BOTH_BRANCHES.items()
+        if name not in (ROBOT_FREQUENCY, *FLY_GEOMETRY)
+    }
+    values = _run(
+        "s1_robot_operating_point", syn.result(), syn.sourced(**changes)
+    ).values
+    assert (
+        values["fly_geometry_printed"] == 0 and values["robot_frequency_printed"] == 0
+    )
+
+
+PEAK_TO_PEAK = 2 * 30 * math.radians(150) * 0.25 * 8 / 0.9
+
+
+@pytest.mark.parametrize(
+    ("convention", "value"),
+    [("peak-to-peak", 150), ("half-amplitude", 75), ("absolute", 150)],
+)
+def test_the_reynolds_reproduction_reads_the_amplitude_convention(convention, value):
+    sourced = syn.sourced(
+        elzinga_2012_robot_stroke_amplitude={
+            "value": value,
+            "quote": f"{value}°",
+            "convention": convention,
+        }
+    )
+    if convention == "absolute":
+        with pytest.raises(ValueError, match="elzinga_2012_robot_stroke_amplitude"):
+            _run("s1_robot_reynolds_reproduction", syn.result(), sourced)
+        return
+    values = _run("s1_robot_reynolds_reproduction", syn.result(), sourced).values
+    assert values["reynolds_peak_to_peak"] == pytest.approx(PEAK_TO_PEAK, rel=1e-12)
+    assert values["reynolds_half_amplitude"] == pytest.approx(
+        PEAK_TO_PEAK / 2, rel=1e-12
+    )
