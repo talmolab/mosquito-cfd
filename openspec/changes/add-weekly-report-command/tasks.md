@@ -1070,7 +1070,7 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
   - `rg -n "import markdown|markdown\." src scripts tests` returns nothing;
   - `git ls-files tests/fixtures/weekly_report`, to confirm every fixture is tracked, including
     `deck.json`, the charmap and its script.
-- [ ] 6.6 Rerun 6.2–6.4 after section 8:
+- [x] 6.6 Rerun 6.2–6.4 after section 8:
   - on Windows: `deck` on a folder whose path has spaces; again while `report.pptx` is open in
     PowerPoint (nonzero exit, bytes unchanged, no temporary file); again while another
     presentation is open (it stays open); the golden plan test natively (no backslash in
@@ -1083,6 +1083,27 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     `git ls-files tests/fixtures/weekly_report` lists `deck.json`, `observed.json` and the
     README and no charmap; `rg -n "^\s*(import|from)\s+(pptx|lxml)\b" src scripts tests` and
     `rg -n "python-pptx|xlsxwriter" pyproject.toml` return nothing.
+  Done 2026-12-17 at `443fe60` (helper `0a3fc77`, Node v22.17.1):
+  - Windows, in a scratch vault whose path and reports folder both have spaces: `deck` exits 0,
+    the plan equals the golden one, the URI is percent-encoded and the PowerPoint read-back
+    runs. With `report.pptx` open in PowerPoint, `deck` exits 1 ("cannot replace … (is it open
+    in PowerPoint?)"), the bytes are unchanged and no temporary file is left. With another
+    presentation open, `deck` exits 0 and that presentation stays open. The golden plan,
+    plan-bytes and no-machine-path tests pass natively.
+  - WSL (separate uv venv): Calibri does not resolve there, so the WSL run stands in for CI.
+    1308 passed, 7 skipped (Windows-only, Calibri, the opt-in end-to-end tests, the history pin
+    with no git directory), 1 failed: `test_code_checkout_of_this_run_is_this_repository`,
+    because Linux git cannot follow this Windows worktree's `C:/` gitdir pointer; CI runs it.
+  - CI's steps locally: `uv lock --check` and `uv sync --frozen --group viz --group fly` pass;
+    `pytest -m "not gpu" -rs`: 8902 passed, 57 skipped, 22 deselected, 0 failed. "Calibri
+    accepted where installed" and the Calibri math test PASSED locally and are SKIPPED in CI
+    run 50147285610; every stand-in test PASSED in both. Ruff check and format pass on CI's
+    path list; `openspec validate --strict` passes; `git ls-files tests/fixtures/weekly_report`
+    lists `deck.json`, `observed.json` and the README and no charmap; the `pptx`/`lxml` import
+    and `python-pptx`/`xlsxwriter` searches return nothing.
+  - Before the local run, 12 clean files of this worktree still had CRLF from before `main`'s
+    `eol=lf` attribute, which failed 49 frozen-pin tests; a fresh checkout of the 12 fixed it
+    (the same tests pass on a clean `main` checkout).
 - [ ] 6.5 Reconcile the implementation against this proposal (new-feature step 9).
   - Update the PR description with:
     - a "How to review" section, listing the commits in order and naming the HTML-era and
