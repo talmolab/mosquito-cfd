@@ -11,6 +11,9 @@ from __future__ import annotations
 import ast
 import dataclasses
 import importlib
+import json
+import os
+import subprocess
 import sys
 import tempfile
 import uuid
@@ -21,7 +24,7 @@ import numpy as np
 import pytest
 from _fly_check_cases import CASES, Case, coverage_problems, outcome_problem
 
-from mosquito_cfd.fly import checks, results
+from mosquito_cfd.fly import checks, registry, results, sources
 from mosquito_cfd.fly.checks import Condition, Outcome, Settles, Value
 from mosquito_cfd.fly.results import LoadedResult
 
@@ -559,3 +562,732 @@ def test_closure_problems_follows_a_helper_and_passes_a_clean_module(
 
 def test_the_checks_framework_reaches_no_loader_and_no_registered_list():
     assert checks.closure_problems("mosquito_cfd.fly.checks") == []
+
+
+# ----------------------------------------------------------------------------------------------
+# Results and main (3.1b): a synthetic family package, run through the test seam
+# ----------------------------------------------------------------------------------------------
+
+FAMILY_SOURCE = """\
+from mosquito_cfd.fly import checks
+from mosquito_cfd.fly.checks import Condition, Outcome, Value
+
+DEMO = checks.Checks()
+STATE = {{"result": "pass", "values": {{"v": 0.5, "w": 1, "x": 0.5}}, "failed": ()}}
+
+
+def _read_entry():
+    return checks.registry_value({entry!r})
+
+
+@checks.check(
+    "demo_fail",
+    kind="pass-fail",
+    role="internal",
+    test="tests/test_demo.py::test_demo_fail_on_data",
+    conditions=[Condition("close", "within 0.1", numeric=True)],
+    values=[Value("gap", 1e-6)],
+    into=DEMO,
+)
+def demo_fail(load_a):
+    return Outcome("fail", {{"gap": 0.5}}, ("close",))
+
+
+@checks.check(
+    "demo_pass",
+    kind="pass-fail",
+    role="cross-source",
+    test="tests/test_demo.py::test_demo_pass_on_data",
+    conditions=[Condition("close", "within 0.1", numeric=True)],
+    values=[
+        Value("big", 0.0, exact=True),
+        Value("count", 0.0),
+        Value("label", 0.0),
+        Value("series", 1e-6),
+        Value("sum", 1e-6),
+    ],
+    into=DEMO,
+)
+def demo_pass(load_a, load_b):
+    _read_entry()
+    return Outcome(
+        "pass",
+        {{
+            "big": 1e6,
+            "count": 3,
+            "label": "a",
+            "series": [1 / 3, 2.0],
+            "sum": 0.1 + 0.2,
+        }},
+    )
+
+
+@checks.check(
+    "demo_report",
+    kind="report",
+    role="report",
+    test="tests/test_demo.py::test_demo_report_on_data",
+    values=[Value("called", 0.0), Value("scaled", 0.0, exact=True)],
+    into=DEMO,
+)
+def demo_report(load_a, load_b):
+    called = demo_pass(load_a, load_b)
+    return Outcome("report", {{"called": called.result, "scaled": 2.0}})
+
+
+@checks.check(
+    "demo_values",
+    kind="pass-fail",
+    role="internal",
+    test="tests/test_demo.py::test_demo_pass_on_data",
+    conditions=[Condition("close", "within 0.1", numeric=True)],
+    values=[Value("v", 1e-6), Value("w", 0.0), Value("x", 0.0, exact=True)],
+    into=DEMO,
+)
+def demo_values(load_a):
+    return Outcome(STATE["result"], dict(STATE["values"]), tuple(STATE["failed"]))
+"""
+
+DEMO_TESTS = """\
+def test_demo_fail_on_data(fly_loaded):
+    pass
+
+
+def test_demo_pass_on_data(fly_loaded):
+    pass
+
+
+def test_demo_report_on_data(fly_loaded):
+    pass
+"""
+
+SENTINEL = b"sentinel bytes\n"
+
+
+def _usable_entry() -> str:
+    for name in sorted(registry.SOURCED):
+        try:
+            registry.value(name)
+        except ValueError:
+            continue
+        return name
+    raise AssertionError("no registry entry can be read as a plain number")
+
+
+@dataclasses.dataclass(frozen=True)
+class Provenanced:
+    """A stand-in loaded result: only its provenance is read."""
+
+    provenance: tuple
+
+
+def _manifest_inputs() -> tuple[dict[str, str], dict[str, str]]:
+    manifest = sources.load_sources()
+    dataset = next(s for s in manifest.values() if s.kind == "dataset" and s.files)
+    git = next(s for s in manifest.values() if s.kind == "git")
+    listed = dataset.files[0]
+    return (
+        {"source_id": dataset.id, "file": listed.name, "sha256": listed.sha256},
+        {"source_id": git.id, "path": "src/x.py", "commit": git.commit},
+    )
+
+
+@pytest.fixture
+def family(tmp_path, monkeypatch):
+    """A synthetic family module, its loaders, and a repository root holding its data tests."""
+    name = f"fly_family_{uuid.uuid4().hex}"
+    root = tmp_path / "packages"
+    package = root / name
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    entry = _usable_entry()
+    (package / "checks_demo.py").write_text(
+        FAMILY_SOURCE.format(entry=entry), encoding="utf-8"
+    )
+    repo = tmp_path / "repo"
+    (repo / "tests").mkdir(parents=True)
+    (repo / "tests" / "test_demo.py").write_text(DEMO_TESTS, encoding="utf-8")
+    monkeypatch.syspath_prepend(str(root))
+    module = importlib.import_module(f"{name}.checks_demo")
+    file_input, git_input = _manifest_inputs()
+    loaded_a = Provenanced((file_input,))
+    loaded_b = Provenanced((git_input, file_input))
+    loaders = {"load_a": lambda cache: loaded_a, "load_b": lambda cache: loaded_b}
+    yield dataclasses.make_dataclass(
+        "Family", ["module", "name", "entry", "repo", "loaders", "inputs"]
+    )(module, f"{name}.checks_demo", entry, repo, loaders, (file_input, git_input))
+    for loaded in [m for m in sys.modules if m == name or m.startswith(name + ".")]:
+        del sys.modules[loaded]
+
+
+def _run(family, ids, out, loaders=None):
+    given = [(family.module.DEMO[i], loaders or family.loaders) for i in ids]
+    return checks.main(["--write", "--out", str(out)], checks=given)
+
+
+def _records(path: Path) -> dict[str, dict]:
+    return {r["id"]: r for r in json.loads(path.read_text(encoding="utf-8"))["checks"]}
+
+
+def test_a_passing_check_is_recorded_with_its_definition_code_inputs_and_reads(
+    tmp_path, family
+):
+    out = tmp_path / "checks.json"
+    assert _run(family, ["demo_report", "demo_pass"], out) == 0
+    data = out.read_bytes()
+    assert b"\r" not in data
+    parsed = json.loads(data.decode("utf-8"))
+    assert data.decode("utf-8") == (
+        json.dumps(parsed, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+    )
+    assert parsed["schema"] == 1
+    assert [r["id"] for r in parsed["checks"]] == ["demo_pass", "demo_report"]
+    record = parsed["checks"][0]
+    assert record["kind"] == "pass-fail"
+    assert record["role"] == "cross-source"
+    assert record["conditions"] == {"close": "within 0.1"}
+    assert record["test"] == "tests/test_demo.py::test_demo_pass_on_data"
+    assert record["code_sha256"] == checks.code_sha256(family.name)
+    assert record["result"] == "pass"
+    assert record["failed"] == []
+    assert record["values"] == {
+        "big": 1e6,
+        "count": 3,
+        "label": "a",
+        "series": [0.333333333333, 2.0],
+        "sum": 0.3,
+    }
+    file_input, git_input = family.inputs
+    assert record["inputs"] == sorted(
+        [file_input, git_input], key=lambda item: json.dumps(item, sort_keys=True)
+    )
+    assert record["registry"] == {family.entry: registry.value(family.entry)}
+    report = parsed["checks"][1]
+    assert report["result"] == "report"
+    assert report["values"] == {"called": "pass", "scaled": 2.0}
+    assert report["registry"] == {family.entry: registry.value(family.entry)}
+
+
+def test_a_failing_check_is_recorded_and_the_command_fails(tmp_path, family):
+    out = tmp_path / "checks.json"
+    assert _run(family, ["demo_fail", "demo_pass"], out) != 0
+    records = _records(out)
+    assert records["demo_fail"]["result"] == "fail"
+    assert records["demo_fail"]["failed"] == ["close"]
+    assert records["demo_pass"]["result"] == "pass"
+
+
+def test_a_rerun_writes_the_same_bytes(tmp_path, family):
+    first, second = tmp_path / "first.json", tmp_path / "second.json"
+    assert _run(family, ["demo_pass", "demo_report"], first) == 0
+    assert _run(family, ["demo_report", "demo_pass"], second) == 0
+    assert first.read_bytes() == second.read_bytes()
+
+
+def test_a_check_that_raises_writes_nothing_and_cleans_up(
+    tmp_path, family, monkeypatch
+):
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    archive = _member_archive(tmp_path / "member.zip")
+    seen = []
+
+    def raising(cache):
+        seen.append(cache.members(archive, ["a.bin"])[0])
+        assert seen[0].exists()
+        raise ValueError("the loader cannot read its file")
+
+    out = tmp_path / "checks.json"
+    out.write_bytes(SENTINEL)
+    given = [
+        (family.module.DEMO["demo_pass"], family.loaders),
+        (family.module.DEMO["demo_fail"], {"load_a": raising}),
+    ]
+    assert checks.main(["--write", "--out", str(out)], checks=given) != 0
+    assert out.read_bytes() == SENTINEL
+    assert seen and not seen[0].exists()
+    assert list(scratch.iterdir()) == []
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "checks.json",
+        "member.zip",
+        "packages",
+        "repo",
+        "scratch",
+    ]
+
+
+def test_the_command_refuses_to_run_without_the_data_root(tmp_path):
+    out = tmp_path / "checks.json"
+    out.write_bytes(SENTINEL)
+    committed = checks.RESULTS_PATH.read_bytes()
+    environment = {k: v for k, v in os.environ.items() if k != "FLY_DATA_ROOT"}
+    run = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-m",
+            "mosquito_cfd.fly.checks",
+            "--write",
+            "--out",
+            str(out),
+        ],
+        env=environment,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert run.returncode != 0
+    assert "FLY_DATA_ROOT" in run.stderr
+    assert out.read_bytes() == SENTINEL
+    assert checks.RESULTS_PATH.read_bytes() == committed
+
+
+def test_the_registered_path_writes_one_record_per_registered_check(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "root"
+    root.mkdir()
+    monkeypatch.setenv("FLY_DATA_ROOT", str(root))
+    out = tmp_path / "checks.json"
+    assert checks.main(["--write", "--out", str(out)]) == 0
+    registered = importlib.import_module(
+        "mosquito_cfd.fly.registered_checks"
+    ).REGISTERED
+    assert [
+        r["id"] for r in json.loads(out.read_text(encoding="utf-8"))["checks"]
+    ] == sorted(registered)
+    if not registered:
+        assert out.read_bytes() == checks.RESULTS_PATH.read_bytes()
+
+
+def test_the_command_needs_write(tmp_path, family):
+    with pytest.raises(SystemExit):
+        checks.main(["--out", str(tmp_path / "checks.json")], checks=[])
+
+
+REFUSED_VALUES = [
+    pytest.param({"v": float("nan"), "w": 1, "x": 0.5}, "value 'v' is nan", id="nan"),
+    pytest.param(
+        {"v": float("inf"), "w": 1, "x": 0.5}, "value 'v' is inf", id="infinity"
+    ),
+    pytest.param({"v": True, "w": 1, "x": 0.5}, "bool", id="bool"),
+    pytest.param({"v": np.bool_(False), "w": 1, "x": 0.5}, "bool", id="numpy-bool"),
+    pytest.param({"v": [0.5, True], "w": 1, "x": 0.5}, "bool", id="bool-in-list"),
+    pytest.param(
+        {"v": 0.5, "w": 0.25, "x": 0.5}, "zero tolerance", id="zero-tolerance"
+    ),
+    pytest.param(
+        {"v": 0.5, "w": [1, 0.25], "x": 0.5}, "zero tolerance", id="zero-in-list"
+    ),
+    pytest.param(
+        {"v": 0.5, "w": 1, "x": 0.5, "y": 1}, "does not declare", id="undeclared"
+    ),
+    pytest.param({"v": 0.5, "w": 1}, "did not record", id="missing"),
+    pytest.param({"v": {"a": 1}, "w": 1, "x": 0.5}, "type dict", id="mapping"),
+]
+
+
+@pytest.mark.parametrize(("values", "message"), REFUSED_VALUES)
+def test_values_are_refused_at_write_time(tmp_path, family, capsys, values, message):
+    family.module.STATE["values"] = values
+    out = tmp_path / "checks.json"
+    out.write_bytes(SENTINEL)
+    assert _run(family, ["demo_values"], out) != 0
+    assert out.read_bytes() == SENTINEL
+    assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pytest.param({"v": 0.5, "w": 1, "x": 0.5}, id="exact-float"),
+        pytest.param({"v": np.float64(0.5), "w": np.int64(2), "x": 0.5}, id="numpy"),
+        pytest.param({"v": "text", "w": [1, 2], "x": [0.5, "a"]}, id="text-and-lists"),
+    ],
+)
+def test_accepted_values_are_written(tmp_path, family, values):
+    family.module.STATE["values"] = values
+    out = tmp_path / "checks.json"
+    assert _run(family, ["demo_values"], out) == 0
+    recorded = _records(out)["demo_values"]["values"]
+    assert recorded == json.loads(json.dumps({k: _plain(v) for k, v in values.items()}))
+
+
+def _plain(value):
+    if isinstance(value, list):
+        return [_plain(item) for item in value]
+    return value.item() if isinstance(value, np.generic) else value
+
+
+@pytest.mark.parametrize(
+    ("result", "failed", "message"),
+    [
+        pytest.param("pass", ("close",), "names none", id="pass-naming-a-condition"),
+        pytest.param("fail", (), "names the conditions", id="fail-naming-none"),
+        pytest.param("fail", ("far",), "unknown conditions", id="unknown-condition"),
+        pytest.param("report", (), "not one of", id="report-from-pass-fail"),
+    ],
+)
+def test_outcomes_that_disagree_with_the_definition_are_refused(
+    tmp_path, family, capsys, result, failed, message
+):
+    family.module.STATE.update(result=result, failed=failed)
+    out = tmp_path / "checks.json"
+    out.write_bytes(SENTINEL)
+    assert _run(family, ["demo_values"], out) != 0
+    assert out.read_bytes() == SENTINEL
+    assert message in capsys.readouterr().err
+
+
+def test_a_check_id_given_twice_is_refused(tmp_path, family, capsys):
+    out = tmp_path / "checks.json"
+    out.write_bytes(SENTINEL)
+    assert _run(family, ["demo_pass", "demo_pass"], out) != 0
+    assert out.read_bytes() == SENTINEL
+    assert "twice" in capsys.readouterr().err
+
+
+def test_a_test_id_with_backslashes_is_refused():
+    with pytest.raises(ValueError, match="node id"):
+        _define(checks.Checks(), test="tests\\test_x.py::test_x_on_data")
+
+
+# The results check
+
+
+def _canonical(data) -> str:
+    return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+
+
+def _by_id(data, check_id):
+    return next(r for r in data["checks"] if r["id"] == check_id)
+
+
+def _file_input(data):
+    return next(i for i in _by_id(data, "demo_pass")["inputs"] if "file" in i)
+
+
+def _git_input(data):
+    return next(i for i in _by_id(data, "demo_pass")["inputs"] if "commit" in i)
+
+
+def _edit_test_file(repo, old, new):
+    path = repo / "tests" / "test_demo.py"
+    text = path.read_text(encoding="utf-8")
+    assert text.count(old) == 1
+    path.write_text(text.replace(old, new), encoding="utf-8")
+
+
+RESULT_PROBLEMS = {
+    "carriage-return": (
+        lambda data, family: _canonical(data).replace("\n", "\r\n", 1),
+        "carriage return",
+    ),
+    "indent": (
+        lambda data, family: json.dumps(data, sort_keys=True, indent=4) + "\n",
+        "canonical serialisation",
+    ),
+    "code": (
+        lambda data, family: _by_id(data, "demo_pass").update(code_sha256="0" * 64),
+        "code_sha256 differs",
+    ),
+    "condition-text": (
+        lambda data, family: _by_id(data, "demo_pass")["conditions"].update(
+            close="within 0.2"
+        ),
+        "conditions differs",
+    ),
+    "kind": (
+        lambda data, family: _by_id(data, "demo_pass").update(kind="report"),
+        "kind differs",
+    ),
+    "role": (
+        lambda data, family: _by_id(data, "demo_pass").update(role="internal"),
+        "role differs",
+    ),
+    "test-id": (
+        lambda data, family: _by_id(data, "demo_pass").update(
+            test="tests/test_demo.py::test_demo_fail_on_data"
+        ),
+        "test differs",
+    ),
+    "digits": (
+        lambda data, family: _by_id(data, "demo_pass")["values"].update(
+            sum=0.1234567890123456
+        ),
+        "12 significant digits",
+    ),
+    "nan": (
+        lambda data, family: _by_id(data, "demo_pass")["values"].update(
+            sum=float("nan")
+        ),
+        "not a finite number",
+    ),
+    "bool": (
+        lambda data, family: _by_id(data, "demo_pass")["values"].update(count=True),
+        "is a bool",
+    ),
+    "undeclared-value": (
+        lambda data, family: _by_id(data, "demo_pass")["values"].update(extra=1),
+        "not the declared values",
+    ),
+    "failed-on-a-pass": (
+        lambda data, family: _by_id(data, "demo_pass").update(failed=["close"]),
+        "result and failed",
+    ),
+    "windows-path": (
+        lambda data, family: _file_input(data).update(file="Z:\\x"),
+        "absolute path",
+    ),
+    "posix-path": (
+        lambda data, family: _git_input(data).update(path="/x"),
+        "absolute path",
+    ),
+    "git-commit": (
+        lambda data, family: _git_input(data).update(commit="0" * 40),
+        "is not the manifest's",
+    ),
+    "file-sha256": (
+        lambda data, family: _file_input(data).update(sha256="0" * 64),
+        "SHA-256 other than the manifest's",
+    ),
+    "unknown-source": (
+        lambda data, family: _file_input(data).update(source_id="no_such_source"),
+        "names no manifest source",
+    ),
+    "registry-value": (
+        lambda data, family: _by_id(data, "demo_pass")["registry"].update(
+            {family.entry: registry.value(family.entry) + 1}
+        ),
+        "was read as",
+    ),
+    "test-without-fixture": (
+        lambda data, family: _edit_test_file(
+            family.repo,
+            "def test_demo_pass_on_data(fly_loaded):",
+            "def test_demo_pass_on_data(other):",
+        ),
+        "does not take fly_loaded",
+    ),
+    "test-function-missing": (
+        lambda data, family: _edit_test_file(
+            family.repo, "def test_demo_pass_on_data(", "def test_renamed_on_data("
+        ),
+        "names no top-level function",
+    ),
+    "test-file-missing": (
+        lambda data, family: (family.repo / "tests" / "test_demo.py").unlink(),
+        "names no file",
+    ),
+    "missing-record": (
+        lambda data, family: data["checks"].remove(_by_id(data, "demo_report")),
+        "'demo_report' has no record",
+    ),
+    "unregistered-record": (
+        lambda data, family: data["checks"].append(
+            dict(_by_id(data, "demo_report"), id="demo_values")
+        ),
+        "'demo_values' has no registered check",
+    ),
+    "duplicate-id": (
+        lambda data, family: data["checks"].append(dict(_by_id(data, "demo_report"))),
+        "recorded twice",
+    ),
+    "unsorted": (
+        lambda data, family: data["checks"].reverse(),
+        "not sorted by id",
+    ),
+    "malformed-record": (
+        lambda data, family: _by_id(data, "demo_pass").pop("inputs") and None,
+        "malformed record",
+    ),
+}
+
+
+@pytest.fixture
+def recorded(tmp_path, family):
+    out = tmp_path / "checks.json"
+    assert _run(family, ["demo_fail", "demo_pass", "demo_report"], out) != 0
+    return out
+
+
+def _problems(text, family):
+    return checks.results_problems(
+        text,
+        registered=("demo_fail", "demo_pass", "demo_report"),
+        definitions=family.module.DEMO,
+        manifest=sources.load_sources(),
+        repo_root=family.repo,
+    )
+
+
+def test_recorded_results_have_no_problems(recorded, family):
+    assert _problems(recorded.read_text(encoding="utf-8"), family) == []
+
+
+@pytest.mark.parametrize("problem", sorted(RESULT_PROBLEMS))
+def test_the_results_check_reports_each_problem(recorded, family, problem):
+    data = json.loads(recorded.read_text(encoding="utf-8"))
+    change, message = RESULT_PROBLEMS[problem]
+    text = change(data, family)
+    if text is None:
+        text = _canonical(data)
+    problems = _problems(text, family)
+    assert any(message in p for p in problems), problems
+
+
+def test_the_committed_results_have_no_problems():
+    checks.discover()
+    registered = importlib.import_module(
+        "mosquito_cfd.fly.registered_checks"
+    ).REGISTERED
+    text = checks.RESULTS_PATH.read_bytes().decode("utf-8")
+    assert (
+        checks.results_problems(
+            text,
+            registered=registered,
+            definitions=checks.DEFINED,
+            manifest=sources.load_sources(),
+        )
+        == []
+    )
+
+
+# The data tests' rebuild
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        pytest.param({}, None, id="unchanged"),
+        pytest.param({"sum": 0.3 + 0.9e-6}, None, id="within-absolute"),
+        pytest.param({"big": 1e6 * (1 + 5e-10)}, None, id="within-relative"),
+        pytest.param({"sum": 0.3 + 2e-6}, "'sum'", id="beyond"),
+        pytest.param({"big": 1e6 * (1 + 2e-9)}, "'big'", id="beyond-relative"),
+        pytest.param({"label": "b"}, "'label'", id="text"),
+        pytest.param({"series": [0.333333333333]}, "'series'", id="list-length"),
+        pytest.param({"count": 4}, "'count'", id="integer"),
+    ],
+)
+def test_a_rebuild_compares_values_within_the_rule(tmp_path, family, change, problem):
+    out = tmp_path / "checks.json"
+    assert _run(family, ["demo_pass"], out) == 0
+    data = json.loads(out.read_text(encoding="utf-8"))
+    _by_id(data, "demo_pass")["values"].update(change)
+    out.write_text(_canonical(data), encoding="utf-8", newline="\n")
+    session = {name: loader(cache=None) for name, loader in family.loaders.items()}
+    problems = checks.rebuild_problems(
+        "demo_pass", session, definitions=family.module.DEMO, results_path=out
+    )
+    if problem is None:
+        assert problems == []
+    else:
+        assert len(problems) == 1 and problem in problems[0], problems
+
+
+def test_a_rebuild_reports_a_changed_result(tmp_path, family):
+    out = tmp_path / "checks.json"
+    assert _run(family, ["demo_pass"], out) == 0
+    data = json.loads(out.read_text(encoding="utf-8"))
+    _by_id(data, "demo_pass").update(result="fail", failed=["close"])
+    out.write_text(_canonical(data), encoding="utf-8", newline="\n")
+    session = {name: loader(cache=None) for name, loader in family.loaders.items()}
+    problems = checks.rebuild_problems(
+        "demo_pass", session, definitions=family.module.DEMO, results_path=out
+    )
+    assert [p.split(":")[1].split()[0] for p in problems] == ["result", "failed"]
+
+
+def test_a_rebuild_without_a_committed_record_says_so(tmp_path, family):
+    out = tmp_path / "checks.json"
+    assert _run(family, ["demo_report"], out) == 0
+    problems = checks.rebuild_problems(
+        "demo_pass", {}, definitions=family.module.DEMO, results_path=out
+    )
+    assert problems == ["demo_pass: no committed record"]
+
+
+# code_sha256: what it hashes
+
+
+HASH_FORMS = {
+    "import_dotted": "import {pkg}.helper\n",
+    "from_package": "from {pkg} import helper\n",
+    "from_dot": "from . import helper\n",
+    "from_dot_module": "from .helper import f\n",
+}
+
+
+@pytest.fixture
+def hashed_package(tmp_path, monkeypatch):
+    """A family reaching a helper by each import form, which reaches a second inside a function."""
+    name = f"fly_hash_{uuid.uuid4().hex}"
+    root = tmp_path / "packages"
+    package = root / name
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "helper.py").write_text(
+        "def f():\n    from . import deep\n\n    return deep.X\n", encoding="utf-8"
+    )
+    (package / "deep.py").write_text("X = 1\n", encoding="utf-8")
+    (package / "mid.py").write_text("from . import helper\n", encoding="utf-8")
+    (package / "fam_two_hops.py").write_text("from . import mid\n", encoding="utf-8")
+    for form, source in HASH_FORMS.items():
+        text = source.format(pkg=name)
+        (package / f"fam_top_{form}.py").write_text(text, encoding="utf-8")
+        (package / f"fam_inner_{form}.py").write_text(
+            _inside_function(text), encoding="utf-8"
+        )
+    monkeypatch.syspath_prepend(str(root))
+    yield name, package
+    for module in [m for m in sys.modules if m == name or m.startswith(name + ".")]:
+        del sys.modules[module]
+
+
+HASHED_FAMILIES = [
+    *(
+        f"fam_{placement}_{form}"
+        for placement in ("top", "inner")
+        for form in HASH_FORMS
+    ),
+    "fam_two_hops",
+]
+
+
+@pytest.mark.parametrize("family_module", HASHED_FAMILIES)
+def test_a_helper_change_makes_a_record_stale(hashed_package, family_module):
+    name, package = hashed_package
+    module = f"{name}.{family_module}"
+    before = checks.code_sha256(module)
+    with open(package / "helper.py", "a", encoding="utf-8") as handle:
+        handle.write("# changed\n")
+    after_helper = checks.code_sha256(module)
+    with open(package / "deep.py", "a", encoding="utf-8") as handle:
+        handle.write("# changed\n")
+    after_deep = checks.code_sha256(module)
+    assert len({before, after_helper, after_deep}) == 3
+
+
+def test_line_endings_do_not_change_the_digest(hashed_package):
+    name, package = hashed_package
+    module = f"{name}.fam_top_from_dot"
+    (package / "deep.py").write_bytes(b"X = 1\nY = 2\n")
+    with_lf = checks.code_sha256(module)
+    (package / "deep.py").write_bytes(b"X = 1\r\nY = 2\r\n")
+    assert checks.code_sha256(module) == with_lf
+
+
+def test_a_family_hashes_the_framework_but_no_loader_or_registered_list(family):
+    hashed = checks.hashed_modules(family.name)
+    assert family.name in hashed
+    assert {
+        "mosquito_cfd.fly.checks",
+        "mosquito_cfd.fly.registry",
+        "mosquito_cfd.fly.extraction",
+        "mosquito_cfd.fly.results",
+    } <= set(hashed)
+    assert not [m for m in hashed if m.rpartition(".")[2].startswith("load_")]
+    assert "mosquito_cfd.fly.registered_checks" not in hashed
+    assert list(hashed) == sorted(hashed)
