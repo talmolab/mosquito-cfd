@@ -458,8 +458,9 @@ def synthetic_package(tmp_path, monkeypatch):
     (package / "__init__.py").write_text("", encoding="utf-8")
     for loader in ("load_a", "load_b"):
         (package / f"{loader}.py").write_text(
+            f"SOURCE_ID = 'source_{loader[-1]}'\n\n\n"
             "def load(source_dir=None, manifest=None, cache=None):\n"
-            f"    return ({loader!r}, cache)\n\n\nLOADER = load\n",
+            f"    return ({loader!r}, source_dir, cache)\n\n\nLOADER = load\n",
             encoding="utf-8",
         )
     (package / "registered_checks.py").write_text("REGISTERED = ()\n", encoding="utf-8")
@@ -487,21 +488,32 @@ def test_loaded_session_loads_each_loader_once_keyed_by_module_name(
     with checks.loaded_session(tmp_path, package=synthetic_package) as session:
         assert session.loaders == ("load_a", "load_b")
         first = session["load_a"]
-        assert first == ("load_a", session.cache)
+        assert first == ("load_a", tmp_path / "source_a", session.cache)
         assert session["load_a"] is first
-        assert session["load_b"][0] == "load_b"
+        assert session["load_b"][:2] == ("load_b", tmp_path / "source_b")
         assert session.root == tmp_path
         with pytest.raises(KeyError):
             session["registered_checks"]
 
 
-def test_loaded_session_reports_a_loader_module_without_loader(
-    tmp_path, synthetic_package
+@pytest.mark.parametrize(
+    ("source", "reason"),
+    [
+        pytest.param("X = 1\n", "load_c has no LOADER", id="no-loader"),
+        pytest.param("LOADER = 'load'\n", "load_c has no LOADER", id="loader-text"),
+        pytest.param("LOADER = print\n", "load_c has no SOURCE_ID", id="no-source"),
+        pytest.param(
+            "LOADER = print\nSOURCE_ID = '../up'\n", "must fully match", id="bad-source"
+        ),
+    ],
+)
+def test_loaded_session_reports_a_malformed_loader_module(
+    tmp_path, synthetic_package, source, reason
 ):
     package = Path(importlib.import_module(synthetic_package).__path__[0])
-    (package / "load_c.py").write_text("X = 1\n", encoding="utf-8")
+    (package / "load_c.py").write_text(source, encoding="utf-8")
     with checks.loaded_session(tmp_path, package=synthetic_package) as session:
-        with pytest.raises(ValueError, match=r"load_c has no LOADER"):
+        with pytest.raises(ValueError, match=reason):
             session["load_c"]
 
 
@@ -733,6 +745,7 @@ def family(tmp_path, monkeypatch):
     )
     for loader in ("load_a", "load_b"):
         (package / f"{loader}.py").write_text(
+            f"SOURCE_ID = 'source_{loader[-1]}'\n\n\n"
             "def load(source_dir=None, manifest=None, cache=None):\n"
             "    return None\n\n\nLOADER = load\n",
             encoding="utf-8",

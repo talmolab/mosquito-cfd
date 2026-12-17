@@ -15,6 +15,7 @@ from __future__ import annotations
 import dataclasses
 import importlib
 import pkgutil
+import re
 import sys
 import uuid
 import zipfile
@@ -58,12 +59,17 @@ ARCHIVE_LOADERS: set[str] = set()
 EXPECTED_LOADERS: set[str] = set()
 
 
-def loader_problems(package: str = "mosquito_cfd.fly") -> list[str]:
-    """Return every ``load_*`` module of ``package`` without a callable ``LOADER``.
+def loader_problems(
+    package: str = "mosquito_cfd.fly", manifest: Mapping[str, object] | None = None
+) -> list[str]:
+    """Return every ``load_*`` module of ``package`` without a callable ``LOADER``, or whose
+    ``SOURCE_ID`` names no source of the manifest.
 
     Args:
         package: The package whose ``load_*`` modules are checked.
+        manifest: The sources manifest; ``sources.load_sources()`` when omitted.
     """
+    manifest = sources.load_sources() if manifest is None else manifest
     found = importlib.import_module(package)
     problems = []
     for info in pkgutil.iter_modules(found.__path__):
@@ -72,6 +78,8 @@ def loader_problems(package: str = "mosquito_cfd.fly") -> list[str]:
         module = importlib.import_module(f"{package}.{info.name}")
         if not callable(getattr(module, "LOADER", None)):
             problems.append(f"{module.__name__} has no LOADER")
+        if getattr(module, "SOURCE_ID", None) not in manifest:
+            problems.append(f"{module.__name__} has no SOURCE_ID of the manifest")
     return problems
 
 
@@ -87,6 +95,9 @@ def discovered_loaders(package: str = "mosquito_cfd.fly") -> set[str]:
 def test_the_discovered_loaders_are_the_expected_ones():
     assert discovered_loaders() == EXPECTED_LOADERS
     assert loader_problems() == []
+    # every loader gets the shared tests: a builder each, and the archive tests where it reads one
+    assert set(BUILDERS) == EXPECTED_LOADERS
+    assert set(ARCHIVE_LOADERS) <= set(BUILDERS)
 
 
 @pytest.fixture
@@ -95,13 +106,20 @@ def loader_package(tmp_path, monkeypatch):
     package = tmp_path / "packages" / name
     package.mkdir(parents=True)
     (package / "__init__.py").write_text("", encoding="utf-8")
+    source = next(iter(sources.load_sources()))
     (package / "load_good.py").write_text(
         "def load(source_dir=None, manifest=None, cache=None):\n    return None\n\n\n"
-        "LOADER = load\n",
+        f"LOADER = load\nSOURCE_ID = {source!r}\n",
         encoding="utf-8",
     )
-    (package / "load_bare.py").write_text("X = 1\n", encoding="utf-8")
-    (package / "load_text.py").write_text("LOADER = 'load'\n", encoding="utf-8")
+    (package / "load_bare.py").write_text(f"SOURCE_ID = {source!r}\n", encoding="utf-8")
+    (package / "load_text.py").write_text(
+        f"LOADER = 'load'\nSOURCE_ID = {source!r}\n", encoding="utf-8"
+    )
+    (package / "load_nosource.py").write_text("LOADER = print\n", encoding="utf-8")
+    (package / "load_unlisted.py").write_text(
+        "LOADER = print\nSOURCE_ID = 'no_such_source'\n", encoding="utf-8"
+    )
     (package / "helper.py").write_text("X = 1\n", encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path / "packages"))
     yield name
@@ -112,10 +130,19 @@ def loader_package(tmp_path, monkeypatch):
 def test_a_loader_module_without_loader_is_reported(loader_package):
     assert loader_problems(loader_package) == [
         f"{loader_package}.load_bare has no LOADER",
+        f"{loader_package}.load_nosource has no SOURCE_ID of the manifest",
         f"{loader_package}.load_text has no LOADER",
+        f"{loader_package}.load_unlisted has no SOURCE_ID of the manifest",
     ]
     assert discovered_loaders(loader_package) == {
-        f"{loader_package}.{name}" for name in ("load_bare", "load_good", "load_text")
+        f"{loader_package}.{name}"
+        for name in (
+            "load_bare",
+            "load_good",
+            "load_nosource",
+            "load_text",
+            "load_unlisted",
+        )
     }
 
 
@@ -254,13 +281,14 @@ def test_a_warm_cache_still_verifies_the_archive(tmp_path, module, opener_calls)
 def test_a_missing_archive_member_is_named(tmp_path, module):
     member = BUILDERS[module](tmp_path / "probe", omit=None).member
     built = BUILDERS[module](tmp_path / "built", omit=member)
-    with pytest.raises(ValueError, match=member):
+    with pytest.raises(ValueError, match=re.escape(member)):
         _loader(module)(source_dir=built.source_dir, manifest=built.manifest)
 
 
 @pytest.mark.parametrize("module", sorted(BUILDERS))
 def test_results_are_frozen_read_only_and_in_the_files_unit(tmp_path, module):
     built = BUILDERS[module](tmp_path, omit=None)
+    assert (built.member is not None) == (module in ARCHIVE_LOADERS)
     result = _loader(module)(source_dir=built.source_dir, manifest=built.manifest)
     assert frozen_problems(result) == []
     assert provenance_problems(result, built.manifest) == []
@@ -320,6 +348,27 @@ def test_frozen_problems_reports_each_way_a_result_can_change():
     assert "Loose.keyed: a keyed collection that is not read-only" in problems
     assert "Loose.items: a list, not a tuple" in problems
     assert "Loose.angle: writeable or not owning its data" in problems
+
+
+def test_frozen_problems_reports_a_field_that_is_not_an_array():
+    frames = Frames(frame=(0, 1), angle=np.zeros(2))
+    frames.angle.flags.writeable = False
+    assert frozen_problems(frames) == ["Frames.frame: not an array"]
+
+
+def test_frozen_problems_reports_unit_of_taking_an_unresolved_unit():
+    @dataclasses.dataclass(frozen=True)
+    class Lenient(Frames):
+        @classmethod
+        def unit_of(cls, field):
+            return cls.UNITS[field], cls.BASIS[field]
+
+    lenient = Lenient(frame=np.arange(2, dtype=np.int64), angle=np.zeros(2))
+    for name in Lenient.array_fields():
+        getattr(lenient, name).flags.writeable = False
+    assert frozen_problems(lenient) == [
+        "Lenient.angle: unit_of took an unresolved unit"
+    ]
 
 
 def test_frozen_problems_passes_a_frozen_result():

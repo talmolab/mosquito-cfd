@@ -33,7 +33,7 @@ import numpy as np
 
 from mosquito_cfd.fly import registry, sources
 from mosquito_cfd.fly.extraction import ExtractionCache
-from mosquito_cfd.fly.paths import REPO_DATA_DIR, data_root
+from mosquito_cfd.fly.paths import REPO_DATA_DIR, check_source_id, data_root
 from mosquito_cfd.fly.results import is_result_class
 
 KINDS = ("pass-fail", "report")
@@ -471,16 +471,25 @@ class LoadedSession:
     def __getitem__(self, name: str) -> object:
         """Return the result of loader module ``name``, loading it on first use.
 
+        The loader is given its source's directory under the session's root,
+        ``root / SOURCE_ID``, and the session's cache.
+
         Raises:
             KeyError: For a name that is not a loader module of the package.
-            ValueError: For a loader module without ``LOADER``.
+            ValueError: For a loader module without a callable ``LOADER`` or a ``SOURCE_ID``
+                that is a plain source id.
         """
         if name not in self._results:
             module = self._modules[name]
             loader = getattr(module, "LOADER", None)
-            if loader is None:
+            if not callable(loader):
                 raise ValueError(f"loader module {module.__name__} has no LOADER")
-            self._results[name] = loader(cache=self.cache)
+            source_id = getattr(module, "SOURCE_ID", None)
+            if not isinstance(source_id, str):
+                raise ValueError(f"loader module {module.__name__} has no SOURCE_ID")
+            self._results[name] = loader(
+                source_dir=self.root / check_source_id(source_id), cache=self.cache
+            )
         return self._results[name]
 
 
@@ -491,7 +500,8 @@ def loaded_session(
     """Yield a ``LoadedSession`` and close its extraction cache on exit, raised or not.
 
     The loaders are found by importing every ``load_*`` module of ``package`` by name at run
-    time, never by a static import, and each is called with the session's cache.
+    time, never by a static import, and each is called with its source's directory under
+    ``root`` and the session's cache.
 
     Args:
         root: The fly data root.
