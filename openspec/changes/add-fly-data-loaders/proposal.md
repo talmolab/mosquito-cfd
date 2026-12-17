@@ -207,6 +207,17 @@ module's own helper missed a read made by calling `registry.value` directly, fro
 helper it calls. `registry.recording_reads()` now records each read inside `registry.value`
 itself, so every read path is recorded; a test asserts it for each path (PR 2a review fix).
 
+### Why no registry entry for the air's kinematic viscosity?
+
+Task 5.3 lists the air's kinematic viscosity "from the source the design names", but the design
+names no source, and neither robot paper (the article's references 25 and 29) prints one. A value
+from another source would be a new download, which is a stop point. `s1_robot_operating_point`
+needs it only in its fly branch, which runs only with a printed fly wing length and mean chord;
+the 2014 article prints neither, so on the data that branch records `fly_geometry_printed` 0 and
+the air's viscosity is not read. The failing case for a missing air viscosity still runs, on
+synthetic registry entries. The entry is left to whichever stage first enters printed fly
+geometry (user decision, 2026-12-17; PR 2b).
+
 ## Impact
 
 - **Affected specs:** a new capability, `fly-data-loaders`; `fly-data-inventory` is modified (two

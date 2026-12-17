@@ -429,7 +429,9 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
   - the printed robot frequency and Reynolds number;
   - the stroke amplitude, with its angle convention;
   - the Reynolds-number definition (a statement);
-  - the air's kinematic viscosity, from the source the design names.
+  - the air's kinematic viscosity, from the source the design names. Not entered: the design
+    names no source; see the proposal's "Why no registry entry for the air's kinematic
+    viscosity?".
 - [ ] 5.4 **Loader (a).**
   - Tests first (`tests/test_fly_load_muijres_s1.py`):
     - synthetic MAT v5 in the database's layout, through the injectable root and manifest;

@@ -80,6 +80,8 @@ def _quantities() -> dict[str, Quantity]:
         "fluid_geom_size_y": ("length", ("fluid size", "size")),
         "fluid_geom_size_z": ("length", ("fluid size", "size")),
         "tracking_position_error_median": ("length", ("position error",)),
+        "wing_mean_chord": ("length", ("mean chord",)),
+        "wing_thickness": ("length", ("thickness",)),
         # Times, frequencies and rates.
         "physics_timestep": ("time", ("timestep", "time step", "physics_timestep")),
         "control_timestep": ("time", ("timestep", "time step", "control_timestep")),
@@ -952,6 +954,35 @@ _MUIJRES_INERTIA_NOTE = (
     "Derived from the ratio of the robot's normalised torque to the flies' normalised angular "
     "acceleration, with the acceleration in radians."
 )
+_ELZINGA_FILE = "PMC3367806.pdf"
+_ELZINGA_WING_SENTENCE = (
+    "page 2, right column, section 2.1 Robotic fly apparatus, sentence beginning 'The robot "
+    "consists of two isometrically scaled acrylic wings'"
+)
+_ELZINGA_WING_QUOTE = (
+    "The robot consists of two isometrically scaled acrylic wings (length (R) = 230 mm, mean "
+    "chord (c̄) = 65 mm and width = 2.3 mm)"
+)
+_ELZINGA_OIL_SENTENCE = (
+    "page 2, right column, section 2.1 Robotic fly apparatus, first sentence"
+)
+_ELZINGA_OIL_QUOTE = (
+    "(Cheveron Superla white oil; Chevron Texaco Corp. San Ramon CA, USA; density 880 kg m⁻³, "
+    "kinematic viscosity 115 cSt at 25°C)"
+)
+_ELZINGA_RE_SENTENCE = (
+    "page 4, left column, paragraph after equation 2.5, sentence beginning 'A flapping "
+    "frequency of'"
+)
+_ELZINGA_RE_QUOTE = (
+    "A flapping frequency of 0.167 Hz was used to yield a Re of 100, consistent with flapping "
+    "flight in Drosophila [45]."
+)
+_ROBOT_PAPERS_NOTE = (
+    "muijres_2014_paper cites this paper (its reference 25) and dickson_2010_paper (reference "
+    "29) for its robot; Dickson et al. 2010 prints the same robot (page 3, left column) and "
+    "frequency (page 4, left column). That the 2014 robot is this one is an assumption."
+)
 _INERTIA_NOTE = (
     "vaxenburg_2025_paper prints no body moment of inertia and cites no source for one: body "
     "moments of inertia were computed by MuJoCo from the mesh geometries and empirical masses, "
@@ -1655,6 +1686,139 @@ _SOURCED = (
         quote=_MUIJRES_INERTIA_QUOTE,
         note=_MUIJRES_INERTIA_NOTE,
     ),
+    # The robot papers the Database S1 article cites (its references 25 and 29).
+    FlyValue(
+        name="elzinga_2012_robot_wing_length",
+        quantity="wing_length_definition_not_stated",
+        value=230,
+        unit="mm",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        locator=_ELZINGA_WING_SENTENCE,
+        quote=_ELZINGA_WING_QUOTE,
+        note=_ROBOT_PAPERS_NOTE,
+    ),
+    FlyValue(
+        name="elzinga_2012_robot_mean_chord",
+        quantity="wing_mean_chord",
+        value=65,
+        unit="mm",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        locator=_ELZINGA_WING_SENTENCE,
+        quote=_ELZINGA_WING_QUOTE,
+        note=_ROBOT_PAPERS_NOTE,
+    ),
+    FlyValue(
+        name="elzinga_2012_robot_wing_thickness",
+        quantity="wing_thickness",
+        value=2.3,
+        unit="mm",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        locator=_ELZINGA_WING_SENTENCE,
+        quote=_ELZINGA_WING_QUOTE,
+        note=(
+            "The paper calls the acrylic sheet's thickness the wing's width. "
+            + _ROBOT_PAPERS_NOTE
+        ),
+    ),
+    FlyValue(
+        name="elzinga_2012_robot_oil_density",
+        quantity="fluid_density",
+        value=880,
+        unit="kg m⁻³",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        locator=_ELZINGA_OIL_SENTENCE,
+        quote=_ELZINGA_OIL_QUOTE,
+        note=_ROBOT_PAPERS_NOTE,
+    ),
+    FlyValue(
+        name="elzinga_2012_robot_oil_kinematic_viscosity",
+        quantity="fluid_kinematic_viscosity",
+        value=115,
+        unit="cSt",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        locator=_ELZINGA_OIL_SENTENCE,
+        quote=_ELZINGA_OIL_QUOTE,
+        note=_ROBOT_PAPERS_NOTE,
+    ),
+    FlyValue(
+        name="elzinga_2012_robot_flapping_frequency",
+        quantity="robot_flapping_frequency",
+        value=0.167,
+        unit="Hz",
+        convention="cycles per second",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        locator=_ELZINGA_RE_SENTENCE,
+        quote=_ELZINGA_RE_QUOTE,
+        note=_ROBOT_PAPERS_NOTE,
+    ),
+    FlyValue(
+        name="elzinga_2012_robot_reynolds_number",
+        quantity="reynolds_number_mean_tip_speed_mean_chord",
+        value=100,
+        unit="",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        locator=_ELZINGA_RE_SENTENCE,
+        quote=_ELZINGA_RE_QUOTE,
+        note=(
+            "Defined by equation 2.3 (page 3); elzinga_2012_reynolds_number_definition says "
+            "which amplitude it uses. " + _ROBOT_PAPERS_NOTE
+        ),
+    ),
+    FlyValue(
+        name="elzinga_2012_robot_stroke_amplitude",
+        quantity="stroke_amplitude",
+        value=140,
+        unit="°",
+        convention="peak-to-peak",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        locator=(
+            "page 4, left column, section 2.2 Kinematics, sentence beginning 'Similarly, a value of'"
+        ),
+        quote=(
+            "Similarly, a value of φ0 = 70° was used to give a peak-to-peak stroke amplitude of 140°"
+        ),
+        note=_ROBOT_PAPERS_NOTE,
+    ),
     # Melis 2024: supplement and robofly code.
     FlyValue(
         name="melis_wingbeat_count",
@@ -2158,7 +2322,50 @@ _SCALING_OPTIONS = (
     NOT_STATED,
 )
 
+_RE_AMPLITUDE_OPTIONS = (
+    "the peak-to-peak stroke amplitude",
+    "the half stroke amplitude",
+    NOT_STATED,
+)
 _STATEMENTS = (
+    DocumentStatement(
+        name="elzinga_2012_reynolds_number_definition",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        question=(
+            "Which stroke amplitude does the paper's Reynolds number, equation 2.3, use?"
+        ),
+        options=_RE_AMPLITUDE_OPTIONS,
+        reading="the peak-to-peak stroke amplitude",
+        locator=(
+            "page 4, left column, sentence beginning 'where R is the wing length', after "
+            "equation 2.5"
+        ),
+        quote=(
+            "where R is the wing length, Φ is the (peak-to-peak) stroke amplitude, f is the "
+            "flapping frequency, c̄ is the mean wing chord, v is the kinematic viscosity"
+        ),
+        note="Equation 2.3 (page 3) is Re = 2RΦfc̄/v.",
+    ),
+    DocumentStatement(
+        name="dickson_2010_reynolds_number_definition",
+        source_id="dickson_2010_paper",
+        file="Dickson2010p11194J_Exp_Biol.pdf",
+        question=(
+            "Which stroke amplitude does the paper's Reynolds number, equation 11, use?"
+        ),
+        options=_RE_AMPLITUDE_OPTIONS,
+        reading="the peak-to-peak stroke amplitude",
+        locator=(
+            "page 4, left column, section Measurements of stroke-averaged yaw torque, sentence "
+            "beginning 'where R is the wing length', after equation 12"
+        ),
+        quote=(
+            "where R is the wing length, Φ is the (peak-to-peak) stroke amplitude, f is the "
+            "flapping frequency"
+        ),
+        note="Equation 11 (the same page) is Re = 2RΦfc̄/ν.",
+    ),
     DocumentStatement(
         name="muijres_2014_s1_species",
         source_id="muijres_2014_paper",
