@@ -1129,6 +1129,29 @@ def test_finding_answers_are_scanned():
     ]
 
 
+def test_the_scan_reads_each_line_once_whatever_the_number_of_entries(monkeypatch):
+    # #279: the scan read each line's numbers once per registry entry, so each render grew with
+    # lines times entries, and the per-entry test with that times entries again.
+    calls: list[str] = []
+    original = fb.number_tokens
+
+    def counted(text):
+        calls.append(text)
+        return original(text)
+
+    monkeypatch.setattr(fb, "number_tokens", counted)
+    entries = [_rate(f"rate_{i}") for i in range(5)]
+    text = "The rate is -317.25 Hz.\n\nAnother line, 4 of them.\n"
+    findings = [_finding(answer="A rate of -317.25 Hz.")]
+    items = fb.restatement_review(
+        _registry(*entries), {"docs/fly/n.md": text}, findings
+    )
+    lines = len(fb.scan_lines(text))
+    assert len(calls) == lines + len(fb.FINDING_FIELDS)
+    assert {item["name"] for item in items} == {f"rate_{i}" for i in range(5)}
+    assert len(items) == 10
+
+
 def test_an_item_names_its_file_line():
     text = (
         "# Notes\n"
