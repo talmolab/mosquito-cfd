@@ -19,9 +19,11 @@ import sys
 import tempfile
 import uuid
 import zipfile
+from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 from _fly_check_cases import CASES, Case, coverage_problems, outcome_problem
 
@@ -72,6 +74,37 @@ def test_array_fields_are_the_fields_annotated_ndarray():
     assert sample.rate.shape == ()
     assert Sample.array_fields() == ("angle", "rate")
     assert UnitsListTheLabels.array_fields() == ("angle", "rate")
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        pytest.param("npt.NDArray[np.float64]", id="ndarray-alias"),
+        pytest.param("np.ndarray | None", id="optional"),
+        pytest.param("tuple[np.ndarray, ...]", id="tuple-of-arrays"),
+        pytest.param("Mapping[str, np.ndarray]", id="mapping-of-arrays"),
+    ],
+)
+def test_an_array_annotated_other_than_ndarray_is_refused(annotation):
+    namespace = {"np": np, "npt": npt, "Mapping": Mapping}
+    cls = dataclasses.make_dataclass(
+        "Loose",
+        [("angle", np.ndarray), ("rate", eval(annotation, namespace))],
+        bases=(LoadedResult,),
+        frozen=True,
+    )
+    with pytest.raises(TypeError, match=r"Loose\.rate is annotated"):
+        cls.array_fields()
+
+
+def test_fields_holding_no_array_are_not_array_fields():
+    cls = dataclasses.make_dataclass(
+        "Labelled",
+        [("angle", np.ndarray), ("labels", tuple[str, ...]), ("count", int)],
+        bases=(LoadedResult,),
+        frozen=True,
+    )
+    assert cls.array_fields() == ("angle",)
 
 
 def test_array_fields_need_a_dataclass():

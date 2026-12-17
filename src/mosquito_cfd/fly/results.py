@@ -32,16 +32,24 @@ class LoadedResult:
         """Return the names of the dataclass fields annotated ``numpy.ndarray``, in order.
 
         Raises:
-            TypeError: When the class is not a dataclass.
+            TypeError: When the class is not a dataclass, or a field's annotation holds
+                ``numpy.ndarray`` without being exactly it (``NDArray[...]``, an optional or a
+                container of arrays), so no array escapes its unit and basis.
         """
         if not dataclasses.is_dataclass(cls):
             raise TypeError(f"{cls.__qualname__} is not a dataclass")
         hints = typing.get_type_hints(cls)
-        return tuple(
-            field.name
-            for field in dataclasses.fields(cls)
-            if hints.get(field.name) is np.ndarray
-        )
+        names = []
+        for field in dataclasses.fields(cls):
+            hint = hints.get(field.name)
+            if hint is np.ndarray:
+                names.append(field.name)
+            elif _holds_ndarray(hint):
+                raise TypeError(
+                    f"{cls.__qualname__}.{field.name} is annotated {hint!r}: an array field "
+                    "is annotated numpy.ndarray exactly"
+                )
+        return tuple(names)
 
     @classmethod
     def unit_of(cls, field: str) -> tuple[str, str]:
@@ -73,6 +81,13 @@ def is_result_class(candidate: object) -> bool:
         and issubclass(candidate, LoadedResult)
         and dataclasses.is_dataclass(candidate)
     )
+
+
+def _holds_ndarray(hint: object) -> bool:
+    """Say whether a type annotation holds ``numpy.ndarray`` anywhere inside it."""
+    if hint is np.ndarray or typing.get_origin(hint) is np.ndarray:
+        return True
+    return any(_holds_ndarray(argument) for argument in typing.get_args(hint))
 
 
 def nested_results(result: LoadedResult) -> Iterator[LoadedResult]:
