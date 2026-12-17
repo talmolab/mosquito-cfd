@@ -149,7 +149,7 @@ def outcome_problem(definition: Definition, case: Case) -> str | None:
             if rest in str(error):
                 return None
             return f"{where}: raised without naming {rest!r}: {error}"
-        except Exception as error:  # noqa: BLE001 - any other error is the case's failure
+        except Exception as error:  # any other error is the case's failure
             return f"{where}: raised {type(error).__name__}, not ValueError"
         return f"{where}: did not raise"
     outcome = definition.function(**case.inputs())

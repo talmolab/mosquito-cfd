@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import hashlib
 import importlib
 import json
 import os
@@ -24,7 +25,7 @@ import numpy as np
 import pytest
 from _fly_check_cases import CASES, Case, coverage_problems, outcome_problem
 
-from mosquito_cfd.fly import checks, registry, results, sources
+from mosquito_cfd.fly import checks, registry, results, sources, units
 from mosquito_cfd.fly.checks import Condition, Outcome, Settles, Value
 from mosquito_cfd.fly.results import LoadedResult
 
@@ -246,6 +247,8 @@ def test_a_unit_is_compared_after_normalising():
             "condition name",
         ),
         ({"conditions": [Condition("a", "1", True, bounds=0)]}, "bound"),
+        ({"conditions": []}, "at least one condition"),
+        ({"values": [Value("x", 1e-9, exact=True)]}, "exact, so its tolerance is 0"),
     ],
 )
 def test_malformed_definitions_are_refused(changes, reason):
@@ -560,6 +563,30 @@ def test_closure_problems_follows_a_helper_and_passes_a_clean_module(
     )
 
 
+def test_closure_problems_walks_what_the_hash_walks(tmp_path, monkeypatch):
+    name = f"fly_walk_{uuid.uuid4().hex}"
+    root = tmp_path / "packages"
+    inner = root / name / "inner"
+    inner.mkdir(parents=True)
+    (root / name / "__init__.py").write_text("", encoding="utf-8")
+    (inner / "__init__.py").write_text("", encoding="utf-8")
+    (inner / "checkslike.py").write_text(f"import {name}.bridge\n", encoding="utf-8")
+    (root / name / "bridge.py").write_text(
+        f"from {name}.inner import load_x\n", encoding="utf-8"
+    )
+    (inner / "load_x.py").write_text("LOADER = None\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(root))
+    try:
+        module = f"{name}.inner.checkslike"
+        assert checks.closure_problems(module, f"{name}.inner") == [
+            f"{name}.inner.load_x"
+        ]
+        assert f"{name}.inner.load_x" in checks.hashed_modules(module)
+    finally:
+        for loaded in [m for m in sys.modules if m == name or m.startswith(name + ".")]:
+            del sys.modules[loaded]
+
+
 def test_the_checks_framework_reaches_no_loader_and_no_registered_list():
     assert checks.closure_problems("mosquito_cfd.fly.checks") == []
 
@@ -704,6 +731,12 @@ def family(tmp_path, monkeypatch):
     (package / "checks_demo.py").write_text(
         FAMILY_SOURCE.format(entry=entry), encoding="utf-8"
     )
+    for loader in ("load_a", "load_b"):
+        (package / f"{loader}.py").write_text(
+            "def load(source_dir=None, manifest=None, cache=None):\n"
+            "    return None\n\n\nLOADER = load\n",
+            encoding="utf-8",
+        )
     repo = tmp_path / "repo"
     (repo / "tests").mkdir(parents=True)
     (repo / "tests" / "test_demo.py").write_text(DEMO_TESTS, encoding="utf-8")
@@ -714,8 +747,16 @@ def family(tmp_path, monkeypatch):
     loaded_b = Provenanced((git_input, file_input))
     loaders = {"load_a": lambda cache: loaded_a, "load_b": lambda cache: loaded_b}
     yield dataclasses.make_dataclass(
-        "Family", ["module", "name", "entry", "repo", "loaders", "inputs"]
-    )(module, f"{name}.checks_demo", entry, repo, loaders, (file_input, git_input))
+        "Family", ["module", "name", "entry", "repo", "loaders", "inputs", "package"]
+    )(
+        module,
+        f"{name}.checks_demo",
+        entry,
+        repo,
+        loaders,
+        (file_input, git_input),
+        package,
+    )
     for loaded in [m for m in sys.modules if m == name or m.startswith(name + ".")]:
         del sys.modules[loaded]
 
@@ -747,7 +788,9 @@ def test_a_passing_check_is_recorded_with_its_definition_code_inputs_and_reads(
     assert record["role"] == "cross-source"
     assert record["conditions"] == {"close": "within 0.1"}
     assert record["test"] == "tests/test_demo.py::test_demo_pass_on_data"
-    assert record["code_sha256"] == checks.code_sha256(family.name)
+    assert record["code_sha256"] == checks.code_sha256(
+        family.name, ("load_a", "load_b")
+    )
     assert record["result"] == "pass"
     assert record["failed"] == []
     assert record["values"] == {
@@ -886,6 +929,12 @@ REFUSED_VALUES = [
     ),
     pytest.param({"v": 0.5, "w": 1}, "did not record", id="missing"),
     pytest.param({"v": {"a": 1}, "w": 1, "x": 0.5}, "type dict", id="mapping"),
+    pytest.param(
+        {"v": 0.5, "w": np.timedelta64(5, "ns"), "x": 0.5},
+        "timedelta64",
+        id="timedelta",
+    ),
+    pytest.param({"v": [[0.5]], "w": 1, "x": 0.5}, "type list", id="nested-list"),
 ]
 
 
@@ -928,6 +977,7 @@ def _plain(value):
         pytest.param("fail", (), "names the conditions", id="fail-naming-none"),
         pytest.param("fail", ("far",), "unknown conditions", id="unknown-condition"),
         pytest.param("report", (), "not one of", id="report-from-pass-fail"),
+        pytest.param("fail", ("close", "close"), "twice", id="failed-twice"),
     ],
 )
 def test_outcomes_that_disagree_with_the_definition_are_refused(
@@ -939,6 +989,77 @@ def test_outcomes_that_disagree_with_the_definition_are_refused(
     assert _run(family, ["demo_values"], out) != 0
     assert out.read_bytes() == SENTINEL
     assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("provenance", "message"),
+    [
+        pytest.param((), "carries no provenance", id="none"),
+        pytest.param(None, "carries no provenance", id="missing"),
+        pytest.param("file-with-commit", "malformed provenance", id="file-with-commit"),
+        pytest.param("blob-without-path", "malformed provenance", id="blob-no-path"),
+        pytest.param("empty-sha256", "malformed provenance", id="empty-value"),
+    ],
+)
+def test_provenance_is_refused_at_write_time(
+    tmp_path, family, capsys, provenance, message
+):
+    file_input, git_input = family.inputs
+    shapes = {
+        "file-with-commit": ({**file_input, "commit": ""},),
+        "blob-without-path": ({k: v for k, v in git_input.items() if k != "path"},),
+        "empty-sha256": ({**file_input, "sha256": ""},),
+    }
+    if provenance is None:
+        result = object()
+    else:
+        result = Provenanced(shapes.get(provenance, provenance))
+    out = tmp_path / "checks.json"
+    out.write_bytes(SENTINEL)
+    given = [(family.module.DEMO["demo_fail"], {"load_a": lambda cache: result})]
+    assert checks.main(["--write", "--out", str(out)], checks=given) != 0
+    assert out.read_bytes() == SENTINEL
+    assert message in capsys.readouterr().err
+
+
+def test_each_loader_runs_once_across_the_checks_given_it(tmp_path, family):
+    calls = []
+
+    def counted(name, loaded):
+        def load(cache):
+            calls.append(name)
+            return loaded
+
+        return load
+
+    loaders = {
+        "load_a": counted("load_a", family.loaders["load_a"](None)),
+        "load_b": counted("load_b", family.loaders["load_b"](None)),
+    }
+    out = tmp_path / "checks.json"
+    assert _run(family, ["demo_pass", "demo_report", "demo_fail"], out, loaders) != 0
+    assert sorted(calls) == ["load_a", "load_b"]
+
+
+def test_a_check_whose_parameter_names_no_loader_module_writes_nothing(
+    tmp_path, family, capsys
+):
+    (family.package / "load_b.py").unlink()
+    importlib.invalidate_caches()
+    out = tmp_path / "checks.json"
+    out.write_bytes(SENTINEL)
+    assert _run(family, ["demo_pass"], out) != 0
+    assert out.read_bytes() == SENTINEL
+    assert "loader 'load_b' is no module" in capsys.readouterr().err
+
+
+def test_an_output_path_that_cannot_be_written_is_reported(tmp_path, family, capsys):
+    out = tmp_path / "a-directory"
+    out.mkdir()
+    assert _run(family, ["demo_pass"], out) != 0
+    assert "nothing written to" in capsys.readouterr().err
+    assert out.is_dir() and list(out.iterdir()) == []
+    assert not [p for p in tmp_path.iterdir() if p.name.startswith(".checks-")]
 
 
 def test_a_check_id_given_twice_is_refused(tmp_path, family, capsys):
@@ -1103,7 +1224,115 @@ RESULT_PROBLEMS = {
         lambda data, family: _by_id(data, "demo_pass").pop("inputs") and None,
         "malformed record",
     ),
+    "loader-change": (
+        lambda data, family: _append(family.package / "load_a.py", "# changed\n"),
+        "code_sha256 differs",
+    ),
+    "schema-bool": (lambda data, family: data.update(schema=True), "schema 1"),
+    "schema-float": (lambda data, family: data.update(schema=1.0), "schema 1"),
+    "id-not-text": (
+        lambda data, family: _by_id(data, "demo_report").update(id=["demo_report"]),
+        "the id is not text",
+    ),
+    "not-json": (lambda data, family: "{\n", "not JSON"),
+    "duplicate-key": (
+        lambda data, family: _canonical(data).replace(
+            '"schema": 1', '"schema": 1,\n  "schema": 1', 1
+        ),
+        "duplicate keys",
+    ),
+    "top-level-keys": (
+        lambda data, family: data.update(extra=1),
+        "not {schema, checks}",
+    ),
+    "undefined-id": (
+        lambda data, family: data["checks"].append(
+            dict(_by_id(data, "demo_report"), id="demo_zzz")
+        ),
+        "no check of that id is defined",
+    ),
+    "file-not-in-manifest": (
+        lambda data, family: _file_input(data).update(file="nowhere.bin"),
+        "is not in the manifest",
+    ),
+    "file-with-empty-commit": (
+        lambda data, family: _file_input(data).update(commit=""),
+        "malformed input",
+    ),
+    "blob-without-path": (
+        lambda data, family: _git_input(data).pop("path") and None,
+        "malformed input",
+    ),
+    "blob-of-a-dataset": (
+        lambda data, family: _git_input(data).update(
+            source_id=_file_input(data)["source_id"]
+        ),
+        "read as blobs",
+    ),
+    "file-of-a-git-source": (
+        lambda data, family: _file_input(data).update(
+            source_id=_git_input(data)["source_id"]
+        ),
+        "read as blobs",
+    ),
+    "member-path": (
+        lambda data, family: _file_input(data).update(
+            member="/abs.bin", member_sha256="0" * 64
+        ),
+        "absolute path",
+    ),
+    "inputs-not-a-list": (
+        lambda data, family: _by_id(data, "demo_pass").update(inputs={}),
+        "inputs is not a list",
+    ),
+    "registry-not-a-mapping": (
+        lambda data, family: _by_id(data, "demo_pass").update(registry=[]),
+        "registry is not a mapping",
+    ),
+    "registry-unreadable": (
+        lambda data, family: _by_id(data, "demo_pass")["registry"].update(
+            no_such_entry=1.0
+        ),
+        "cannot be read",
+    ),
+    "nested-list": (
+        lambda data, family: _by_id(data, "demo_pass")["values"].update(series=[[1.0]]),
+        "list inside a list",
+    ),
+    "test-outside-the-repository": (
+        lambda data, family: _set_test(data, family, "../outside.py::test_x_on_data"),
+        "names no file",
+    ),
+    "test-absolute": (
+        lambda data, family: _set_test(data, family, "C:/x.py::test_x_on_data"),
+        "names no file",
+    ),
+    "test-not-python": (
+        lambda data, family: _set_test(data, family, "README.md::test_x_on_data"),
+        "names no file",
+    ),
+    "test-unparsable": (
+        lambda data, family: _append(
+            family.repo / "tests" / "test_demo.py", "def broken(:\n"
+        ),
+        "cannot be parsed",
+    ),
 }
+
+
+def _append(path: Path, text: str) -> None:
+    with open(path, "a", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+
+
+def _set_test(data, family, test):
+    """Point a record's test outside the repository; a file there exists, so only the path
+    rule can refuse it."""
+    (family.repo.parent / "outside.py").write_text(
+        "def test_x_on_data(fly_loaded):\n    pass\n", encoding="utf-8"
+    )
+    (family.repo / "README.md").write_text("# readme\n", encoding="utf-8")
+    _by_id(data, "demo_pass").update(test=test)
 
 
 @pytest.fixture
@@ -1136,6 +1365,15 @@ def test_the_results_check_reports_each_problem(recorded, family, problem):
         text = _canonical(data)
     problems = _problems(text, family)
     assert any(message in p for p in problems), problems
+
+
+def test_a_parametrised_test_id_is_matched_on_its_function_name(family):
+    good = "tests/test_demo.py::test_demo_pass_on_data[a-b]"
+    bad = "tests/test_demo.py::test_missing_on_data[a-b]"
+    assert checks._test_problems("r", good, family.repo) == []
+    assert checks._test_problems("r", bad, family.repo) == [
+        f"r: test {bad!r} names no top-level function"
+    ]
 
 
 def test_the_committed_results_have_no_problems():
@@ -1185,6 +1423,53 @@ def test_a_rebuild_compares_values_within_the_rule(tmp_path, family, change, pro
         assert problems == []
     else:
         assert len(problems) == 1 and problem in problems[0], problems
+
+
+@pytest.mark.parametrize(
+    ("change", "key"),
+    [
+        pytest.param(lambda record: record["inputs"].pop(), "inputs", id="inputs"),
+        pytest.param(
+            lambda record: record["registry"].clear(), "registry", id="registry"
+        ),
+        pytest.param(
+            lambda record: record["values"].update(sum=None), "'sum'", id="value-null"
+        ),
+        pytest.param(
+            lambda record: record["values"].update(count=True), "'count'", id="bool"
+        ),
+        pytest.param(
+            lambda record: record.update(values=[]), "not a mapping", id="values-list"
+        ),
+    ],
+)
+def test_a_rebuild_reports_changed_inputs_reads_and_malformed_values(
+    tmp_path, family, change, key
+):
+    out = tmp_path / "checks.json"
+    assert _run(family, ["demo_pass"], out) == 0
+    data = json.loads(out.read_text(encoding="utf-8"))
+    change(_by_id(data, "demo_pass"))
+    out.write_text(_canonical(data), encoding="utf-8", newline="\n")
+    session = {name: loader(cache=None) for name, loader in family.loaders.items()}
+    problems = checks.rebuild_problems(
+        "demo_pass", session, definitions=family.module.DEMO, results_path=out
+    )
+    assert len(problems) == 1 and key in problems[0], problems
+
+
+def test_a_rebuild_reports_a_committed_bool_equal_to_the_number(tmp_path, family):
+    out = tmp_path / "checks.json"
+    assert _run(family, ["demo_values"], out) == 0
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert _by_id(data, "demo_values")["values"]["w"] == 1
+    _by_id(data, "demo_values")["values"].update(w=True)
+    out.write_text(_canonical(data), encoding="utf-8", newline="\n")
+    session = {name: loader(cache=None) for name, loader in family.loaders.items()}
+    problems = checks.rebuild_problems(
+        "demo_values", session, definitions=family.module.DEMO, results_path=out
+    )
+    assert len(problems) == 1 and "'w'" in problems[0], problems
 
 
 def test_a_rebuild_reports_a_changed_result(tmp_path, family):
@@ -1279,6 +1564,51 @@ def test_line_endings_do_not_change_the_digest(hashed_package):
     assert checks.code_sha256(module) == with_lf
 
 
+def test_moving_code_between_modules_changes_the_digest(hashed_package):
+    # deep and the family module are neighbours in name order: without framing, moving a line
+    # from the end of one to the start of the next leaves the joined bytes unchanged.
+    name, package = hashed_package
+    module = f"{name}.fam_top_from_dot"
+    family = package / "fam_top_from_dot.py"
+    (package / "deep.py").write_bytes(b"X = 1\nY = 2\n")
+    family.write_bytes(b"from . import helper\n")
+    assert checks.hashed_modules(module) == tuple(
+        f"{name}.{m}" for m in ("deep", "fam_top_from_dot", "helper")
+    )
+    before = checks.code_sha256(module)
+    (package / "deep.py").write_bytes(b"X = 1\n")
+    family.write_bytes(b"Y = 2\nfrom . import helper\n")
+    assert checks.code_sha256(module) != before
+
+
+def test_the_digest_is_the_framed_sha256_of_the_hashed_sources(hashed_package):
+    name, package = hashed_package
+    module = f"{name}.fam_top_from_dot"
+    expected = hashlib.sha256()
+    for hashed in checks.hashed_modules(module):
+        source = Path(importlib.util.find_spec(hashed).origin).read_bytes()
+        data = source.replace(b"\r\n", b"\n")
+        expected.update(hashed.encode() + b"\0" + str(len(data)).encode() + b"\0")
+        expected.update(data)
+    assert checks.code_sha256(module) == expected.hexdigest()
+
+
+def test_a_check_hashes_the_loaders_it_reads(family):
+    definition = family.module.DEMO["demo_pass"]
+    assert checks.loaders_of(definition) == ("load_a", "load_b")
+    hashed = checks.hashed_modules(family.name, checks.loaders_of(definition))
+    package = family.name.rpartition(".")[0]
+    assert {f"{package}.load_a", f"{package}.load_b"} <= set(hashed)
+    before = checks.code_sha256(family.name, ("load_a",))
+    _append(family.package / "load_a.py", "# changed\n")
+    assert checks.code_sha256(family.name, ("load_a",)) != before
+    with pytest.raises(ValueError, match="'load_z' is no module"):
+        checks.hashed_modules(family.name, ("load_z",))
+    # checks_demo is a module of the package, but no loader
+    with pytest.raises(ValueError, match="'checks_demo' is no module"):
+        checks.hashed_modules(family.name, ("checks_demo",))
+
+
 def test_a_family_hashes_the_framework_but_no_loader_or_registered_list(family):
     hashed = checks.hashed_modules(family.name)
     assert family.name in hashed
@@ -1291,3 +1621,31 @@ def test_a_family_hashes_the_framework_but_no_loader_or_registered_list(family):
     assert not [m for m in hashed if m.rpartition(".")[2].startswith("load_")]
     assert "mosquito_cfd.fly.registered_checks" not in hashed
     assert list(hashed) == sorted(hashed)
+
+
+# Registry reads: every path records
+
+
+def _cgs_entry() -> str:
+    for name in sorted(registry.SOURCED):
+        try:
+            units.registry_cgs(name)
+        except (ValueError, KeyError):
+            continue
+        return name
+    raise AssertionError("no registry entry converts to CGS")
+
+
+def test_every_registry_read_path_is_recorded():
+    entry = _cgs_entry()
+    with registry.recording_reads() as reads:
+        units.registry_cgs(entry)
+    assert reads == {entry: registry.value(entry)}
+    with registry.recording_reads() as reads:
+        checks.registry_value(entry)
+        registry.value(entry)
+    assert reads == {entry: registry.value(entry)}
+    with registry.recording_reads() as outer:
+        pass
+    registry.value(entry)
+    assert outer == {}

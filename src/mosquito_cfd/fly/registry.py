@@ -13,13 +13,15 @@ page renderer in ``tests/_fly_blocks.py``).
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import hashlib
 import math
 import os
 import re
 import signal
 import subprocess
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
@@ -2721,6 +2723,29 @@ TOTALS: dict[str, tuple[str, ...]] = {
 CONFLICT_RESOLUTIONS: dict[str, dict[str, str]] = {}
 
 
+_READS: contextvars.ContextVar[dict[str, float] | None] = contextvars.ContextVar(
+    "fly_registry_reads", default=None
+)
+
+
+@contextlib.contextmanager
+def recording_reads() -> Iterator[dict[str, float]]:
+    """Record, by name, every value ``value`` returns inside the block.
+
+    A check's record holds the reads made while it runs, by any path: ``value`` itself,
+    ``checks.registry_value`` or ``units.registry_cgs``.
+
+    Yields:
+        The reads, filled as they are made.
+    """
+    reads: dict[str, float] = {}
+    token = _READS.set(reads)
+    try:
+        yield reads
+    finally:
+        _READS.reset(token)
+
+
 def value(
     name: str,
     sourced: Mapping[str, FlyValue] | None = None,
@@ -2763,6 +2788,9 @@ def value(
                 f"{name}: conflict group {entry.conflict_group!r} is resolved in favour of "
                 f"{resolution.get('chosen')!r}"
             )
+    reads = _READS.get()
+    if reads is not None:
+        reads[name] = entry.value
     return entry.value
 
 

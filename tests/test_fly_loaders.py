@@ -357,7 +357,7 @@ def provenance_problems(
     problems = [
         problem
         for entry in entries
-        for problem in checks._input_problems(where, entry, manifest)
+        for problem in checks.input_problems(where, entry, manifest)
     ]
     read = {
         (entry.get("source_id"), entry.get("file"), entry.get("member"))
@@ -433,7 +433,7 @@ def test_provenance_of_a_member_read_alone_satisfies_its_file_of():
 def _cases():
     entry = _listed_file()
     other = {**entry, "sha256": "f" * 64}
-    member_entry = {**entry, "member": "m/a.csv"}
+    member_entry = {**entry, "member": "m/a.csv", "member_sha256": "0" * 64}
     return [
         pytest.param(_read([]), "Read: no provenance", id="none"),
         pytest.param(_read([other]), "SHA-256 other than the manifest's", id="sha256"),
