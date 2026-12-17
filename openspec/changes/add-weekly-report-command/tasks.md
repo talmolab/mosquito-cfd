@@ -955,7 +955,7 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
 
 ## 6. Acceptance and verification (before merging PR 2)
 
-- [ ] 6.1 Acceptance run, after section 8, with real data for the 2026-12-07 meeting (window
+- [x] 6.1 Acceptance run, after section 8, with real data for the 2026-12-07 meeting (window
   2026-11-30 to 2026-12-07). Start from the hand draft of 2026-12-07 (`report.md`,
   `scripts/re_k.py` and `figures/re_k.png`) and the first attempt's revised draft. Both were made
   in a session scratchpad and were copied (uncommitted) to the vault folder
@@ -1021,16 +1021,64 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
   - after the OK, `git -C <scratch root> show --name-only --format= HEAD` lists exactly the
     expected files, with `report.pptx`, `deck.json`, `make_deck.js` and the `deck/` images, and
     nothing was pushed;
-  - with the helper edited and uncommitted, the command stops at Vault Commit Gate step 4;
+  - with the helper edited and uncommitted, the command stops at Vault Commit Gate step 4 (step 5 since the gate gained its helper step);
   - the command handed the deck to the user and called no Google Docs or Drive tool;
   - with a file staged in the scratch repo, the command stops at Vault Commit Gate step 2;
-  - a stray file in the folder makes the command stop at step 5;
+  - a stray file in the folder makes the command stop at step 5 (now step 6);
   - a port issue is drafted and shown, and `gh issue create` is not run without an OK. Decline
     it during the run;
-  - step 7's difference path and undo are deliberately not exercised. They are covered only by
+  - step 7's (now step 8's) difference path and undo are deliberately not exercised. They are covered only by
     the text pin (5.2 and 7.8).
 
   The first real report runs from `main` after the merge.
+
+  **Second attempt, 2026-12-17, from branch head `90280a8`: passed.** Scratch repo: one initial
+  commit holding the helper at `0a3fc77` (from `git archive`, with `node_modules/` copied and
+  ignored); `--reports-dir` was `<scratch root>/weekly-reports`.
+  - **Window and classify.** `init` gave 2026-11-30 to 2026-12-07 (`fallback_7d`). `classify`
+    included 8 merged PRs and excluded 14 (5 proposals, 7 archives, 2 docs-only); none of the 3
+    open PRs was updated in the window.
+  - **Content.** Five items (#231, #242, #255, #226, #224), each with its PR link and a
+    generated figure, so no `no_figure` entry; #224 is an item; #232, #246, #227 and #257 are in
+    Also; no excluded PR appears; `**Defined:**` lines on #231, #226 and #224. #255 cites the
+    run-copy `runs/probe_R3_val.json` (sha256 `653e521d…`, copied from gh-04 and checked
+    identical there): the first far-field probe started on the meeting day, after the window.
+  - **Lint.** The first `lint` refused the #255 Result (34 words; 75 for Why, Result and
+    Conclusion); after a cut it printed `{"problems": []}`.
+  - **Deck.** `deck` wrote `report.pptx` through the helper with no problem from the comparison
+    with the plan (text, notes on all 12 slides, builds); `metadata` passed. All 12 preview
+    images were looked at.
+  - **Review gate.** The user opened the deck in Slide Show and, instead of answering the 8
+    questions one by one, raised three findings, then chose to go on without revising this
+    deck (a past week, not presented): (1) the #255 scope "no runs in this window" is jargon;
+    (2) the #226 panel "each beat still changes lift almost as much as the beat before" holds
+    only for the coarse 55° run, while the fine 55° run has one of the smallest lift steps at
+    beat 8, so the sentence reads as contradicting the graph; (3) the #226 figure plots only
+    CF_z steps, while the verdict rests on the pre-registered bound over six coefficients, so a
+    reader sees every point below 1% and cannot tell why four runs are not settled. None of
+    these can be caught by the lint or the comparison with the plan; only the review gate
+    catches them. Seen in the preview, not fixed: the boxes figure's `y: periodic` label sits
+    on its dashed line, and Also bullets split at semicolons start in lower case.
+  - **Staged file.** With a file staged in the scratch repo, the gate stopped at step 2 and left
+    it staged.
+  - **Helper edit and helper commit.** With a one-line README edit in `deck-style/`, the gate
+    stopped at step 5 (helper `dirty: true`, recorded `false`). After the user approved the
+    diff, the helper's own flow committed it as `deck-style: …` (`77402cc`, only
+    `deck-style/README.md` staged, no `node_modules/`). `metadata` then refused the old build
+    ("run deck again to rebuild the deck"); `deck` and `metadata` were rerun, and the 12 new
+    previews were pixel-identical to the reviewed ones.
+  - **Stray file.** With `stray.txt` in the folder, step 6 named it as the only difference from
+    the expected set and unstaged the folder.
+  - **Commit.** Steps 1 to 8 ran in order; `weekly-report: 2026-12-07` (`6ca5e8c`) holds exactly
+    the 36 expected files (`report.md`, `deck.json`, `make_deck.js`, `report.pptx`,
+    `build.json`, `.gitattributes`, `metadata.json`, 18 `deck/` images, 5 figures, 5 scripts and
+    the run copy), checked with `git show -z --name-only`. Nothing was pushed (the scratch repo
+    has no remote).
+  - **Port issue.** A port issue for the Re–k figure (`advances #217`) was drafted and shown;
+    the user declined it and `gh issue create` was not run. No Google Docs or Drive tool was
+    called.
+  - **Not exercised:** step 4's metadata refresh (HEAD matched), and step 8's difference path
+    and undo (covered by the text pin, 5.2 and 7.8).
 - [x] 6.2 On Windows:
   - run the CLI with the command file's `--reports-dir` example and `--date 2026-12-07`;
   - run `deck` on a scratch folder whose path has spaces;
