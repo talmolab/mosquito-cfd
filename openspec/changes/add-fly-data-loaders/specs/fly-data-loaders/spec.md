@@ -141,7 +141,8 @@ Each class declares two class-level constants:
 - `BASIS`: for each array field, how its unit and sign are known. The basis is exactly one
   of:
   - `file:<path>`: the path is a node of the inventory of the file or member the field's
-    provenance entry names (its `source_id`, `file` and, for a member, `member`), and that node
+    provenance entry names (its `source_id`, `file` and, for a member, `member`), as the
+    class's `FILE_OF` entry for the field states them, and that node
     carries a unit attribute (`inventory.UNIT_ATTRIBUTE_NAMES`) whose value, normalised, equals
     the field's unit in `UNITS`;
   - `field_unit:<name>`: a `FieldUnit` in `FIELD_UNITS`;
@@ -236,7 +237,7 @@ on `fly_loaded`, that every `index` field is `int64`.
   - assigning into a keyed collection or a tuple raises `TypeError`;
   - each array owns its data;
   - the values equal the stored values unscaled;
-  - the provenance equals the manifest's;
+  - the provenance equals the manifest's, and every `FILE_OF` origin is an input in it;
   - `unit_of` raises for a field with an `unresolved:` basis;
   - every `index` field is `int64`
 
@@ -466,8 +467,10 @@ sorted by `id`. It is serialised as `json.dumps(data, sort_keys=True, indent=2,
 ensure_ascii=False) + "\n"`, in UTF-8 with LF line endings. Each record holds:
 - `id`, `kind`, `role`, `conditions` (the named tolerance texts) and `test` (a node id with
   forward slashes), copied from the check's definition;
-- `code_sha256`: the SHA-256 over the source files' bytes with LF line endings, sorted by module
-  name, of the check's family module and every `mosquito_cfd.fly` module it imports, directly or
+- `code_sha256`: the SHA-256 over the source files with LF line endings, sorted by module
+  name, each entering as its name, a NUL, its length in bytes, a NUL and its bytes, of the
+  check's family module and every module of `mosquito_cfd.fly`, or of the family module's own
+  top-level package, that it imports, directly or
   through another, which includes its loaders, `checks.py`, `units.py`, `registry.py` and any
   other family module whose check it calls. The imports are found statically: an `ast` walk of
   each module's source that includes imports inside functions, repeated over each module found

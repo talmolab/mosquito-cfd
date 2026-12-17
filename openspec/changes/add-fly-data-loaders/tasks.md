@@ -150,7 +150,7 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
 
 ### 1. Extraction, guarded openers and git reads
 
-- [ ] 1.1 **`extract_members`.**
+- [x] 1.1 **`extract_members`.**
   - Tests first (`tests/test_fly_identify.py`): the `extract_members` scenarios, including:
     - the case-insensitive existing member;
     - more bytes than declared;
@@ -168,7 +168,7 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
     - drop the cap on bytes over the declared size.
 
   Gate; commit.
-- [ ] 1.2 **Guarded openers.**
+- [x] 1.2 **Guarded openers.**
   - Tests first (`tests/test_fly_describe.py`): the guarded-opener scenario for `open_mat5` and
     `open_hdf5`:
     - a size spy shows that `loadmat` is not called;
@@ -181,13 +181,13 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
     - follow a link.
 
   Gate; commit.
-- [ ] 1.3 **`read_blob`, a pure refactor.** Make the registry's object reader public as
+- [x] 1.3 **`read_blob`, a pure refactor.** Make the registry's object reader public as
   `read_blob`, with no behaviour change. The collected test count is the same before and after.
   Gate; commit.
-- [ ] 1.4 **Git reads, tests.** Tests first (`tests/test_fly_registry.py`): the hardened git read
+- [x] 1.4 **Git reads, tests.** Tests first (`tests/test_fly_registry.py`): the hardened git read
   scenario, in a temporary repository committed with `-c user.name=… -c user.email=…`. They pass
   on the refactored reader. Mutation: drop `--no-replace-objects`. Gate; commit.
-- [ ] 1.5 **Extraction cache.**
+- [x] 1.5 **Extraction cache.**
   - Tests first (`tests/test_fly_extraction.py`): the extraction cache scenario.
   - Implement `extraction.ExtractionCache`.
   - Mutation:
@@ -198,13 +198,13 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
 
 ### 2. Units
 
-- [ ] 2.1 **Tests first** (`tests/test_fly_registry.py`): the new-spellings scenario, including
+- [x] 2.1 **Tests first** (`tests/test_fly_registry.py`): the new-spellings scenario, including
   the refused `deg/s` entry.
-- [ ] 2.2 Add the units to `UNIT_ALIASES`, and refuse `deg/s` in registry entries.
-- [ ] 2.3 **Tests first** (`tests/test_fly_units.py`): the remaining units scenarios. Known
+- [x] 2.2 Add the units to `UNIT_ALIASES`, and refuse `deg/s` in registry entries.
+- [x] 2.3 **Tests first** (`tests/test_fly_units.py`): the remaining units scenarios. Known
   answers are literals worked out by hand from made-up inputs.
-- [ ] 2.4 Implement `units.py`.
-- [ ] 2.5 Mutation:
+- [x] 2.4 Implement `units.py`.
+- [x] 2.5 Mutation:
   - drop a factor;
   - swap a dimension exponent;
   - accept `rad/s` or `deg/s` in `reduced_frequency`;
@@ -216,7 +216,7 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
 
 ### 3. Checks framework, results, page and basis test
 
-- [ ] 3.1 **Definitions and the result mixin.**
+- [x] 3.1 **Definitions and the result mixin.**
   - Tests first (`tests/test_fly_checks.py`, `tests/_fly_check_cases.py`):
     - the check-definition scenarios, with synthetic checks in their own registry object,
       including bad settled-field lists refused when the check is defined: a class not built on
@@ -241,7 +241,7 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
     - drop the `inside` or `outside` requirement, or ignore the numeric flag.
 
   Gate; commit.
-- [ ] 3.1b **Results and `main`.**
+- [x] 3.1b **Results and `main`.**
   - Tests first (`tests/test_fly_checks.py`):
     - the results scenarios, including the subprocess refusal, with `--out` in `tmp_path` and
       the committed file's bytes compared before and after;
@@ -272,7 +272,7 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
     - write a partial file before a raise.
 
   Gate; commit.
-- [ ] 3.1c **Loaded session.**
+- [x] 3.1c **Loaded session.**
   - Tests first (`tests/test_fly_checks.py`):
     - the session-fixture scenario, on `checks.loaded_session` directly, for a normal exit and
       an exception;
@@ -291,7 +291,7 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
     - drop `registered_checks` from what `closure_problems` reports.
 
   Gate; commit.
-- [ ] 3.2 **Basis test.**
+- [x] 3.2 **Basis test.**
   - Tests first (`tests/test_fly_loader_basis.py`, and `tests/test_fly_loaders.py`):
     - in `tests/test_fly_loaders.py`, over the discovered loaders: the shared verification and
       missing-member tests, the frozen-result checks of the shared scenario (`unit_of` refusal
@@ -307,7 +307,8 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
       synthetic mixin class whose `index` field is float64, nested record included; it must name
       the field;
     - the bad-bases scenario on synthetic tables, including the `file:` unit-attribute cases
-      (resolved through the field's provenance entry to one inventory node), the `check:` cases
+      (resolved through the class's `FILE_OF` entry to one inventory node; see `proposal.md`,
+      "Deviations found in implementation"), the `check:` cases
       against the check's listed settled fields and, for a candidate check, its record's unit
       string, and the `unresolved:` cases;
     - `unit_of` refusing an `unresolved:` field;
@@ -330,7 +331,7 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
     The `int64` assertion also has a loader mutant in 5.4.
 
   Gate; commit.
-- [ ] 3.3 **Page and blocks.**
+- [x] 3.3 **Page and blocks.**
   - Tests first (`tests/test_fly_blocks.py`):
     - a third page in `BLOCKS` and in the `pages` fixture;
     - the check-results block, with changing each record field parametrised;
@@ -353,7 +354,7 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
 
 ### 4. Findings check in `src/`
 
-- [ ] 4.1 **Pure move.** Move the findings check from the test module to
+- [x] 4.1 **Pure move.** Move the findings check from the test module to
   `src/mosquito_cfd/fly/findings.py`, unchanged:
   - `finding_problems`, `findings_problems`, `gate_problems`, `id_problems`;
   - their helpers and every constant they read (`REQUIRED_IDS`, `STATUSES`, `EVIDENCE_KINDS`,
@@ -362,7 +363,7 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
 
   The tests import them. One new test asserts that the test module defines none of them, so the
   collected count grows by exactly one. Gate; commit.
-- [ ] 4.2 **Tests first.**
+- [x] 4.2 **Tests first.**
   - The modified requirement's scenarios:
     - check evidence that is missing or failed;
     - an unresolved finding citing a failed check;
@@ -376,7 +377,7 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
   - The design-name test learns the new id prefixes, and does not read check ids such as
     `flybody_clip_counts` as finding ids.
   - The committed-findings test and the gate-status test both read the committed check results.
-- [ ] 4.3 Implement:
+- [x] 4.3 Implement:
   - the evidence kind;
   - the three gate states;
   - the six new ids, added as `unresolved` with notes on what settles them. The (d) commits
@@ -386,7 +387,7 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
     wrap across lines.
 
   Regenerate the fly pages.
-- [ ] 4.4 Mutation:
+- [x] 4.4 Mutation:
   - accept a failed check as evidence on a confirmed finding;
   - accept a passing gate check with the finding `unresolved`;
   - drop a phrase test;
@@ -396,7 +397,7 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
   - accept a missing new id.
 
   Gate; commit.
-- [ ] 4.5 Update `openspec/project.md`:
+- [x] 4.5 Update `openspec/project.md`:
   - add `extraction.py`, `units.py`, `results.py`, `checks.py`, `registered_checks.py` and
     `findings.py` to the fly module line;
   - the `examples/fly_data/` line names `checks.json`;
@@ -405,6 +406,8 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
 
   Also: `CHANGELOG`; record the suite baseline time; CI-mode run. Gate; commit. PR description:
   "closes #280".
+  The baseline is in PR 2a's description; the PR says "advances #280", since later PRs add
+  findings to the check.
 
 ## PR 2b: Database S1
 
