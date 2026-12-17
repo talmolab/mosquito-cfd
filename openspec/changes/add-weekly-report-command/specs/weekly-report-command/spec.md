@@ -718,7 +718,8 @@ So `%20` in a URL never triggers it, and `$12\%$`, `$12\,\%$`, `$12$%`, `1.31$\t
 **Seed metrics** are the matches of the case-insensitive
 `(?<![A-Za-z0-9])(?:R²|R2|R\^2|r²|r\^2|N?RMSE|nRMSE|MAE|MSE|MAPE|skill)(?![A-Za-z0-9])` in the
 normalised trigger text. A **seed count** is a match of `(?<!\w)(\d+)[- ]seeds?(?!\w)` with
-N ≥ 5, or `(N seed)` or `(N seeds)` in parentheses for any N.
+N ≥ 5, or `(N seed)` or `(N seeds)` in parentheses for any N (a hyphen may stand for the space,
+as in the bare form: `\((\d+)[- ]seeds?\)`).
 
 Items are named in problems by their `###` text. `lint_report` SHALL report each of these:
 
@@ -1171,7 +1172,8 @@ The rules:
   - Every visible axes with data has a non-blank x-label and y-label, plus a z-label for 3-D
     axes.
   - An axis is exempt when it shares that axis with another axes carrying the label (`twinx`,
-    `twiny`, or `sharex`/`sharey` with `label_outer`).
+    `twiny`, `sharex` or `sharey`, with or without `label_outer`): the label is on the figure,
+    beside the axes that shares it.
   - Axes with `axis("off")` are exempt.
   - A visible axes with no artists is reported as empty.
 - **Colorbars.** The long-axis label is required.
@@ -1791,7 +1793,8 @@ A **line** is `{"source", "runs", "image"}`:
 
 **Images.** An image line's path resolves relative to `folder` after percent-decoding, and SHALL
 name a file inside `folder` whose first bytes are the PNG signature. Each failure raises with a
-message containing the reference as written:
+message containing the reference, percent-decoded (`figures/a%20b.png` is named as
+`figures/a b.png`):
 - a remote URL, an absolute path, or a path escaping the folder raises a `ValueError`;
 - a non-PNG raises a `ValueError`;
 - a missing file raises a `FileNotFoundError`.
@@ -2454,7 +2457,9 @@ stamp left by an earlier build then no longer matches and `metadata` refuses it.
   is not `1`;
 - `files` is not an object of 64-hex values; a file it lists differs from the file now, or is
   gone; or a file listed above is not in it. Each of these names the file and says to run
-  `deck` again;
+  `deck` again. An output, plan image or figure that is gone is refused first, while the current
+  files are read, with `outputs: <name> is missing from <folder>`, `outputs: plan image <path> is
+  missing from <folder>` or `build stamp: figure <file> is missing`, naming the file;
 - `tool_versions` does not have exactly the `tool_versions` keys below, each a non-empty
   string; or any of `text_font`, `node`, `pptxgenjs` and `jszip` is `not installed` (a deck
   exists, so the tools that built it were present);
