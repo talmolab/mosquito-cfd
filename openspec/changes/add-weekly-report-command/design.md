@@ -117,7 +117,7 @@ and two sentences, so the definitions move to a slide of their own, just before 
   subscript written as plain text would escape the check, so the lint refuses it outside math.
   A symbol only inside a figure is checked by eye at the deck check (question 8).
 - **Sized to fit.** At most 8 entries of at most 14 words, so each entry is one 16 pt line and
-  eight of them fit under the equation. The #231 item, the densest so far, needs 6.
+  eight of them fit under the equation. The #231 item, the densest so far, needs 7.
 - **Terms in words too.** An entry may define a word (`slip wall: …`), so an outsider's term
   that is not a symbol has a place on the slide, not only in the notes.
 
@@ -277,7 +277,8 @@ look.
 
 CI cannot run PowerPoint or Node. On the user's machine, `deck` runs the build and then a
 PowerPoint COM read-back, which `compare_deck` checks against the plan (structure only: slides,
-titles, links, pictures, notes and fonts). The read-back script is written for Windows
+titles, links, pictures, notes, fonts, and each slide's builds: their order and that each is a
+Fade). The read-back script is written for Windows
 PowerShell 5.1, whose defaults would garble it: it writes UTF-8 to a file rather than to the
 console code page, serialises deeply and keeps one-element lists as lists, stops on the first
 error, and never closes a presentation it did not open. It exports PNGs, which the user looks at

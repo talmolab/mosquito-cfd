@@ -519,8 +519,9 @@ letters and symbols (the Hangul fillers U+115F, U+1160, U+3164 and U+FFA0, the b
 U+2800 and U+FFFC) counts for nothing: such text draws nothing on a slide. A title is counted without its link group.
 
 **Math spans.** A math span is the text between an unescaped `$` and the next unescaped `$` on
-the same line (`\$` is a literal dollar). A line with an odd number of unescaped `$` is a
-problem.
+the same line (`\$` is a literal dollar). A slide label with an odd number of unescaped `$`
+is a problem; titles and the notes labels refuse any `$` (below). The report's `## ` title is
+not drawn on the deck (the deck shows the project title) and gets no math checks.
 
 **Slide numbers.** `slide_numbers(text) -> list[str]` returns the numbers of the rendered text,
 with sign and exponent, as normalised strings that are compared exactly. In order:
@@ -1845,8 +1846,9 @@ name is in the vault helper.
 #### Scenario: Plan holds no machine path or person
 
 - **WHEN** the `good/` plan is built in a `tmp_path` folder
-- **THEN** no string in `deck.json` contains `tmp_path`, a drive letter, a backslash or the
-  user's name; `figure.file` uses `/`; `style` equals `ROLE_STYLE`; and `layout` holds the
+- **THEN** no string in `deck.json` contains `tmp_path`, a drive letter or the user's name,
+  and none holds a backslash outside math (a string with `$`, or a definitions note starting
+  a known command, keeps its LaTeX); `figure.file` uses `/`; `style` equals `ROLE_STYLE`; and `layout` holds the
   values above, read from the module constants when the plan is built
 
 #### Scenario: Inline runs
@@ -2077,7 +2079,7 @@ rendered to plain text, and a link is written as `text (url)`.
 | Slide | Blocks, in order |
 |---|---|
 | Title | `WHAT TO SAY` (`This covers <start> to <end>, Pacific time. Work on the meeting day itself goes in next week's report.`, then the claims numbered); `EXCLUDED PRS` (one line per `excluded_prs` entry, `#<n> <title>: <reason>, <url>`, or `None.`) |
-| Item | `WHAT TO SAY` (`1. Why: …`, `2. Result: …`, `3. Conclusion: …`); `IN PLAIN TERMS`, only when that label is present; `THE ERROR, DEFINED`, only when `**Defined:**` is present; `NO FIGURE`, only with a `no_figure` reason (the reason); `DETAILS IF ASKED`, only when the item has a figure (the caption; `file`, `origin`, `sha256`; for a generated figure `script` and each input by file name and `commit` or `sha256`; for a reused figure `source_path` at `source_commit`, and `provisional_pr` when set); `SOURCES` (one line per `references` entry whose `item_title` is this item: `<kind> <ref>: <url>`, or, without a URL, each `sources` entry as `mosquito-cfd <path> @ <commit>`, `vault @ <commit>` with no path, or `run copy <path> sha256 <sha256>, from <location>`) |
+| Item | `WHAT TO SAY` (`1. Why: …`, `2. Result: …`, `3. Conclusion: …`); `IN PLAIN TERMS`, only when that label is present; `THE ERROR, DEFINED`, only when `**Defined:**` is present; `NO FIGURE`, only with a `no_figure` reason (the reason); `DETAILS IF ASKED`, only when the item has a figure (the caption; `file`, `origin`, `sha256`; for a generated figure `script` and each input by file name and `commit` or `sha256`; for a reused figure `source_path` at `source_commit`, and `provisional_pr` when set); `SOURCES` (one line per `references` entry whose `item_title` is this item: `<kind> <ref>: <url>`, or, without a URL, `<kind> <ref>: ` then its `sources` entries joined with `; `, each as `mosquito-cfd <path> @ <commit>`, `vault @ <commit>` with no path, or `run copy <path> sha256 <sha256>, from <location>`; `None listed.` when no entry names the item) |
 | Definitions | `WHAT TO SAY` (`Each click adds one term. Read each symbol and its meaning aloud.`); `TERMS` (each entry numbered, as its source with every `$` removed, so a symbol reads as its LaTeX source, for example `\phi_0 stroke half-amplitude, quoted in degrees`); `EQUATION`, only with an equation (its source without `$`) |
 | Closing | `WHAT TO SAY` (`Also:` and the parts numbered, then `Next:` and the bullets numbered); `SOURCES` (each link or autolink in the Also line as `text: url`, or `None.`) |
 
@@ -2110,8 +2112,8 @@ file name, and run copies their path inside the report folder.
 #### Scenario: Sources without a URL
 
 - **WHEN** an item's reference is a `run` with a run-copy source, and another a `vault_commit`
-- **THEN** their `SOURCES` lines read `run copy runs/<name>.json sha256 <sha256>, from
-  <location>` and `vault @ <commit>`
+- **THEN** their `SOURCES` lines read `run <ref>: run copy runs/<name>.json sha256 <sha256>,
+  from <location>` and `vault_commit <ref>: vault @ <commit>`
 
 #### Scenario: Figure details
 
@@ -2205,7 +2207,8 @@ ASCII, holds no absolute path when the helper is on the same drive as the folder
 `require(path.join(__dirname, <relative path to house_style.js>))` and
 `buildWeeklyDeck(path.join(__dirname, "deck.json"), process.argv[2] || path.join(__dirname,
 "report.pptx"), { extraSlides: (pres, blocks) => {} })`, with a comment showing how to add a
-one-off slide in `extraSlides`. The relative path uses `/` and is written with `json.dumps`. When
+one-off slide in `extraSlides`. The call is wrapped in `Promise.resolve(...).catch(...)`,
+which prints the error's stack and exits 1, so a failed build is a nonzero `node` exit. The relative path uses `/` and is written with `json.dumps`. When
 `os.path.relpath` cannot express it (another drive), the absolute path is written instead, also
 through `json.dumps`. The user may add one-off slides in `extraSlides`, which come after the
 plan's slides; `deck` never overwrites the file.
@@ -2472,7 +2475,8 @@ endings and a trailing newline. It contains:
 - `repos.mosquito_cfd` and `repos.vault`, taken from `repos`. Each has a 40-hex `commit` and a
   `bool` `dirty`.
   - mosquito-cfd `dirty` follows `get_git_info`, which counts untracked files (#187).
-  - vault `dirty` counts tracked changes outside the report folder only.
+  - vault `dirty` counts tracked changes outside the report folder and the deck-style helper
+    folder only (the helper has its own `deck_style.dirty`).
   - The vault `commit` is HEAD when the metadata was written.
 - `tool_versions`, copied from `build.json`: `python`, `matplotlib`, `freetype`, `pillow`, `zlib`
   (`zlib.ZLIB_RUNTIME_VERSION`, because PNG bytes depend on it), `platform`, `text_font`, `node`,
@@ -2492,8 +2496,9 @@ endings and a trailing newline. It contains:
   `package_lock_sha256`, the sha256 of its `package-lock.json` (or `null` when missing). `path`
   uses `/`. A helper with no commit, including in a repo whose HEAD is unborn, records `commit`
   `null` and `dirty` `true`; any other git failure raises a `RuntimeError`. `build_metadata`
-  rejects a `deck_style` whose `commit` is neither `null` nor 40 hex, whose `dirty` is not a
-  `bool`, or whose `commit` is `null` while `dirty` is false.
+  rejects a `deck_style` whose `path` is absolute or holds `\`, whose `commit` is neither
+  `null` nor 40 hex, whose `dirty` is not a `bool`, whose `commit` is `null` while `dirty` is
+  false, or whose `package_lock_sha256` is neither `null` nor 64 hex.
 - `outputs`: the sha256 of `report.md`, `deck.json`, `make_deck.js`, `report.pptx`, and of every
   `image` path in the plan, keyed by their paths relative to the folder. `report.pptx` is not
   byte-reproducible (pptxgenjs stamps the build time); its hash identifies the file that was
@@ -2678,7 +2683,8 @@ stderr message and no traceback.
 - `window --reports-dir DIR --date YYYY-MM-DD` prints `{"start", "end", "start_source"}`.
 - `init --reports-dir DIR --date YYYY-MM-DD [--overwrite-draft]` creates
   `DIR/<date>/figures/`, `scripts/` and `deck/` and writes `.gitattributes` (Report Folder
-  Layout). It prints `{"folder", "start", "end", "start_source"}`.
+  Layout). It prints `{"folder", "start", "end", "start_source", "kept"}`, where `kept`
+  lists the files `--overwrite-draft` left in place (empty otherwise).
 - `classify FILE|- [--start D --end D]` reads `gh … --json number,title,url,mergedAt,files`
   output.
   - It prints `{"included": [{number, title, url}], "excluded": [{number, title, url, reason}],
@@ -2711,8 +2717,9 @@ stderr message and no traceback.
      `deck_style_state(helper)`, which refuses a helper outside a git repository; and
      the commit and dirty state of `mosquito_state(<the code checkout>)` (Build stamp), which
      refuses a checkout without git provenance or `origin/main`;
-  3. `write_plan` writes `deck.json`;
-  4. `write_math_images` renders the plan's math lines;
+  3. `write_math_images` renders the plan's math lines, so a refused line leaves the old
+     `deck.json` and images unchanged;
+  4. `save_plan` writes `deck.json`;
   5. `make_deck.js` is written if missing (House Style Deck);
   6. with `--plan-only`, it stops here and prints `{"plan": <absolute path>}`;
   7. it runs `node make_deck.js <temp>` in `FOLDER` (argument list, no shell, 120 s timeout),
@@ -2775,7 +2782,7 @@ stderr message and no traceback.
 - A failing `deck` or `metadata` leaves no partial output file. `report.pptx` and
   `metadata.json` are written to a temporary file in the same folder and moved into place with
   `os.replace`, so a failure leaves an existing one byte-unchanged and removes the temporary
-  file. `deck.json` and the math images are replaced as soon as they build (steps 3 and 4), so
+  file. The math images and `deck.json` are replaced as soon as they build (steps 3 and 4), so
   after a later failure they describe the report as it now stands; they are regenerated on every
   run and hashed only by `metadata`.
 
@@ -3070,11 +3077,11 @@ order:
    - If the rerun's `window` differs from the window in the `metadata.json` being replaced, stop
      and commit nothing. The deck's notes state the old window, so it must be rebuilt and checked
      again.
-   - Compute the helper's state afresh (`deck_style_state`, whether or not `metadata` was
+5. Compute the helper's state afresh (`deck_style_state`, whether or not `metadata` was
      rerun), and compare it with `deck_style` in `metadata.json`. If it is dirty, has a null
      commit, or differs from the recorded state, stop and commit nothing: a helper change needs
      its own commit first (below), then the deck is rebuilt and checked again.
-5. Run `git add -- <folder>`.
+6. Run `git add -- <folder>`.
    - **Add failure.** If the add fails, unstage with `git rm -r --cached --quiet -- <folder>`
      (this works with an unborn HEAD), report, and stop.
    - **Expected set.** It is expressed relative to `<root>`: each entry is `<prefix><date>/`
@@ -3091,11 +3098,11 @@ order:
    - **Difference.** On any difference, unstage the folder the same way, report the
      difference, and stop. A file missing from the list is reported as "ignored by the vault
      .gitignore" when `git check-ignore` matches it.
-6. Run `git commit -m "weekly-report: <date>" -- <folder>`. If the commit fails:
+7. Run `git commit -m "weekly-report: <date>" -- <folder>`. If the commit fails:
    - unstage the folder the same way (a failure of that unstage is reported, not treated as a
      new stop condition);
    - report, and stop.
-7. Check that `git show -z --name-only --format= HEAD` lists exactly the expected set. On any
+8. Check that `git show -z --name-only --format= HEAD` lists exactly the expected set. On any
    difference, do not reset or amend automatically. Print the commit SHA and offer an undo. The
    undo runs only after the user's explicit OK:
    - first, check that `git rev-parse HEAD` still equals the printed SHA, and stop if it does
@@ -3142,7 +3149,7 @@ with `git restore --staged -- <helper folder>`, which keeps already-tracked file
 
 #### Scenario: Wrong committed set is not auto-repaired
 
-- **WHEN** step 7 finds a difference
+- **WHEN** step 8 finds a difference
 - **THEN** the command prints the commit SHA and offers `git reset --soft HEAD~1` (or
   `git update-ref -d HEAD` for a parentless commit), then `git rm -r --cached`, running them only
   after an explicit OK
@@ -3187,6 +3194,8 @@ Google Doc.
 - `## Step 7: Review gate`;
 - `## Step 8: Vault commit gate`;
 - `## Step 9: Port-issue gate`.
+
+No other `## ` heading is allowed.
 
 **Anchor matching.**
 - **Sections.** A section runs from its heading to the next line that starts with `## `,

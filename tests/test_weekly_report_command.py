@@ -5,7 +5,7 @@ The command is a prompt, not code: this test pins its text contract (spec requir
 It cannot check what the model does at runtime. These are covered only by this text pin and the
 manual acceptance run:
 
-- Vault Commit Gate step 7 ("Wrong committed set is not auto-repaired");
+- Vault Commit Gate step 8 ("Wrong committed set is not auto-repaired");
 - "Failed deck check is revised, not committed";
 - the recorded deck-check answer;
 - "Deck handed to the user, not uploaded".
