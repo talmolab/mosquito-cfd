@@ -3638,6 +3638,8 @@ _GIT_LOCATION_VARIABLES = (
 GIT_READ_TIMEOUT = 60
 # The program run for a read, with any arguments before git's own; tests stand another in.
 _GIT_COMMAND: tuple[str, ...] = ("git",)
+# The oldest git that knows every option a read passes (--no-lazy-fetch came in 2.45).
+_READING_GIT = "git 2.45 or later"
 # Seconds to wait for a killed read's output pipes to close.
 _KILL_WAIT = 5
 # The file-type bits of a tree entry's mode, and the kinds read through.
@@ -3714,7 +3716,8 @@ def _object(repo: Path, kind: str, oid: str) -> bytes:
     #   object is read on its own, from the pinned commit down to the file, and hashed here;
     # - fsmonitor, which names a command, is off.
     # The first two are options to git itself: a git older than 2.45 does not know
-    # --no-lazy-fetch and exits with an error, which is reported with the quote. Variables that
+    # --no-lazy-fetch and refuses every read, reported as its "unknown option" line and the
+    # version a read needs, rather than the last line of its usage text. Variables that
     # name another repository (set by a git hook, for one) are dropped, so the clone is read.
     environment = {
         name: value
@@ -3738,7 +3741,13 @@ def _object(repo: Path, kind: str, oid: str) -> bytes:
         lines = stderr.decode("utf-8", errors="replace").strip().splitlines()
         # Git's warnings come first; its error is the last fatal line.
         fatal = [line for line in lines if line.startswith("fatal: ")]
-        reason = fatal[-1] if fatal else (lines[-1] if lines else "")
+        unknown = [line for line in lines if line.startswith("unknown option: ")]
+        if fatal:
+            reason = fatal[-1]
+        elif unknown:
+            reason = f"{unknown[0]} (reading a clone needs {_READING_GIT})"
+        else:
+            reason = lines[-1] if lines else ""
         raise ReadError(reason or f"git exited with {returncode}")
     data = stdout
     if hashlib.sha1(f"{kind} {len(data)}\0".encode() + data).hexdigest() != oid:
@@ -3790,7 +3799,8 @@ def read_blob(repo: Path | str, commit: str, path: str) -> bytes:
 
     The commit, every tree on the path and the blob are read one object at a time with
     ``git cat-file``, each checked against its name. Lazy fetch, replace refs, optional locks and
-    fsmonitor are off, and nothing from the clone is run.
+    fsmonitor are off, and nothing from the clone is run. It needs git 2.45 or later; an older
+    git refuses every read, and the reason names the option it does not know.
 
     Args:
         repo: The clone.

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import time
@@ -1610,6 +1611,22 @@ LONG_LINE = "x = [" + ", ".join(f"-{n}.5" for n in range(60)) + "]"
 CLONE_TEXT = f"<mujoco>\n  {SHORT_LINE}  \n{LONG_LINE}\n</mujoco>\n"
 
 
+def _git_version() -> tuple[int, int]:
+    output = subprocess.run(
+        ["git", "version"], capture_output=True, text=True, check=True
+    ).stdout
+    major, minor = re.search(r"(\d+)\.(\d+)", output).groups()
+    return int(major), int(minor)
+
+
+# read_blob passes --no-lazy-fetch, which git learned in 2.45: an older git refuses every read,
+# so the tests that read a real clone are skipped there; the refusal itself is tested with a
+# stand-in git.
+needs_reading_git = pytest.mark.skipif(
+    _git_version() < (2, 45), reason="reading a clone needs git 2.45 or later"
+)
+
+
 def _git(repo: Path, *args: str) -> str:
     done = subprocess.run(
         ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
@@ -1635,6 +1652,7 @@ def clone(tmp_path):
     return repo, commit
 
 
+@needs_reading_git
 def test_a_code_quote_that_is_not_its_line_fails(clone):
     repo, commit = clone
     assert len(LONG_LINE) > 300
@@ -1680,6 +1698,7 @@ def _without_outer_git_config(monkeypatch, tmp_path) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
+@needs_reading_git
 def test_a_clone_owned_by_another_account_is_still_read(clone, monkeypatch, tmp_path):
     # Clones on a lab share belong to another account, and git refuses them as of
     # "dubious ownership" when it finds the repository itself; the read names it outright.
@@ -1694,6 +1713,7 @@ def test_a_clone_owned_by_another_account_is_still_read(clone, monkeypatch, tmp_
     assert reg.code_quote_problems(Path(repo.name), commit, quotes) == []
 
 
+@needs_reading_git
 def test_a_clone_configured_to_fetch_through_a_command_runs_nothing(clone, tmp_path):
     # The read trusts the clone's own configuration. A partial clone whose promisor remote names
     # an upload-pack command would run it to fetch an object the clone lacks.
@@ -1726,6 +1746,7 @@ def test_a_clone_configured_to_fetch_through_a_command_runs_nothing(clone, tmp_p
     assert reg.code_quote_problems(repo, commit, quotes) == []
 
 
+@needs_reading_git
 def test_a_clone_cannot_replace_what_its_commit_holds(clone):
     # A replace ref planted in the clone would make the pinned commit show other content.
     repo, commit = clone
@@ -1753,6 +1774,7 @@ def _forge_loose_object(repo: Path, oid: str, kind: str, data: bytes) -> None:
 FORGED = b"<mujoco>\n  forged line  \n</mujoco>\n"
 
 
+@needs_reading_git
 def test_a_clone_cannot_forge_an_object_under_its_name(clone):
     # Git does not check an object's hash on a normal read, so an account that can write .git
     # could put other content under the pinned blob's name; the read checks every hash.
@@ -1767,6 +1789,7 @@ def test_a_clone_cannot_forge_an_object_under_its_name(clone):
     assert len(problems) == 1 and "does not match its name" in problems[0]
 
 
+@needs_reading_git
 def test_a_clone_cannot_forge_a_tree_or_commit_under_its_name(clone):
     repo, commit = clone
     for name in (f"{commit}^{{tree}}", f"{commit}:a", commit):
@@ -1814,6 +1837,7 @@ def _commit_of(repo: Path, root: bytes) -> str:
     return _git(repo, "commit-tree", tree, "-m", "made")
 
 
+@needs_reading_git
 def test_a_clone_cannot_point_a_tree_at_another_file(clone):
     # The forged tree names a decoy blob that is itself whole, so only the tree's own hash
     # shows the swap.
@@ -1831,6 +1855,7 @@ def test_a_clone_cannot_point_a_tree_at_another_file(clone):
     assert len(problems) == 1 and "does not match its name" in problems[0]
 
 
+@needs_reading_git
 def test_a_malformed_tree_is_reported_not_raised(clone):
     repo, _ = clone
     blob = _write_object(repo, "blob", b"<mujoco>\n")
@@ -1855,6 +1880,7 @@ def test_a_malformed_tree_is_reported_not_raised(clone):
         assert len(problems) == 1 and "is not a file" in problems[0], mode
 
 
+@needs_reading_git
 def test_a_zero_padded_mode_is_read_as_git_reads_it(clone):
     # Git reads "040000" as a tree and "0100644" as a file, warning only in fsck.
     repo, _ = clone
@@ -1886,6 +1912,7 @@ def test_a_tree_naming_a_file_twice_is_refused(clone):
         assert len(problems) == 1 and "cannot read" in problems[0], (quote, problems)
 
 
+@needs_reading_git
 def test_lines_are_numbered_as_git_numbers_them(clone):
     # Only a newline ends a line; a form feed, a lone carriage return or a line separator
     # does not.
@@ -1901,6 +1928,7 @@ def test_lines_are_numbered_as_git_numbers_them(clone):
     assert problems == ["x: f has no line 3"]
 
 
+@needs_reading_git
 def test_the_reason_is_git_s_error_not_a_warning(clone):
     repo, _ = clone
     info = repo / ".git" / "objects" / "info"
@@ -1916,6 +1944,7 @@ def test_the_reason_is_git_s_error_not_a_warning(clone):
     assert reason.startswith("fatal: ") and "alternate" not in reason
 
 
+@needs_reading_git
 def test_the_read_ignores_a_repository_named_in_the_environment(
     clone, tmp_path, monkeypatch
 ):
@@ -1981,6 +2010,27 @@ def test_a_failure_with_only_warnings_gives_the_last(clone, monkeypatch, tmp_pat
     assert problem.endswith(": warning: last")
 
 
+# A stand-in for a git older than 2.45, which does not know --no-lazy-fetch.
+OLD_GIT = """
+import sys
+sys.stderr.write("unknown option: --no-lazy-fetch\\n")
+sys.stderr.write("usage: git [--version] [--help] [-C <path>]\\n")
+sys.stderr.write("           <command> [<args>]\\n")
+sys.exit(129)
+"""
+
+
+def test_a_git_too_old_to_read_is_named(clone, monkeypatch, tmp_path):
+    repo, commit = clone
+    _fake_git(monkeypatch, tmp_path, OLD_GIT)
+    (problem,) = reg.code_quote_problems(
+        repo, commit, [("x", "a/model.xml:2", SHORT_LINE)]
+    )
+    assert problem.endswith(
+        ": unknown option: --no-lazy-fetch (reading a clone needs git 2.45 or later)"
+    )
+
+
 def test_a_missing_git_is_reported_not_raised(clone, monkeypatch):
     repo, commit = clone
     monkeypatch.setattr(reg, "_GIT_COMMAND", ("no-such-git-program-anywhere",))
@@ -1990,6 +2040,7 @@ def test_a_missing_git_is_reported_not_raised(clone, monkeypatch):
     assert len(problems) == 1 and "cannot run git" in problems[0]
 
 
+@needs_reading_git
 def test_a_tree_git_would_read_otherwise_is_refused(clone):
     # Git looks names up in sorted order and refuses empty names; the check refuses a tree
     # that breaks either rule rather than read it differently from git.
@@ -2023,6 +2074,7 @@ def test_a_path_with_an_empty_part_is_refused(clone):
         assert len(problems) == 1, (locator, problems)
 
 
+@needs_reading_git
 def test_a_commit_s_tree_line_must_name_a_tree(clone):
     repo, _ = clone
     for head in (b"tree --textconv", b"tree " + b"1" * 39, b"parent " + b"1" * 40):
@@ -2046,6 +2098,7 @@ def test_the_clone_s_own_repository_is_read(clone):
     assert len(problems) == 1 and "cannot read" in problems[0]
 
 
+@needs_reading_git
 def test_a_clone_cannot_forge_an_object_through_alternates(clone, tmp_path):
     repo, commit = clone
     real_blob = _git(repo, "rev-parse", f"{commit}:a/model.xml")
@@ -2089,6 +2142,7 @@ def test_a_path_that_is_not_a_file_is_reported(clone):
         assert len(problems) == 1 and "cannot read" in problems[0], (path, problems)
 
 
+@needs_reading_git
 def test_a_link_is_not_read_as_its_target(clone):
     # A symbolic link is stored as a blob holding the target's path, so a plain read of the link
     # gives that path; only a regular file is quoted.
@@ -2121,6 +2175,7 @@ def test_a_link_is_not_read_as_its_target(clone):
     )
 
 
+@needs_reading_git
 def test_the_read_refuses_lazy_fetch_and_replace_refs_by_option(clone, monkeypatch):
     # Both are options to git itself, before the command: a git too old to know one exits with
     # an error, so the quote is reported rather than read without the guard.
@@ -2169,6 +2224,7 @@ def _code_statement(**changes) -> DocumentStatement:
     return DocumentStatement(**base)
 
 
+@needs_reading_git
 def test_every_git_quote_is_collected_and_checked(clone):
     repo, commit = clone
     manifest = _git_manifest(commit)
@@ -3171,6 +3227,7 @@ def test_a_malformed_inventory_record_verifies_nothing(tmp_path, inventories):
 # ----------------------------------------------------------------------------------------------
 
 
+@needs_reading_git
 def test_read_blob_returns_the_committed_bytes_without_fetching(clone, tmp_path):
     repo, commit = clone
     # A replace ref over the blob, and a promisor remote whose upload-pack command leaves a
