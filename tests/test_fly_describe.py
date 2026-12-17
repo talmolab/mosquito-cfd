@@ -1606,3 +1606,74 @@ def test_open_hdf5_reads_a_scalar_dataset_as_a_zero_d_array(tmp_path):
     assert value.shape == ()
     assert value.flags.owndata
     assert value == 2.5
+
+
+def test_open_hdf5_refuses_a_dataset_over_the_read_budget_before_reading(
+    tmp_path, monkeypatch
+):
+    with h5py.File(tmp_path / "a.h5", "w") as handle:
+        handle.create_dataset(
+            "huge", shape=(2**37,), dtype="<f8", chunks=(1024,), compression="gzip"
+        )
+        handle["small"] = np.arange(4, dtype="<f8")
+    reads = []
+    real_getitem = h5py.Dataset.__getitem__
+    monkeypatch.setattr(
+        h5py.Dataset,
+        "__getitem__",
+        lambda self, key: reads.append(self.name) or real_getitem(self, key),
+    )
+    with desc.open_hdf5(tmp_path / "a.h5") as handle:
+        with pytest.raises(desc.TooLargeToLoad, match=r"a\.h5: /huge declares"):
+            handle.read("/huge")
+        monkeypatch.setattr(desc, "MAX_HDF5_READ_BYTES", 32)
+        assert handle.read("/small").shape == (4,)
+        monkeypatch.setattr(desc, "MAX_HDF5_READ_BYTES", 31)
+        with pytest.raises(desc.TooLargeToLoad, match="/small declares 32 bytes"):
+            handle.read("/small")
+    assert reads == ["/small"]
+
+
+def test_open_hdf5_refuses_object_references(tmp_path):
+    with h5py.File(tmp_path / "a.h5", "w") as handle:
+        target = handle.create_dataset("x", data=np.arange(3.0))
+        references = handle.create_dataset("refs", (1,), dtype=h5py.ref_dtype)
+        references[0] = target.ref
+    with desc.open_hdf5(tmp_path / "a.h5") as handle:
+        with pytest.raises(ValueError, match=r"/refs.*object references"):
+            handle.read("/refs")
+
+
+@pytest.mark.parametrize("node_path", ["/g/./x", "/g/../g/x"])
+def test_open_hdf5_refuses_a_relative_part(tmp_path, node_path):
+    with h5py.File(tmp_path / "a.h5", "w") as handle:
+        handle["g/x"] = np.arange(3.0)
+    with desc.open_hdf5(tmp_path / "a.h5") as handle:
+        with pytest.raises(ValueError, match=r"a\.h5.*relative part"):
+            handle.read(node_path)
+
+
+def test_open_hdf5_reads_each_dataset_with_one_copy(tmp_path, monkeypatch):
+    path = _h5(tmp_path / "a.h5", x=np.arange(3.0))
+    copies = []
+    real_array = np.array
+    monkeypatch.setattr(
+        desc.np, "array", lambda *a, **k: copies.append(1) or real_array(*a, **k)
+    )
+    with desc.open_hdf5(path) as handle:
+        value = handle.read("/x")
+    assert copies == []
+    assert value.flags.owndata
+
+
+def test_open_hdf5_copies_what_the_reader_returns_as_a_view(tmp_path, monkeypatch):
+    # h5py returns arrays that own their data; should a reader return a view, read still
+    # returns an array that owns its data.
+    path = _h5(tmp_path / "a.h5", x=np.arange(3.0))
+    base = np.arange(6.0)
+    monkeypatch.setattr(h5py.Dataset, "__getitem__", lambda self, key: base[:3])
+    with desc.open_hdf5(path) as handle:
+        value = handle.read("/x")
+    assert value.flags.owndata and value.base is None
+    value[0] = 9.0
+    assert base[0] == 0.0

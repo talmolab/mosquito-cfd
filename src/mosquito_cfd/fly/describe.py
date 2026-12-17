@@ -29,6 +29,9 @@ MAX_MATLAB_DIMS = 32
 # A MATLAB v5 file is loaded whole by scipy. The tag of each variable is read first, and a
 # file whose variables declare more bytes than this, once inflated, is not loaded.
 MAX_MAT5_BYTES = 2**31
+# A dataset read through ``GuardedHdf5.read`` is held whole; one declaring more bytes than this
+# is refused before it is read.
+MAX_HDF5_READ_BYTES = 2**31
 _MAT5_HEADER_BYTES = 128
 _MAT5_COMPRESSED = 15
 _MAT5_FEED_BYTES = 64
@@ -646,6 +649,8 @@ class GuardedHdf5:
             if not part:
                 continue
             walked = f"{walked}/{part}"
+            if part in (".", ".."):
+                raise self._refuse(node_path, f"{walked} is a relative part")
             if not isinstance(node, h5py.Group):
                 raise self._refuse(
                     node_path, f"{walked} is under a node that is not a group"
@@ -682,8 +687,10 @@ class GuardedHdf5:
             node_path: The dataset's path, reached through hard links only.
 
         Raises:
-            ValueError: Naming the file and path, when the path is missing, crosses a link, is
-                not a dataset, is stored outside the file, or holds no data.
+            ValueError: Naming the file and path, when the path is missing, crosses a link, has
+                a ``.`` or ``..`` part, is not a dataset, is stored outside the file, holds no
+                data or holds object references.
+            TooLargeToLoad: When the dataset declares more than ``MAX_HDF5_READ_BYTES``.
         """
         h5py = self._h5py
         node = self._node(node_path)
@@ -696,7 +703,20 @@ class GuardedHdf5:
             )
         if node.shape is None:
             raise self._refuse(node_path, "it holds no data")
-        return np.array(node[()], copy=True)
+        if h5py.check_dtype(ref=node.dtype) is not None:
+            raise self._refuse(
+                node_path, "it holds object references, which are not followed"
+            )
+        declared = node.size * node.dtype.itemsize
+        if declared > MAX_HDF5_READ_BYTES:
+            raise TooLargeToLoad(
+                f"{self.path.name}: {node_path} declares {declared} bytes, over the "
+                f"{MAX_HDF5_READ_BYTES} allowed"
+            )
+        data = node[()]
+        if isinstance(data, np.ndarray) and data.flags.owndata and data.base is None:
+            return data
+        return np.array(data, copy=True)
 
 
 def open_hdf5(path: Path | str) -> GuardedHdf5:

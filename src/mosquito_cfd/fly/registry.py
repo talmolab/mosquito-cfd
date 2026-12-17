@@ -3619,7 +3619,7 @@ def quote_at_line(text: str, n: int, quote: str) -> list[str]:
     return []
 
 
-class _ReadError(Exception):
+class ReadError(ValueError):
     """A file of a clone could not be read at a commit, with the reason."""
 
 
@@ -3658,7 +3658,7 @@ def _run_git(
     leave the read waiting on them.
 
     Raises:
-        _ReadError: When git cannot be run or does not finish in time.
+        ReadError: When git cannot be run or does not finish in time.
     """
     windows = os.name == "nt"
     try:
@@ -3672,7 +3672,7 @@ def _run_git(
             start_new_session=not windows,
         )
     except OSError as error:
-        raise _ReadError(f"cannot run git: {error}") from None
+        raise ReadError(f"cannot run git: {error}") from None
     try:
         stdout, stderr = process.communicate(timeout=GIT_READ_TIMEOUT)
     except subprocess.TimeoutExpired:
@@ -3688,7 +3688,7 @@ def _run_git(
             process.communicate(timeout=_KILL_WAIT)
         except subprocess.TimeoutExpired:
             pass
-        raise _ReadError(
+        raise ReadError(
             f"git did not finish reading the {what} in {GIT_READ_TIMEOUT} s"
         ) from None
     return process.returncode, stdout, stderr
@@ -3698,7 +3698,7 @@ def _object(repo: Path, kind: str, oid: str) -> bytes:
     """Return the data of one object, checked against its name.
 
     Raises:
-        _ReadError: When git cannot read it, or its data does not hash to its name.
+        ReadError: When git cannot read it, or its data does not hash to its name.
     """
     # The repository is named outright (--git-dir): a clone whose .git is not a repository is
     # reported rather than read from a repository in a folder above it, and git checks the
@@ -3739,10 +3739,10 @@ def _object(repo: Path, kind: str, oid: str) -> bytes:
         # Git's warnings come first; its error is the last fatal line.
         fatal = [line for line in lines if line.startswith("fatal: ")]
         reason = fatal[-1] if fatal else (lines[-1] if lines else "")
-        raise _ReadError(reason or f"git exited with {returncode}")
+        raise ReadError(reason or f"git exited with {returncode}")
     data = stdout
     if hashlib.sha1(f"{kind} {len(data)}\0".encode() + data).hexdigest() != oid:
-        raise _ReadError(f"the {kind} {oid} does not match its name")
+        raise ReadError(f"the {kind} {oid} does not match its name")
     return data
 
 
@@ -3756,7 +3756,7 @@ def _tree_entries(data: bytes) -> dict[str, tuple[int, str]]:
     is refused. An empty name sorts before every other, so the order check refuses it.
 
     Raises:
-        _ReadError: When the tree is malformed, names one entry twice, has a name git does not
+        ReadError: When the tree is malformed, names one entry twice, has a name git does not
             allow, or is out of git's order.
     """
     entries = {}
@@ -3766,19 +3766,19 @@ def _tree_entries(data: bytes) -> dict[str, tuple[int, str]]:
         space = data.find(b" ", at)
         nul = data.find(b"\0", space + 1) if space >= 0 else -1
         if space < 0 or nul < 0 or nul + 21 > len(data):
-            raise _ReadError("a tree on the path is malformed")
+            raise ReadError("a tree on the path is malformed")
         mode, raw = data[at:space], data[space + 1 : nul]
         if not mode or any(digit not in b"01234567" for digit in mode):
-            raise _ReadError("a tree on the path is malformed")
+            raise ReadError("a tree on the path is malformed")
         kind = int(mode, 8) & _MODE_KIND
         name = raw.decode("utf-8", errors="surrogateescape")
         if name in entries:
-            raise _ReadError(f"a tree on the path names {name!r} twice")
+            raise ReadError(f"a tree on the path names {name!r} twice")
         if raw in (b".", b".."):
-            raise _ReadError(f"a tree on the path has the name {name!r}")
+            raise ReadError(f"a tree on the path has the name {name!r}")
         key = raw + b"/" if kind == _TREE else raw
         if key <= previous:
-            raise _ReadError(f"a tree on the path is out of order at {name!r}")
+            raise ReadError(f"a tree on the path is out of order at {name!r}")
         previous = key
         entries[name] = (kind, data[nul + 1 : nul + 21].hex())
         at = nul + 21
@@ -3798,12 +3798,12 @@ def read_blob(repo: Path | str, commit: str, path: str) -> bytes:
         path: The file's path in the commit, with forward slashes.
 
     Raises:
-        _ReadError: When the file cannot be read, with the reason.
+        ReadError: When the file cannot be read, with the reason.
     """
     # A commit object, checked against its name, starts with "tree <name>".
     head = _object(repo, "commit", commit).split(b"\n", 1)[0]
     if _COMMIT_TREE_LINE.fullmatch(head) is None:
-        raise _ReadError(f"the commit {commit} names no tree")
+        raise ReadError(f"the commit {commit} names no tree")
     oid = head[5:].decode("ascii")
     parts = path.split("/")
     for index, part in enumerate(parts):
@@ -3811,7 +3811,7 @@ def read_blob(repo: Path | str, commit: str, path: str) -> bytes:
         last = index == len(parts) - 1
         wanted = _REGULAR_FILE if last else _TREE
         if entry is None or entry[0] != wanted:
-            raise _ReadError(f"{path} is not a file at {commit}")
+            raise ReadError(f"{path} is not a file at {commit}")
         oid = entry[1]
     return _object(repo, "blob", oid)
 
@@ -3820,7 +3820,7 @@ def _show(repo: Path, commit: str, path: str) -> list[str]:
     """Return the lines of a file at a commit, each object on the way checked by its hash.
 
     Raises:
-        _ReadError: When the file cannot be read, with the reason.
+        ReadError: When the file cannot be read, with the reason.
     """
     # Lines as git numbers them: only a newline ends one (str.splitlines would also split at a
     # form feed, a lone carriage return or a line separator).
@@ -3860,7 +3860,7 @@ def code_quote_problems(
         if path not in files:
             try:
                 files[path] = _show(repo, commit, path)
-            except _ReadError as error:
+            except ReadError as error:
                 files[path] = str(error)
         lines = files[path]
         if isinstance(lines, str):

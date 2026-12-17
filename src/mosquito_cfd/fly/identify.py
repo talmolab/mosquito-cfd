@@ -359,6 +359,19 @@ def _missing_parents(dest: Path, name: str) -> list[Path]:
     ]
 
 
+def _parent_problem(dest: Path, name: str) -> str | None:
+    """Say which existing directory between ``dest`` and member ``name`` is not a real one."""
+    parts = name.split("/")
+    for depth in range(1, len(parts)):
+        parent = dest.joinpath(*parts[:depth])
+        mode = _lstat_mode(parent)
+        if mode is None:
+            return None
+        if not stat.S_ISDIR(mode):
+            return f"{parent} is not a directory (a link included)"
+    return None
+
+
 def _extract_and_move(
     archive: zipfile.ZipFile,
     chosen: list[zipfile.ZipInfo],
@@ -367,7 +380,8 @@ def _extract_and_move(
 ) -> None:
     """Write ``chosen`` into a temporary directory under ``dest``, then move each into place.
 
-    On any failure every directory created and every member moved by this call is removed again.
+    On any failure every directory created and every member moved by this call is removed
+    again; whatever cannot be removed is named in a note on the error raised.
     """
     created: list[Path] = []
     moved: list[Path] = []
@@ -389,19 +403,24 @@ def _extract_and_move(
             os.replace(temporary / info.orig_filename, target)
             moved.append(target)
         shutil.rmtree(temporary)
-    except BaseException:
+    except BaseException as error:
+        leftovers = []
         for path in reversed(moved):
             try:
                 path.unlink()
             except OSError:
-                pass
+                leftovers.append(path)
         if temporary is not None:
             shutil.rmtree(temporary, ignore_errors=True)
+            if temporary.exists():
+                leftovers.append(temporary)
         for directory in reversed(created):
             try:
                 directory.rmdir()
             except OSError:
-                pass
+                leftovers.append(directory)
+        if leftovers:
+            error.add_note("left behind: " + ", ".join(str(path) for path in leftovers))
         raise
 
 
@@ -420,14 +439,16 @@ def extract_members(
         zip_path: The archive to read.
         members: The member names, exactly as the archive stores them; directory entries cannot
             be named.
-        dest: The directory to fill. It is created when absent; repeated calls may fill it.
+        dest: The directory to fill. It is created when absent (its parent must exist);
+            repeated calls may fill it.
 
     Returns:
         The extracted files, as paths under ``dest``, in the order named.
 
     Raises:
         UnsafeArchive: When a member breaks a rule, the archive is corrupt or empty, a member
-            holds more bytes than it declares, or ``dest`` is not a directory (a link included).
+            holds more bytes than it declares, or ``dest`` or an existing directory between it
+            and a named member is not a directory (a link included).
         KeyError: When a named member is not in the archive.
         FileExistsError: When a named member's path, compared case-insensitively, already
             exists under ``dest``.
@@ -460,6 +481,9 @@ def extract_members(
                 chosen.append(by_name[name])
             existing = _folded_tree(dest) if dest_mode is not None else {}
             for name in names:
+                problem = _parent_problem(dest, name)
+                if problem is not None:
+                    raise UnsafeArchive(f"member {name!r} is unsafe: {problem}")
                 present = existing.get(fold_name(name))
                 if present is not None:
                     raise FileExistsError(

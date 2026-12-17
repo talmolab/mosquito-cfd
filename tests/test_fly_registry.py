@@ -3204,9 +3204,14 @@ def test_read_blob_returns_the_committed_bytes_without_fetching(clone, tmp_path)
     marker.unlink()
     assert reg.read_blob(repo, commit, "a/model.xml") == CLONE_TEXT.encode("utf-8")
     assert not marker.exists()
-    with pytest.raises(reg._ReadError):
+    with pytest.raises(reg.ReadError):
         reg.read_blob(repo, missing, "a/model.xml")
     assert not marker.exists()
+
+
+def test_a_blob_that_cannot_be_read_raises_the_public_value_error():
+    assert issubclass(reg.ReadError, ValueError)
+    assert not reg.ReadError.__name__.startswith("_")
 
 
 # ----------------------------------------------------------------------------------------------

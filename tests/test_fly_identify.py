@@ -931,3 +931,61 @@ def test_a_destination_that_is_a_link_is_refused(tmp_path):
     with pytest.raises(UnsafeArchive, match="not a directory"):
         extract_members(archive_path, ["a.txt"], tmp_path / "dest")
     assert _listing(tmp_path / "real") == []
+
+
+def _link_directory(link: Path, target: Path) -> None:
+    """Make ``link`` a directory link to ``target`` (a junction where symlinks are refused)."""
+    try:
+        os.symlink(target, link, target_is_directory=True)
+    except OSError:
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+
+
+def test_a_link_inside_the_destination_is_never_written_through(tmp_path):
+    archive_path = _zip(tmp_path / "a.zip", {"sub/x.txt": b"x", "y.txt": b"y"})
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    (tmp_path / "outside").mkdir()
+    _link_directory(dest / "sub", tmp_path / "outside")
+    with pytest.raises(
+        UnsafeArchive, match=r"'sub/x.txt' is unsafe: .*sub is not a directory"
+    ):
+        extract_members(archive_path, ["y.txt", "sub/x.txt"], dest)
+    assert _listing(tmp_path / "outside") == []
+    assert sorted(p.name for p in dest.iterdir()) == ["sub"]
+
+
+def test_a_file_where_a_member_needs_a_directory_is_refused(tmp_path):
+    archive_path = _zip(tmp_path / "a.zip", {"sub/x.txt": b"x"})
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    (dest / "sub").write_bytes(b"file")
+    with pytest.raises(UnsafeArchive, match="sub is not a directory"):
+        extract_members(archive_path, ["sub/x.txt"], dest)
+    assert (dest / "sub").read_bytes() == b"file"
+    assert _listing(dest) == ["sub"]
+
+
+def test_a_failed_rollback_is_named_on_the_error(tmp_path, monkeypatch):
+    archive_path = _zip(tmp_path / "a.zip", {"a.txt": b"a", "b.txt": b"b"})
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    real_replace = os.replace
+    moves = []
+
+    def second_move_fails(source, target):
+        moves.append(target)
+        if len(moves) == 2:
+            raise OSError("the disk is full")
+        real_replace(source, target)
+
+    def unlink_fails(self, missing_ok=False):
+        raise OSError("in use")
+
+    monkeypatch.setattr(ident.os, "replace", second_move_fails)
+    monkeypatch.setattr(Path, "unlink", unlink_fails)
+    with pytest.raises(OSError, match="the disk is full") as caught:
+        extract_members(archive_path, ["a.txt", "b.txt"], dest)
+    assert caught.value.__notes__ == [f"left behind: {dest / 'a.txt'}"]
