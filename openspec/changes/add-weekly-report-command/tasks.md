@@ -939,10 +939,13 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     spacing in a later math span counts as a gap (`-$~1.2$` is refused). Known and left: a
     bare `$| - 1.2 |$` reads as a subtraction, and dashes outside the listed set (U+2015 and
     the like) are not read as signs (#285).
-  - [ ] 8.15b `_code_checkout` also requires `scripts/weekly_report.py` and
+  - [x] 8.15b `_code_checkout` also requires `scripts/weekly_report.py` and
     `scripts/weekly_report_deck_check.ps1` to be tracked by git in the checkout
     (`ls-files --error-unmatch`, relative to its top); a spec line and a test with a script copy
     in a gitignored folder.
+    Done: the paths checked are those of the running script's folder, so a copy under an
+    ignored folder is checked as itself, not as the tracked original; each of the two scripts
+    is checked.
 - [ ] 8.10 Review. Run `/review-pr` rounds on #257 as before, and give the reviewers the vault
   helper's path and commit to review with the repo code. Blocking findings in the helper block
   marking #257 ready, like the repo code.

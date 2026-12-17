@@ -252,6 +252,8 @@ def _node_major_ok(node: str) -> str:
 
 # The package files a build runs; each must be tracked by the stamped checkout.
 PACKAGE_FILES = ("__init__.py", "weekly_report.py", "weekly_report_deck.py")
+# The scripts a build runs, in ``script_root/scripts``; each must be tracked there too.
+SCRIPT_FILES = ("weekly_report.py", "weekly_report_deck_check.ps1")
 
 
 def _git_top(path: Path) -> Path | None:
@@ -272,7 +274,9 @@ def _code_checkout(package: Path | None = None, script_root: Path = REPO_ROOT) -
         CliError: the package is not in a git checkout; its files are not all tracked there
             (a non-editable install copies them where git does not track them, so the
             checkout's commit would name code that did not run); or the checkout is not the
-            one holding this script (whose scripts build and check the deck).
+            one holding this script (whose scripts build and check the deck); or this script
+            or the deck-check script is not tracked there (a copy in an ignored folder).
+        RuntimeError: git could not be started.
     """
     package = Path(wr.__file__).resolve().parent if package is None else package
     top = _git_top(package)
@@ -293,6 +297,13 @@ def _code_checkout(package: Path | None = None, script_root: Path = REPO_ROOT) -
         raise CliError(
             f"this script is in {script_top or script_root} but the mosquito_cfd it imports "
             f"is in {top}; run the script of the checkout whose package runs"
+        )
+    scripts = Path(script_root).resolve() / "scripts"
+    names = [(scripts / name).relative_to(top).as_posix() for name in SCRIPT_FILES]
+    if wr._run_git(top, "ls-files", "--error-unmatch", "--", *names).returncode != 0:
+        raise CliError(
+            f"a script in {scripts} is not tracked by the checkout {top} (a copy?), so "
+            "the stamp would not name the code that runs; run the checkout's own scripts"
         )
     return top
 

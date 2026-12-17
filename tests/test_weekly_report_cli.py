@@ -838,10 +838,15 @@ PACKAGE_FILES = {
     f"src/mosquito_cfd/{name}": b"x = 1\n"
     for name in ("__init__.py", "weekly_report.py", "weekly_report_deck.py")
 }
+SCRIPT_FILES = {
+    f"scripts/{name}": b"x = 1\n"
+    for name in ("weekly_report.py", "weekly_report_deck_check.ps1")
+}
 
 
 def _code_repo(root, monkeypatch, name="mosquito", files=None):
-    repo = make_repo(root, monkeypatch, {**PACKAGE_FILES, **(files or {})}, name=name)
+    tracked = {**PACKAGE_FILES, **SCRIPT_FILES, **(files or {})}
+    repo = make_repo(root, monkeypatch, tracked, name=name)
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(root))
     return repo
 
@@ -876,7 +881,7 @@ def test_code_checkout_refuses_an_untracked_copy(tmp_path, monkeypatch, ignored)
 
 def test_code_checkout_refuses_a_partly_tracked_package(tmp_path, monkeypatch):
     """Every package file the build runs must be tracked, not only the first."""
-    files = dict(PACKAGE_FILES)
+    files = {**PACKAGE_FILES, **SCRIPT_FILES}
     del files["src/mosquito_cfd/weekly_report_deck.py"]
     repo = make_repo(tmp_path, monkeypatch, files, name="mosquito")
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
@@ -894,6 +899,32 @@ def test_code_checkout_refuses_another_checkouts_script(tmp_path, monkeypatch):
         cli._code_checkout(repo / "src" / "mosquito_cfd", script_root=other)
     message = str(caught.value)
     assert str(other.resolve()) in message and str(repo.resolve()) in message, message
+
+
+def test_code_checkout_refuses_a_script_copy_in_an_ignored_folder(
+    tmp_path, monkeypatch
+):
+    """A copy of the scripts in a gitignored folder of a clean checkout is not the commit's
+    code (the deck-check script beside it would run unseen): refused, naming the copy."""
+    repo = _code_repo(tmp_path, monkeypatch, files={".gitignore": b"scratch/\n"})
+    copy = repo / "scratch"
+    for name in ("weekly_report.py", "weekly_report_deck_check.ps1"):
+        write_file(copy / "scripts", name, b"x = 2\n")
+    with pytest.raises(cli.CliError, match="not tracked") as caught:
+        cli._code_checkout(repo / "src" / "mosquito_cfd", script_root=copy)
+    assert str(copy / "scripts") in str(caught.value)
+
+
+@pytest.mark.parametrize("name", ["weekly_report.py", "weekly_report_deck_check.ps1"])
+def test_code_checkout_refuses_an_untracked_script(tmp_path, monkeypatch, name):
+    """Each of the two scripts must be tracked, not only the first."""
+    files = {**PACKAGE_FILES, **SCRIPT_FILES}
+    del files[f"scripts/{name}"]
+    repo = make_repo(tmp_path, monkeypatch, files, name="mosquito")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    write_file(repo / "scripts", name, b"x = 2\n")
+    with pytest.raises(cli.CliError, match="not tracked"):
+        cli._code_checkout(repo / "src" / "mosquito_cfd", script_root=repo)
 
 
 def test_code_checkout_refuses_a_package_outside_git(tmp_path, monkeypatch):

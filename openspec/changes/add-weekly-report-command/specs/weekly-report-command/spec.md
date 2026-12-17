@@ -2435,7 +2435,9 @@ of the git checkout holding the imported module; `deck` takes no `--repo`), beca
 checkout is refused unless `__init__.py`, `weekly_report.py` and `weekly_report_deck.py` of
 the imported package are tracked by it (a non-editable install copies them where git does
 not track them, so the commit would name code that did not run) and it is the checkout
-holding the running script (whose scripts build and check the deck). `files` holds `report.md`, `deck.json`, `make_deck.js`, `report.pptx`,
+holding the running script (whose scripts build and check the deck), with that script and
+`scripts/weekly_report_deck_check.ps1` beside it both tracked by it (a copy of the scripts in a
+gitignored folder of a clean checkout would run unseen). `files` holds `report.md`, `deck.json`, `make_deck.js`, `report.pptx`,
 every plan `image` and every plan item's `figure.file`, keyed by their paths relative to the
 folder with `/`. `tool_versions` and `deck_style` are the values the `deck` preflight read (see
 Report CLI), so they describe the build, not a later run. `--plan-only` writes no stamp, and a
