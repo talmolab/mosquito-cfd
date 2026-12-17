@@ -990,6 +990,30 @@ def test_slide_numbers_known_answers():
         r"Lift falls to $C_L \approx -\,(1.2)$ here.",
         r"Lift falls to $C_L = \quad -(1.2)$ here.",
         r"Lift falls to $-\frac{1}{2}$ here.",
+        "Lift falls to $C_L = {-}{1.2}$ here.",
+        "Lift falls to $C_L = {-}(1.2)$ here.",
+        r"Lift falls to $C_L = {-}\mathrm{1.2}$ here.",
+        "Lift falls to $C_L = -$$1.2$ here.",
+        "Lift falls to $C_L = -$ $1.2$ here.",
+        "Lift falls to \u2212$(1.2)$ here.",
+        "Lift falls to \u2212$\\frac{1}{2}$ here.",
+        "Lift falls to -${1.2}$ here.",
+        "Lift falls to -$~1.2$ here.",
+        "Lift falls to \u2212\u200b1.2 here.",
+        "Lift falls to `x`- 1.2 here.",
+        r"Lift falls to -$\quad 1.2$ here.",
+        r"Lift falls to $x$ - $\,1.2$ here.",
+        r"Lift falls to -$\mathrm{1.2}$ here.",
+        "Lift falls to \u2212\u034f1.2 here.",
+        "Lift falls to \u2212\ufe0f1.2 here.",
+        "Lift falls to \u2212\u31641.2 here.",
+        "Lift falls to \u2212\u03011.2 here.",
+        "Lift falls to -(1.2) here.",
+        "Lift falls to -[1.2](https://x.org/a) here.",
+        "Lift falls to -*1.2 here.",
+        r"Lift falls to $C_L = -\left|1.2\right|$ here.",
+        r"Lift falls to $C_L = -\{1.2\}$ here.",
+        "Lift falls to $C_L = -[1.2]$ here.",
     ],
 )
 def test_ambiguous_sign_before_a_digit(line):
@@ -1033,6 +1057,23 @@ def test_ambiguous_sign_before_a_digit(line):
         r"Lift falls by $a - \frac{1}{2}$ here.",
         r"Lift falls to $C_L = -1.2 \pm 0.1$ here.",
         "Range 42.6 - $90.5$ here.",
+        r"Lift falls to $\Delta G = -\ln 2$ here.",
+        r"Lift falls to $y = -\sin 30$ here.",
+        r"Lift falls to $-\sqrt{2}$ here.",
+        r"Lift falls to $-\log_{10} 2$ here.",
+        r"Lift falls to $C_L = -\mathrm{\ln} 2$ here.",
+        "Lift falls to $C_L = {-}1.2$ here.",
+        "Lift falls to $C_L = { - } 1.2$ here.",
+        "Lift falls by $a {-} (1.2)$ here.",
+        "Lift rises by + 1.2 here.",
+        "Ran `- 1` again.",
+        "Lift falls to \u2212`1.2` here.",
+        "Lift falls by $a -$ 1.2 here.",
+        "Range 42.6-$90.5$ here.",
+        "Range 42.6 -$90.5$ here.",
+        "Ran `sweep - 1` and `x -$1` again.",
+        "See <https://x.org/a-*1> here.",
+        "See [run](https://x.org/a-*1) here.",
     ],
 )
 def test_range_dash_and_true_minus_accepted(line):
@@ -1041,6 +1082,51 @@ def test_range_dash_and_true_minus_accepted(line):
         key=line, scope="One scope line.", result="42.6 to 90.5, and -1.2."
     )
     assert not _has(problems, "sign"), problems
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        r"$\left| - 1.2 \right|$",
+        r"$\left|-\,1.2\right|$",
+        r"$\left\| - 1.2 \right\|$",
+        r"$\lvert - 1.2 \rvert$",
+        r"$\lVert - 1.2 \rVert$",
+        r"$\langle - 1.2 \rangle$",
+        r"$\left. - 1.2 \right|$",
+    ],
+)
+def test_sign_after_an_opening_delimiter_is_unary(text):
+    """An opening delimiter command is not an operand, so a spaced sign after it is read."""
+    assert wr.slide_numbers(text) == ["-1.2"], text
+
+
+def test_relation_is_matched_whole():
+    r"""`\infty` is an operand although it starts with the relation `\in`."""
+    assert wr.slide_numbers(r"$\infty - 1$") == ["1"]
+    assert wr.slide_numbers(r"$x \in - 1$") == ["-1"]
+
+
+def test_sign_before_frac_advises_the_numerator():
+    r"""A sign before \frac is refused (it reads the fraction unsigned); the advice puts
+    the sign in the numerator, where it is read."""
+    problems = _lint_item(key=r"Lift falls to $-\frac{1}{2}$ here.")
+    assert _has(problems, "numbers:", "sign", r"\frac{-1}{2}"), problems
+    problems = _lint_item(key=r"Lift falls to $C_L = {-}(1.2)$ here.")
+    assert not _has(problems, "numerator"), problems
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        r"$-\ln 2$",
+        r"$-\sqrt{2}$",
+        r"$C_L = -\sin 30$",
+    ],
+)
+def test_function_command_reads_unsigned(line):
+    """A function command after a sign: the number it takes is read unsigned, and no problem."""
+    assert all(not n.startswith("-") for n in wr.slide_numbers(line)), line
 
 
 def test_ambiguous_sign_in_claim_also_and_next():
@@ -1075,10 +1161,14 @@ def test_ambiguous_sign_in_code_span_accepted():
         "Lift falls to \u2212*1.2* here.",
         "Lift falls to *\u2212*1.2 here.",
         "Lift falls to \u2212`1.2` here.",
+        r"Lift falls to $C_L = \mathrm{-}\,1.2$ here.",
+        r"Lift falls to $C_L = \mathrm{-}1.2$ here.",
+        r"Lift falls to $C_L = \bar{-} 1.2$ here.",
     ],
 )
 def test_sign_drawn_against_its_digit_is_traced(key):
-    """A minus drawn touching its digit across italics or a code span reads as a minus."""
+    """A minus drawn touching its digit across italics, a code span or a font command's
+    braces reads as a minus (a font command is not an operand, so the sign is unary)."""
     problems = _lint_item(key=key, scope="One scope line.", result="Lift is 1.2 here.")
     assert _has(problems, "numbers:", "'Item' Key", "-1.2"), problems
 

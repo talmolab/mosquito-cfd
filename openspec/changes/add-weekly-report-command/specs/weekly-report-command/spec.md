@@ -533,7 +533,11 @@ with sign and exponent, as normalised strings that are compared exactly. In orde
    same spacing at its end set aside, ends in a letter, digit, `.`, `)`, `]`, `}`, `|`, a prime
    `'`, a factorial `!` or `\%` (an operand, so the sign is a subtraction) that is not the end of a relation or
    operator command (`\approx`, `\sim`, `\le`, `\geq`, `\ne`, `\lt`, `\gt`, `\times`,
-   `\cdot`, `\pm`, `\to` and the like); so `$C_L = - 1.2$`, `$C_L = {-}1.2$`,
+   `\cdot`, `\pm`, `\to` and the like), of a command that takes an argument (a font or
+   accent command, `\text`, `\operatorname`, `\frac`, `\sqrt`, `\left`, `\right` or a
+   function command) or of an opening delimiter (`\left|`, `\left.`, `\left\|`, `\lvert`,
+   `\lVert`, `\langle`; a bare `|` counts as an operand); so `$C_L = - 1.2$`, `$C_L = {-}1.2$`,
+   `$C_L = \mathrm{-}\,1.2$`, `$\left| - 1.2 \right|$`,
    `$C_L \approx -\,1.2$`, `$C_L = \quad - 1.2$` and `$x \lt - 3$` read `-1.2` and `-3`,
    while `$a - 1.2$`, `$a\,-\,1.2$`, `$a \quad - 1.2$` and `$k' - 1.2$` read `1.2`. Outside math a sign is kept only when it touches
    the digit; the lint refuses a spaced one (below). Then link
@@ -775,19 +779,31 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
   digit), with or without spaces between (here and below, a space is any space but a newline:
   U+0020, tab, U+00A0, U+2009, U+202F, U+2007, U+3000 and the like); or a U+2014 or
   U+FE58 dash directly before one (a spaced em dash is prose). A dash directly after a digit,
-  or after a digit and one space, is a range (`42.6–90.5`, `42.6 – 90.5`). Also a math span
-  whose last token is a sign (`$C_L = -$`), the math spacing of step 1 aside, with a digit
-  after the span (spaces allowed). Also, outside math, a `-` or U+2212 followed by spaces and
-  a digit (or `.` and a digit) when no digit, or no digit and one space, comes before it:
-  `C_L = − 1.2` may be a minus sign or a subtraction, and `slide_numbers` reads it unsigned; a
-  minus sign touches its digit, and a subtraction goes inside a math span. Also, outside math,
-  a `-` or U+2212 (spaces allowed after it, and the same range exception) directly before a
-  math span that starts with a digit, math spacing aside (`-$1.2$`). Also, in math, a sign that
-  is not after an operand (as in step 1) followed by brackets, groups, bars or commands,
-  spacing allowed, and then a digit (`$-(1.2)$`, `$-\mathrm{1.2}$`, `$-\frac{1}{2}$`):
-  `slide_numbers` reads the number unsigned, so the sign is written touching it (`$-1.2$`).
-  These rules read the rendered text: italics and code spans do not hide a sign or a gap, but
-  no problem starts inside a code span. Problems in this group start with `numbers:`;
+  or after a digit and one space, is a range (`42.6–90.5`, `42.6 – 90.5`).
+  Also, refused by default, a `-` or U+2212 (and, in math, a `+`) that `slide_numbers` does
+  not attach to the number after it, when a digit (or `.` and a digit) follows it with only
+  non-content between: spaces (here a newline too), format characters, combining marks, the
+  blank-looking characters, `*`, backticks, dollars (a math span's edge), braces, brackets,
+  bars, and commands other than function commands. The text is read as `slide_numbers` reads
+  it, with the italics and code markers of step 1 dropped. A sign is attached when it touches
+  its digit, or when, inside one math span, only the math spacing of step 1 separates them
+  (`{-}` and `{+}` count as the bare sign). Not refused:
+  - in math, a sign after an operand as in step 1 (a subtraction: `$a - (1.2)$`,
+    `$a -$ 1.2`);
+  - outside math, a sign after a digit, or a digit and one space (a range:
+    `42.6 - $90.5$`);
+  - a sign before a function command: `\sin`, `\cos`, `\tan`, `\exp`, `\log`, `\ln`, `\max`,
+    `\min` and `\sqrt` (`$-\ln 2$`, `$-\sqrt{2}$`, `$-\log_{10} 2$`), whose number is an
+    argument, not a signed value. `\frac` is not one: `$-\frac{1}{2}$` is refused, and the
+    message says to put the sign in the numerator, `$\frac{-1}{2}$`;
+  - a sign inside a code span or a link or autolink URL.
+
+  So `C_L = − 1.2`, `-$1.2$`, `$C_L = -$ $1.2$`, `$C_L = {-}{1.2}$`, `$-(1.2)$`,
+  `$-\mathrm{1.2}$`, `−$\frac{1}{2}$`, `-$~1.2$` and a minus then U+034F and `1.2` are
+  refused: each shows a minus that is not read. A minus sign touches its digit, and a
+  subtraction goes inside one math span. The scan reads each character a bounded number of
+  times, so its cost is linear in the length of the line. Problems in this group start with
+  `numbers:`;
 - a claim, label line, Also part or Next bullet holding a format character (Unicode category
   Cf: U+200B, U+00AD, U+2060, U+202E, U+FEFF and the like): it draws nothing, so it can hide
   the gap between a sign and its digit or reorder digits; a `grammar:` problem naming the
@@ -929,10 +945,17 @@ Items are named in problems by their `###` text. `lint_report` SHALL report each
   `falls to —1.2` (U+2014), `falls to $-$1.2`, `falls to $C_L = -$1.2`, `falls to - 1.2`,
   `falls to − 1.2` (U+2212 and a space), `falls to −` and a tab or U+3000 and `1.2`,
   `falls to − *1.2*`, `falls to -$1.2$`, `falls to $C_L = -\quad$1.2`,
-  `falls to $C_L = -(1.2)$` or `falls to $C_L = -\mathrm{1.2}$`
-- **THEN** a `numbers:` problem naming the item and the Key is returned; `42.6–90.5`,
-  `42.6 – 90.5`, `42.6 - 90.5`, `42.6- 90.5`, `−1.2` (U+2212), `*−1.2*`, `wait – then`,
-  `wait - then`, `the drift — then 12 seeds`, `$C_L = -~1.2$` and `$a - (1.2)$` give none
+  `falls to $C_L = -(1.2)$`, `falls to $C_L = -\mathrm{1.2}$`, `falls to $C_L = {-}{1.2}$`,
+  `falls to $C_L = -$ $1.2$`, `falls to −$(1.2)$`, `falls to −$\frac{1}{2}$`,
+  `falls to -$~1.2$`, `falls to -(1.2)` or `falls to −` and U+034F, U+FE0F or U+3164 and
+  `1.2`
+- **THEN** a `numbers:` problem naming the item and the Key is returned, and for the fraction
+  it says to put the sign in the numerator, `$\frac{-1}{2}$`; `42.6–90.5`,
+  `42.6 – 90.5`, `42.6 - 90.5`, `42.6- 90.5`, `42.6-$90.5$`, `−1.2` (U+2212), `*−1.2*`,
+  `` −`1.2` ``, `wait – then`, `wait - then`, `the drift — then 12 seeds`, `$C_L = -~1.2$`,
+  `$C_L = {-} 1.2$`, `$a - (1.2)$`, `$a -$ 1.2`, `$\Delta G = -\ln 2$`, `$y = -\sin 30$`,
+  `$-\sqrt{2}$`, `$-\log_{10} 2$` and a code span `` `sweep - 1` `` give none; and
+  `$C_L = \mathrm{-}\,1.2$` and `$\left| - 1.2 \right|$` read `-1.2`
 
 #### Scenario: Invisible format character
 

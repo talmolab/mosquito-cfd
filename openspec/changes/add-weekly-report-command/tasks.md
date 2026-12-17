@@ -920,7 +920,7 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
 - [ ] 8.15 Round-17 fixes (review-reconciliation.md, Round 17), the last fix round: no more
   `/review-pr` rounds follow. Same rules as 8.11. The check is a re-run of every round-17
   reproduction plus a mutation run of each commit.
-  - [ ] 8.15a Signs refused by default (R17-B1, I1). After `slide_numbers` has read a line, any
+  - [x] 8.15a Signs refused by default (R17-B1, I1). After `slide_numbers` has read a line, any
     `-` or U+2212 it did not attach to a number is refused when a digit follows with only
     non-content between them: spaces, Unicode Cf and blank-looking characters, combining marks,
     `*`, backticks, `$`, braces, brackets, bars and commands other than function commands. The
@@ -932,6 +932,13 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     numerator, `\frac{-1}{2}`. Every round-17 input is refused and every accepted row still
     passes. `in_code` walks the sorted spans with a pointer and `_binary_sign_at` looks back
     over the letter run only, so both scans are linear, checked with the round-17 timing probes.
+    Done with three additions: the segments of `_sign_problems` are joined once (`+=` on a
+    string in a list was quadratic); a command that takes an argument (`\mathrm`, `\frac`,
+    `\left` and the like) or an opening delimiter (`\left|`, `\lvert`, `\langle`) is not an
+    operand, so `$C_L = \mathrm{-}\,1.2$` and `$\left| - 1.2 \right|$` read `-1.2`; and math
+    spacing in a later math span counts as a gap (`-$~1.2$` is refused). Known and left: a
+    bare `$| - 1.2 |$` reads as a subtraction, and dashes outside the listed set (U+2015 and
+    the like) are not read as signs (#285).
   - [ ] 8.15b `_code_checkout` also requires `scripts/weekly_report.py` and
     `scripts/weekly_report_deck_check.ps1` to be tracked by git in the checkout
     (`ls-files --error-unmatch`, relative to its top); a spec line and a test with a script copy

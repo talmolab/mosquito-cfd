@@ -1296,12 +1296,6 @@ _AMBIGUOUS_DASH = re.compile(
     f"(?:[\u2010\u2011\u2012\u2013\ufe63\uff0d\u2796\u02d7](?={_GAP}*\\.?\\d)"
     "|[\u2014\ufe58](?=\\.?\\d))"
 )
-# Outside math: '-' or U+2212, then spaces, then a digit, with no digit (and at most one space)
-# before the sign. It may be a minus sign or a subtraction, and `slide_numbers` reads the
-# number unsigned, so the lint refuses it. After a digit it is a range.
-_SPACED_MINUS = re.compile(f"(?<!\\d)(?<!\\d{_GAP})[-\u2212]{_GAP}+(?=\\.?\\d)")
-# Outside math, a sign at the end of the text before a math span, as in `-$1.2$`.
-_SIGN_AT_END = re.compile(f"(?<!\\d)(?<!\\d{_GAP})[-\u2212]{_GAP}*$")
 # Math spacing: spaces, thin-space commands, named spaces, `~` and empty groups (the spaces
 # mathtext draws, with `\medspace` and `\thickspace`).
 _SPACING_NAMES = ("thinspace", "medspace", "thickspace", "enspace", "quad", "qquad")
@@ -1319,11 +1313,18 @@ _SPACING_ENDS = (
 # operator or command) comes before the sign, so `$C_L = - 1.2$` reads -1.2 while
 # `$a - 1.2$` stays a subtraction.
 _MATH_SIGN_GAP = re.compile(rf"([-+])({_SPACING}++)(?=\.?\d)")
-# Inside math: a sign, then a bracket, group, bar or command (spacing allowed), then a digit,
-# as in `-(1.2)` or `-\mathrm{1.2}`; `slide_numbers` reads such a number unsigned.
-_MATH_SIGN_BEFORE_GROUP = re.compile(
-    rf"([-+])((?:{_SPACING}|\\[A-Za-z]+|\\[{{(\[|]|[({{\[|])++)(?=\.?\d)"
-)
+_SPACING_AT = re.compile(_SPACING)
+_COMMAND_AT = re.compile(r"\\(?:[A-Za-z]+|[^A-Za-z\n])")
+# Function commands: the number after one is its argument, not a signed value, so a sign
+# before one is not refused (`$-\ln 2$`, `$-\sqrt{2}$`). `\frac` is not one of them: a sign
+# before it shows a negative fraction that is read unsigned.
+_FUNCTION_COMMANDS = frozenset(r"\sin \cos \tan \exp \log \ln \max \min \sqrt".split())
+# Characters that may stand between a sign and its digit and hold nothing a reader would take
+# for content: markup, dollars, braces, brackets and bars.
+_GAP_MARKS = frozenset("*`${}[]()|")
+# The URL of a Markdown link and of an autolink: never read for numbers or signs.
+_LINK_URL = re.compile(r"\[[^\]\n]*\]\((<[^>\n]*>|[^)\s]*)")
+_AUTOLINK_URL = re.compile(r"<(https?://[^>\s]+)>")
 _BRACED_SIGN = re.compile(r"\{\s*([-+])\s*\}")
 # Commands after which a sign is unary (relations and operators), as in `\approx - 1.2`.
 _RELATION = re.compile(
@@ -1334,16 +1335,26 @@ _RELATION = re.compile(
 _OPERAND_CHARS = frozenset(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.)]}|'!"
 )
+# Opening delimiters that end in an operand character but open a group, so a sign after one
+# is unary. A bare `|` cannot be told from a closing one and stays an operand.
+_OPENING_DELIMITERS = (
+    "\\left|",
+    "\\left.",
+    "\\left\\|",
+    "\\lvert",
+    "\\lVert",
+    "\\langle",
+)
 
 
-def _skip_spacing_back(text: str, end: int) -> int:
-    """The index where the math spacing that ends ``text[:end]`` starts (read right to left)."""
-    while end > 0:
-        if text[end - 1].isspace() and not (end > 1 and text[end - 2] == "\\"):
+def _skip_spacing_back(text: str, end: int, lo: int = 0) -> int:
+    """Where the math spacing that ends ``text[lo:end]`` starts (read right to left)."""
+    while end > lo:
+        if text[end - 1].isspace() and not (end - 1 > lo and text[end - 2] == "\\"):
             end -= 1
             continue
         for token in _SPACING_ENDS:
-            if text.endswith(token, 0, end):
+            if text.endswith(token, lo, end):
                 end -= len(token)
                 break
         else:
@@ -1351,37 +1362,171 @@ def _skip_spacing_back(text: str, end: int) -> int:
     return end
 
 
-def _binary_sign_at(span: str, index: int) -> bool:
+def _binary_sign_at(span: str, index: int, lo: int = 0) -> bool:
     r"""Whether the sign at ``span[index]`` follows an operand (a subtraction or addition).
 
-    Spacing before the sign is set aside. An operand ends in a letter, digit, `.`, closing
-    bracket, bar, prime, factorial or `\%`, but not in a relation or operator command.
+    The math span starts at ``lo``. Spacing before the sign is set aside. An operand ends in a
+    letter, digit, `.`, closing bracket, bar, prime, factorial or `\%`, but not in a relation
+    or operator command, nor in a command that takes an argument (a font, an accent,
+    `\frac`, `\sqrt`, `\left`, `\right` or a function). Only the letter run before the sign
+    is read back, so the cost is the length of that run, not of the span.
     """
-    end = _skip_spacing_back(span, index)
-    if end == 0:
+    end = _skip_spacing_back(span, index, lo)
+    if end == lo:
         return False
-    if span.endswith("\\%", 0, end):
+    if span.endswith("\\%", lo, end):
         return True
     if span[end - 1] not in _OPERAND_CHARS:
         return False
-    start = span.rfind("\\", 0, end)
-    return start < 0 or not _RELATION.fullmatch(span, start, end)
+    if any(span.endswith(opening, lo, end) for opening in _OPENING_DELIMITERS):
+        return False
+    start = end
+    while start > lo and span[start - 1].isascii() and span[start - 1].isalpha():
+        start -= 1
+    if start == lo or span[start - 1] != "\\":
+        return True
+    command = span[start - 1 : end]
+    return command not in _NOT_OPERANDS and not _RELATION.fullmatch(command)
 
 
-def _math_ends_in_sign(span: str) -> bool:
-    """Whether the last token of a math span (with its dollars) is a sign, spacing aside."""
-    end = _skip_spacing_back(span, len(span) - 1)
-    return end > 0 and span[end - 1] in "-+"
+def _in_spans(positions: list[int], spans: list[tuple[int, int]]) -> list[bool]:
+    """Whether each of the increasing ``positions`` lies in one of the sorted ``spans``.
+
+    The spans must not overlap. Both lists are walked once.
+    """
+    flags: list[bool] = []
+    j = 0
+    for position in positions:
+        while j < len(spans) and spans[j][1] <= position:
+            j += 1
+        flags.append(j < len(spans) and spans[j][0] <= position)
+    return flags
 
 
-def _math_sign_groups(span: str) -> list[str]:
-    """Unary signs in ``span`` set before a bracket, group or command and then a digit."""
-    return [
-        match.group(0)
-        for match in _MATH_SIGN_BEFORE_GROUP.finditer(span)
-        if not re.fullmatch(f"{_SPACING}*", match.group(2))
-        and not _binary_sign_at(span, match.start())
-    ]
+def _draws_nothing(char: str) -> bool:
+    """A space, a format character, a combining mark or a blank-looking character."""
+    return (
+        char.isspace()
+        or unicodedata.category(char) in ("Cf", "Mn", "Mc", "Me")
+        or char in _BLANK_LOOKING
+    )
+
+
+def _merged(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def unattached_signs(text: str) -> list[tuple[str, str]]:
+    r"""Signs a person reads before a digit that :func:`slide_numbers` does not attach to it.
+
+    The text is read as ``slide_numbers`` reads it, with italics and code markers dropped.
+    A ``-`` or U+2212 (and, in math, a ``+``) is returned when a digit follows it with only
+    things that draw nothing or are not content between them: spaces, format characters,
+    combining marks, blank-looking characters, ``*``, backticks, dollars, braces, brackets,
+    bars and commands. Not returned: a sign touching its digit; in math, a sign with only
+    spacing before the digit (read signed, or a subtraction); a sign before a function
+    command (``$-\ln 2$``); in math, a sign after an operand (a subtraction); outside math, a
+    sign after a digit or a digit and one space (a range). Signs in code spans and URLs are
+    skipped. Every scan is linear in the length of the text.
+
+    Returns:
+        ``(sign, gap)`` pairs: the sign and the text between it and the digit.
+    """
+    parts: list[str] = []
+    skipped: list[tuple[int, int]] = []
+    length = pos = 0
+    for match in _INLINE.finditer(text):
+        parts.append(text[pos : match.start()])
+        length += match.start() - pos
+        if match.group("em") is not None:
+            rendered = match.group("em")
+        elif match.group("code") is not None:
+            rendered = match.group("code")
+            skipped.append((length, length + len(rendered)))
+        else:
+            rendered = match.group(0)
+        parts.append(rendered)
+        length += len(rendered)
+        pos = match.end()
+    parts.append(text[pos:])
+    t = "".join(parts)
+    skipped += [match.span(1) for match in _LINK_URL.finditer(t)]
+    skipped += [match.span(1) for match in _AUTOLINK_URL.finditer(t)]
+    maths = [match.span() for match in re.finditer(r"(?<!\\)\$[^$]*\$", t)]
+    signs = list(re.finditer("[-+\N{MINUS SIGN}]", t))
+    flags = _in_spans([sign.start() for sign in signs], _merged(skipped))
+    found: list[tuple[str, str]] = []
+    m = 0
+    for sign, skip in zip(signs, flags, strict=True):
+        i = sign.start()
+        while m < len(maths) and maths[m][1] <= i:
+            m += 1
+        in_math = m < len(maths) and maths[m][0] < i
+        if skip or (sign.group(0) == "+" and not in_math):
+            continue
+        # A braced sign, `{-}`, is read as the bare sign: its gap starts after the brace.
+        start, gap_start, lo, close = i, i + 1, 0, 0
+        if in_math:
+            lo, close = maths[m][0], maths[m][1] - 1
+            before, after = i, i + 1
+            while before - 1 > lo and t[before - 1].isspace():
+                before -= 1
+            while after < close and t[after].isspace():
+                after += 1
+            if before - 1 > lo and t[before - 1] == "{" and t[after] == "}":
+                start, gap_start = before - 1, after + 1
+        k, spacing_only, at = gap_start, True, m
+        while k < len(t) and not _starts_number(t, k):
+            char = t[k]
+            # Math spacing is skipped in any math span the gap enters. A gap that leaves the
+            # sign's own span passes a dollar, so it is not spacing only.
+            while at < len(maths) and maths[at][1] - 1 <= k:
+                at += 1
+            if at < len(maths) and maths[at][0] < k:
+                spacing = _SPACING_AT.match(t, k)
+                if spacing and spacing.end() < maths[at][1]:
+                    k = spacing.end()
+                    continue
+            if char == "\\":
+                command = _COMMAND_AT.match(t, k)
+                if command is None or command.group(0) in _FUNCTION_COMMANDS:
+                    break
+                k, spacing_only = command.end(), False
+            elif char in _GAP_MARKS or _draws_nothing(char):
+                k, spacing_only = k + 1, False
+            else:
+                break
+        if not _starts_number(t, k) or k == gap_start or (in_math and spacing_only):
+            continue
+        if in_math and _binary_sign_at(t, start, lo):
+            continue
+        if not in_math and _range_before(t, i):
+            continue
+        found.append((sign.group(0), t[gap_start:k]))
+    return found
+
+
+def _range_before(text: str, index: int) -> bool:
+    """Whether a digit, or a digit and one space (not a newline), comes before ``index``."""
+    before = text[index - 1 : index]
+    if before.isdecimal():
+        return True
+    return (
+        before.isspace() and before != "\n" and text[index - 2 : index - 1].isdecimal()
+    )
+
+
+def _starts_number(text: str, index: int) -> bool:
+    """Whether a number (a digit, or `.` and a digit) starts at ``text[index]``."""
+    return text[index : index + 1].isdecimal() or (
+        text[index : index + 1] == "." and text[index + 1 : index + 2].isdecimal()
+    )
 
 
 def _tighten_math_signs(span: str) -> str:
@@ -1572,6 +1717,16 @@ _REWRITES = {
     r"\overline": r"\bar",
 }
 _DROPPED = frozenset({r"\,", r"\;", r"\!", "\\ ", r"\left", r"\right"})
+# Commands that take an argument, so a sign after one is unary (`\mathrm{-}1.2` after the
+# braces are dropped): fonts (with the forms rewritten to them), accents, \frac, \sqrt,
+# \left, \right and the function commands.
+_NOT_OPERANDS = (
+    _FONT_COMMANDS
+    | frozenset(_REWRITES)
+    | _ACCENTS
+    | _FUNCTION_COMMANDS
+    | frozenset({r"\frac", r"\left", r"\right"})
+)
 _SUBSCRIPT_WRAPPER = re.compile(r"\\(?:mathrm|text|operatorname)\{([A-Za-z]+)\}")
 
 
@@ -2383,11 +2538,12 @@ def _item_math(item: ReportItem, name: str, claim: str) -> list[str]:
 def _sign_problems(where: str, text: str) -> list[str]:
     """Signs a person reads that ``slide_numbers`` does not, and characters that draw nothing.
 
-    A dash other than '-' or U+2212 before a digit, a spaced minus outside math, a sign split
-    from its digit by a math span's edge, and a sign in math set before a bracket or command:
-    each reads as a minus to a person but not to ``slide_numbers``, so a slide could show a
-    sign the notes do not. A dash between two numbers is a range and is fine. A format
-    character (Unicode Cf) draws nothing, so it can hide a gap or reorder digits.
+    A dash other than '-' or U+2212 before a digit, and any sign that :func:`unattached_signs`
+    returns (refused by default: a sign split from its digit by spaces, invisible characters,
+    markup, a math span's edge, a bracket or a command), reads as a minus to a person but not
+    to ``slide_numbers``, so a slide could show a sign the notes do not. A dash between two
+    numbers is a range and is fine. A format character (Unicode Cf) draws nothing, so it can
+    hide a gap or reorder digits.
     """
     problems = [
         f"grammar: {where} holds the invisible character U+{ord(char):04X}, which the "
@@ -2397,56 +2553,42 @@ def _sign_problems(where: str, text: str) -> list[str]:
         )
     ]
     # The rendered text between math spans, as segments; a code span is part of its segment
-    # (a sign before it is seen) but no problem starts inside it.
-    segments: list[str] = [""]
+    # but no problem starts inside it.
+    # Each segment is built from a list of pieces: `+=` on a string held in a list copies it.
+    pieces: list[list[str]] = [[]]
+    lengths = [0]
     code_spans: list[list[tuple[int, int]]] = [[]]
-    maths: list[str] = []
     for run in inline_runs(text):
         if run.math:
-            maths.append(run.text)
-            segments.append("")
+            pieces.append([])
+            lengths.append(0)
             code_spans.append([])
             continue
         if run.code:
-            start = len(segments[-1])
-            code_spans[-1].append((start, start + len(run.text)))
-        segments[-1] += run.text
-
-    def in_code(index: int, spans: list[tuple[int, int]]) -> bool:
-        return any(start <= index < end for start, end in spans)
-
+            code_spans[-1].append((lengths[-1], lengths[-1] + len(run.text)))
+        pieces[-1].append(run.text)
+        lengths[-1] += len(run.text)
+    segments = ["".join(parts) for parts in pieces]
     for segment, spans in zip(segments, code_spans, strict=True):
-        for match in _AMBIGUOUS_DASH.finditer(segment):
-            if not in_code(match.start(), spans):
-                problems.append(
-                    f"numbers: {where} has {match.group(0)!r} before a digit; write '-' "
-                    "or '\u2212' for a minus sign (a dash between two numbers is a range)"
-                )
-        for match in _SPACED_MINUS.finditer(segment):
-            if not in_code(match.start(), spans):
-                problems.append(
-                    f"numbers: {where} has {match.group(0)[0]!r} and a space before a "
-                    "digit; write a minus sign touching the digit, or put a subtraction "
-                    "inside a math span"
-                )
-    for index, span in enumerate(maths):
-        before, after = segments[index], segments[index + 1]
-        if _math_ends_in_sign(span) and re.match(f"{_GAP}*\\.?\\d", after):
-            problems.append(
-                f"numbers: {where} has a math span ending in a sign before a digit; put "
-                "the number inside the math span"
-            )
-        if re.match(rf"\$(?:{_SPACING})*\.?\d", span) and _SIGN_AT_END.search(before):
-            problems.append(
-                f"numbers: {where} has a sign before a math span that starts with a "
-                "digit; put the sign inside the math span"
-            )
-        for group in _math_sign_groups(span):
-            problems.append(
-                f"numbers: {where} has {group!r} in math, a sign set before a bracket, "
-                "group or command and then a digit; write the sign touching the number, "
-                "as in $-1.2$"
-            )
+        dashes = list(_AMBIGUOUS_DASH.finditer(segment))
+        in_code = _in_spans([match.start() for match in dashes], spans)
+        problems += [
+            f"numbers: {where} has {match.group(0)!r} before a digit; write '-' "
+            "or '\u2212' for a minus sign (a dash between two numbers is a range)"
+            for match, code in zip(dashes, in_code, strict=True)
+            if not code
+        ]
+    for sign, gap in unattached_signs(text):
+        advice = (
+            r"put the sign in the numerator, as in $\frac{-1}{2}$"
+            if r"\frac" in gap
+            else "write the sign touching the digit, as in $-1.2$, or put a subtraction "
+            "inside one math span"
+        )
+        problems.append(
+            f"numbers: {where} has the sign {sign!r} split from the digit after it by "
+            f"{gap!r}, so the number is read without the sign; {advice}"
+        )
     return problems
 
 
