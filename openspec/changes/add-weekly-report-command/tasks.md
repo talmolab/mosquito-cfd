@@ -907,8 +907,8 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     at the end of one span with its digit at the start of the next (emphasis, math, link, code)
     is refused, also after a math span ending in a sign.
   - [x] 8.14b Signs in math: `~`, `\/`, `\>` and `\enspace` count as spacing; the text before a
-    sign is read right to left with spacing skipped, so `= \quad - 1.2` keeps its sign and the
-    scan is linear; `!` ends an operand; a unary sign before a bracket, group or command and
+    sign is read right to left with spacing skipped, so `= \quad - 1.2` keeps its sign (round 17
+    found two scans still quadratic: 8.15a); `!` ends an operand; a unary sign before a bracket, group or command and
     then a digit is refused; rows for every mutant round 16 found alive (a and b in one commit).
   - [x] 8.14c A failed swap reports a new image it could not delete apart from an old image it
     could not put back, and keeps the aside folder only for the latter; tests for the interrupt
@@ -917,6 +917,25 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     as a `media:` problem (c and d in one commit).
   - [x] 8.14e `deck` refuses unless the imported `mosquito_cfd` files are tracked by their
     checkout and that checkout is the script's own; `metadata --repo` defaults to it.
+- [ ] 8.15 Round-17 fixes (review-reconciliation.md, Round 17), the last fix round: no more
+  `/review-pr` rounds follow. Same rules as 8.11. The check is a re-run of every round-17
+  reproduction plus a mutation run of each commit.
+  - [ ] 8.15a Signs refused by default (R17-B1, I1). After `slide_numbers` has read a line, any
+    `-` or U+2212 it did not attach to a number is refused when a digit follows with only
+    non-content between them: spaces, Unicode Cf and blank-looking characters, combining marks,
+    `*`, backticks, `$`, braces, brackets, bars and commands other than function commands. The
+    exemptions are subtraction (the sign follows an operand, spacing skipped), ranges (a digit,
+    or a digit and one space, before the sign) and function commands (`\ln`, `\log`, `\exp`,
+    `\sin`, `\cos`, `\tan`, `\sqrt`, `\max`, `\min` and the others of that kind in the math
+    allowlist), so `$-\ln 2$`, `$-\sin 30$`, `$-\sqrt{2}$` and `$-\log_{10} 2$` pass. `\frac`
+    is not a function command: `-\frac{1}{2}` stays refused, with advice to put the sign in the
+    numerator, `\frac{-1}{2}`. Every round-17 input is refused and every accepted row still
+    passes. `in_code` walks the sorted spans with a pointer and `_binary_sign_at` looks back
+    over the letter run only, so both scans are linear, checked with the round-17 timing probes.
+  - [ ] 8.15b `_code_checkout` also requires `scripts/weekly_report.py` and
+    `scripts/weekly_report_deck_check.ps1` to be tracked by git in the checkout
+    (`ls-files --error-unmatch`, relative to its top); a spec line and a test with a script copy
+    in a gitignored folder.
 - [ ] 8.10 Review. Run `/review-pr` rounds on #257 as before, and give the reviewers the vault
   helper's path and commit to review with the repo code. Blocking findings in the helper block
   marking #257 ready, like the repo code.

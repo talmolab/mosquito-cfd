@@ -1276,7 +1276,7 @@ items in this round and to record the suggestions as follow-ups.
 | R16-I1 | The build stamp can name code that did not run: a package installed non-editable into the gitignored in-repo `.venv` is stamped with the enclosing checkout's commit as clean, and the script's own checkout (`REPO_ROOT`, the deck-check script, `metadata`'s default `--repo`) can differ from the package's. | 8.14e. |
 | R16-I2 | When deleting a new image fails during a failed swap, the error says the old images could not be put back and names an empty aside folder that is then kept; the new image is left in `deck/`. | 8.14c. |
 | R16-I3 | A deck part with an unknown XML encoding (`LookupError`) or a corrupt compressed stream (`zlib.error`) escapes `compare_media`; the second prints a traceback. | 8.14d. |
-| R16-I4 | `_OPERAND_END` is quadratic on runs of `{}` (3.7 s at 32k characters), and `_tighten_math_signs` re-searches every prefix. | 8.14b: the text before a sign is read right to left. |
+| R16-I4 | `_OPERAND_END` is quadratic on runs of `{}` (3.7 s at 32k characters), and `_tighten_math_signs` re-searches every prefix. | 8.14b: the text before a sign is read right to left. Round 17 found two scans still quadratic (R17-I3), so 8.14b did not make the scan linear. |
 | R16-I5 | Mutants that survive: `_MATH_ENDS_IN_SIGN` reverted; the interrupt note removed; only the first restore error in the message; `unlink` failures swallowed; `(?<!\d)` removed from `_SPACED_MINUS`; U+2009/U+202F dropped from the range lookbehind; `\leqslant`/`\geqslant` dropped; `from None` for `from exc`. The test of `_code_checkout` restates its code. | 8.14a, b, c, e. |
 
 ### SUGGESTIONS: follow-ups
@@ -1294,3 +1294,59 @@ Not fixed in this change; recorded here for a follow-up issue.
   refuse a DOCTYPE); media members are read whole; the malformed-XML test asserts only `media:`.
 - Docstrings: `_sign_problems` does not mention the spaced-minus rule; some new lines exceed 88
   characters.
+
+## Round 17: narrow re-review of the round-16 fixes (2026-12-16)
+
+`/review-pr` on #257 at `e8f14f8`, narrow: the fix commits 8.14a–e (`aca6b3c`..`e8f14f8`). Five
+reviewers; each fix was re-checked by reproducing its round-16 input against the fixed code.
+Posted as pullrequestreview-6382701185. The user chose (2026-12-16) one last fix round, 8.15:
+the blocking finding and I1 are fixed by replacing the sign patterns with a refuse-by-default
+rule, and I2 by checking that the scripts are tracked. The other findings and the suggestions
+go to one follow-up issue, #285. There are no more `/review-pr` rounds on #257: 8.15 is
+checked by re-running the round-17 reproductions and a mutation run.
+
+- **Verdict: REQUEST_CHANGES**, 1 blocking, 5 important.
+- Closed: R16-I2. Partly closed: R16-B1, B2 (with over-refusal, R17-I1), I1, I3, I4, I5
+  (carried on below).
+
+### BLOCKING
+
+| ID | Finding | Where addressed |
+|---|---|---|
+| R17-B1 | More spellings show a minus that `slide_numbers` reads as unsigned, with no problem: `$C_L = {-}{1.2}$` and `$C_L = {-}(1.2)$` (the sign is unbraced only after the scan); `$C_L = \mathrm{-}\,1.2$` (the `m` of `\mathrm` counts as an operand); `$C_L = -$$1.2$` and `$C_L = -$ $1.2$` (adjacent math spans); `−$(1.2)$`, `−$\frac{1}{2}$`, `-${1.2}$` and `-$\mathrm{1.2}$` (a math span that opens with a group or command); and `−` then U+034F, U+FE0F or U+3164 then `1.2` (blank characters that are not Unicode Cf). | 8.15a: refuse by default. |
+
+### IMPORTANT
+
+| ID | Finding | Where addressed |
+|---|---|---|
+| R17-I1 | The refusal of a sign before a bracket, group or command rejects ordinary equations (`$\Delta G = -\ln 2$`, `$y = -\sin 30$`, `$-\sqrt{2}$`, `$\Delta = -(1.2 \pm 0.1)$`, `$10^{-(3)}$`), its advice cannot express −ln 2 or −√2, and it is uneven (`$-\log_{10} 2$` passes). | 8.15a: function commands are exempt; `\frac` stays refused with advice that fits. |
+| R17-I2 | `_code_checkout` checks only the package files with `ls-files`; a copy of `scripts/weekly_report.py` in a gitignored folder of a clean checkout is accepted, and the deck-check script beside it is used unseen. | 8.15b. |
+| R17-I3 | Two scans are still quadratic: `in_code` checks every code span for every match in `_sign_problems` (4.42 s at n = 8k), and `_binary_sign_at`'s `rfind("\\", 0, end)` has no lower bound in `_tighten_math_signs` (1.55 s at n = 40k). The 8.14b task, its commit message and the R16-I4 row call the scan linear. | Follow-up issue #285. 8.15a makes both scans linear while it rewrites this code, and the wording is corrected here and in tasks.md. |
+| R17-I4 | `compare_media` lets a corrupt LZMA member (`LZMAError`), an unsupported compression method (`NotImplementedError`) and an encrypted member (`RuntimeError`) raise. | Follow-up issue #285. |
+| R17-I5 | Surviving mutants: the `in_code` guard on `_SPACED_MINUS` and both of its bounds; the swap message keeping only `notes[0]`, dropping the deck folder, or reporting only the first stuck image; each bracket/command alternative; `_RELATION.fullmatch` as `.match`; the range exception and `.5` form of the sign-before-math rule. | Follow-up issue #285, for the mutants in code that 8.15a does not replace. |
+
+### SUGGESTIONS: follow-ups
+
+Not fixed in this change; recorded in the follow-up issue #285.
+
+- Code spans: `_SIGN_AT_END` refuses a sign in a code span before a math span, but the spec says
+  no problem starts inside a code span. Pick one rule.
+- Invisible characters: the Cf refusal also catches emoji ZWJ sequences, soft hyphens and the
+  RLM/LRM marks of right-to-left text; duplicate Cf characters give duplicate problems.
+- Ranges: `from $0.8$-$1.2$` is refused, because the exception cannot see a digit in the
+  previous math span.
+- Changed readings to know about: `` x`1` `` and `*a*1` give no number; `2*3*4` reads `234`;
+  `` `_`*1.2* `` reads `0.2`.
+- The spacing characters are listed in `_SPACING` and `_SPACING_ENDS`, and whitespace is handled
+  a third time in `_skip_spacing_back`: derive all three from one constant.
+- `_binary_sign_at`'s `end == 0` branch is unreachable; `_GAP`'s newline exclusion relies on
+  every caller passing one line.
+- `_code_checkout`: the docstring omits `RuntimeError`; `script_root=REPO_ROOT` is bound at
+  definition time; "installed copy?" misleads when one file is merely untracked; a script outside
+  git and `metadata` without `--repo` on a refused checkout have no test.
+- `compare_media`: `KeyError` is redundant beside `LookupError`; media members are read whole, so
+  a very large member raises an uncaught `MemoryError`.
+- Swap: an interrupt inside the unlink or restore loop leaves old images in the aside folder with
+  no note.
+- About 18 new comment and docstring lines exceed 88 characters; `slide_numbers`' docstring does
+  not mention the step that drops italics and backticks.
