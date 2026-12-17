@@ -1,0 +1,219 @@
+# Proposal: add-fly-data-loaders
+
+Fruit fly proving ground, stage 0b. Reading order: this proposal, `design.md` (what the
+exploration found and why each check is built as it is), the spec deltas, then `tasks.md`.
+
+The roadmap design is
+[`docs/superpowers/specs/2026-12-08-fly-surrogate-in-the-loop-design.md`](../../../docs/superpowers/specs/2026-12-08-fly-surrogate-in-the-loop-design.md).
+The relevant sections are "Stages", "Gates, fallbacks and rules across stages", "Rules for data,
+numbers and tests" and "Keeping fly values apart from mosquito values". Stage 0a,
+`add-fly-data-inventory`, is archived; its live spec is
+[`fly-data-inventory`](../../specs/fly-data-inventory/spec.md). The fly is a proving ground for
+the surrogate-in-the-loop method; the project's target species stays the mosquito.
+
+## Glossary
+
+- **Registry**: the fly's sourced values in `src/mosquito_cfd/fly/registry.py`, rendered on
+  `docs/fly/sourced-values.md`.
+  - Each number from a paper or code has a **locator** (where it is printed) and a **second
+    read** (an independent re-read by a reader not told the value).
+  - A **statement** is a sourced sentence instead of a number, such as what a code line does.
+  - A **field unit** (`FieldUnit`) is a file field's unit as its documentation states it.
+- **Finding**: an answer to one of the design's open data questions, in
+  `examples/fly_data/findings.json`, citing its evidence.
+- **Stage 0 gate**: the five findings that decide whether the data support the later stages, and
+  which fallback each failure triggers. The design's "Gates, fallbacks and rules across stages"
+  section defines them.
+- **Loader**: a function that reads one source's files into arrays. It returns each array's
+  unit, the basis for that unit, and the files' provenance.
+- **Basis**: how a loaded array's unit and sign are known. It is one of:
+  - the file says so;
+  - a field unit says so;
+  - a statement says so;
+  - a check passed that lists the field among those it settles;
+  - it is still unresolved, naming the finding that would settle it;
+  - it is an integer index or label, with no unit.
+- **Check**: a function with a tolerance written in the spec delta. It compares a loader's
+  output with something published, another source, or the file's own internal consistency. Its
+  result on the real data is committed in `examples/fly_data/checks.json`.
+  - A **candidate** check tries each listed reading of an unknown convention (a sign, a unit, an
+    order), and requires one to win by a stated margin.
+  - A **report** check records values without passing or failing.
+  - A check's **role** says what it can show:
+    - `convention`: a sign, unit, frame or time base, from a value that itself drove the
+      experiment, so it is not independent validation;
+    - `cross-source`: two sources agree;
+    - `internal`: a file agrees with itself;
+    - `report`: values for a person to read.
+- **Gate check**: `flybody_evasion_match`, the check that decides the one open gate finding.
+
+### The sources
+
+| Source | Source id | What it holds | Used by |
+|---|---|---|---|
+| Database S1 (Muijres et al. 2014) | `muijres_2014_s1` | free-flight body and wing kinematics; robot-fly forces and torques | stage 3 force comparison; the gate |
+| flybody clips | `flybody_2025_figshare` | body trajectories for imitation, and one wingbeat pattern | stage 6; the gate |
+| Melis robot (Melis et al. 2024) | `melis_2024_caltechdata`, `melis_2024_robofly_code` | robot-wing kinematics and forces per steering muscle | stage 3, once its force unit is settled |
+| van Veen 2019 | `van_veen_2019` | revolving and pitching wing simulations; wing planforms | the "published wing CFD" fallback; outline comparison |
+| Whitehead 2022 | `whitehead_2022`, `whitehead_2022_paper` | paired wing and body kinematics | stage 6 |
+| Maya 2023, Fry 2005, Berman & Wang 2007 | registry only | printed values | stage 3 |
+
+Issues named below: #279 is the slow fly blocks test; #280 asks for the findings check to move
+into `src/`; #156 holds the questions for the van Veen authors.
+
+## Why
+
+Stage 0a left open findings that stages 3 and 6 wait on, each with a note saying a stage 0b
+loader settles it. For example, the clip-mapping finding asks which Database S1 sequence each
+flybody evasion clip was made from. Without that mapping, the clips' scale and their wing data
+are unknown. The design also requires one place where units are converted, and every
+loader convention confirmed before the data is used.
+
+## What changes
+
+A new capability, `fly-data-loaders`, in `src/mosquito_cfd/fly/`:
+
+- `identify.extract_members`, which extracts only the archive members a loader names, under the
+  existing safe-extraction rules, and an extraction cache that extracts each member once.
+- `units.py`, the one conversion module:
+  - CGS factors;
+  - non-dimensionalisation with the scales as arguments;
+  - Reynolds number and reduced frequency;
+  - the speed, rate, area, fourth-power-of-length, force and torque units it needs, added to the
+    registry's unit table.
+- Five loaders: Database S1, flybody clips, Melis robot, van Veen 2019 and Whitehead 2022. Each
+  verifies its files first and returns values in the file's unit, with a basis for each.
+- The check framework (`checks.py`), one check module per source family, the committed results
+  `examples/fly_data/checks.json`, and the generated page `docs/fly/loader-checks.md`.
+- Registry entries and code statements that the checks compare against, each with a locator and a
+  second read.
+
+Two requirements of `fly-data-inventory` are modified. The findings requirement changes as
+follows:
+- findings may cite a check;
+- the findings check moves from `tests/` into `src/mosquito_cfd/fly/findings.py` (closes #280);
+- six findings are added: `melis_robot_gravity_subtraction`, `van_veen_2019_wing_motion`, and
+  one units finding for each source whose files carry no unit strings (`muijres_s1_file_units`,
+  `flybody_2025_file_units`, `van_veen_2019_file_units`, `whitehead_2022_file_units`);
+- the clip-mapping gate finding has three fixed states, one per outcome of the gate check, and
+  its note holds its own state's phrase and neither other.
+
+The generated-blocks requirement gains the third page and check evidence in the findings
+block.
+
+The spec deltas own the behaviour. `tasks.md` owns the steps, the commits and the pull requests.
+
+## Decided by the user (2026-12-15)
+
+1. **Maya et al. 2023**: registry values only, no loader. Only PDFs are available; there is no
+   data deposit.
+2. **Findings**: a new evidence kind for checks, and the findings check moves into `src/`
+   (#280). Evidence names a check id, and the check's record names its data test, because only a
+   result carries a pass or fail.
+3. **The gate**:
+   - The clip-mapping finding becomes `confirmed` if the committed gate check passes on every
+     evasion clip within the spec's tolerances.
+   - If the check fails, the fallback decided on 2026-12-14 is taken.
+4. **Pull requests**: seven, plus the archive (`tasks.md`).
+5. **Database S1 subtraction**:
+   - `s1_robot_constant_offset` reports fits of the frequency series and names no cause.
+   - No source prints the robot wing's density, so a density bound cannot show the subtraction is
+     small.
+   - `muijres_s1_force_inertial_and_gravity_subtraction` stays unresolved, so the agreed rule
+     applies: stage 3 takes the Database S1 fallback unless the authors explain the series.
+     While the Melis force unit is also unresolved, stage 3's comparison with measured forces
+     falls back to the published revolving-wing CFD only.
+   - The torque reference point stays unresolved, so stage 3 compares forces only.
+6. **Database S1 outline**:
+   - It is compared with two other planforms and reported, and the finding stays unresolved.
+   - The comparison runs in PR 4a, after the van Veen loader.
+7. **Downloads**: the Melis code's submodules and the Whitehead article, fetched 2026-12-15
+   (`design.md`, "Downloads made before this proposal").
+8. **Units scope**:
+   - CGS conversion plus a generic non-dimensionalisation; no solver scales.
+   - #279 stays separate.
+9. **`van_veen_span`**: graded at the printed precision for every planform, with each extent
+   recorded (see the spec).
+10. **Test gate**: the full suite runs before every commit, with no exception for commits that
+    change only documents.
+
+## Stop points that need the user
+
+This is the one list of stop points; `tasks.md` refers to it.
+
+- **A failing `pass-fail` check on the data.**
+  - Its record is committed only together with everything that depends on it, so the commit
+    stays green. For the gate check, that is the finding's failed state and the design's
+    fallback phrase.
+  - Work then stops before anything else changes.
+- **A check that raises on the data.** The fix is a code change with a new synthetic case,
+  listed in the PR description. A raise is not a change of tolerance.
+- **A tree-scanning guard that fires on a generated file.**
+- **A `--write` rerun that changes anything other than `code_sha256`** (see `tasks.md`,
+  "Changing a check").
+- **`s1_body_pitch` failing in PR 2b**, before the gate check is written, since the gate reads
+  its choice.
+- **The full suite growing by more than five minutes** over the baseline recorded on PR 2a's
+  last commit (#279).
+- **An input a check needs that no source in hand prints.** Getting it is a new download.
+
+## Impact
+
+- **Affected specs:** a new capability, `fly-data-loaders`; `fly-data-inventory` is modified (two
+  requirements).
+- **BREAKING:** none. The findings check's functions move module; their behaviour changes only by
+  the modified requirement.
+
+### New files
+
+- `src/mosquito_cfd/fly/`:
+  - `units.py`, `extraction.py`, `results.py`, `checks.py`, `registered_checks.py`,
+    `findings.py`;
+  - `checks_muijres_s1.py`, `checks_flybody.py`, `checks_melis_robot.py`, `checks_van_veen.py`,
+    `checks_whitehead.py`;
+  - `load_muijres_s1.py`, `load_flybody.py`, `load_melis_robot.py`, `load_van_veen.py`,
+    `load_whitehead.py`.
+- `tests/`:
+  - `test_fly_units.py`, `test_fly_extraction.py`, `test_fly_checks.py`, `_fly_check_cases.py`,
+    `test_fly_loader_basis.py`, `test_fly_loaders.py` (the shared tests over every discovered
+    loader);
+  - one `test_fly_load_<source>.py` per loader, holding its synthetic tests and its per-check
+    data tests.
+- `examples/fly_data/checks.json`, `docs/fly/loader-checks.md`.
+- `openspec/changes/add-fly-data-loaders/`.
+
+### Modified files
+
+| File | Change |
+|---|---|
+| `src/mosquito_cfd/fly/identify.py` | `extract_members` |
+| `src/mosquito_cfd/fly/describe.py` | public guarded openers `open_mat5`, `open_hdf5` |
+| `src/mosquito_cfd/fly/registry.py` | new units (and refusal of `deg/s` in entries); public `read_blob`; new quantities in `QUANTITIES` with their scan keywords; new entries, statements and field units |
+| `examples/fly_data/sources.json`, `inventory/`, `second_reads/` | source `whitehead_2022_paper`; second reads |
+| `examples/fly_data/findings.json` | settled findings; six new ids; the gate note's "fallback" phrase removed |
+| `tests/conftest.py` | session fixtures: one extraction cache, shared loaded results |
+| `tests/test_fly_findings.py` | imports the check from `findings.py`; new cases |
+| `tests/test_fly_identify.py`, `tests/test_fly_describe.py`, `tests/test_fly_paths.py`, `tests/test_fly_registry.py`, `tests/test_fly_inventory.py`, `tests/test_fly_tracked.py` | new cases; the new source id |
+| `tests/_fly_blocks.py`, `tests/test_fly_blocks.py` | the check-results page, its links, check evidence in the findings block |
+| `docs/fly/sourced-values.md`, `docs/fly/data-inventory.md` | link to the new page; regenerated blocks |
+| `docs/superpowers/specs/2026-12-08-fly-surrogate-in-the-loop-design.md` | sections listed in `tasks.md` 5.7, 6.5, 6.6, 7.5, 8.5 and 11.1 |
+| `openspec/project.md` | fly module and data lines; the test and checks commands |
+| `docs/CHANGELOG.md` | one `[Unreleased]` bullet per code pull request |
+
+### Not touched
+
+- The mosquito's files: `src/mosquito_cfd/flight_scale.py`, its page and blocks,
+  `examples/prelim_sweep*`, `examples/boundary_pilot` and `examples/settling_check`.
+- Every file frozen by `add-production-box-settling` or `add-mosquito-reference-point`, including
+  `docker/build-args.env`.
+- `pyproject.toml`, `uv.lock`, CI workflows and Dockerfiles.
+
+## Out of scope
+
+- The solver's scales, CFD runs, and `vnl-playground` (stages 1 to 3).
+- A Maya loader.
+- The saccade clips' source data, which has no deposit.
+- The Melis robot wing's outline, which is not in hand.
+- #279, the slow blocks test.
+- Contacting authors. The design's "Data still to find" section lists what each missing item
+  holds up.
