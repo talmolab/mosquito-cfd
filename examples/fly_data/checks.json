@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "code_sha256": "66ae715d9220a08dbd0f0ca6d04afa0bf1f9e224e332794c7a8b5f07617e9d5c",
+      "code_sha256": "743702e04b79e6e9c7264b5528030f9918ba8d698f9f78927b18b23601e9d598",
       "conditions": {
         "agreement": "the chosen median within 1 degree of the printed pitch",
         "margin": "every other candidate at least 3 degrees away"
@@ -33,7 +33,7 @@
       }
     },
     {
-      "code_sha256": "66ae715d9220a08dbd0f0ca6d04afa0bf1f9e224e332794c7a8b5f07617e9d5c",
+      "code_sha256": "743702e04b79e6e9c7264b5528030f9918ba8d698f9f78927b18b23601e9d598",
       "conditions": {
         "agreement": "the chosen candidate's score at most 0.25",
         "margin": "every other candidate's score at least 3 times the chosen one's, and at least 0.5"
@@ -127,7 +127,7 @@
       }
     },
     {
-      "code_sha256": "66ae715d9220a08dbd0f0ca6d04afa0bf1f9e224e332794c7a8b5f07617e9d5c",
+      "code_sha256": "743702e04b79e6e9c7264b5528030f9918ba8d698f9f78927b18b23601e9d598",
       "conditions": {},
       "failed": [],
       "id": "s1_robot_constant_offset",
@@ -224,7 +224,7 @@
       }
     },
     {
-      "code_sha256": "66ae715d9220a08dbd0f0ca6d04afa0bf1f9e224e332794c7a8b5f07617e9d5c",
+      "code_sha256": "743702e04b79e6e9c7264b5528030f9918ba8d698f9f78927b18b23601e9d598",
       "conditions": {
         "frequency": "within the printed spread of the printed frequency"
       },
@@ -254,7 +254,7 @@
       }
     },
     {
-      "code_sha256": "66ae715d9220a08dbd0f0ca6d04afa0bf1f9e224e332794c7a8b5f07617e9d5c",
+      "code_sha256": "743702e04b79e6e9c7264b5528030f9918ba8d698f9f78927b18b23601e9d598",
       "conditions": {
         "agreement": "within 0.5 degrees at every sample",
         "margin": "the other sign more than 10 degrees off somewhere"
@@ -332,7 +332,7 @@
       }
     },
     {
-      "code_sha256": "66ae715d9220a08dbd0f0ca6d04afa0bf1f9e224e332794c7a8b5f07617e9d5c",
+      "code_sha256": "743702e04b79e6e9c7264b5528030f9918ba8d698f9f78927b18b23601e9d598",
       "conditions": {},
       "failed": [],
       "id": "s1_robot_operating_point",
@@ -358,7 +358,7 @@
       }
     },
     {
-      "code_sha256": "66ae715d9220a08dbd0f0ca6d04afa0bf1f9e224e332794c7a8b5f07617e9d5c",
+      "code_sha256": "743702e04b79e6e9c7264b5528030f9918ba8d698f9f78927b18b23601e9d598",
       "conditions": {},
       "failed": [],
       "id": "s1_robot_reynolds_reproduction",
@@ -390,7 +390,7 @@
       }
     },
     {
-      "code_sha256": "66ae715d9220a08dbd0f0ca6d04afa0bf1f9e224e332794c7a8b5f07617e9d5c",
+      "code_sha256": "743702e04b79e6e9c7264b5528030f9918ba8d698f9f78927b18b23601e9d598",
       "conditions": {
         "steady_column": "force_norm within 1e-9 of 1",
         "weight": "within 0.005 of the printed steady force"
@@ -421,7 +421,7 @@
       }
     },
     {
-      "code_sha256": "66ae715d9220a08dbd0f0ca6d04afa0bf1f9e224e332794c7a8b5f07617e9d5c",
+      "code_sha256": "743702e04b79e6e9c7264b5528030f9918ba8d698f9f78927b18b23601e9d598",
       "conditions": {},
       "failed": [],
       "id": "s1_robot_torque_slopes",
@@ -450,7 +450,7 @@
       }
     },
     {
-      "code_sha256": "66ae715d9220a08dbd0f0ca6d04afa0bf1f9e224e332794c7a8b5f07617e9d5c",
+      "code_sha256": "743702e04b79e6e9c7264b5528030f9918ba8d698f9f78927b18b23601e9d598",
       "conditions": {
         "frame_rate": "within half the printed value's last digit, inclusive",
         "time_step": "each difference within a relative 1e-6 of 1 / fps"

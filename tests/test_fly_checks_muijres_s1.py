@@ -542,6 +542,33 @@ def _accelerations(values):
     return change
 
 
+def _viscosity_registry(name):
+    """A synthetic registry, both operating-point branches open, with viscosity ``name`` zero."""
+
+    def make():
+        unit = "cSt" if "oil" in name else "m^2/s"
+        zero = {name: {"value": 0.0, "quote": f"0 {unit}", "element": None}}
+        return syn.sourced(**{**syn.BOTH_BRANCHES, **zero})
+
+    return make
+
+
+def _frequency_registry(value, branches=False):
+    """A synthetic registry whose fly wingbeat frequency is ``value``."""
+
+    def make():
+        frequency = {
+            "muijres_2014_animal_wingbeat_frequency": {
+                "value": value,
+                "spread": 0.25,
+                "quote": f"at {value} ± 0.25 Hz",
+            }
+        }
+        return syn.sourced(**(syn.BOTH_BRANCHES if branches else {}), **frequency)
+
+    return make
+
+
 # A deviation series that is zero at every phase, so no score can be scaled by it.
 _CONSTANT_DEVIATION = {
     **syn.SERIES,
@@ -615,6 +642,34 @@ MALFORMED = [
         ),
         "muijres_2014_animal_wingbeat_frequency",
         id="wing-angles-frequency-zero",
+    ),
+    *(
+        pytest.param(
+            check_id,
+            lambda result: None,
+            _frequency_registry(value, branches=check_id == "s1_robot_operating_point"),
+            "muijres_2014_animal_wingbeat_frequency: not a positive finite frequency",
+            id=f"{check_id}-frequency-{label}",
+        )
+        for check_id in ("s1_robot_frequency", "s1_robot_operating_point")
+        for value, label in ((0.0, "zero"), (-3.5, "negative"))
+    ),
+    *(
+        pytest.param(
+            check_id,
+            lambda result: None,
+            _viscosity_registry(name),
+            f"{name}: not a positive finite viscosity",
+            id=f"{check_id}-{name.split('_')[0]}-viscosity-zero",
+        )
+        for check_id, name in (
+            (
+                "s1_robot_reynolds_reproduction",
+                "elzinga_2012_robot_oil_kinematic_viscosity",
+            ),
+            ("s1_robot_operating_point", "elzinga_2012_robot_oil_kinematic_viscosity"),
+            ("s1_robot_operating_point", "muijres_2014_animal_air_kinematic_viscosity"),
+        )
     ),
     pytest.param(
         "s1_robot_frequency",

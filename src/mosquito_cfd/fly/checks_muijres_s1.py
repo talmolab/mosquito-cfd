@@ -20,14 +20,14 @@ A value a check records only in one branch, or only when a fit is made, is recor
 holding it, and as an empty list otherwise, since every declared value is recorded and a record
 holds no NaN.
 
-A value no condition can grade raises ``ValueError`` naming its field, in a ``pass-fail`` check as
-in a report: a frame rate or wingbeat frequency that is not a positive finite number, a time
-inside a sequence's body span that is not a number or missing, a ``force_norm`` level that is
-not a number, a NaN in a robot trace before a valid row, a valid row or a time spacing that is
-not finite, a body quaternion that is not finite or has zero norm, a wing angle in a sequence's
-span that is not finite, a stimulus trace whose first value is not finite, a Table S1 series
-that is zero at every phase, and a fit whose values are not finite, differ in number or whose
-abscissae are all equal.
+A value no condition can grade raises ``ValueError`` naming its field, in a ``pass-fail`` check
+as in a report: a frame rate, wingbeat frequency or kinematic viscosity that is not a positive
+finite number, a time inside a sequence's body span that is not a number or missing, a
+``force_norm`` level that is not a number, a NaN in a robot trace before a valid row, a valid
+row or a time spacing that is not finite, a body quaternion that is not finite or has zero norm,
+a wing angle in a sequence's span that is not finite, a stimulus trace whose first value is not
+finite, a Table S1 series that is zero at every phase, and a fit whose values are not finite,
+differ in number or whose abscissae are all equal.
 """
 
 from __future__ import annotations
@@ -162,6 +162,19 @@ def _amplitude_peak_to_peak(name: str) -> float:
         f"{name}: its angle convention {entry.convention!r} is neither peak-to-peak nor "
         "half-amplitude"
     )
+
+
+def _positive(name: str, what: str) -> float:
+    """Return a printed value in CGS units, or raise naming it when not positive and finite."""
+    value = _cgs(name)
+    if not (math.isfinite(value) and value > 0):
+        raise ValueError(f"{name}: not a positive finite {what}")
+    return value
+
+
+def _frequency() -> float:
+    """Return the printed fly wingbeat frequency in CGS units, or raise when not positive."""
+    return _positive(WINGBEAT_FREQUENCY, "frequency")
 
 
 def _reynolds(
@@ -515,7 +528,7 @@ def s1_robot_frequency(load_muijres_s1: MuijresS1) -> Outcome:
     samples, period = _steady_beat(force)
     spacing = period / samples
     entry = _entry(WINGBEAT_FREQUENCY)
-    printed = _cgs(WINGBEAT_FREQUENCY)
+    printed = _frequency()
     if entry.spread is None:
         raise ValueError(f"{WINGBEAT_FREQUENCY}: a required spread is missing")
     spread = units.to_cgs(entry.spread, entry.unit)[0]
@@ -689,9 +702,7 @@ def _grade_wing(
 def s1_fly_wing_angles(load_muijres_s1: MuijresS1) -> Outcome:
     """Choose each wing's reading of its stored angles against the Table S1 steady wingbeat."""
     s1 = load_muijres_s1
-    frequency = _cgs(WINGBEAT_FREQUENCY)
-    if not (math.isfinite(frequency) and frequency > 0):
-        raise ValueError(f"{WINGBEAT_FREQUENCY}: not a positive finite frequency")
+    frequency = _frequency()
     fps = _frame_rate(s1)[0]
     half = int(math.floor(fps / frequency / 2))
     references = _references({table: _series(table) for _, table in FLY_ANGLES})
@@ -986,7 +997,7 @@ def s1_robot_reynolds_reproduction(load_muijres_s1: MuijresS1) -> Outcome:
     """Record the robot papers' Reynolds number by their printed definition, both readings."""
     length = _cgs(ROBOT_WING_LENGTH)
     chord = _cgs(ROBOT_MEAN_CHORD)
-    nu = _cgs(ROBOT_OIL_VISCOSITY)
+    nu = _positive(ROBOT_OIL_VISCOSITY, "viscosity")
     frequency = _cgs(ROBOT_FREQUENCY)
     amplitude = _amplitude_peak_to_peak(ROBOT_AMPLITUDE)
     printed = _plain(ROBOT_REYNOLDS)
@@ -1038,9 +1049,9 @@ def s1_robot_operating_point(load_muijres_s1: MuijresS1) -> Outcome:
             _reynolds(
                 _cgs(FLY_WING_LENGTH),
                 _amplitude_peak_to_peak(FLY_AMPLITUDE),
-                _cgs(WINGBEAT_FREQUENCY),
+                _frequency(),
                 _cgs(FLY_MEAN_CHORD),
-                _cgs(AIR_VISCOSITY),
+                _positive(AIR_VISCOSITY, "viscosity"),
             )
         )
     robot = []
@@ -1051,7 +1062,7 @@ def s1_robot_operating_point(load_muijres_s1: MuijresS1) -> Outcome:
                 _amplitude_peak_to_peak(ROBOT_AMPLITUDE),
                 _cgs(ROBOT_2014_FREQUENCY),
                 _cgs(ROBOT_MEAN_CHORD),
-                _cgs(ROBOT_OIL_VISCOSITY),
+                _positive(ROBOT_OIL_VISCOSITY, "viscosity"),
             )
         )
     return Outcome(

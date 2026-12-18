@@ -708,14 +708,14 @@ These conventions apply to every check below:
 - the steady column of the `ForceModulations` series is the column whose `force_norm` is nearest
   1, and "the steady robot" means that column;
 - a value no condition can grade raises `ValueError` naming its field, in a `pass-fail` check as
-  in a report: a frame rate or wingbeat frequency that is not a positive finite number, a time
-  inside a sequence's body span that is not a number or is missing, a `force_norm` level that
-  is not a number, a NaN in a robot trace before a valid row, a valid row or a time spacing
-  that is not finite, a body quaternion that is not finite or has zero norm, a wing angle in a
-  sequence's span that is not finite, a stimulus trace whose first value is not finite, a
-  Table S1 series that is zero at every phase, and a fit whose values are not finite or differ
-  in number, or whose abscissae are all equal. Conditions grade only finite inputs, so a record
-  holds no NaN.
+  in a report: a frame rate, wingbeat frequency or kinematic viscosity that is not a positive
+  finite number, a time inside a sequence's body span that is not a number or is missing, a
+  `force_norm` level that is not a number, a NaN in a robot trace before a valid row, a valid
+  row or a time spacing that is not finite, a body quaternion that is not finite or has zero
+  norm, a wing angle in a sequence's span that is not finite, a stimulus trace whose first value
+  is not finite, a Table S1 series that is zero at every phase, and a fit whose values are not
+  finite or differ in number, or whose abscissae are all equal. Conditions grade only finite
+  inputs, so a record holds no NaN.
 
 In the **Settles** lines, fields are named by their path in the file.
 
