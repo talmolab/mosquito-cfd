@@ -1,4 +1,486 @@
 {
-  "checks": [],
+  "checks": [
+    {
+      "code_sha256": "435e9a733cbf6ba29091177fe4186000c7fc5ee11b3f750cb8429c7f6eaa5aa5",
+      "conditions": {
+        "agreement": "the chosen median within 1 degree of the printed pitch",
+        "margin": "every other candidate at least 3 degrees away"
+      },
+      "failed": [],
+      "id": "s1_body_pitch",
+      "inputs": [
+        {
+          "file": "1248955s1.zip",
+          "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat",
+          "member_sha256": "0135656c2542d31cf86531180e7a741780066c8213797bc0c6434be88ad78dd0",
+          "sha256": "fa0b286e1e3a159641012d1365a2bdb142f375ea5bab3cb45b8e7530145a234c",
+          "source_id": "muijres_2014_s1"
+        }
+      ],
+      "kind": "pass-fail",
+      "registry": {
+        "muijres_2014_animal_body_pitch": 47.6
+      },
+      "result": "pass",
+      "role": "cross-source",
+      "test": "tests/test_fly_load_muijres_s1.py::test_s1_body_pitch_on_data",
+      "values": {
+        "chosen": "scalar-last",
+        "median_scalar_first": -47.5591654706,
+        "median_scalar_last": 47.5591654706,
+        "median_scalar_last_conjugated": -6.4545040925,
+        "printed_pitch": 47.6
+      }
+    },
+    {
+      "code_sha256": "435e9a733cbf6ba29091177fe4186000c7fc5ee11b3f750cb8429c7f6eaa5aa5",
+      "conditions": {
+        "agreement": "the chosen candidate's score at most 0.25",
+        "margin": "every other candidate's score at least 3 times the chosen one's, and at least 0.5"
+      },
+      "failed": [],
+      "id": "s1_fly_wing_angles",
+      "inputs": [
+        {
+          "file": "1248955s1.zip",
+          "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat",
+          "member_sha256": "0135656c2542d31cf86531180e7a741780066c8213797bc0c6434be88ad78dd0",
+          "sha256": "fa0b286e1e3a159641012d1365a2bdb142f375ea5bab3cb45b8e7530145a234c",
+          "source_id": "muijres_2014_s1"
+        }
+      ],
+      "kind": "pass-fail",
+      "registry": {
+        "muijres_2014_animal_wingbeat_frequency": 188.7,
+        "muijres_2014_table_s1_steady_deviation_a0": -6.173,
+        "muijres_2014_table_s1_steady_deviation_a1": 6.5682,
+        "muijres_2014_table_s1_steady_deviation_a2": 6.1335,
+        "muijres_2014_table_s1_steady_deviation_a3": -0.352,
+        "muijres_2014_table_s1_steady_deviation_a4": 0.0447,
+        "muijres_2014_table_s1_steady_deviation_a5": 0.5257,
+        "muijres_2014_table_s1_steady_deviation_a6": -0.3202,
+        "muijres_2014_table_s1_steady_deviation_a7": -0.2993,
+        "muijres_2014_table_s1_steady_deviation_a8": 0.0221,
+        "muijres_2014_table_s1_steady_deviation_b1": 3.7788,
+        "muijres_2014_table_s1_steady_deviation_b2": 0.8717,
+        "muijres_2014_table_s1_steady_deviation_b3": -0.6606,
+        "muijres_2014_table_s1_steady_deviation_b4": 1.2816,
+        "muijres_2014_table_s1_steady_deviation_b5": 0.3556,
+        "muijres_2014_table_s1_steady_deviation_b6": -0.2039,
+        "muijres_2014_table_s1_steady_deviation_b7": 0.1891,
+        "muijres_2014_table_s1_steady_deviation_b8": 0.0379,
+        "muijres_2014_table_s1_steady_rotation_a0": 4.2936,
+        "muijres_2014_table_s1_steady_rotation_a1": 1.8536,
+        "muijres_2014_table_s1_steady_rotation_a2": 5.1852,
+        "muijres_2014_table_s1_steady_rotation_a3": -8.4569,
+        "muijres_2014_table_s1_steady_rotation_a4": 3.9562,
+        "muijres_2014_table_s1_steady_rotation_a5": -3.0337,
+        "muijres_2014_table_s1_steady_rotation_a6": -2.8771,
+        "muijres_2014_table_s1_steady_rotation_a7": 0.8649,
+        "muijres_2014_table_s1_steady_rotation_a8": 0.0771,
+        "muijres_2014_table_s1_steady_rotation_b1": 59.6529,
+        "muijres_2014_table_s1_steady_rotation_b2": 1.6095,
+        "muijres_2014_table_s1_steady_rotation_b3": 9.8057,
+        "muijres_2014_table_s1_steady_rotation_b4": 5.8064,
+        "muijres_2014_table_s1_steady_rotation_b5": -2.8749,
+        "muijres_2014_table_s1_steady_rotation_b6": 0.6686,
+        "muijres_2014_table_s1_steady_rotation_b7": -0.6137,
+        "muijres_2014_table_s1_steady_rotation_b8": -1.0007,
+        "muijres_2014_table_s1_steady_stroke_a0": 3.9008,
+        "muijres_2014_table_s1_steady_stroke_a1": 65.0445,
+        "muijres_2014_table_s1_steady_stroke_a2": 3.5806,
+        "muijres_2014_table_s1_steady_stroke_a3": 0.1319,
+        "muijres_2014_table_s1_steady_stroke_a4": 0.7844,
+        "muijres_2014_table_s1_steady_stroke_b1": 4.2642,
+        "muijres_2014_table_s1_steady_stroke_b2": -2.9492,
+        "muijres_2014_table_s1_steady_stroke_b3": 0.3639,
+        "muijres_2014_table_s1_steady_stroke_b4": 0.2098
+      },
+      "result": "pass",
+      "role": "cross-source",
+      "test": "tests/test_fly_load_muijres_s1.py::test_s1_fly_wing_angles_on_data",
+      "values": {
+        "k_L": 57.2957795131,
+        "k_R": 57.2957795131,
+        "o_L": 90,
+        "o_R": 90,
+        "runner_up_L": 0.982484225774,
+        "runner_up_R": 0.983051390963,
+        "s_dev_L": 1,
+        "s_dev_R": 1,
+        "s_pitch_L": 1,
+        "s_pitch_R": 1,
+        "s_stroke_L": 1,
+        "s_stroke_R": 1,
+        "score_dev_L": 0.0240547506297,
+        "score_dev_R": 0.0482505811081,
+        "score_pitch_L": 0.0201330003193,
+        "score_pitch_R": 0.0223461973628,
+        "score_stroke_L": 0.00660248895417,
+        "score_stroke_R": 0.0145388838762,
+        "start_L": "max",
+        "start_R": "max",
+        "unit_L": "rad",
+        "unit_R": "rad",
+        "wingbeats_L": 1744,
+        "wingbeats_R": 1744
+      }
+    },
+    {
+      "code_sha256": "435e9a733cbf6ba29091177fe4186000c7fc5ee11b3f750cb8429c7f6eaa5aa5",
+      "conditions": {},
+      "failed": [],
+      "id": "s1_robot_constant_offset",
+      "inputs": [
+        {
+          "file": "1248955s1.zip",
+          "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat",
+          "member_sha256": "0135656c2542d31cf86531180e7a741780066c8213797bc0c6434be88ad78dd0",
+          "sha256": "fa0b286e1e3a159641012d1365a2bdb142f375ea5bab3cb45b8e7530145a234c",
+          "source_id": "muijres_2014_s1"
+        }
+      ],
+      "kind": "report",
+      "registry": {},
+      "result": "report",
+      "role": "report",
+      "test": "tests/test_fly_load_muijres_s1.py::test_s1_robot_constant_offset_on_data",
+      "values": {
+        "Fz_means": [
+          -0.939615947917,
+          -0.972262345778,
+          -1.01676045539,
+          -1.05025369559,
+          -1.0911728801,
+          -1.13748962298,
+          -1.18274359156,
+          -1.23117157746,
+          -1.28543310433,
+          -1.33147801449,
+          -1.39969999961,
+          -1.45688526387,
+          -1.52828461926
+        ],
+        "Fz_power_law_a": [
+          -1.00780513586
+        ],
+        "Fz_power_law_fitted": 1,
+        "Fz_power_law_p": [
+          2.62326004471
+        ],
+        "Fz_power_law_rms": [
+          0.0104068322389
+        ],
+        "Fz_quadratic_a": -1.37176607285,
+        "Fz_quadratic_a_se": 0.0299819962902,
+        "Fz_quadratic_b": 0.363628171691,
+        "Fz_quadratic_b_se": 0.0344439205618,
+        "Fz_quadratic_rms": 0.0131625544575,
+        "My_means": [
+          -0.560340163099,
+          -0.559333305933,
+          -0.558133060888,
+          -0.559165706577,
+          -0.562052035056,
+          -0.56428308605,
+          -0.566340958129,
+          -0.568188691438,
+          -0.569997966414,
+          -0.571878018453,
+          -0.575259842551,
+          -0.576790558648,
+          -0.577659703597
+        ],
+        "My_power_law_a": [
+          -0.559884120304
+        ],
+        "My_power_law_fitted": 1,
+        "My_power_law_p": [
+          0.197145568751
+        ],
+        "My_power_law_rms": [
+          0.00168128222047
+        ],
+        "My_quadratic_a": -0.0495306620293,
+        "My_quadratic_a_se": 0.00336318462552,
+        "My_quadratic_b": -0.51035585086,
+        "My_quadratic_b_se": 0.00386369416348,
+        "My_quadratic_rms": 0.00147648943571,
+        "ratios": [
+          0.967060810811,
+          0.983676975945,
+          1.0,
+          1.01687388988,
+          1.03339350181,
+          1.04949587534,
+          1.06610800745,
+          1.08325449385,
+          1.09990393852,
+          1.11598440546,
+          1.13254203759,
+          1.14959839357,
+          1.16598778004
+        ]
+      }
+    },
+    {
+      "code_sha256": "435e9a733cbf6ba29091177fe4186000c7fc5ee11b3f750cb8429c7f6eaa5aa5",
+      "conditions": {
+        "frequency": "within the printed spread of the printed frequency"
+      },
+      "failed": [],
+      "id": "s1_robot_frequency",
+      "inputs": [
+        {
+          "file": "1248955s1.zip",
+          "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat",
+          "member_sha256": "0135656c2542d31cf86531180e7a741780066c8213797bc0c6434be88ad78dd0",
+          "sha256": "fa0b286e1e3a159641012d1365a2bdb142f375ea5bab3cb45b8e7530145a234c",
+          "source_id": "muijres_2014_s1"
+        }
+      ],
+      "kind": "pass-fail",
+      "registry": {
+        "muijres_2014_animal_wingbeat_frequency": 188.7
+      },
+      "result": "pass",
+      "role": "convention",
+      "test": "tests/test_fly_load_muijres_s1.py::test_s1_robot_frequency_on_data",
+      "values": {
+        "frequency_n": 188.652085075,
+        "frequency_n_minus_1": 188.816990744,
+        "printed_frequency": 188.7,
+        "printed_spread": 0.5
+      }
+    },
+    {
+      "code_sha256": "435e9a733cbf6ba29091177fe4186000c7fc5ee11b3f750cb8429c7f6eaa5aa5",
+      "conditions": {
+        "agreement": "within 0.5 degrees at every sample",
+        "margin": "the other sign more than 10 degrees off somewhere"
+      },
+      "failed": [],
+      "id": "s1_robot_kinematics_table_s1",
+      "inputs": [
+        {
+          "file": "1248955s1.zip",
+          "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat",
+          "member_sha256": "0135656c2542d31cf86531180e7a741780066c8213797bc0c6434be88ad78dd0",
+          "sha256": "fa0b286e1e3a159641012d1365a2bdb142f375ea5bab3cb45b8e7530145a234c",
+          "source_id": "muijres_2014_s1"
+        }
+      ],
+      "kind": "pass-fail",
+      "registry": {
+        "muijres_2014_table_s1_steady_deviation_a0": -6.173,
+        "muijres_2014_table_s1_steady_deviation_a1": 6.5682,
+        "muijres_2014_table_s1_steady_deviation_a2": 6.1335,
+        "muijres_2014_table_s1_steady_deviation_a3": -0.352,
+        "muijres_2014_table_s1_steady_deviation_a4": 0.0447,
+        "muijres_2014_table_s1_steady_deviation_a5": 0.5257,
+        "muijres_2014_table_s1_steady_deviation_a6": -0.3202,
+        "muijres_2014_table_s1_steady_deviation_a7": -0.2993,
+        "muijres_2014_table_s1_steady_deviation_a8": 0.0221,
+        "muijres_2014_table_s1_steady_deviation_b1": 3.7788,
+        "muijres_2014_table_s1_steady_deviation_b2": 0.8717,
+        "muijres_2014_table_s1_steady_deviation_b3": -0.6606,
+        "muijres_2014_table_s1_steady_deviation_b4": 1.2816,
+        "muijres_2014_table_s1_steady_deviation_b5": 0.3556,
+        "muijres_2014_table_s1_steady_deviation_b6": -0.2039,
+        "muijres_2014_table_s1_steady_deviation_b7": 0.1891,
+        "muijres_2014_table_s1_steady_deviation_b8": 0.0379,
+        "muijres_2014_table_s1_steady_rotation_a0": 4.2936,
+        "muijres_2014_table_s1_steady_rotation_a1": 1.8536,
+        "muijres_2014_table_s1_steady_rotation_a2": 5.1852,
+        "muijres_2014_table_s1_steady_rotation_a3": -8.4569,
+        "muijres_2014_table_s1_steady_rotation_a4": 3.9562,
+        "muijres_2014_table_s1_steady_rotation_a5": -3.0337,
+        "muijres_2014_table_s1_steady_rotation_a6": -2.8771,
+        "muijres_2014_table_s1_steady_rotation_a7": 0.8649,
+        "muijres_2014_table_s1_steady_rotation_a8": 0.0771,
+        "muijres_2014_table_s1_steady_rotation_b1": 59.6529,
+        "muijres_2014_table_s1_steady_rotation_b2": 1.6095,
+        "muijres_2014_table_s1_steady_rotation_b3": 9.8057,
+        "muijres_2014_table_s1_steady_rotation_b4": 5.8064,
+        "muijres_2014_table_s1_steady_rotation_b5": -2.8749,
+        "muijres_2014_table_s1_steady_rotation_b6": 0.6686,
+        "muijres_2014_table_s1_steady_rotation_b7": -0.6137,
+        "muijres_2014_table_s1_steady_rotation_b8": -1.0007,
+        "muijres_2014_table_s1_steady_stroke_a0": 3.9008,
+        "muijres_2014_table_s1_steady_stroke_a1": 65.0445,
+        "muijres_2014_table_s1_steady_stroke_a2": 3.5806,
+        "muijres_2014_table_s1_steady_stroke_a3": 0.1319,
+        "muijres_2014_table_s1_steady_stroke_a4": 0.7844,
+        "muijres_2014_table_s1_steady_stroke_b1": 4.2642,
+        "muijres_2014_table_s1_steady_stroke_b2": -2.9492,
+        "muijres_2014_table_s1_steady_stroke_b3": 0.3639,
+        "muijres_2014_table_s1_steady_stroke_b4": 0.2098
+      },
+      "result": "pass",
+      "role": "convention",
+      "test": "tests/test_fly_load_muijres_s1.py::test_s1_robot_kinematics_table_s1_on_data",
+      "values": {
+        "other_deviation": 38.7978937462,
+        "other_rotation": 140.941733623,
+        "other_stroke": 146.884805182,
+        "sign_deviation": 1,
+        "sign_rotation": -1,
+        "sign_stroke": -1,
+        "worst_deviation": 0.050891375534,
+        "worst_rotation": 0.310312337768,
+        "worst_stroke": 0.187361865742
+      }
+    },
+    {
+      "code_sha256": "435e9a733cbf6ba29091177fe4186000c7fc5ee11b3f750cb8429c7f6eaa5aa5",
+      "conditions": {},
+      "failed": [],
+      "id": "s1_robot_operating_point",
+      "inputs": [
+        {
+          "file": "1248955s1.zip",
+          "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat",
+          "member_sha256": "0135656c2542d31cf86531180e7a741780066c8213797bc0c6434be88ad78dd0",
+          "sha256": "fa0b286e1e3a159641012d1365a2bdb142f375ea5bab3cb45b8e7530145a234c",
+          "source_id": "muijres_2014_s1"
+        }
+      ],
+      "kind": "report",
+      "registry": {},
+      "result": "report",
+      "role": "report",
+      "test": "tests/test_fly_load_muijres_s1.py::test_s1_robot_operating_point_on_data",
+      "values": {
+        "fly_geometry_printed": 0,
+        "fly_reynolds_number": [],
+        "robot_frequency_printed": 0,
+        "robot_reynolds_number": []
+      }
+    },
+    {
+      "code_sha256": "435e9a733cbf6ba29091177fe4186000c7fc5ee11b3f750cb8429c7f6eaa5aa5",
+      "conditions": {},
+      "failed": [],
+      "id": "s1_robot_reynolds_reproduction",
+      "inputs": [
+        {
+          "file": "1248955s1.zip",
+          "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat",
+          "member_sha256": "0135656c2542d31cf86531180e7a741780066c8213797bc0c6434be88ad78dd0",
+          "sha256": "fa0b286e1e3a159641012d1365a2bdb142f375ea5bab3cb45b8e7530145a234c",
+          "source_id": "muijres_2014_s1"
+        }
+      ],
+      "kind": "report",
+      "registry": {
+        "elzinga_2012_robot_flapping_frequency": 0.167,
+        "elzinga_2012_robot_mean_chord": 65.0,
+        "elzinga_2012_robot_oil_kinematic_viscosity": 115.0,
+        "elzinga_2012_robot_reynolds_number": 100.0,
+        "elzinga_2012_robot_stroke_amplitude": 140.0,
+        "elzinga_2012_robot_wing_length": 230.0
+      },
+      "result": "report",
+      "role": "report",
+      "test": "tests/test_fly_load_muijres_s1.py::test_s1_robot_reynolds_reproduction_on_data",
+      "values": {
+        "reynolds_half_amplitude": 53.0475372851,
+        "reynolds_peak_to_peak": 106.09507457,
+        "reynolds_printed": 100
+      }
+    },
+    {
+      "code_sha256": "435e9a733cbf6ba29091177fe4186000c7fc5ee11b3f750cb8429c7f6eaa5aa5",
+      "conditions": {
+        "steady_column": "force_norm within 1e-9 of 1",
+        "weight": "within 0.005 of the printed steady force"
+      },
+      "failed": [],
+      "id": "s1_robot_steady_force_weight",
+      "inputs": [
+        {
+          "file": "1248955s1.zip",
+          "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat",
+          "member_sha256": "0135656c2542d31cf86531180e7a741780066c8213797bc0c6434be88ad78dd0",
+          "sha256": "fa0b286e1e3a159641012d1365a2bdb142f375ea5bab3cb45b8e7530145a234c",
+          "source_id": "muijres_2014_s1"
+        }
+      ],
+      "kind": "pass-fail",
+      "registry": {
+        "muijres_2014_robot_steady_force_weight": 102.0
+      },
+      "result": "pass",
+      "role": "convention",
+      "test": "tests/test_fly_load_muijres_s1.py::test_s1_robot_steady_force_weight_on_data",
+      "values": {
+        "printed_weight": 1.02,
+        "steady_column": 2,
+        "steady_force_norm": 1.0,
+        "stroke_mean_weight": 1.02036368649
+      }
+    },
+    {
+      "code_sha256": "435e9a733cbf6ba29091177fe4186000c7fc5ee11b3f750cb8429c7f6eaa5aa5",
+      "conditions": {},
+      "failed": [],
+      "id": "s1_robot_torque_slopes",
+      "inputs": [
+        {
+          "file": "1248955s1.zip",
+          "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat",
+          "member_sha256": "0135656c2542d31cf86531180e7a741780066c8213797bc0c6434be88ad78dd0",
+          "sha256": "fa0b286e1e3a159641012d1365a2bdb142f375ea5bab3cb45b8e7530145a234c",
+          "source_id": "muijres_2014_s1"
+        }
+      ],
+      "kind": "report",
+      "registry": {
+        "muijres_2014_animal_pitch_inertia_normalised": 2.06,
+        "muijres_2014_animal_roll_inertia_normalised": 1.43
+      },
+      "result": "report",
+      "role": "report",
+      "test": "tests/test_fly_load_muijres_s1.py::test_s1_robot_torque_slopes_on_data",
+      "values": {
+        "pitch_inertia_printed": 2.06,
+        "pitch_slope": 2.04827274495,
+        "roll_inertia_printed": 1.43,
+        "roll_slope": 1.47941241863
+      }
+    },
+    {
+      "code_sha256": "435e9a733cbf6ba29091177fe4186000c7fc5ee11b3f750cb8429c7f6eaa5aa5",
+      "conditions": {
+        "frame_rate": "within half the printed value's last digit, inclusive",
+        "time_step": "each difference within a relative 1e-6 of 1 / fps"
+      },
+      "failed": [],
+      "id": "s1_settings_vs_print",
+      "inputs": [
+        {
+          "file": "1248955s1.zip",
+          "member": "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat",
+          "member_sha256": "0135656c2542d31cf86531180e7a741780066c8213797bc0c6434be88ad78dd0",
+          "sha256": "fa0b286e1e3a159641012d1365a2bdb142f375ea5bab3cb45b8e7530145a234c",
+          "source_id": "muijres_2014_s1"
+        }
+      ],
+      "kind": "pass-fail",
+      "registry": {
+        "muijres_2014_frame_rate": 7500.0
+      },
+      "result": "pass",
+      "role": "cross-source",
+      "test": "tests/test_fly_load_muijres_s1.py::test_s1_settings_vs_print_on_data",
+      "values": {
+        "Lwing": 0.00299,
+        "Mfly": 1.8e-06,
+        "frame_rate_difference": 0.0,
+        "frame_rate_half_digit": 0.5,
+        "time_step_worst_relative": 3.06151588456e-13
+      }
+    }
+  ],
   "schema": 1
 }

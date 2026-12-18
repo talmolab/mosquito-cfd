@@ -1011,21 +1011,17 @@ def test_the_command_refuses_to_run_without_the_data_root(tmp_path):
 
 
 def test_the_registered_path_writes_one_record_per_registered_check(
-    tmp_path, monkeypatch
+    tmp_path, fly_data_root
 ):
-    root = tmp_path / "root"
-    root.mkdir()
-    monkeypatch.setenv("FLY_DATA_ROOT", str(root))
+    # The registered checks read the data, so this test skips without it.
     out = tmp_path / "checks.json"
-    assert checks.main(["--write", "--out", str(out)]) == 0
+    code = checks.main(["--write", "--out", str(out)])
     registered = importlib.import_module(
         "mosquito_cfd.fly.registered_checks"
     ).REGISTERED
-    assert [
-        r["id"] for r in json.loads(out.read_text(encoding="utf-8"))["checks"]
-    ] == sorted(registered)
-    if not registered:
-        assert out.read_bytes() == checks.RESULTS_PATH.read_bytes()
+    records = json.loads(out.read_text(encoding="utf-8"))["checks"]
+    assert [r["id"] for r in records] == sorted(registered)
+    assert code == (1 if any(r["result"] == "fail" for r in records) else 0)
 
 
 def test_the_command_needs_write(tmp_path, family):

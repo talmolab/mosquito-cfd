@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from mosquito_cfd.fly import sources
+from mosquito_cfd.fly import checks, sources
 from mosquito_cfd.fly.extraction import ExtractionCache
 
 SOURCE_ID = "muijres_2014_s1"
@@ -433,42 +433,61 @@ def test_sequences_and_their_arrays_are_read_only(tmp_path):
         result.sequences[0].pos = None
 
 
-def test_unit_of_refuses_the_unresolved_fields_and_returns_the_index_ones():
-    from mosquito_cfd.fly.load_muijres_s1 import S1ForceModulations, S1Sequence
+def test_unit_of_refuses_the_unresolved_fields_and_returns_the_others():
+    from mosquito_cfd.fly.load_muijres_s1 import (
+        S1ForceModulations,
+        S1RollModulations,
+        S1Sequence,
+        S1Settings,
+    )
 
     for cls, field in (
-        (S1Sequence, "stroke_L"),
-        (S1Sequence, "qbody"),
         (S1Sequence, "pos"),
-        (S1ForceModulations, "Fz_norm_all"),
-        (S1ForceModulations, "stroke"),
+        (S1Settings, "strokeplane_angle"),
+        (S1ForceModulations, "Fx_norm_all"),
+        (S1RollModulations, "stroke_L"),
     ):
         with pytest.raises(ValueError, match="unresolved"):
             cls.unit_of(field)
     assert S1Sequence.unit_of("body_start") == ("1", "index")
+    assert S1Sequence.unit_of("stroke_L") == ("rad", "check:s1_fly_wing_angles")
+    assert S1ForceModulations.unit_of("stroke") == (
+        "deg",
+        "check:s1_robot_kinematics_table_s1",
+    )
 
 
 def test_the_bases_are_the_ones_the_requirement_lists():
     from mosquito_cfd.fly import load_muijres_s1 as s1
 
-    angles = "unresolved:muijres_s1_angle_definitions"
     units = "unresolved:muijres_s1_file_units"
-    assert {f for f, b in s1.S1Sequence.BASIS.items() if b == angles} == {
-        "qbody",
-        *WING_ANGLES,
+    # The fields the passing checks' Settles lines list, each with its check.
+    settled = {
+        s1.S1Settings: {"fps": "s1_settings_vs_print"},
+        s1.MuijresS1: {"t": "s1_settings_vs_print"},
+        s1.S1ForceModulations: {
+            "Fz_norm_all": "s1_robot_steady_force_weight",
+            "stroke": "s1_robot_kinematics_table_s1",
+            "deviation": "s1_robot_kinematics_table_s1",
+            "rotation": "s1_robot_kinematics_table_s1",
+            "t_NOfreq": "s1_robot_frequency",
+        },
+        s1.S1Sequence: {
+            "qbody": "s1_body_pitch",
+            **{name: "s1_fly_wing_angles" for name in WING_ANGLES},
+        },
+        s1.S1RollModulations: {},
+        s1.S1PitchModulations: {},
+        s1.S1WingModel: {},
+        s1.S1Expansion: {},
     }
-    assert {f for f, b in s1.S1ForceModulations.BASIS.items() if b == angles} == {
-        "stroke",
-        "deviation",
-        "rotation",
-    }
-    for cls in (
-        s1.S1RollModulations,
-        s1.S1PitchModulations,
-        s1.S1WingModel,
-        s1.MuijresS1,
-    ):
-        assert angles not in cls.BASIS.values()
+    for cls, fields in settled.items():
+        assert {
+            f: b.removeprefix("check:")
+            for f, b in cls.BASIS.items()
+            if b.startswith("check:")
+        } == fields
+        assert {b for b in cls.BASIS.values() if b.startswith("unresolved:")} <= {units}
     assert {f for f, b in s1.S1Settings.BASIS.items() if b == "index"} == {
         "seq",
         "trigger_frame",
@@ -522,3 +541,48 @@ def test_without_a_cache_nothing_is_left_behind(tmp_path, monkeypatch):
     monkeypatch.setattr(tempfile, "tempdir", str(scratch))
     _load(tmp_path / "a")
     assert list(scratch.iterdir()) == []
+
+
+# ----------------------------------------------------------------------------------------------
+# The data tests: each check's committed record rebuilt on the data (skipped without it)
+# ----------------------------------------------------------------------------------------------
+
+
+def test_s1_settings_vs_print_on_data(fly_loaded):
+    assert checks.rebuild_problems("s1_settings_vs_print", fly_loaded) == []
+
+
+def test_s1_robot_steady_force_weight_on_data(fly_loaded):
+    assert checks.rebuild_problems("s1_robot_steady_force_weight", fly_loaded) == []
+
+
+def test_s1_robot_kinematics_table_s1_on_data(fly_loaded):
+    assert checks.rebuild_problems("s1_robot_kinematics_table_s1", fly_loaded) == []
+
+
+def test_s1_robot_frequency_on_data(fly_loaded):
+    assert checks.rebuild_problems("s1_robot_frequency", fly_loaded) == []
+
+
+def test_s1_fly_wing_angles_on_data(fly_loaded):
+    assert checks.rebuild_problems("s1_fly_wing_angles", fly_loaded) == []
+
+
+def test_s1_body_pitch_on_data(fly_loaded):
+    assert checks.rebuild_problems("s1_body_pitch", fly_loaded) == []
+
+
+def test_s1_robot_constant_offset_on_data(fly_loaded):
+    assert checks.rebuild_problems("s1_robot_constant_offset", fly_loaded) == []
+
+
+def test_s1_robot_torque_slopes_on_data(fly_loaded):
+    assert checks.rebuild_problems("s1_robot_torque_slopes", fly_loaded) == []
+
+
+def test_s1_robot_reynolds_reproduction_on_data(fly_loaded):
+    assert checks.rebuild_problems("s1_robot_reynolds_reproduction", fly_loaded) == []
+
+
+def test_s1_robot_operating_point_on_data(fly_loaded):
+    assert checks.rebuild_problems("s1_robot_operating_point", fly_loaded) == []

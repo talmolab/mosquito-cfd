@@ -5,10 +5,9 @@ that one member through ``extract_members`` (or the session's extraction cache),
 ``describe.open_mat5`` and returns the fields the Database S1 loader requirement names, in the
 unit the file holds them in.
 
-The file carries no unit strings. Until a check settles a field, its basis names
-``muijres_s1_file_units``, or ``muijres_s1_angle_definitions`` for the body quaternion, the six
-fly wing angles and the steady robot's three angles; integer labels, frame numbers and flags take
-``index``. MATLAB column vectors (``N x 1``) are returned as 1-d arrays and 1 x 1 settings as 0-d
+The file carries no unit strings. A field that a passing Database S1 check lists on its Settles
+line names that check as its basis; any other field names ``muijres_s1_file_units``, and integer
+labels, frame numbers and flags take ``index``. MATLAB column vectors (``N x 1``) are returned as 1-d arrays and 1 x 1 settings as 0-d
 arrays; every other array keeps its stored shape, and every array keeps its stored values.
 
 For each sequence, the body fields (``pos`` and ``qbody``) and the six wing angles are each
@@ -36,8 +35,15 @@ ARCHIVE = "1248955s1.zip"
 MEMBER = "FRUITFLY_LOOMINGRESPONSE_DATABASE.mat"
 
 FILE_UNITS = "unresolved:muijres_s1_file_units"
-ANGLE_DEFINITIONS = "unresolved:muijres_s1_angle_definitions"
 INDEX = "index"
+
+# The checks that settle a field's unit and reading (each lists the field on its Settles line).
+SETTINGS_CHECK = "check:s1_settings_vs_print"
+STEADY_FORCE_CHECK = "check:s1_robot_steady_force_weight"
+TABLE_S1_CHECK = "check:s1_robot_kinematics_table_s1"
+FREQUENCY_CHECK = "check:s1_robot_frequency"
+WING_ANGLES_CHECK = "check:s1_fly_wing_angles"
+BODY_PITCH_CHECK = "check:s1_body_pitch"
 
 # The robot's force and torque components and, per group, the suffixes each is stored with.
 _COMPONENTS = ("Fx", "Fy", "Fz", "Mx", "My", "Mz")
@@ -95,8 +101,10 @@ def _robot_fields(
 
 
 _FORCE_FIELDS = _robot_fields(
-    _BY_PART, ANGLE_DEFINITIONS, "t_NOfreq", "force_norm", _FORCE_SUFFIXES
+    _BY_PART, TABLE_S1_CHECK, "t_NOfreq", "force_norm", _FORCE_SUFFIXES
 )
+_FORCE_FIELDS["t_NOfreq"] = ("s", FREQUENCY_CHECK)
+_FORCE_FIELDS["Fz_norm_all"] = ("1", STEADY_FORCE_CHECK)
 _FORCE_FIELDS["t_INCfreq"] = ("s", FILE_UNITS)
 S1ForceModulations = _record(
     "S1ForceModulations",
@@ -181,10 +189,10 @@ class S1Settings(LoadedResult):
     )
     BASIS = MappingProxyType(
         {
+            "fps": SETTINGS_CHECK,
             **{
                 name: FILE_UNITS
                 for name in (
-                    "fps",
                     "strokeplane_angle",
                     "ARwing_fly",
                     "Lbody",
@@ -236,9 +244,9 @@ class S1Sequence(LoadedResult):
             "seq": INDEX,
             "body_start": INDEX,
             "pos": FILE_UNITS,
-            "qbody": ANGLE_DEFINITIONS,
+            "qbody": BODY_PITCH_CHECK,
             "wing_start": INDEX,
-            **{name: ANGLE_DEFINITIONS for name in _WING_ANGLES},
+            **{name: WING_ANGLES_CHECK for name in _WING_ANGLES},
         }
     )
     FILE_OF = MappingProxyType({})
@@ -261,7 +269,7 @@ class MuijresS1(LoadedResult):
 
     UNITS = MappingProxyType({"t": "s", "wing_length_LnR": "mm", "teta": "deg"})
     BASIS = MappingProxyType(
-        {"t": FILE_UNITS, "wing_length_LnR": FILE_UNITS, "teta": FILE_UNITS}
+        {"t": SETTINGS_CHECK, "wing_length_LnR": FILE_UNITS, "teta": FILE_UNITS}
     )
     FILE_OF = MappingProxyType({})
 
