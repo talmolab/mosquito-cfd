@@ -15,6 +15,7 @@ import pytest
 from _fly_check_cases import registry_in_place
 
 from mosquito_cfd.fly import checks
+from mosquito_cfd.fly import checks_muijres_s1 as s1_checks
 from mosquito_cfd.fly.checks_muijres_s1 import ROBOT_ANGLES
 
 S1 = "load_muijres_s1"
@@ -712,3 +713,106 @@ def test_the_synthetic_wingbeat_s_minimum_is_far_from_half_a_beat():
     extremes = syn.extremes(syn.SERIES)
     gap = (extremes["min"] - extremes["max"]) % 1.0
     assert abs(gap - 0.5) >= 1 / 20
+
+
+# The condition texts as the records hold them, and the module threshold each one states: the
+# text and the comparison read the same name, so they cannot drift apart.
+CONDITION_THRESHOLDS = [
+    pytest.param(
+        "s1_settings_vs_print",
+        "time_step",
+        "each difference within a relative 1e-6 of 1 / fps",
+        {"TIME_STEP_TOLERANCE": 1e-6},
+        id="time-step",
+    ),
+    pytest.param(
+        "s1_robot_steady_force_weight",
+        "steady_column",
+        "force_norm within 1e-9 of 1",
+        {"STEADY_LEVEL_TOLERANCE": 1e-9},
+        id="steady-column",
+    ),
+    pytest.param(
+        "s1_robot_steady_force_weight",
+        "weight",
+        "within 0.005 of the printed steady force",
+        {"WEIGHT_TOLERANCE": 0.005},
+        id="weight",
+    ),
+    pytest.param(
+        "s1_robot_kinematics_table_s1",
+        "agreement",
+        "within 0.5 degrees at every sample",
+        {"KINEMATICS_AGREEMENT": 0.5},
+        id="kinematics-agreement",
+    ),
+    pytest.param(
+        "s1_robot_kinematics_table_s1",
+        "margin",
+        "the other sign more than 10 degrees off somewhere",
+        {"KINEMATICS_MARGIN": 10},
+        id="kinematics-margin",
+    ),
+    pytest.param(
+        "s1_fly_wing_angles",
+        "agreement",
+        "the chosen candidate's score at most 0.25",
+        {"WING_AGREEMENT": 0.25},
+        id="wing-agreement",
+    ),
+    pytest.param(
+        "s1_fly_wing_angles",
+        "margin",
+        "every other candidate's score at least 3 times the chosen one's, and at least 0.5",
+        {"WING_MARGIN_RATIO": 3, "WING_MARGIN_FLOOR": 0.5},
+        id="wing-margin",
+    ),
+    pytest.param(
+        "s1_body_pitch",
+        "agreement",
+        "the chosen median within 1 degree of the printed pitch",
+        {"PITCH_AGREEMENT": 1},
+        id="pitch-agreement",
+    ),
+    pytest.param(
+        "s1_body_pitch",
+        "margin",
+        "every other candidate at least 3 degrees away",
+        {"PITCH_MARGIN": 3},
+        id="pitch-margin",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("check_id", "condition", "text", "thresholds"), CONDITION_THRESHOLDS
+)
+def test_each_condition_states_the_threshold_its_check_applies(
+    check_id, condition, text, thresholds
+):
+    checks.discover()
+    found = {c.name: c.tolerance for c in checks.DEFINED[check_id].conditions}
+    assert found[condition] == text
+    for name, value in thresholds.items():
+        assert getattr(s1_checks, name) == value
+
+
+def _starts_by_loop(stroke: np.ndarray, half: int) -> list[int]:
+    starts = []
+    for index in range(half, stroke.size - half):
+        if int(np.argmax(stroke[index - half : index + half + 1])) == half:
+            starts.append(index)
+    return starts
+
+
+@pytest.mark.parametrize(
+    ("size", "half"), [(0, 2), (4, 2), (5, 2), (6, 2), (40, 0), (40, 1), (200, 7)]
+)
+def test_the_wingbeat_search_finds_each_sample_largest_in_its_window(size, half):
+    rng = np.random.default_rng(size * 31 + half)
+    stroke = np.round(rng.normal(size=size), 1)  # rounding makes ties
+    if size > 10:
+        stroke[size // 3] = np.nan
+    found = s1_checks._wingbeat_starts(stroke, half)
+    assert found == _starts_by_loop(stroke, half)
+    assert all(type(index) is int for index in found)

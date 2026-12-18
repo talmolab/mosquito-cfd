@@ -77,6 +77,22 @@ REFERENCE_GRID = 10000
 RADIANS = 180 / math.pi
 PITCH_OFFSET = 90
 FIT_TOLERANCE = 1e-9
+# Each pass-fail threshold, named once: the condition text and the comparison read it.
+TIME_STEP_TOLERANCE = 1e-6
+STEADY_LEVEL_TOLERANCE = 1e-9
+WEIGHT_TOLERANCE = 0.005
+KINEMATICS_AGREEMENT = 0.5
+KINEMATICS_MARGIN = 10
+WING_AGREEMENT = 0.25
+WING_MARGIN_RATIO = 3
+WING_MARGIN_FLOOR = 0.5
+PITCH_AGREEMENT = 1
+PITCH_MARGIN = 3
+
+
+def _text(number: float) -> str:
+    """Return ``number`` as a condition text writes it (``1e-6``, not ``1e-06``)."""
+    return f"{number:g}".replace("e-0", "e-")
 
 
 # ----------------------------------------------------------------------------------------------
@@ -248,7 +264,7 @@ def _line(x: np.ndarray, y: np.ndarray, name: str) -> dict[str, float]:
         ),
         Condition(
             "time_step",
-            "each difference within a relative 1e-6 of 1 / fps",
+            f"each difference within a relative {_text(TIME_STEP_TOLERANCE)} of 1 / fps",
             numeric=True,
         ),
     ],
@@ -291,7 +307,7 @@ def s1_settings_vs_print(load_muijres_s1: MuijresS1) -> Outcome:
     failed = []
     if not difference <= half:
         failed.append("frame_rate")
-    if not worst <= 1e-6:
+    if not worst <= TIME_STEP_TOLERANCE:
         failed.append("time_step")
     return Outcome(
         "fail" if failed else "pass",
@@ -317,8 +333,16 @@ def s1_settings_vs_print(load_muijres_s1: MuijresS1) -> Outcome:
     role="convention",
     test=f"{DATA_TESTS}::test_s1_robot_steady_force_weight_on_data",
     conditions=[
-        Condition("steady_column", "force_norm within 1e-9 of 1", numeric=True),
-        Condition("weight", "within 0.005 of the printed steady force", numeric=True),
+        Condition(
+            "steady_column",
+            f"force_norm within {_text(STEADY_LEVEL_TOLERANCE)} of 1",
+            numeric=True,
+        ),
+        Condition(
+            "weight",
+            f"within {_text(WEIGHT_TOLERANCE)} of the printed steady force",
+            numeric=True,
+        ),
     ],
     values=[
         Value("steady_column", 0.0),
@@ -337,9 +361,9 @@ def s1_robot_steady_force_weight(load_muijres_s1: MuijresS1) -> Outcome:
     weight = _stroke_mean(-force.Fz_norm_all[:, column], beat, "Fz_norm_all")
     printed = _cgs(STEADY_FORCE)
     failed = []
-    if not abs(level - 1) <= 1e-9:
+    if not abs(level - 1) <= STEADY_LEVEL_TOLERANCE:
         failed.append("steady_column")
-    if not abs(weight - printed) <= 0.005:
+    if not abs(weight - printed) <= WEIGHT_TOLERANCE:
         failed.append("weight")
     return Outcome(
         "fail" if failed else "pass",
@@ -390,9 +414,15 @@ def _evaluate(series: tuple[np.ndarray, np.ndarray], phases: np.ndarray) -> np.n
     role="convention",
     test=f"{DATA_TESTS}::test_s1_robot_kinematics_table_s1_on_data",
     conditions=[
-        Condition("agreement", "within 0.5 degrees at every sample", numeric=True),
         Condition(
-            "margin", "the other sign more than 10 degrees off somewhere", numeric=True
+            "agreement",
+            f"within {_text(KINEMATICS_AGREEMENT)} degrees at every sample",
+            numeric=True,
+        ),
+        Condition(
+            "margin",
+            f"the other sign more than {_text(KINEMATICS_MARGIN)} degrees off somewhere",
+            numeric=True,
         ),
     ],
     values=[
@@ -418,8 +448,8 @@ def s1_robot_kinematics_table_s1(load_muijres_s1: MuijresS1) -> Outcome:
         values[f"sign_{angle}"] = sign
         values[f"worst_{angle}"] = worst[sign]
         values[f"other_{angle}"] = worst[-sign]
-        agreement &= worst[sign] <= 0.5
-        margin &= worst[-sign] > 10
+        agreement &= worst[sign] <= KINEMATICS_AGREEMENT
+        margin &= worst[-sign] > KINEMATICS_MARGIN
     failed = [
         name for name, ok in (("agreement", agreement), ("margin", margin)) if not ok
     ]
@@ -488,12 +518,11 @@ def _stimulus_start(teta: np.ndarray) -> int | None:
 
 def _wingbeat_starts(stroke: np.ndarray, half: int) -> list[int]:
     """Return the local indices of samples largest within ``half`` samples on either side."""
-    starts = []
-    for index in range(half, stroke.size - half):
-        window = stroke[index - half : index + half + 1]
-        if int(np.argmax(window)) == half:
-            starts.append(index)
-    return starts
+    width = 2 * half + 1
+    if stroke.size < width:
+        return []
+    windows = np.lib.stride_tricks.sliding_window_view(stroke, width)
+    return (np.flatnonzero(np.argmax(windows, axis=1) == half) + half).tolist()
 
 
 def _wingbeats(s1: MuijresS1, side: str, half: int) -> list[dict[str, np.ndarray]]:
@@ -511,11 +540,11 @@ def _wingbeats(s1: MuijresS1, side: str, half: int) -> list[dict[str, np.ndarray
             for name, _ in FLY_ANGLES
         }
         starts = _wingbeat_starts(angles["stroke"], half)
+        samples = np.arange(angles["stroke"].size)
         for first, last in itertools.pairwise(starts):
             if not start + last < stimulus:
                 continue
             where = first + phases * (last - first)
-            samples = np.arange(angles["stroke"].size)
             beats.append(
                 {name: np.interp(where, samples, a) for name, a in angles.items()}
             )
@@ -586,11 +615,14 @@ def _grade_wing(
     test=f"{DATA_TESTS}::test_s1_fly_wing_angles_on_data",
     conditions=[
         Condition(
-            "agreement", "the chosen candidate's score at most 0.25", numeric=True
+            "agreement",
+            f"the chosen candidate's score at most {_text(WING_AGREEMENT)}",
+            numeric=True,
         ),
         Condition(
             "margin",
-            "every other candidate's score at least 3 times the chosen one's, and at least 0.5",
+            f"every other candidate's score at least {_text(WING_MARGIN_RATIO)} times the "
+            f"chosen one's, and at least {_text(WING_MARGIN_FLOOR)}",
             numeric=True,
             bounds=2,
         ),
@@ -643,9 +675,10 @@ def s1_fly_wing_angles(load_muijres_s1: MuijresS1) -> Outcome:
         values[f"unit_{side}"] = "deg" if best["k"] == 1.0 else "rad"
         values[f"runner_up_{side}"] = others[0]["score"]
         values[f"wingbeats_{side}"] = len(beats)
-        agreement &= best["score"] <= 0.25
+        agreement &= best["score"] <= WING_AGREEMENT
         margin &= all(
-            other["score"] >= 3 * best["score"] and other["score"] >= 0.5
+            other["score"] >= WING_MARGIN_RATIO * best["score"]
+            and other["score"] >= WING_MARGIN_FLOOR
             for other in others
         )
     failed = [
@@ -684,11 +717,13 @@ def _x_axis_elevation(quaternion: np.ndarray, reading: str) -> np.ndarray:
     conditions=[
         Condition(
             "agreement",
-            "the chosen median within 1 degree of the printed pitch",
+            f"the chosen median within {_text(PITCH_AGREEMENT)} degree of the printed pitch",
             numeric=True,
         ),
         Condition(
-            "margin", "every other candidate at least 3 degrees away", numeric=True
+            "margin",
+            f"every other candidate at least {_text(PITCH_MARGIN)} degrees away",
+            numeric=True,
         ),
     ],
     values=[
@@ -718,9 +753,11 @@ def s1_body_pitch(load_muijres_s1: MuijresS1) -> Outcome:
     gaps = {reading: abs(median - printed) for reading, median in medians.items()}
     chosen = min(gaps, key=gaps.get)
     failed = []
-    if not gaps[chosen] <= 1:
+    if not gaps[chosen] <= PITCH_AGREEMENT:
         failed.append("agreement")
-    if not all(gap >= 3 for reading, gap in gaps.items() if reading != chosen):
+    if not all(
+        gap >= PITCH_MARGIN for reading, gap in gaps.items() if reading != chosen
+    ):
         failed.append("margin")
     return Outcome(
         "fail" if failed else "pass",
