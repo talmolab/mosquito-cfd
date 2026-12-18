@@ -287,7 +287,9 @@ def test_a_workflow_file_chain_must_end_at_the_committed_file(code_pins):
     assert _problems(code_pins, code_pins, good) == []
     for bad in (
         _deviations(_entry(WORKFLOW_FILE, a, b)),
-        _deviations(_entry(WORKFLOW_FILE, a, b), _entry(WORKFLOW_FILE, "c" * 64, committed)),
+        _deviations(
+            _entry(WORKFLOW_FILE, a, b), _entry(WORKFLOW_FILE, "c" * 64, committed)
+        ),
         _deviations(_entry(WORKFLOW_FILE, None, committed)),
     ):
         problems = _problems(code_pins, code_pins, bad)

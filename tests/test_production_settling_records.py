@@ -838,13 +838,25 @@ def test_a_workflow_file_changed_along_a_chain_is_accepted(built):
     assert any(p.startswith("workflow: ") for p in _check(records)["R3_s55"])
     one = _deviations(_entry(WORKFLOW_FILE, old, committed))
     assert _check(records, deviations_text=one) == {}
-    two = _deviations(_entry(WORKFLOW_FILE, old, mid), _entry(WORKFLOW_FILE, mid, committed))
+    two = _deviations(
+        _entry(WORKFLOW_FILE, old, mid), _entry(WORKFLOW_FILE, mid, committed)
+    )
     assert _check(records, deviations_text=two) == {}
     for text in (
-        _deviations(_entry(WORKFLOW_FILE, old, mid)),  # does not reach the committed file
+        _deviations(
+            _entry(WORKFLOW_FILE, old, mid)
+        ),  # does not reach the committed file
+        # passes through the committed file but goes on: the chain must END there
+        _deviations(
+            _entry(WORKFLOW_FILE, old, committed), _entry(WORKFLOW_FILE, committed, mid)
+        ),
         _deviations(_entry(WORKFLOW_FILE, "c" * 64, committed)),  # starts elsewhere
-        _deviations(_entry(WORKFLOW_FILE, old, mid), _entry(WORKFLOW_FILE, "d" * 64, committed)),
-        _deviations(_entry("examples/production_settling/cluster/R_s35.yaml", old, committed)),
+        _deviations(
+            _entry(WORKFLOW_FILE, old, mid), _entry(WORKFLOW_FILE, "d" * 64, committed)
+        ),
+        _deviations(
+            _entry("examples/production_settling/cluster/R_s35.yaml", old, committed)
+        ),
     ):
         refused = _check(records, deviations_text=text)
         assert any(p.startswith("workflow: ") for p in refused["R3_s55"]), text
