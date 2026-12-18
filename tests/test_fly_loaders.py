@@ -554,13 +554,27 @@ def _within(module: str, package: str) -> bool:
     return module == package or module.startswith(f"{package}.")
 
 
+def _dotted(node: ast.expr) -> str:
+    """Return ``a.b.c`` for an attribute chain on a name, or ``""`` for anything else."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return ""
+    parts.append(node.id)
+    return ".".join(reversed(parts))
+
+
 def opener_problems(text: str, where: str) -> list[str]:
     """Return each way the module source ``text`` opens a file other than the guarded openers.
 
     Refused: a from-import of an opener (``open_mat5``, ``open_hdf5``, ``loadmat``, h5py's
     ``File``, numpy's ``load``); a ``loadmat`` call; an ``h5py.File`` call; and a numpy ``load``
-    call without ``allow_pickle=False``. Module aliases (``import numpy as np``) are followed,
-    and a submodule counts as its package (``import numpy.random`` then ``numpy.load``).
+    call without ``allow_pickle=False``. A call's owner is resolved through the imports from
+    the first name of its dotted chain (``np.lib.npyio`` is within ``numpy``; ``from numpy.lib
+    import npyio`` binds ``numpy.lib.npyio``), and a submodule counts as its package. The scan is static: an opener
+    reached through ``getattr``, ``__import__``, a star import or a rebinding is not seen.
     """
     tree = ast.parse(text)
     aliases: dict[str, str] = {}
@@ -571,6 +585,8 @@ def opener_problems(text: str, where: str) -> list[str]:
                 aliases[alias.asname or alias.name.split(".")[0]] = alias.name
         elif isinstance(node, ast.ImportFrom):
             module = node.module or ""
+            for alias in node.names:
+                aliases[alias.asname or alias.name] = f"{module}.{alias.name}"
             for key, names in _OPENER_NAMES.items():
                 if _within(module, key) or module.endswith(f".{key}"):
                     for alias in node.names:
@@ -582,8 +598,7 @@ def opener_problems(text: str, where: str) -> list[str]:
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
         attribute = node.func.attr
-        owner = node.func.value
-        module = aliases.get(owner.id, "") if isinstance(owner, ast.Name) else ""
+        module = aliases.get(_dotted(node.func.value).partition(".")[0], "")
         if attribute == "loadmat":
             problems.append(f"{where}:{node.lineno}: a loadmat call")
         elif attribute == "File" and _within(module, "h5py"):
@@ -679,6 +694,41 @@ def test_every_loader_opens_files_only_through_the_guarded_openers():
             "from-import of load",
             id="from-submodule-import-load",
         ),
+        pytest.param(
+            "import numpy.lib.npyio\nnumpy.lib.npyio.load('x.npy')\n",
+            "a numpy load without allow_pickle=False",
+            id="dotted-owner-load",
+        ),
+        pytest.param(
+            "import numpy as np\nnp.lib.npyio.load('x.npy')\n",
+            "a numpy load without allow_pickle=False",
+            id="aliased-dotted-owner-load",
+        ),
+        pytest.param(
+            "import h5py._hl.files\nh5py._hl.files.File('x.h5')\n",
+            "an h5py.File call",
+            id="dotted-owner-file",
+        ),
+        pytest.param(
+            "from numpy.lib import npyio\nnpyio.load('x.npy')\n",
+            "a numpy load without allow_pickle=False",
+            id="from-imported-submodule-load",
+        ),
+        pytest.param(
+            "from h5py import _hl\n_hl.files.File('x.h5')\n",
+            "an h5py.File call",
+            id="from-imported-submodule-dotted-file",
+        ),
+        pytest.param(
+            "from numpy import lib\nlib.npyio.load('x.npy')\n",
+            "a numpy load without allow_pickle=False",
+            id="from-imported-package-dotted-load",
+        ),
+        pytest.param(
+            "from numpy.lib import npyio as io\nio.load('x.npy')\n",
+            "a numpy load without allow_pickle=False",
+            id="from-imported-submodule-renamed-load",
+        ),
     ],
 )
 def test_opener_problems_reports_each_way_round_the_openers(text, expected):
@@ -695,6 +745,7 @@ def test_opener_problems_passes_the_guarded_forms():
         "describe.open_hdf5('x.h5')\n"
         "np.load('x.npy', allow_pickle=False)\n"
         "json.load(handle)\n"
+        "handles[0].load(stream)\n"
     )
     assert opener_problems(text, "m") == []
 
