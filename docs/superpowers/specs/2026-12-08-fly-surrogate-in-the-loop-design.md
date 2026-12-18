@@ -287,8 +287,8 @@ All of these are my calls, for the user to correct.
     2019, doi:10.1098/rsif.2019.0118), and says plainly that the measured comparison is weaker.
     **Outcome:** Database S1 holds robot force and torque traces (`muijres_s1_force_sets_exist`),
     divided by fly weight and by fly weight times wing length (`muijres_s1_force_scaling`). The
-    traces are present and normalised. Stage 0b's checks settled the wing-angle definitions
-    (`muijres_s1_angle_definitions`) and recomputed the robot's operating point from the robot
+    traces are present and normalised. Stage 0b's checks mapped the stored wing angles onto
+    the Table S1 convention (`muijres_s1_angle_definitions`) and recomputed the robot's operating point from the robot
     papers as reports. Whether the robot wing's own inertial and gravitational forces were
     removed stays unresolved (`muijres_s1_force_inertial_and_gravity_subtraction`): the
     frequency-series report names no cause, so the question goes to the authors. Under the agreed
@@ -514,6 +514,12 @@ one claim:
   `melis_robot_force_frame`, `melis_robot_force_unit`). Stage 0b settles the last four from the
   robot code.
 - Drosophila body inertia values from primary sources (`drosophila_body_inertia_source`).
+- Which physical direction each Table S1 angle's sign stands for: forward or back for the
+  stroke, up or down for the deviation, pronation or supination for the rotation. The
+  checks match the stored angles to the table's signs, not to directions.
+- Which world axis the Database S1 body quaternion takes as up. `s1_body_pitch` assumes
+  the world z axis is up and the body x axis points forward; another convention would
+  change the reading it chooses.
 
 Resolved in stage 0, each by its finding:
 
@@ -538,8 +544,9 @@ Resolved in stage 0, each by its finding:
 
 Resolved in stage 0b so far:
 
-- The signs, zeros and units of the Database S1 wing angles and the reading of its body
-  quaternion (`muijres_s1_angle_definitions`), by the checks on `docs/fly/loader-checks.md`.
+- How the Database S1 wing angles map onto the Table S1 convention (their signs, zeros and
+  units) and which reading of the body quaternion matches the printed pitch
+  (`muijres_s1_angle_definitions`), by the checks on `docs/fly/loader-checks.md`.
 
 ## Data still to find
 
