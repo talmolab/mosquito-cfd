@@ -1005,7 +1005,9 @@ def record_problems(
             rel = workflow_path(row)
             committed = _workflow_sha256(root, rel)
             recorded = rec["orchestration"]["workflow_sha256"]
-            if committed is None or not chain_ends_at(entries, rel, recorded, committed):
+            if committed is None or not chain_ends_at(
+                entries, rel, recorded, committed
+            ):
                 note(
                     name,
                     "workflow",
