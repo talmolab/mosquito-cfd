@@ -35,7 +35,7 @@ with an unsettled R3 is `unattributed`.
 The beat-to-beat changes of `P_s55` and `R3_s55` (beats 3–16, phase ≥ 0.05, each beat
 normalised by its RMS) correlate at r = 0.73 (CF_x), 0.90 (CF_y), 0.95 (CF_z), 0.87 (CF_mx),
 0.91 (CF_my) and 0.75 (CF_mz); no baseline for these values (for example P against R) is
-computed. Mean CF_z per beat falls from beat 4, `P_s55`'s largest, to beat 16 in both runs:
+computed. Mean CF_z per beat falls from beat 4, `P_s55`'s largest after beat 1, to beat 16 in both runs:
 0.3496 to 0.3467 (0.8%) in `P_s55` and 0.3531 to 0.3481 (1.4%) in `R3_s55`; from beat 3,
 `P_s55` has no net change (0.3466 to 0.3467) while `R3_s55` falls 1.3%. These observations,
 reported and not gated, are consistent with a drift that the production box does not cause,
@@ -69,7 +69,7 @@ is 1.43% (`s45_f100_p30`, beat 2, CF_my), against the 2% threshold. The same sen
 formula applied over all 16 beats (ε\* = K · d1 + `D_noise`, computed by hand from the
 report's `D_P`, d1 and `D_noise`, not a report field) gives a largest D_P + ε\* of 1.37% at
 K = 1.6 and 1.70% at K = 3 (both within 2%), and at K = 6 2.19% for `s45_f100_p30` (above 2%
-from beat 15) and 3.04% for `s55_f115_p30` (from beat 2). So the 16-beat `holds` depends on K
+from beat 15) and 3.04% for `s55_f115_p30` (above 2% at beats 2–3 and 6–16). So the 16-beat `holds` depends on K
 being near its measured value, not on the largest K the sensitivity tries.
 
 ## K measured on s55_f115_p30, borrowed by s35_f085_p30 and s45_f100_p30
