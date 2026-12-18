@@ -825,6 +825,31 @@ def test_a_record_partway_along_a_chain(built):
     assert any(p.startswith("changed code: ") for p in refused["R_s35"])
 
 
+WORKFLOW_FILE = rep.workflow_path(_row("R3_s55"))
+
+
+def test_a_workflow_file_changed_along_a_chain_is_accepted(built):
+    """Record refusals, "workflow": a record that hashed an earlier workflow file is accepted
+    only along a ``deviations.json`` chain for the file that ends at the committed file."""
+    records = _base(built)
+    committed = hashlib.sha256((REPO / WORKFLOW_FILE).read_bytes()).hexdigest()
+    old, mid = "a" * 64, "b" * 64
+    records["R3_s55"]["orchestration"]["workflow_sha256"] = old
+    assert any(p.startswith("workflow: ") for p in _check(records)["R3_s55"])
+    one = _deviations(_entry(WORKFLOW_FILE, old, committed))
+    assert _check(records, deviations_text=one) == {}
+    two = _deviations(_entry(WORKFLOW_FILE, old, mid), _entry(WORKFLOW_FILE, mid, committed))
+    assert _check(records, deviations_text=two) == {}
+    for text in (
+        _deviations(_entry(WORKFLOW_FILE, old, mid)),  # does not reach the committed file
+        _deviations(_entry(WORKFLOW_FILE, "c" * 64, committed)),  # starts elsewhere
+        _deviations(_entry(WORKFLOW_FILE, old, mid), _entry(WORKFLOW_FILE, "d" * 64, committed)),
+        _deviations(_entry("examples/production_settling/cluster/R_s35.yaml", old, committed)),
+    ):
+        refused = _check(records, deviations_text=text)
+        assert any(p.startswith("workflow: ") for p in refused["R3_s55"]), text
+
+
 def _later(rec, commit):
     rec = copy.deepcopy(rec)
     rec["start_commit"] = commit
