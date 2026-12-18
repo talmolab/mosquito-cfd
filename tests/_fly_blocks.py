@@ -676,17 +676,26 @@ def restatement_review(
     never holds the value.
     """
     items: list[dict] = []
-    names = sorted(sourced)
+    # #279: a line is tested only against the entries whose value or upper value it holds.
+    by_value: dict[float, set[str]] = {}
+    for name, entry in sourced.items():
+        for bound in (entry.value, entry.value_high):
+            if bound is not None:
+                by_value.setdefault(float(bound), set()).add(name)
+
+    def candidates(scanned: _ScanLine) -> list[str]:
+        return sorted(set().union(*(by_value.get(v, ()) for v in scanned.values)))
+
     for path in sorted(documents):
         for start, line in scan_lines(documents[path]):
             scanned = _scanned(line)
-            for name in names:
+            for name in candidates(scanned):
                 if _restates(scanned, sourced[name]):
                     items.append({"path": path, "line": start, "name": name})
     for finding in findings:
         for field_name in FINDING_FIELDS:
             scanned = _scanned(" ".join(str(finding.get(field_name, "")).split()))
-            for name in names:
+            for name in candidates(scanned):
                 if _restates(scanned, sourced[name]):
                     items.append(
                         {"finding": finding["id"], "field": field_name, "name": name}
