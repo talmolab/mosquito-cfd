@@ -1,10 +1,10 @@
 {
-  "git_commit": "f9e0c3993eafd7fc5a8811f946f86bc9631f62dc",
+  "git_commit": "e57fb15fad55d041705d79a695c80fcaf33fd8d8",
   "report_sha256": "0f5b09d65574b70c26fb84bf18c0e7d63405ec719c9465805eed6c501fad70ba",
   "png_sha256": "dd9c5fadaee2b54c4ad764af035ec02dd703c7478b238ce45f70db6e632496ed",
   "renderer_sha256": {
-    "src/mosquito_cfd/benchmarks/production_settling_report.py": "3b056c2a75e23f508ec81a4af243353af4e57696dc3b313f9de562767ab868d8",
+    "src/mosquito_cfd/benchmarks/production_settling_report.py": "f0c7b51708880f3b0732edf7c2891dd705f14f10af63b0ffa1e342707ade1da8",
     "src/mosquito_cfd/benchmarks/production_settling.py": "a0c57122248c8353aced6c2f6f42e08e66b8f12856fc7ddfad6913e32fff6159"
   },
-  "timestamp": "2026-12-18T19:18:50+00:00"
+  "timestamp": "2026-12-18T19:40:14+00:00"
 }

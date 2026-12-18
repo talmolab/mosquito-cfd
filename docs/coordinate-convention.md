@@ -316,8 +316,8 @@ production settling study and have no row (list 2 of the requirement "New flappi
 decks use the decided box"); they are described in
 [`examples/production_settling/README.md`](../examples/production_settling/README.md).
 Over 16 coarse beats of three p30 configurations, that study found the decided box within 2% of
-the far field at every beat, after the reference error; #192's settling rule settled only one
-of the three within 16 beats ([`examples/production_settling/DECISION.md`](../examples/production_settling/DECISION.md)).
+the far field at every beat, after the reference error at its measured K (reported, not gated);
+#192's settling rule settled only one of the three within 16 beats ([`examples/production_settling/DECISION.md`](../examples/production_settling/DECISION.md)).
 In this section, "a deck that predates the decision" means one of the 72 decks of the closed list in
 list 1 of that requirement, all of them in the table's rows not marked "decided box";
 the boundary-pilot decks are boundary-study decks (list 2), so the statements below about decks
