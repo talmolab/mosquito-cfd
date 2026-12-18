@@ -15,6 +15,7 @@ import pytest
 from _fly_check_cases import registry_in_place
 
 from mosquito_cfd.fly import checks
+from mosquito_cfd.fly.checks_muijres_s1 import ROBOT_ANGLES
 
 S1 = "load_muijres_s1"
 
@@ -264,19 +265,29 @@ def test_only_a_fully_odd_wingbeat_cannot_fix_the_stroke_sign(
         assert "margin" in outcome.failed
 
 
-def test_wingbeats_are_taken_only_before_the_stimulus():
+@pytest.mark.parametrize(
+    ("stimulus", "late_beats"),
+    [
+        # The last wingbeat of ``late`` ends at its local sample 60 + 500 = 560, which is sample
+        # 567 of the grid, since its wing span starts at 7. It is taken only when it ends
+        # strictly before the stimulus's first sample, counted on the grid.
+        pytest.param(540, 4, id="stimulus-inside-the-last-beat"),
+        pytest.param(565, 4, id="ends-after-the-stimulus-on-the-grid-not-locally"),
+        pytest.param(567, 4, id="ends-at-the-stimulus"),
+        pytest.param(568, 5, id="ends-just-before-the-stimulus"),
+    ],
+)
+def test_wingbeats_are_taken_only_before_the_stimulus(stimulus, late_beats):
     durations = (96, 104, 100, 98, 102)
     never = syn.sequence(durations)
     late = syn.sequence(durations, wing_start=7)
     early = syn.sequence(durations, lead=30, wing_start=5)
-    # In ``late`` the stimulus starts inside the last wingbeat: its next start is local sample
-    # 60 + 500 = 560, at sample 567 of the grid.
-    result = syn.result([never, late, early], [None, 540, 620])
+    result = syn.result([never, late, early], [None, stimulus, 620])
     outcome = _run("s1_fly_wing_angles", result)
-    # never: none; late: its first four of five; early: its last four of five (the first
-    # maximum's window starts before the valid span).
-    assert outcome.values["wingbeats_L"] == 4 + 4
-    assert outcome.values["wingbeats_R"] == 4 + 4
+    # never: none; early: its last four of five (the first maximum's window starts before the
+    # valid span).
+    assert outcome.values["wingbeats_L"] == late_beats + 4
+    assert outcome.values["wingbeats_R"] == late_beats + 4
     with pytest.raises(ValueError, match="no usable wingbeat"):
         _run("s1_fly_wing_angles", syn.result([never], [None]))
 
@@ -364,7 +375,7 @@ def test_the_frequency_series_report_follows_its_definitions(name, monkeypatch):
 # ----------------------------------------------------------------------------------------------
 
 ROBOT_RE = 2 * 30 * math.radians(150) * 0.2 * 8 / 0.9
-FLY_RE = 2 * 0.25 * math.radians(140) * 12.5 * 0.08 / 0.15
+FLY_RE = 2 * 0.25 * math.radians(136) * 12.5 * 0.08 / 0.15
 FLY_GEOMETRY = ("muijres_2014_animal_wing_length", "muijres_2014_animal_mean_chord")
 ROBOT_FREQUENCY = "muijres_2014_robot_flapping_frequency"
 
@@ -582,3 +593,122 @@ def test_a_power_law_fit_that_fails_is_recorded_as_not_fitted(fit, monkeypatch):
         for name in ("a", "p", "rms"):
             assert values[f"{component}_power_law_{name}"] == []
         assert math.isfinite(values[f"{component}_quadratic_a"])
+
+
+# ----------------------------------------------------------------------------------------------
+# The rules the case table's labels do not reach
+# ----------------------------------------------------------------------------------------------
+
+
+def test_a_stroke_mean_drops_the_rows_past_the_last_whole_wingbeat():
+    plain = _run("s1_robot_steady_force_weight", syn.result())
+
+    def partial_beat(result):
+        fz = result.force.Fz_norm_all.copy()
+        valid = int(np.sum(~np.isnan(fz[:, syn.STEADY_COLUMN])))
+        extended = np.full((fz.shape[0] + 10, fz.shape[1]), np.nan)
+        extended[: fz.shape[0]] = fz
+        extended[valid : valid + 10, syn.STEADY_COLUMN] = -5.0
+        result.force.Fz_norm_all = extended
+
+    outcome = _run("s1_robot_steady_force_weight", _with(partial_beat))
+    assert outcome.result == "pass"
+    assert outcome.values["stroke_mean_weight"] == plain.values["stroke_mean_weight"]
+
+
+def test_a_trace_shorter_than_its_wingbeat_raises_naming_it():
+    def short_column(result):
+        trace = result.roll.Mx_norm_all.copy()
+        trace[-3:, 0] = np.nan
+        result.roll.Mx_norm_all = trace
+
+    with pytest.raises(ValueError, match="Mx_norm_all: its valid rows hold no whole"):
+        _run("s1_robot_torque_slopes", _with(short_column))
+
+
+@pytest.mark.parametrize(
+    ("scalar_first", "chosen"),
+    [(False, "scalar-last"), (True, "scalar-first")],
+    ids=["scalar-last", "scalar-first"],
+)
+def test_the_body_pitch_records_the_reading_it_chose(scalar_first, chosen):
+    result = syn.result()
+    for sequence in result.sequences.values():
+        count = sequence.qbody.shape[0]
+        sequence.qbody = syn.pitched(np.full(count, 40.0), scalar_first)
+    outcome = _run("s1_body_pitch", result)
+    assert outcome.result == "pass"
+    assert outcome.values["chosen"] == chosen
+
+
+def test_the_body_pitch_divides_by_the_quaternion_s_norm():
+    result = syn.result()
+    for sequence in result.sequences.values():
+        sequence.qbody = 2.0 * sequence.qbody
+    outcome = _run("s1_body_pitch", result)
+    assert outcome.result == "pass"
+    assert outcome.values["median_scalar_last"] == pytest.approx(40.0, abs=1e-9)
+
+
+def test_the_body_pitch_is_the_median_over_every_sequence():
+    # 493 rows at 35°, then 800 at 40.2° and 93 at 90°: the pooled median is 40.2°, within 1° of
+    # the printed 40°, while the pooled mean (about 41.7°) and the first sequence alone (35°) are
+    # not.
+    first = syn.sequence((96, 104, 100, 98, 102), samples=500)
+    second = syn.sequence((96, 104, 100, 98, 102), samples=900)
+    first.qbody = syn.pitched(np.full(first.qbody.shape[0], 35.0))
+    elevations = np.full(second.qbody.shape[0], 40.2)
+    elevations[-93:] = 90.0
+    second.qbody = syn.pitched(elevations)
+    outcome = _run(
+        "s1_body_pitch", syn.result([first, second], [450, 850], samples=900)
+    )
+    assert first.qbody.shape[0] == 493 and second.qbody.shape[0] == 893
+    assert outcome.result == "pass"
+    assert outcome.values["median_scalar_last"] == pytest.approx(40.2, abs=1e-9)
+
+
+def test_the_robot_kinematics_record_the_sign_of_each_angle():
+    outcome = _run("s1_robot_kinematics_table_s1", syn.result())
+    assert outcome.result == "pass"
+    # The synthetic robot stores its deviation with the sign reversed.
+    assert [outcome.values[f"sign_{angle}"] for angle in ROBOT_ANGLES] == [1, -1, 1]
+
+
+def test_the_fly_branch_reads_the_amplitude_convention():
+    half = {
+        **syn.BOTH_BRANCHES,
+        "muijres_2014_animal_stroke_amplitude": {
+            "value": 68,
+            "quote": "68°",
+            "note": "",
+            "convention": "half-amplitude",
+        },
+    }
+    values = _run("s1_robot_operating_point", syn.result(), syn.sourced(**half)).values
+    assert values["fly_reynolds_number"] == pytest.approx([FLY_RE], rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("relative", "result"),
+    [(-0.95e-6, "pass"), (-1.05e-6, "fail")],
+    ids=["short-inside", "short-outside"],
+)
+def test_a_time_step_short_by_the_tolerance_is_graded_like_a_long_one(relative, result):
+    def shorter(synthetic):
+        step = synthetic.t[1] - synthetic.t[0]
+        t = synthetic.t.copy()
+        t[301:] += relative * step
+        synthetic.t = t
+
+    outcome = _run("s1_settings_vs_print", _with(shorter))
+    assert outcome.result == result
+    assert ("time_step" in outcome.failed) is (result == "fail")
+
+
+def test_the_synthetic_wingbeat_s_minimum_is_far_from_half_a_beat():
+    # The six-way scenario needs a start at the minimum that differs from a start at the maximum
+    # shifted by half a beat: the minimum lies at least a twentieth of a beat off that.
+    extremes = syn.extremes(syn.SERIES)
+    gap = (extremes["min"] - extremes["max"]) % 1.0
+    assert abs(gap - 0.5) >= 1 / 20

@@ -161,7 +161,7 @@ def sourced(
         },
         "muijres_2014_robot_steady_force_weight": {"value": 97, "quote": "97%"},
         "muijres_2014_animal_body_pitch": {"value": 40.0, "quote": "40.0°"},
-        "muijres_2014_animal_roll_inertia_normalised": {"value": 1.7, "quote": "1.7"},
+        "muijres_2014_animal_roll_inertia_normalised": {"value": 1.65, "quote": "1.65"},
         "muijres_2014_animal_pitch_inertia_normalised": {"value": 2.3, "quote": "2.3"},
         "elzinga_2012_robot_wing_length": {"value": 300, "quote": "300 mm"},
         "elzinga_2012_robot_mean_chord": {"value": 80, "quote": "80 mm"},
@@ -189,7 +189,7 @@ BOTH_BRANCHES = {
         "quote": "0.8 mm",
         "note": "",
     },
-    "muijres_2014_animal_stroke_amplitude": {"value": 140, "quote": "140°", "note": ""},
+    "muijres_2014_animal_stroke_amplitude": {"value": 136, "quote": "136°", "note": ""},
     "muijres_2014_animal_air_kinematic_viscosity": {
         "value": 1.5e-5,
         "quote": "0.000015 m^2/s",

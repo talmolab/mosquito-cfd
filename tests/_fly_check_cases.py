@@ -614,7 +614,7 @@ S1_CASES: tuple[Case, ...] = (
         values={
             "roll_slope": 0.02 * 180 / math.pi,
             "pitch_slope": -0.03 * 180 / math.pi,
-            "roll_inertia_printed": 1.7,
+            "roll_inertia_printed": 1.65,
             "pitch_inertia_printed": 2.3,
         },
         sourced=_registry(),
@@ -652,7 +652,7 @@ S1_CASES: tuple[Case, ...] = (
         )
         for name in _ROBOT_INPUTS
     ),
-    # s1_robot_operating_point, both branches printed: the fly with R 0.25 cm, Φ 140°,
+    # s1_robot_operating_point, both branches printed: the fly with R 0.25 cm, Φ 136°,
     # f 12.5 Hz, c̄ 0.08 cm, ν 0.15 cm²/s; the 2014 robot at 0.2 Hz with the robot papers' wing
     # and oil.
     Case(
@@ -662,7 +662,7 @@ S1_CASES: tuple[Case, ...] = (
         values={
             "fly_geometry_printed": 1,
             "robot_frequency_printed": 1,
-            "fly_reynolds_number": [2 * 0.25 * math.radians(140) * 12.5 * 0.08 / 0.15],
+            "fly_reynolds_number": [2 * 0.25 * math.radians(136) * 12.5 * 0.08 / 0.15],
             "robot_reynolds_number": [2 * 30 * math.radians(150) * 0.2 * 8 / 0.9],
         },
         sourced=_registry(**_syn.BOTH_BRANCHES),
