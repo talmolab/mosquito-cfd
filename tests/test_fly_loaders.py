@@ -577,16 +577,20 @@ def opener_problems(text: str, where: str) -> list[str]:
     reached through ``getattr``, ``__import__``, a star import or a rebinding is not seen.
     """
     tree = ast.parse(text)
-    aliases: dict[str, str] = {}
+    # Every binding of a name, wherever it is made: a call counts if any of them is an opener's
+    # package, so a later import of the same name in another scope cannot hide it.
+    aliases: dict[str, set[str]] = {}
     problems = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                aliases[alias.asname or alias.name.split(".")[0]] = alias.name
+                name = alias.asname or alias.name.split(".")[0]
+                aliases.setdefault(name, set()).add(alias.name)
         elif isinstance(node, ast.ImportFrom):
             module = node.module or ""
             for alias in node.names:
-                aliases[alias.asname or alias.name] = f"{module}.{alias.name}"
+                name = alias.asname or alias.name
+                aliases.setdefault(name, set()).add(f"{module}.{alias.name}")
             for key, names in _OPENER_NAMES.items():
                 if _within(module, key) or module.endswith(f".{key}"):
                     for alias in node.names:
@@ -598,12 +602,16 @@ def opener_problems(text: str, where: str) -> list[str]:
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
         attribute = node.func.attr
-        module = aliases.get(_dotted(node.func.value).partition(".")[0], "")
+        modules = aliases.get(_dotted(node.func.value).partition(".")[0], set())
         if attribute == "loadmat":
             problems.append(f"{where}:{node.lineno}: a loadmat call")
-        elif attribute == "File" and _within(module, "h5py"):
+        elif attribute == "File" and any(_within(m, "h5py") for m in modules):
             problems.append(f"{where}:{node.lineno}: an h5py.File call")
-        elif attribute == "load" and _within(module, "numpy") and _allows_pickle(node):
+        elif (
+            attribute == "load"
+            and any(_within(m, "numpy") for m in modules)
+            and _allows_pickle(node)
+        ):
             problems.append(
                 f"{where}:{node.lineno}: a numpy load without allow_pickle=False"
             )
@@ -723,6 +731,22 @@ def test_every_loader_opens_files_only_through_the_guarded_openers():
             "from numpy import lib\nlib.npyio.load('x.npy')\n",
             "a numpy load without allow_pickle=False",
             id="from-imported-package-dotted-load",
+        ),
+        pytest.param(
+            "import numpy as np\ndef helper():\n    from json import loads as np\n"
+            "np.load('x.npy')\n",
+            "a numpy load without allow_pickle=False",
+            id="alias-shadowed-in-a-function",
+        ),
+        pytest.param(
+            "import h5py\ndef g():\n    from mylib import h5py\nh5py.File('x.h5')\n",
+            "an h5py.File call",
+            id="package-shadowed-in-a-function",
+        ),
+        pytest.param(
+            "import numpy as np\ndef f():\n    import json as np\nnp.load('x.npy')\n",
+            "a numpy load without allow_pickle=False",
+            id="alias-shadowed-by-an-import",
         ),
         pytest.param(
             "from numpy.lib import npyio as io\nio.load('x.npy')\n",
