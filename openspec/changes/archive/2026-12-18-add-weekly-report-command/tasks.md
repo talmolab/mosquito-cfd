@@ -917,7 +917,7 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
     as a `media:` problem (c and d in one commit).
   - [x] 8.14e `deck` refuses unless the imported `mosquito_cfd` files are tracked by their
     checkout and that checkout is the script's own; `metadata --repo` defaults to it.
-- [ ] 8.15 Round-17 fixes (review-reconciliation.md, Round 17), the last fix round: no more
+- [x] 8.15 Round-17 fixes (review-reconciliation.md, Round 17), the last fix round: no more
   `/review-pr` rounds follow. Same rules as 8.11. The check is a re-run of every round-17
   reproduction plus a mutation run of each commit.
   - [x] 8.15a Signs refused by default (R17-B1, I1). After `slide_numbers` has read a line, any
@@ -1152,7 +1152,7 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
   - Before the local run, 12 clean files of this worktree still had CRLF from before `main`'s
     `eol=lf` attribute, which failed 49 frozen-pin tests; a fresh checkout of the 12 fixed it
     (the same tests pass on a clean `main` checkout).
-- [ ] 6.5 Reconcile the implementation against this proposal (new-feature step 9).
+- [x] 6.5 Reconcile the implementation against this proposal (new-feature step 9).
   - Update the PR description with:
     - a "How to review" section, listing the commits in order and naming the HTML-era and
       python-pptx-era commits the house-style deck supersedes;
@@ -1164,3 +1164,4 @@ Commit 8f: `feat(weekly-report): house-style deck in /weekly-report (advances #2
   - Run `/pre-merge-check`.
   - Mark #257 ready, and let the user merge it with GitHub's default squash body.
   - The archive PR follows.
+  - Done: the PR description was rewritten (Summary, How to review, Test plan), `/pre-merge-check` ran (see 6.6), #257 was marked ready once CI was green on `eb0a514`, and it merged as `c10ea1c`.
