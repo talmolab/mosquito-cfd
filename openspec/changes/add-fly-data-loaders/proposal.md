@@ -255,7 +255,21 @@ start or in its middle, which is not padding, and turned a refusal or a failure 
 infinite values, a NaN at the start of a stimulus trace, and a fit whose two sides differ in
 number were still graded. The spec now names these too, and the loader also refuses an empty
 `seq` and a `force_norm` that is not one level per force column. A data probe before the change
-found none of them in the data.
+found none of them in the data. A second re-review found the printed wingbeat frequency guarded
+in one check only, and a zero kinematic viscosity dividing by zero; every check now reads both
+through one guard.
+
+### Why the case table carries a synthetic registry, and the registered-path test needs data?
+
+The Database S1 checks read the registry, and a case must control what they read: a `pass` or
+`inside` case for the wing angles or the operating point needs printed values that no source in
+hand prints (the fly's wing length, for one), or the Table S1 series in a form a case can move.
+So a case may name a synthetic registry, swapped in only while that case runs; the registry
+read seam is the one the checks already use. A recorded value may be a list (a value recorded
+only in one branch), so the runner compares lists member by member, each member as a value of
+its own kind. The 2a test that ran `--write` on an empty data root held only while no check was
+registered; with the Database S1 checks registered it needs the data, so it now skips without
+it, like the other data tests, and asserts the exit code the records imply.
 
 ## Impact
 
