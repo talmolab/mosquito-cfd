@@ -231,28 +231,46 @@ PREREGISTRATION.md src/mosquito_cfd/benchmarks/production_settling.py` is empty.
 - [x] 6.3 `openspec/project.md`: tree entries for `examples/boundary_pilot/` and
       `examples/production_settling/` near line 41 (fixing the tree glyphs), and the `benchmarks/`
       lines 27 and 57. `docs/CHANGELOG.md` entry covering PRs 1a–1d.
-- [ ] 6.4 After PR 1d merges: draft the closing comment for #253 and a comment for #204; post and
+- [x] 6.4 After PR 1d merges: draft the closing comment for #253 and a comment for #204; post and
       close #253 only with the user's OK.
 
 ## 7. Runs (each launch needs the user's explicit go-ahead)
 
-- [ ] 7.1 gh-04: a fresh launch checkout at PR 1d's merge commit; pull the image by digest; check
+- [x] 7.1 gh-04: a fresh launch checkout at PR 1d's merge commit; pull the image by digest; check
       its IAMReX label; `launch`.
-- [ ] 7.2 Probe `probe_P_s55`, then report to the user before any long run. The probe checks:
+      Done 2026-12-15: clean checkout at `5fff94f`; the image's IAMReX label equals
+      `docker/build-args.env`; `launch.json` written outside the repository.
+- [x] 7.2 Probe `probe_P_s55`, then report to the user before any long run. The probe checks:
       - C5 over 400 steps, and exact equality of every printed Fx..Mz;
       - the plotfile variables include `avg_pressure` and the velocity components;
       - the measured s/step, plotfile size and final checkpoint size, and the disk estimate
         updated from them.
-- [ ] 7.3 gh-04 runs, one at a time (go-ahead): each run directory first gets a copy of its deck
+
+      Done 2026-12-15. C5 passed (400 steps compared, largest difference 9.7e-7 of the
+      tolerance), but exact equality is false: Fy and My at step 1 differ in the last digits
+      (1.136e-12 against 1.193e-12, and -1.137e-12 against -1.251e-12, in columns whose largest
+      value is about 100). Every other printed value is bit-identical. The user accepted this as
+      round-off near zero. Measured: 0.143 s/step, plotfile 28.4 MB (72.3 B/cell), final
+      checkpoint 2.66 times a plotfile; disk re-estimated at 147–155 GB (design D2, Disk).
+- [x] 7.3 gh-04 runs, one at a time (go-ahead): each run directory first gets a copy of its deck
       (`inputs.3d.<run>`) and `wing.vertex` from the launch checkout, and the solver runs that
       deck copy, so the record hashes the deck it ran (S30, S41); record each; copy each run directory to `Z:` and
       verify file count and CSV sha256; delete the gh-04 copy only with the user's OK.
-- [ ] 7.4 `R3_s55` through /submit-cluster-sweep's checks and gates (go-ahead), with the committed
+      Done 2026-12-15 to 2026-12-18: the probe and ten runs, each recorded and copied to
+      `Z:/.../production_settling/raw/<run>/` with file count, bytes and CSV sha256 checked. After
+      the first run the user allowed the remaining gh-04 runs without a go-ahead for each. The
+      gh-04 copies are kept (only `P_s55`'s was deleted, with the user's OK) until PR 2 merges.
+      `C3_s55` took 0.248 s/step against `P_s55`'s 0.145: its only difference is
+      `amr.max_grid_size = 16` (more, smaller grids), the point of the noise run.
+- [x] 7.4 `R3_s55` through /submit-cluster-sweep's checks and gates (go-ahead), with the committed
       workflow file:
-      - `argo lint` on the file, and a server dry run (`argo submit --dry-run --server-dry-run`)
-        before the real submit;
-      - re-check the GPU quota headroom for the class `high` uses (its preemptibility is not
-        known; the pilot's 2026-12-07 check found about 8 GPUs of non-preemptible headroom);
+      - stage the deck **and** `wing.vertex` on the cluster volume: the run step copies
+        `wing.vertex` from the volume, not from the image;
+      - `argo lint` on the file, and a server dry run (`argo submit --server-dry-run`; argo
+        v3.6.5 refuses `--dry-run` and `--server-dry-run` together) before the real submit;
+      - re-check the GPU quota headroom for the class `high` uses (the pilot's 2026-12-07 check
+        found about 8 GPUs of non-preemptible headroom; Run:ai lists every `high` workload as
+        not preemptible);
       - check free space on the cluster volume for R3's outputs (about 55 GB: design D2, Disk);
       - confirm the pod is Running, not Pending, since `activeDeadlineSeconds` counts Pending
         time;
@@ -263,6 +281,25 @@ PREREGISTRATION.md src/mosquito_cfd/benchmarks/production_settling.py` is empty.
         user's OK before the record and the copy to `Z:`.
 
       Record; copy to `Z:` and verify as in 7.3.
+
+      Done 2026-12-15 to 2026-12-18, in three attempts:
+      - attempt 0 (`production-settling-r3-s55-5l5bg`) failed in 42 s: `wing.vertex` was not on
+        the volume. It was staged and Argo's retry started;
+      - that retry was ended at exactly 18 h by the retry `maxDuration` while it was running
+        (the running pod exited 143, "Max duration limit exceeded"). Argo applies `maxDuration`
+        to the running attempt, not only before a retry (design D2, "Why 60 h instead of
+        18 h"). Its partial directory is kept as `runs/R3_s55.failed-1` and is not part of the
+        study;
+      - with the user's OK, the committed file with only `maxDuration` changed to 60 h was
+        submitted as `production-settling-r3-s55-ghxcm`. It succeeded on its first attempt
+        (gpu-node1, an A40, 4.99 s/step, no `plt*.old.*`).
+
+      The record was written on gh-04 from the clean launch checkout, from a staged directory
+      holding the run's CSV, `run.log`, `run_metadata.json`, `wing.vertex` and every plotfile's
+      `Header`, copied from `Z:` (the record reads nothing else). The record hashed the launch
+      checkout's 18 h workflow file; `deviations.json` links it to the 60 h file that ran. The
+      CSV was also copied to `raw/R3_s55/` (sha256 checked), so `report --raw-dir` reads every
+      run from one directory.
 
 ## 8. Results (PR 2)
 
