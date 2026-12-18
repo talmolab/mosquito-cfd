@@ -863,8 +863,10 @@ def test_a_workflow_file_changed_along_a_chain_is_accepted(built):
 
 
 def test_the_workflow_refusal_holds_the_pins_check_s_chain_rules(built):
-    """The report alone refuses every workflow chain the pins check refuses: a null sha256
-    anywhere in the chain, or an entry before the record's that does not link to it."""
+    """A record whose workflow hash differs from the committed file is refused when the
+    chain breaks a pins-check rule: a null sha256 anywhere in it, or an entry before the
+    record's that does not link to it. (A record that holds the committed hash skips the
+    chain; the pins check alone covers that case.)"""
     records = _base(built)
     committed = hashlib.sha256((REPO / WORKFLOW_FILE).read_bytes()).hexdigest()
     old = "a" * 64

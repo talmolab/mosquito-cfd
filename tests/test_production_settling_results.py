@@ -112,7 +112,8 @@ def _shallow() -> bool:
 
 @pytest.mark.skipif(_shallow(), reason="needs the full git history (a shallow clone)")
 def test_every_start_commit_is_in_the_real_history():
-    """The records' start commits are ancestors of HEAD, so the history refusal holds."""
+    """The records' start commits are in the real history (ancestors of HEAD); the ancestry
+    order between records is checked with the stub in the acceptance test."""
     is_ancestor = rep.git_is_ancestor(REPO)
     head = subprocess.run(
         ["git", "rev-parse", "HEAD"],
@@ -140,3 +141,6 @@ def test_the_figure_and_its_sidecars_match_the_committed_report():
     canonical = bpr.canonical_json(report).encode("utf-8")
     assert meta["report_sha256"] == hashlib.sha256(canonical).hexdigest()
     assert meta["png_sha256"] == hashlib.sha256(png.read_bytes()).hexdigest()
+    assert meta["renderer_sha256"]
+    for rel, sha in meta["renderer_sha256"].items():
+        assert sha == hashlib.sha256((REPO / rel).read_bytes()).hexdigest(), rel
