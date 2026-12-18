@@ -377,6 +377,17 @@ def test_a_missing_field_is_named(tmp_path, path):
         ),
         pytest.param("/wing_data/stroke_L", np.zeros((T - 1, S)), id="wing-short"),
         pytest.param("/body_data/qbody", np.ones((T + 1, S, 4)), id="qbody-long"),
+        pytest.param("/settings_variables/seq", np.zeros((0, 2)), id="seq-empty"),
+        pytest.param(
+            "/robotForcesTorques/ForceModulations/force_norm",
+            np.ones((1, FORCE_LEVELS)),
+            id="force-norm-2-d",
+        ),
+        pytest.param(
+            "/robotForcesTorques/ForceModulations/force_norm",
+            np.ones(9),
+            id="force-norm-one-level-per-column",
+        ),
     ],
 )
 def test_a_field_that_does_not_fit_the_time_grid_or_the_sequences_is_named(

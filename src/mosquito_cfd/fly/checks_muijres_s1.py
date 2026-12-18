@@ -11,7 +11,7 @@ These conventions apply to every check (spec: "The Database S1 checks"):
 
 - the robot's period is ``N x dt`` for a trace of ``N`` samples at spacing ``dt``, the spacing
   being the difference of the trace's first two time samples;
-- a robot trace's samples are its valid (non-NaN) rows;
+- a robot trace's samples are its valid rows, those before its trailing NaN padding;
 - a stroke mean is the mean over the whole wingbeats a trace's valid rows hold;
 - the steady column of the ``ForceModulations`` series is the column whose ``force_norm`` is
   nearest 1.
@@ -21,10 +21,13 @@ holding it, and as an empty list otherwise, since every declared value is record
 holds no NaN.
 
 A value no condition can grade raises ``ValueError`` naming its field, in a ``pass-fail`` check as
-in a report: a frame rate that is not a positive finite number, a time inside a sequence's body
-span that is not a number or missing, a ``force_norm`` level that is not a number, a body
-quaternion of zero norm, a Table S1 series that is zero at every phase, and a fit whose abscissae
-are all equal.
+in a report: a frame rate or wingbeat frequency that is not a positive finite number, a time
+inside a sequence's body span that is not a number or missing, a ``force_norm`` level that is
+not a number, a NaN in a robot trace before a valid row, a valid row or a time spacing that is
+not finite, a body quaternion that is not finite or has zero norm, a wing angle in a sequence's
+span that is not finite, a stimulus trace whose first value is not finite, a Table S1 series
+that is zero at every phase, and a fit whose values are not finite, differ in number or whose
+abscissae are all equal.
 """
 
 from __future__ import annotations
@@ -92,7 +95,7 @@ PITCH_MARGIN = 3
 
 def _text(number: float) -> str:
     """Return ``number`` as a condition text writes it (``1e-6``, not ``1e-06``)."""
-    return f"{number:g}".replace("e-0", "e-")
+    return repr(number).replace("e-0", "e-")
 
 
 # ----------------------------------------------------------------------------------------------
@@ -177,17 +180,32 @@ def _spacing(time: np.ndarray, name: str) -> float:
     """Return the spacing of a time trace's first two samples, or raise naming it."""
     if time.shape[0] < 2 or not np.all(np.isfinite(time[:2])):
         raise ValueError(f"{name}: fewer than two time samples")
-    spacing = float(time[1] - time[0])
+    spacing = float(time[1]) - float(time[0])
+    if not math.isfinite(spacing):
+        raise ValueError(f"{name}: its time spacing is not a finite number")
     if spacing <= 0:
         raise ValueError(f"{name}: its time samples do not increase")
     return spacing
 
 
 def _valid(column: np.ndarray, name: str) -> np.ndarray:
-    """Return the valid (non-NaN) rows of one trace column, or raise naming the trace."""
-    rows = column[~np.isnan(column)]
+    """Return the valid rows of one trace column, those before its trailing NaN padding.
+
+    Raises naming the trace for a NaN before a valid row, a valid row that is not finite, or a
+    column with no valid row.
+    """
+    column = np.asarray(column, dtype=float)
+    missing = np.isnan(column)
+    count = int(np.argmax(missing)) if missing.any() else column.size
+    if not np.all(missing[count:]):
+        raise ValueError(
+            f"{name}: a NaN comes before a valid row, not only as trailing padding"
+        )
+    rows = column[:count]
     if rows.size == 0:
         raise ValueError(f"{name}: a column holds no valid row")
+    if not np.all(np.isfinite(rows)):
+        raise ValueError(f"{name}: a valid row is not a finite number")
     return rows
 
 
@@ -224,8 +242,12 @@ def _line(x: np.ndarray, y: np.ndarray, name: str) -> dict[str, float]:
 
     Returns ``a``, ``b``, their standard errors from ``s² = RSS / (n − 2)`` (zero when the fit
     is exact), and the residual root-mean-square. Raises naming ``name``, the abscissae's field,
-    when they are all equal.
+    when the values differ in number or are not finite, or the abscissae are all equal.
     """
+    if x.shape != y.shape:
+        raise ValueError(f"{name}: the fit's abscissae and ordinates differ in number")
+    if not (np.all(np.isfinite(x)) and np.all(np.isfinite(y))):
+        raise ValueError(f"{name}: a fit value is not a finite number")
     n = x.size
     sx, sy = float(np.sum(x)), float(np.sum(y))
     sxx, sxy = float(np.sum(x * x)), float(np.sum(x * y))
@@ -244,6 +266,14 @@ def _line(x: np.ndarray, y: np.ndarray, name: str) -> dict[str, float]:
         "b_se": math.sqrt(s2 * sxx / determinant),
         "rms": math.sqrt(rss / n),
     }
+
+
+def _frame_rate(s1: MuijresS1) -> tuple[float, str]:
+    """Return the stored frame rate in CGS units and its unit, or raise naming ``fps``."""
+    stored, unit = units.to_cgs(float(s1.settings.fps), S1Settings.UNITS["fps"])
+    if not (math.isfinite(stored) and stored > 0):
+        raise ValueError("fps: the stored frame rate is not a positive finite number")
+    return stored, unit
 
 
 # ----------------------------------------------------------------------------------------------
@@ -282,9 +312,7 @@ def s1_settings_vs_print(load_muijres_s1: MuijresS1) -> Outcome:
     s1 = load_muijres_s1
     entry = _entry(FRAME_RATE)
     printed, printed_unit = units.registry_cgs(FRAME_RATE)
-    stored, stored_unit = units.to_cgs(float(s1.settings.fps), S1Settings.UNITS["fps"])
-    if not (math.isfinite(stored) and stored > 0):
-        raise ValueError("fps: the stored frame rate is not a positive finite number")
+    stored, stored_unit = _frame_rate(s1)
     if units.dimension(printed_unit) != units.dimension(stored_unit):
         raise ValueError(f"{FRAME_RATE}: its unit is not a frame rate")
     half = units.to_cgs(_half_last_digit(entry), entry.unit)[0]
@@ -531,7 +559,12 @@ def _wingbeats(s1: MuijresS1, side: str, half: int) -> list[dict[str, np.ndarray
     beats = []
     for key in sorted(s1.sequences):
         sequence = s1.sequences[key]
-        stimulus = _stimulus_start(np.asarray(s1.teta[:, key], dtype=float))
+        teta = np.asarray(s1.teta[:, key], dtype=float)
+        if not math.isfinite(teta[0]):
+            raise ValueError(
+                f"teta: sequence {key} starts with a value that is not a finite number"
+            )
+        stimulus = _stimulus_start(teta)
         if stimulus is None:
             continue
         start = int(sequence.wing_start)
@@ -539,6 +572,12 @@ def _wingbeats(s1: MuijresS1, side: str, half: int) -> list[dict[str, np.ndarray
             name: np.asarray(getattr(sequence, f"{name}_{side}"))
             for name, _ in FLY_ANGLES
         }
+        for name, values in angles.items():
+            if not np.all(np.isfinite(values)):
+                raise ValueError(
+                    f"{name}_{side}: sequence {key} holds a value that is not a finite "
+                    "number"
+                )
         starts = _wingbeat_starts(angles["stroke"], half)
         samples = np.arange(angles["stroke"].size)
         for first, last in itertools.pairwise(starts):
@@ -651,7 +690,9 @@ def s1_fly_wing_angles(load_muijres_s1: MuijresS1) -> Outcome:
     """Choose each wing's reading of its stored angles against the Table S1 steady wingbeat."""
     s1 = load_muijres_s1
     frequency = _cgs(WINGBEAT_FREQUENCY)
-    fps = units.to_cgs(float(s1.settings.fps), S1Settings.UNITS["fps"])[0]
+    if not (math.isfinite(frequency) and frequency > 0):
+        raise ValueError(f"{WINGBEAT_FREQUENCY}: not a positive finite frequency")
+    fps = _frame_rate(s1)[0]
     half = int(math.floor(fps / frequency / 2))
     references = _references({table: _series(table) for _, table in FLY_ANGLES})
     values: dict[str, object] = {}
@@ -696,6 +737,8 @@ QUATERNION_READINGS = ("scalar-last", "scalar-first", "scalar-last conjugated")
 
 def _x_axis_elevation(quaternion: np.ndarray, reading: str) -> np.ndarray:
     """Return the elevation in degrees of the body x axis rotated by each quaternion row."""
+    if not np.all(np.isfinite(quaternion)):
+        raise ValueError("qbody: a body quaternion is not a finite number")
     if reading == "scalar-first":
         w, x, y, z = quaternion.T
     else:

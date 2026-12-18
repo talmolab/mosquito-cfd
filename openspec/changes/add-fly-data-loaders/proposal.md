@@ -249,6 +249,14 @@ wing-angle or stimulus field whose shape does not fit the time grid and the sequ
 sequence whose wing fields are all NaN, which it already did. None of these inputs occurs in the
 data, so no recorded result changed.
 
+A re-review of that fix, by reproduction, found what it left open: the wing-angle check read the
+frame rate without the same guard; counting a time base's valid rows also dropped a NaN at its
+start or in its middle, which is not padding, and turned a refusal or a failure into a pass; and
+infinite values, a NaN at the start of a stimulus trace, and a fit whose two sides differ in
+number were still graded. The spec now names these too, and the loader also refuses an empty
+`seq` and a `force_norm` that is not one level per force column. A data probe before the change
+found none of them in the data.
+
 ## Impact
 
 - **Affected specs:** a new capability, `fly-data-loaders`; `fly-data-inventory` is modified (two

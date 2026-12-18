@@ -489,6 +489,59 @@ def _equal_accelerations(result):
     )
 
 
+def _steady_time(make):
+    def change(result):
+        result.force.t_NOfreq = make(np.asarray(result.force.t_NOfreq, dtype=float))
+
+    return change
+
+
+def _roll_time_leading_nan(result):
+    result.roll.t = np.concatenate([[np.nan], result.roll.t])
+
+
+def _steady_entry(field, row, value):
+    """Set one row of the steady (second) column of a ForceModulations trace."""
+
+    def change(result):
+        trace = np.array(getattr(result.force, field), dtype=float)
+        trace[row, 1] = value
+        setattr(result.force, field, trace)
+
+    return change
+
+
+def _quaternion_row(value):
+    def change(result):
+        qbody = result.sequences[0].qbody.copy()
+        qbody[3, 0] = value
+        result.sequences[0].qbody = qbody
+
+    return change
+
+
+def _wing_entry(field, value):
+    def change(result):
+        angles = np.array(getattr(result.sequences[0], field), dtype=float)
+        angles[100] = value
+        setattr(result.sequences[0], field, angles)
+
+    return change
+
+
+def _teta_starts_nan(result):
+    teta = np.array(result.teta, dtype=float)
+    teta[0, 0] = np.nan
+    result.teta = teta
+
+
+def _accelerations(values):
+    def change(result):
+        result.roll.roll_accel_norm = np.asarray(values, dtype=float)
+
+    return change
+
+
 # A deviation series that is zero at every phase, so no score can be scaled by it.
 _CONSTANT_DEVIATION = {
     **syn.SERIES,
@@ -534,6 +587,125 @@ MALFORMED = [
         None,
         "roll_accel_norm",
         id="equal-abscissae",
+    ),
+    *(
+        pytest.param(
+            "s1_fly_wing_angles",
+            _set_fps(value),
+            None,
+            "fps: the stored frame rate",
+            id=f"wing-angles-fps-{label}",
+        )
+        for value, label in (
+            (np.nan, "nan"),
+            (0.0, "zero"),
+            (np.inf, "inf"),
+            (-syn.FPS, "negative"),
+        )
+    ),
+    pytest.param(
+        "s1_fly_wing_angles",
+        lambda result: None,
+        lambda: syn.sourced(
+            muijres_2014_animal_wingbeat_frequency={
+                "value": 0.0,
+                "spread": 0.0,
+                "quote": "at 0 ± 0 Hz",
+            }
+        ),
+        "muijres_2014_animal_wingbeat_frequency",
+        id="wing-angles-frequency-zero",
+    ),
+    pytest.param(
+        "s1_robot_frequency",
+        _steady_time(lambda t: np.concatenate([[np.nan], t])),
+        None,
+        "steady period: a NaN comes before",
+        id="steady-time-leading-nan",
+    ),
+    pytest.param(
+        "s1_robot_steady_force_weight",
+        _steady_time(lambda t: np.insert(t, 20, np.nan)),
+        None,
+        "steady period: a NaN comes before",
+        id="steady-time-interior-nan",
+    ),
+    pytest.param(
+        "s1_robot_frequency",
+        _steady_time(lambda t: np.array([-1.7e308, 1.7e308])),
+        None,
+        "steady period: its time spacing is not a finite number",
+        id="steady-time-infinite-spacing",
+    ),
+    pytest.param(
+        "s1_robot_torque_slopes",
+        _roll_time_leading_nan,
+        None,
+        "roll t: a NaN comes before",
+        id="roll-time-leading-nan",
+    ),
+    pytest.param(
+        "s1_robot_steady_force_weight",
+        _steady_entry("Fz_norm_all", 5, np.inf),
+        None,
+        "Fz_norm_all: a valid row is not a finite number",
+        id="force-inf",
+    ),
+    pytest.param(
+        "s1_robot_kinematics_table_s1",
+        _steady_entry("stroke", 5, np.inf),
+        None,
+        "stroke: a valid row is not a finite number",
+        id="robot-stroke-inf",
+    ),
+    pytest.param(
+        "s1_body_pitch",
+        _quaternion_row(np.nan),
+        None,
+        "qbody: a body quaternion is not a finite number",
+        id="quaternion-nan",
+    ),
+    pytest.param(
+        "s1_body_pitch",
+        _quaternion_row(np.inf),
+        None,
+        "qbody: a body quaternion is not a finite number",
+        id="quaternion-inf",
+    ),
+    pytest.param(
+        "s1_fly_wing_angles",
+        _wing_entry("dev_L", np.inf),
+        None,
+        "dev_L: sequence 0 holds a value that is not a finite number",
+        id="wing-inf",
+    ),
+    pytest.param(
+        "s1_fly_wing_angles",
+        _wing_entry("stroke_L", np.nan),
+        None,
+        "stroke_L: sequence 0 holds a value that is not a finite number",
+        id="wing-nan",
+    ),
+    pytest.param(
+        "s1_fly_wing_angles",
+        _teta_starts_nan,
+        None,
+        "teta: sequence 0 starts with a value that is not a finite number",
+        id="teta-starts-nan",
+    ),
+    pytest.param(
+        "s1_robot_torque_slopes",
+        _accelerations((4.0, np.nan, 12.0)),
+        None,
+        "roll_accel_norm: a fit value is not a finite number",
+        id="acceleration-nan",
+    ),
+    pytest.param(
+        "s1_robot_torque_slopes",
+        _accelerations((4.0, 12.0)),
+        None,
+        "roll_accel_norm: the fit's abscissae and ordinates differ in number",
+        id="acceleration-count",
     ),
 ]
 
@@ -816,3 +988,30 @@ def test_the_wingbeat_search_finds_each_sample_largest_in_its_window(size, half)
     found = s1_checks._wingbeat_starts(stroke, half)
     assert found == _starts_by_loop(stroke, half)
     assert all(type(index) is int for index in found)
+
+
+@pytest.mark.parametrize(
+    ("x", "y"),
+    [
+        pytest.param([1.0, 2.0, 3.0], [1.0, np.nan, 3.0], id="ordinate-nan"),
+        pytest.param([1.0, 2.0, 3.0], [1.0, np.inf, 3.0], id="ordinate-inf"),
+        pytest.param([1.0, np.inf, 3.0], [1.0, 2.0, 3.0], id="abscissa-inf"),
+    ],
+)
+def test_a_fit_refuses_a_value_that_is_not_finite(x, y):
+    with pytest.raises(ValueError, match="level: a fit value is not a finite number"):
+        s1_checks._line(np.asarray(x), np.asarray(y), "level")
+
+
+@pytest.mark.parametrize(
+    ("number", "text"),
+    [
+        (1e-6, "1e-6"),
+        (1e-9, "1e-9"),
+        (0.005, "0.005"),
+        (10, "10"),
+        (1234567, "1234567"),
+    ],
+)
+def test_a_condition_writes_a_threshold_in_full(number, text):
+    assert s1_checks._text(number) == text

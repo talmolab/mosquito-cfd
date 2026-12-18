@@ -346,7 +346,7 @@ def _sequences(variables: Mapping) -> Mapping[int, S1Sequence]:
     pos = _field(variables, "/body_data/pos")
     qbody = _field(variables, "/body_data/qbody")
     wings = {name: _field(variables, f"/wing_data/{name}") for name in _WING_ANGLES}
-    if not (seq.ndim == 2 and seq.shape[1] == 2):
+    if not (seq.ndim == 2 and seq.shape[1] == 2 and seq.shape[0] > 0):
         raise ValueError(
             "/settings_variables/seq: its shape is not one row per sequence"
         )
@@ -419,15 +419,22 @@ def _settings(variables: Mapping) -> S1Settings:
 
 def _read(path: Path, provenance: tuple) -> MuijresS1:
     variables = describe.open_mat5(path)
+    force = _record_of(
+        S1ForceModulations, variables, "/robotForcesTorques/ForceModulations"
+    )
+    levels, traces = np.asarray(force.force_norm), np.asarray(force.Fz_norm_all)
+    if not (levels.ndim == 1 and traces.ndim == 2 and levels.size == traces.shape[1]):
+        raise ValueError(
+            "/robotForcesTorques/ForceModulations/force_norm: its shape is not one "
+            "level per force column"
+        )
     return MuijresS1(
         settings=_settings(variables),
         t=_value(variables, "/body_data/t"),
         sequences=_sequences(variables),
         wing_length_LnR=_value(variables, "/wing_data/wing_length_LnR"),
         teta=_value(variables, "/stimulus_data/teta"),
-        force=_record_of(
-            S1ForceModulations, variables, "/robotForcesTorques/ForceModulations"
-        ),
+        force=force,
         roll=_record_of(
             S1RollModulations, variables, "/robotForcesTorques/RollModulations"
         ),
