@@ -862,6 +862,51 @@ def test_a_workflow_file_changed_along_a_chain_is_accepted(built):
         assert any(p.startswith("workflow: ") for p in refused["R3_s55"]), text
 
 
+def test_the_workflow_refusal_holds_the_pins_check_s_chain_rules(built):
+    """The report alone refuses every workflow chain the pins check refuses: a null sha256
+    anywhere in the chain, or an entry before the record's that does not link to it."""
+    records = _base(built)
+    committed = hashlib.sha256((REPO / WORKFLOW_FILE).read_bytes()).hexdigest()
+    old = "a" * 64
+    records["R3_s55"]["orchestration"]["workflow_sha256"] = old
+    for text in (
+        _deviations(
+            _entry(WORKFLOW_FILE, old, None), _entry(WORKFLOW_FILE, None, committed)
+        ),
+        _deviations(
+            _entry(WORKFLOW_FILE, "9" * 64, "8" * 64),
+            _entry(WORKFLOW_FILE, old, committed),
+        ),
+    ):
+        refused = _check(records, deviations_text=text)
+        assert any(p.startswith("workflow: ") for p in refused.get("R3_s55", [])), text
+
+
+def test_a_missing_workflow_file_is_refused_whatever_the_chain(built, monkeypatch):
+    """With the committed file gone, no chain accepts the record (not even one ending at null),
+    and the reason says the file is missing."""
+    records = _base(built)
+    rec = records["R3_s55"]["orchestration"]["workflow_sha256"]
+    monkeypatch.setattr(rep, "_workflow_sha256", lambda root, rel: None)
+    text = _deviations(_entry(WORKFLOW_FILE, rec, None))
+    refused = _check(records, deviations_text=text)
+    reasons = [p for p in refused.get("R3_s55", []) if p.startswith("workflow: ")]
+    assert reasons and "missing" in reasons[0], refused
+
+
+def test_a_workflow_refusal_names_a_refused_deviation_file(built):
+    records = _base(built)
+    committed = hashlib.sha256((REPO / WORKFLOW_FILE).read_bytes()).hexdigest()
+    records["R3_s55"]["orchestration"]["workflow_sha256"] = "a" * 64
+    entry = _entry(WORKFLOW_FILE, "a" * 64, committed)
+    one_line = "[" + json.dumps(entry) + "]\n"
+    refused = _check(records, deviations_text=one_line)
+    assert any(
+        p.startswith("workflow: ") and "(deviations.json refused: " in p
+        for p in refused["R3_s55"]
+    ), refused
+
+
 def _later(rec, commit):
     rec = copy.deepcopy(rec)
     rec["start_commit"] = commit
