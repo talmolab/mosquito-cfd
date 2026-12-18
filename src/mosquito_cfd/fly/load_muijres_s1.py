@@ -346,18 +346,29 @@ def _sequences(variables: Mapping) -> Mapping[int, S1Sequence]:
     pos = _field(variables, "/body_data/pos")
     qbody = _field(variables, "/body_data/qbody")
     wings = {name: _field(variables, f"/wing_data/{name}") for name in _WING_ANGLES}
+    if not (seq.ndim == 2 and seq.shape[1] == 2):
+        raise ValueError(
+            "/settings_variables/seq: its shape is not one row per sequence"
+        )
     count = seq.shape[0]
+    frames = pos.shape[0] if pos.ndim == 3 else -1
+    time = _field(variables, "/body_data/t")
+    teta = _field(variables, "/stimulus_data/teta")
     shapes = {
+        "/body_data/t": (time.size == frames and max(time.shape) == frames),
         "/body_data/pos": (pos.ndim == 3 and pos.shape[1:] == (count, 3)),
-        "/body_data/qbody": (qbody.ndim == 3 and qbody.shape[1:] == (count, 4)),
+        "/body_data/qbody": (qbody.shape == (frames, count, 4)),
         **{
-            f"/wing_data/{name}": (array.ndim == 2 and array.shape[1] == count)
+            f"/wing_data/{name}": (array.shape == (frames, count))
             for name, array in wings.items()
         },
+        "/stimulus_data/teta": (teta.shape == (frames, count)),
     }
     for path, fits in shapes.items():
         if not fits:
-            raise ValueError(f"{path}: its shape does not hold the {count} sequences")
+            raise ValueError(
+                f"{path}: its shape does not fit the time grid and the {count} sequences"
+            )
     held = {}
     for j in range(count):
         label = f"sequence {j} (seq {seq[j, 0]} {seq[j, 1]})"

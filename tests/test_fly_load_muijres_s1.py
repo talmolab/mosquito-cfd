@@ -318,17 +318,20 @@ def test_valid_spans_are_found_with_their_start_index(tmp_path):
         pytest.param("all-nan", "all NaN", id="all-nan"),
         pytest.param("two-spans", "more than one span", id="two-spans"),
         pytest.param("two-wing-spans", "more than one span", id="two-wing-spans"),
+        pytest.param("all-nan-wing", "wing fields are all NaN", id="all-nan-wing"),
     ],
 )
 def test_malformed_sequences_are_refused_naming_them(tmp_path, what, label):
     db = database()
     if what == "all-nan":
         db.get("/body_data/pos")[:, 1] = np.nan
+    elif what == "all-nan-wing":
+        db.get("/wing_data/pitch_L")[:, 1] = np.nan
     elif what == "two-spans":
         db.get("/body_data/qbody")[10, 2] = np.nan
     else:
         db.get("/wing_data/dev_R")[12, 2] = np.nan
-    sequence = 1 if what == "all-nan" else 2
+    sequence = 1 if what in ("all-nan", "all-nan-wing") else 2
     seq = db.get("/settings_variables/seq")[sequence]
     with pytest.raises(ValueError, match=label) as raised:
         _load(tmp_path, db)
@@ -356,6 +359,32 @@ def test_a_missing_field_is_named(tmp_path, path):
     db = database()
     db.drop(path)
     with pytest.raises(ValueError, match=f"field {path} is missing"):
+        _load(tmp_path, db)
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        pytest.param("/body_data/t", _column(np.arange(T - 3) / 1000.0), id="t-short"),
+        pytest.param(
+            "/stimulus_data/teta", np.zeros((T, S - 1)), id="teta-one-sequence-short"
+        ),
+        pytest.param("/stimulus_data/teta", np.zeros((T + 2, S)), id="teta-long"),
+        pytest.param(
+            "/settings_variables/seq",
+            _column([20200101.0, 20200101, 20200102]),
+            id="seq-1-d",
+        ),
+        pytest.param("/wing_data/stroke_L", np.zeros((T - 1, S)), id="wing-short"),
+        pytest.param("/body_data/qbody", np.ones((T + 1, S, 4)), id="qbody-long"),
+    ],
+)
+def test_a_field_that_does_not_fit_the_time_grid_or_the_sequences_is_named(
+    tmp_path, path, value
+):
+    db = database()
+    db.set(path, value)
+    with pytest.raises(ValueError, match=f"{path}: its shape"):
         _load(tmp_path, db)
 
 

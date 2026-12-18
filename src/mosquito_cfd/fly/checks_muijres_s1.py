@@ -19,6 +19,12 @@ These conventions apply to every check (spec: "The Database S1 checks"):
 A value a check records only in one branch, or only when a fit is made, is recorded as a list
 holding it, and as an empty list otherwise, since every declared value is recorded and a record
 holds no NaN.
+
+A value no condition can grade raises ``ValueError`` naming its field, in a ``pass-fail`` check as
+in a report: a frame rate that is not a positive finite number, a time inside a sequence's body
+span that is not a number or missing, a ``force_norm`` level that is not a number, a body
+quaternion of zero norm, a Table S1 series that is zero at every phase, and a fit whose abscissae
+are all equal.
 """
 
 from __future__ import annotations
@@ -179,28 +185,37 @@ def _stroke_mean(column: np.ndarray, beat: int, name: str) -> float:
 
 
 def _steady_column(force: S1ForceModulations) -> int:
-    """Return the column whose ``force_norm`` is nearest 1."""
-    return int(np.argmin(np.abs(np.asarray(force.force_norm, dtype=float) - 1)))
+    """Return the column whose ``force_norm`` is nearest 1, or raise when a level is no number."""
+    levels = np.asarray(force.force_norm, dtype=float)
+    if not np.all(np.isfinite(levels)):
+        raise ValueError("force_norm: a level is not a finite number")
+    return int(np.argmin(np.abs(levels - 1)))
+
+
+def _beat(time: np.ndarray, name: str) -> tuple[int, float]:
+    """Return a one-wingbeat time trace's valid sample count and its period, ``N x dt``."""
+    rows = _valid(np.asarray(time, dtype=float), name)
+    return rows.size, rows.size * _spacing(rows, name)
 
 
 def _steady_beat(force: S1ForceModulations) -> tuple[int, float]:
     """Return the steady trace's sample count and period, from ``t_NOfreq``."""
-    time = np.asarray(force.t_NOfreq, dtype=float)
-    return time.shape[0], time.shape[0] * _spacing(time, "steady period")
+    return _beat(force.t_NOfreq, "steady period")
 
 
-def _line(x: np.ndarray, y: np.ndarray) -> dict[str, float]:
+def _line(x: np.ndarray, y: np.ndarray, name: str) -> dict[str, float]:
     """Fit ``y = a x + b`` by least squares through the normal equations.
 
     Returns ``a``, ``b``, their standard errors from ``s² = RSS / (n − 2)`` (zero when the fit
-    is exact), and the residual root-mean-square.
+    is exact), and the residual root-mean-square. Raises naming ``name``, the abscissae's field,
+    when they are all equal.
     """
     n = x.size
     sx, sy = float(np.sum(x)), float(np.sum(y))
     sxx, sxy = float(np.sum(x * x)), float(np.sum(x * y))
     determinant = n * sxx - sx * sx
-    if determinant == 0:
-        raise ValueError("the fit's abscissae are all equal")
+    if not determinant > 1e-12 * n * sxx:
+        raise ValueError(f"{name}: the fit's abscissae are all equal")
     a = (n * sxy - sx * sy) / determinant
     b = (sy - a * sx) / n
     residuals = y - (a * x + b)
@@ -252,6 +267,8 @@ def s1_settings_vs_print(load_muijres_s1: MuijresS1) -> Outcome:
     entry = _entry(FRAME_RATE)
     printed, printed_unit = units.registry_cgs(FRAME_RATE)
     stored, stored_unit = units.to_cgs(float(s1.settings.fps), S1Settings.UNITS["fps"])
+    if not (math.isfinite(stored) and stored > 0):
+        raise ValueError("fps: the stored frame rate is not a positive finite number")
     if units.dimension(printed_unit) != units.dimension(stored_unit):
         raise ValueError(f"{FRAME_RATE}: its unit is not a frame rate")
     half = units.to_cgs(_half_last_digit(entry), entry.unit)[0]
@@ -259,9 +276,16 @@ def s1_settings_vs_print(load_muijres_s1: MuijresS1) -> Outcome:
     step = 1 / stored
     time = np.asarray(s1.t, dtype=float)
     worst = 0.0
-    for sequence in s1.sequences.values():
+    for key in sorted(s1.sequences):
+        sequence = s1.sequences[key]
         start = int(sequence.body_start)
         span = time[start : start + sequence.pos.shape[0]]
+        if span.size != sequence.pos.shape[0]:
+            raise ValueError(f"t: shorter than sequence {key}'s body span")
+        if not np.all(np.isfinite(span)):
+            raise ValueError(
+                f"t: a time inside sequence {key}'s body span is not a number"
+            )
         if span.size > 1:
             worst = max(worst, float(np.max(np.abs(np.diff(span) - step))) / step)
     failed = []
@@ -506,6 +530,12 @@ def _references(
     stroke = _evaluate(series["stroke"], grid)
     origins = {"max": grid[int(np.argmax(stroke))], "min": grid[int(np.argmin(stroke))]}
     phases = np.arange(PHASES) / PHASES
+    for name, table in FLY_ANGLES:
+        if not _rms(_evaluate(series[table], grid)) > 0:
+            raise ValueError(
+                f"{TABLE_S1.format(angle=table, column='a', order=0)}: the {table} series is "
+                "zero at every phase"
+            )
     return {
         start: {
             name: _evaluate(series[table], origin + phases)
@@ -640,6 +670,8 @@ def _x_axis_elevation(quaternion: np.ndarray, reading: str) -> np.ndarray:
         if reading == "scalar-last conjugated":
             x, y, z = -x, -y, -z
     norm = np.sqrt(w * w + x * x + y * y + z * z)
+    if not np.all(norm > 0):
+        raise ValueError("qbody: a body quaternion has zero norm")
     vertical = 2 * (x * z - w * y) / (norm * norm)
     return np.degrees(np.arcsin(np.clip(vertical, -1, 1)))
 
@@ -712,18 +744,33 @@ _FIT_VALUES = ("a", "b", "a_se", "b_se", "rms")
 
 
 def _power_law(ratios: np.ndarray, means: np.ndarray) -> dict[str, float] | None:
-    """Fit ``a r^p`` by nonlinear least squares, or return ``None`` without one strict sign."""
+    """Fit ``a r^p`` by nonlinear least squares.
+
+    Returns ``None``, recorded as not fitted, when the means do not share one strict sign, when
+    ``curve_fit`` does not converge, or when its parameters or residuals are not finite.
+    """
     if not (np.all(means > 0) or np.all(means < 0)):
         return None
+    # scipy is imported here, not at the top, so the package imports without it.
     from scipy.optimize import curve_fit
 
     sign = float(np.sign(means[0]))
     slope, intercept = np.polyfit(np.log(ratios), np.log(np.abs(means)), 1)
-    (a, p), _ = curve_fit(
-        lambda r, a, p: a * r**p, ratios, means, p0=(sign * math.exp(intercept), slope)
-    )
-    residuals = means - a * ratios**p
-    return {"a": float(a), "p": float(p), "rms": _rms(residuals)}
+    try:
+        (a, p), _ = curve_fit(
+            lambda r, a, p: a * r**p,
+            ratios,
+            means,
+            p0=(sign * math.exp(intercept), slope),
+        )
+    except RuntimeError:  # no convergence within curve_fit's evaluation limit
+        return None
+    with np.errstate(all="ignore"):  # a non-finite fit is refused just below
+        residuals = means - a * ratios**p
+    fit = {"a": float(a), "p": float(p), "rms": _rms(residuals)}
+    if not all(math.isfinite(value) for value in fit.values()):
+        return None
+    return fit
 
 
 @checks.check(
@@ -771,7 +818,7 @@ def s1_robot_constant_offset(load_muijres_s1: MuijresS1) -> Outcome:
     for component, listed in means.items():
         y = np.asarray(listed)
         values[f"{component}_means"] = listed
-        fit = _line(r * r, y)
+        fit = _line(r * r, y, "t_INCfreq")
         for name in _FIT_VALUES:
             values[f"{component}_quadratic_{name}"] = fit[name]
         power = _power_law(r, y)
@@ -810,7 +857,7 @@ def s1_robot_torque_slopes(load_muijres_s1: MuijresS1) -> Outcome:
         ("roll", load_muijres_s1.roll, "Mx_norm_all", "roll_accel_norm"),
         ("pitch", load_muijres_s1.pitch, "My_norm_all", "pitch_accel_norm"),
     ):
-        beat = np.asarray(series.t).shape[0]
+        beat, _ = _beat(series.t, f"{name} t")
         trace = getattr(series, torque)
         means = np.asarray(
             [
@@ -819,7 +866,7 @@ def s1_robot_torque_slopes(load_muijres_s1: MuijresS1) -> Outcome:
             ]
         )
         acceleration = np.radians(np.asarray(getattr(series, level), dtype=float))
-        slopes[name] = _line(acceleration, means)["a"]
+        slopes[name] = _line(acceleration, means, level)["a"]
     return Outcome(
         "report",
         {

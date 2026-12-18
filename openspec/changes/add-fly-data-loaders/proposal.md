@@ -233,6 +233,22 @@ re-read every document line for every entry, grow past the stop point for the su
 scan now reads each line's numbers once; the pages it checks are unchanged byte for byte. The fix
 is one test-only commit before 5.3, and the PR advances #279 (user decision, 2026-12-17).
 
+### Why malformed inputs raise, and a failed power-law fit is recorded as not made?
+
+The pre-merge review of PR 2b found inputs the spec did not cover, each leading to a record
+that could not be written or a pass the data did not earn: a NaN time inside a body span passed
+`time_step`, because Python's `max` drops it; a frame rate of zero or a zero-RMS Table S1 series
+divided by zero; a NaN `force_norm` level became the steady column; a zero-norm quaternion gave
+NaN medians; NaN-padded robot time bases were counted as samples, against the spec's own
+convention; and `curve_fit` raised `RuntimeError` when it did not converge, so `--write` wrote
+nothing. The spec now says that a value no condition can grade raises `ValueError` naming its
+field, in a `pass-fail` check as in a report; that the robot time bases count their valid rows;
+that a power-law fit that does not converge, or gives non-finite numbers, is recorded as not
+made (user decision, 2026-12-18); and that the loader refuses a `seq`, time base, quaternion,
+wing-angle or stimulus field whose shape does not fit the time grid and the sequences, and a
+sequence whose wing fields are all NaN, which it already did. None of these inputs occurs in the
+data, so no recorded result changed.
+
 ## Impact
 
 - **Affected specs:** a new capability, `fly-data-loaders`; `fly-data-inventory` is modified (two

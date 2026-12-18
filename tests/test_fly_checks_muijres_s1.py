@@ -92,6 +92,7 @@ def test_the_numeric_conditions_are_the_spec_s():
 
 
 def _run(check_id, result, sourced=None):
+    checks.discover()
     with registry_in_place(syn.sourced() if sourced is None else sourced):
         return checks.DEFINED[check_id].function(**{S1: result})
 
@@ -429,3 +430,155 @@ def test_the_reynolds_reproduction_reads_the_amplitude_convention(convention, va
     assert values["reynolds_half_amplitude"] == pytest.approx(
         PEAK_TO_PEAK / 2, rel=1e-12
     )
+
+
+# ----------------------------------------------------------------------------------------------
+# Malformed inputs: each raises naming the field, since no condition can grade it
+# ----------------------------------------------------------------------------------------------
+
+
+def _with(change):
+    """A default synthetic result with ``change`` applied to it."""
+    result = syn.result()
+    change(result)
+    return result
+
+
+def _set_fps(value):
+    def change(result):
+        result.settings.fps = np.array(value)
+
+    return change
+
+
+def _nan_in_first_body_span(result):
+    time = result.t.copy()
+    time[int(result.sequences[0].body_start) + 5] = np.nan
+    result.t = time
+
+
+def _short_time_base(result):
+    result.t = result.t[:10]
+
+
+def _nan_level(result):
+    result.force.force_norm = np.array([np.nan, 1.0, 1.5])
+
+
+def _zero_quaternion(result):
+    qbody = result.sequences[0].qbody.copy()
+    qbody[3] = 0.0
+    result.sequences[0].qbody = qbody
+
+
+def _equal_accelerations(result):
+    result.roll = syn.torque_series(
+        "Mx_norm_all", "roll_accel_norm", 0.02, (4.0, 4.0, 4.0)
+    )
+
+
+# A deviation series that is zero at every phase, so no score can be scaled by it.
+_CONSTANT_DEVIATION = {
+    **syn.SERIES,
+    "deviation": ((0.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+}
+
+MALFORMED = [
+    pytest.param("s1_settings_vs_print", _set_fps(np.nan), None, "fps", id="fps-nan"),
+    pytest.param("s1_settings_vs_print", _set_fps(0.0), None, "fps", id="fps-zero"),
+    pytest.param("s1_settings_vs_print", _set_fps(np.inf), None, "fps", id="fps-inf"),
+    pytest.param(
+        "s1_settings_vs_print", _set_fps(-syn.FPS), None, "fps", id="fps-negative"
+    ),
+    pytest.param(
+        "s1_settings_vs_print", _nan_in_first_body_span, None, "t:", id="t-nan-in-span"
+    ),
+    pytest.param(
+        "s1_settings_vs_print", _short_time_base, None, "t:", id="t-shorter-than-a-span"
+    ),
+    pytest.param(
+        "s1_robot_steady_force_weight", _nan_level, None, "force_norm", id="level-nan"
+    ),
+    pytest.param(
+        "s1_robot_kinematics_table_s1",
+        _nan_level,
+        None,
+        "force_norm",
+        id="level-nan-kinematics",
+    ),
+    pytest.param(
+        "s1_body_pitch", _zero_quaternion, None, "qbody", id="zero-quaternion"
+    ),
+    pytest.param(
+        "s1_fly_wing_angles",
+        lambda result: None,
+        lambda: syn.sourced(series=_CONSTANT_DEVIATION),
+        "deviation",
+        id="constant-reference-series",
+    ),
+    pytest.param(
+        "s1_robot_torque_slopes",
+        _equal_accelerations,
+        None,
+        "roll_accel_norm",
+        id="equal-abscissae",
+    ),
+]
+
+
+@pytest.mark.parametrize(("check_id", "change", "sourced", "name"), MALFORMED)
+def test_a_malformed_input_raises_naming_it(check_id, change, sourced, name):
+    result = _with(change)
+    registry_values = None if sourced is None else sourced()
+    with pytest.raises(ValueError, match=name):
+        _run(check_id, result, registry_values)
+
+
+def _padded_time(time, rows=5):
+    return np.concatenate([time, np.full(rows, np.nan)])
+
+
+@pytest.mark.parametrize(
+    "check_id",
+    ["s1_robot_frequency", "s1_robot_steady_force_weight", "s1_robot_torque_slopes"],
+)
+def test_a_robot_time_base_counts_its_valid_rows(check_id):
+    plain = _run(check_id, syn.result())
+
+    def pad(result):
+        result.force.t_NOfreq = _padded_time(result.force.t_NOfreq)
+        result.roll.t = _padded_time(result.roll.t)
+        result.pitch.t = _padded_time(result.pitch.t)
+
+    padded = _run(check_id, _with(pad))
+    assert padded.result == plain.result
+    assert padded.failed == plain.failed
+    assert padded.values == plain.values
+
+
+@pytest.mark.parametrize(
+    "fit",
+    [
+        pytest.param("raises", id="no-convergence"),
+        pytest.param("nan", id="non-finite-parameters"),
+    ],
+)
+def test_a_power_law_fit_that_fails_is_recorded_as_not_fitted(fit, monkeypatch):
+    import scipy.optimize
+
+    def failing(function, x, y, p0, **kwargs):
+        if fit == "raises":
+            raise RuntimeError("Optimal parameters not found")
+        return np.array([np.nan, np.nan]), np.full((2, 2), np.nan)
+
+    monkeypatch.setattr(scipy.optimize, "curve_fit", failing)
+    means = FREQUENCY_SERIES["power"]
+    force = syn.frequency_series(
+        {"Fz": list(means), "My": list(means)}, lengths=LENGTHS, steady=60, spacing=0.5
+    )
+    values = _run("s1_robot_constant_offset", syn.result(force=force)).values
+    for component in ("Fz", "My"):
+        assert values[f"{component}_power_law_fitted"] == 0
+        for name in ("a", "p", "rms"):
+            assert values[f"{component}_power_law_{name}"] == []
+        assert math.isfinite(values[f"{component}_quadratic_a"])
