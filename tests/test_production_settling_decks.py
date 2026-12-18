@@ -228,18 +228,16 @@ def _binary_files(files: list[Path]) -> set[Path]:
     PR 2, whose bytes may hold 0x0D legitimately."""
     rels = [p.relative_to(REPO_ROOT).as_posix() for p in files]
     out = subprocess.run(
-        ["git", "check-attr", "text", "--", *rels],
+        ["git", "check-attr", "-z", "text", "--", *rels],
         cwd=REPO_ROOT,
         capture_output=True,
-        text=True,
         check=True,
-    ).stdout
-    unset = set()
-    for line in out.splitlines():
-        path, _attr, value = (part.strip() for part in line.rsplit(":", 2))
-        if value == "unset":
-            unset.add(REPO_ROOT / path)
-    return unset
+    ).stdout.decode("utf-8")
+    # -z: NUL-separated path, attribute, value triples; paths are never quoted.
+    fields = out.split("\0")[:-1]
+    assert len(fields) == 3 * len(rels), out
+    triples = zip(fields[0::3], fields[1::3], fields[2::3], strict=True)
+    return {REPO_ROOT / path for path, _attr, value in triples if value == "unset"}
 
 
 def test_the_cr_scan_skips_only_binary_files():
