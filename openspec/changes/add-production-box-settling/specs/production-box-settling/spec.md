@@ -189,9 +189,9 @@ recompute any protected hash.
 - one GPU and no node selector: every GPU of the lab's Run:ai cluster is an A40, and
   the pilot's R3 ran this way;
 - `activeDeadlineSeconds` equal to `R3_WINDOW_HOURS`;
-- the retry `maxDuration` equal to `R3_RETRY_HOURS`: Argo checks it only before starting a
-  retry, and a run restarts from step 0, so a retry that starts later than `R3_RETRY_HOURS`
-  cannot finish the measured 41 h run inside the window and would only hold the GPU.
+- the retry `maxDuration` equal to `R3_RETRY_HOURS`, which equals `R3_WINDOW_HOURS`: Argo
+  measures it from the first attempt's start and ends the running attempt when it passes, so a
+  shorter value can end a run that would have finished inside the window.
 
 `cluster/argo/README.md` SHALL point to it.
 
@@ -200,7 +200,7 @@ recompute any protected hash.
 - **WHEN** the workflow file is parsed
 - **THEN** its image is the study image's digest, its deck path is the `R3_s55` deck, its
   `priorityClassName` is `high`, it requests one GPU and sets no node selector, and
-  its deadline is 60 h and its retry `maxDuration` 18 h
+  its deadline is 60 h and its retry `maxDuration` 60 h
 - **AND** `priorityClassName` and the GPU request are in the template that runs the container,
   `activeDeadlineSeconds` is in the workflow `spec`, `maxDuration` is under the run template's
   `retryStrategy.backoff`, and the container's `--input-file` and `--max-step` arguments take the
@@ -224,7 +224,7 @@ of `examples/production_settling/PREREGISTRATION.md`, and this requirement:
 | `SENSITIVITY_K` | 1.6, 3, 6 |
 | `K_FLOOR_BORROWED` | 3 |
 | `R3_WINDOW_HOURS` | 60 |
-| `R3_RETRY_HOURS` | 18 |
+| `R3_RETRY_HOURS` | 60 |
 
 The thresholds and error constants SHALL be imported from `boundary_pilot` (`TAU_FORCE`,
 `TAU_MOMENT`, `K_MIN`, `K_MAX`, `REFERENCE_FRACTION`, `PHASE_START`, `STEP_HEADROOM`) and the

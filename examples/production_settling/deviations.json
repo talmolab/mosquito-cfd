@@ -1,1 +1,4 @@
-[]
+[
+{"path": "examples/production_settling/PREREGISTRATION.md", "old_sha256": "d1b45cac58640bb78dcd4dd24d3917eba1d6a0f41017be999dfd22768fce8925", "new_sha256": "916f307537f8d039bb4bca6a69a2c6dde70085ba07d182dfd0b8a7ee47ce8f8f", "reason": "The retry maxDuration ended the study's running R3_s55 retry at 18 h (Argo applies it to the running attempt, not only before a retry); the user chose to rerun with 60 h, equal to the deadline, and R3_RETRY_HOURS changes from 18 to 60 to match the run (design D2, \"Why 60 h instead of 18 h\"; #284, #288)", "pr": 289},
+{"path": "src/mosquito_cfd/benchmarks/production_settling.py", "old_sha256": "519d07ef92c5f57f6be08a2b999ef64576a8ea6c5a9ee619e25aa7bcb5352a0d", "new_sha256": "a0c57122248c8353aced6c2f6f42e08e66b8f12856fc7ddfad6913e32fff6159", "reason": "The retry maxDuration ended the study's running R3_s55 retry at 18 h (Argo applies it to the running attempt, not only before a retry); the user chose to rerun with 60 h, equal to the deadline, and R3_RETRY_HOURS changes from 18 to 60 to match the run (design D2, \"Why 60 h instead of 18 h\"; #284, #288)", "pr": 289}
+]

@@ -134,7 +134,8 @@ not repeated here. "Mutate" lists the mutants that must make a named test fail.
 - [x] 2.5 **Tests first**, scenario "The workflow's values", with the literal expected values
       written in the test (`activeDeadlineSeconds: 216000`, the `maxDuration` string, one GPU and no node
       selector: design D2, "Why no node selector"). After the PR 1a review the retry window is
-      `R3_RETRY_HOURS` = 18 h (design D2, "Why an 18 h retry window"), and the test also checks
+      `R3_RETRY_HOURS` = 18 h (design D2, "Why an 18 h retry window"; 60 h since PR 2, "Why 60 h
+      instead of 18 h"), and the test also checks
       where each key sits and that the container's arguments take the checked parameters. The test reads the YAML with a small line parser of its own (PyYAML is not a
       dependency), and checks that `cluster/argo/README.md` names the file. Then
       `examples/production_settling/cluster/R3_s55.yaml`, in its own commit.
