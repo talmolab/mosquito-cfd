@@ -173,6 +173,16 @@ run"), with the template's run step inlined. Its deadline is 60 h and its retry 
   `production_settling.py` and the workflow file each have `deviations.json` entries. The
   shared single-config template has the same 20 h premise (#288); checkpoints and restart for
   runs of this length are #284 (blocked on #205).
+- **Why the workflow file has a deviation chain** (PR 2). `record` hashes the workflow file of
+  the launch checkout, not the file that was submitted, so the `R3_s55` record holds the 18 h
+  file's sha256 although the run was submitted with 60 h. Changing the committed file to the
+  60 h one would make the report refuse the record as "workflow", and editing a record is not
+  allowed. The report's "workflow" refusal therefore follows a `deviations.json` chain for the
+  workflow file, as "changed code" does for pins: the 18 h file → the file that ran (`maxDuration`
+  only) → the committed file (comments only). The submitted file was kept on the lab share
+  (`tools/R3_s55.rerun.yaml`); Argo had already deleted the workflow object when PR 2 was
+  written, so `argo get` could not be saved. Keeping the 18 h file committed was rejected: it
+  would leave a setting known to end the run in the study's only R3 workflow.
 - A check at about hour 10 projects the finish time from the run log and reports to the user.
 - The pilot's 2026-12-07 quota check found about 8 GPUs of non-preemptible headroom. It is
   re-checked at launch.

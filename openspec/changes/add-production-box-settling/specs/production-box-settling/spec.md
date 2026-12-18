@@ -623,7 +623,7 @@ The report SHALL refuse a record, naming the reason, when any of these holds:
 | image | its image digest is not the study image |
 | IAMReX | its IAMReX label, given to `record` and never read from the tree, differs from `docker/build-args.env` |
 | GPU | its host is not its row's host, or its GPU model does not match that host (RTX A5000 for `a5000`, A40 for `a40`) |
-| workflow | the `a40` record's workflow sha256 differs from the committed file |
+| workflow | the `a40` record's workflow sha256 differs from the committed file, other than along a `deviations.json` chain for the file's path from the record's value to the committed file's |
 | history | its `start_commit` does not descend from the earliest `start_commit` among the records |
 
 The pin tuples SHALL close over every `mosquito_cfd` function, class and module constant that the
@@ -659,6 +659,12 @@ only the latter. The "history" refusal SHALL take its ancestry
 check as an injected function, so that it is tested without the repository's history (CI clones
 shallow).
 
+`deviations.json` MAY also hold entries for a cluster run's committed workflow file, which is
+not pinned: `record` hashes the committed file of the launch checkout, so a later change to it
+is a chain from the record's value. Such a chain SHALL have no null sha256, be linked, and end
+exactly at the committed file; the pins test checks this. An entry for any other unpinned path
+SHALL be refused.
+
 Both deviation files SHALL be JSON arrays written one entry per line, sorted by path (stable, so
 entries for one path keep their order), so that parallel additions rebase cleanly. The checks
 SHALL refuse a file in another layout.
@@ -678,6 +684,11 @@ SHALL refuse a file in another layout.
 - **AND** with a chain of two entries for one pinned definition, a record whose pin is the first
   entry's new sha256 is accepted against the code and with a record at the anchor, and a record
   whose pin is on no entry is refused
+- **AND** an `a40` record whose workflow sha256 is not the committed file's is accepted with a
+  chain of one or two entries for the workflow file that ends at the committed file, and refused
+  with a chain that ends elsewhere, goes on past the committed file, starts at another value or
+  is for another run's file; the pins test refuses a workflow-file chain that is unlinked, has a
+  null sha256 or does not end at the committed file
 - **AND** a definition pinned after the freeze is accepted with an entry whose old sha256 is null,
   and refused without it; an entry with both sha256s null is refused, and a null sha256 in
   `protected_deviations.json` is refused
