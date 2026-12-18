@@ -15,6 +15,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -215,8 +216,42 @@ def test_the_noise_run_may_set_max_grid_size_only():
 def test_decks_check_passes_on_the_committed_files_and_nothing_has_cr(capsys):
     assert _cli().main(["decks", "--check", "--repo-root", str(REPO_ROOT)]) == 0
     files = [p for p in STUDY.rglob("*") if p.is_file()]
-    assert files
-    assert [p for p in files if b"\r" in p.read_bytes()] == []
+    binary = _binary_files(files)
+    text_files = [p for p in files if p not in binary]
+    # The decks, manifest and pre-registration are text, so the scan is never empty.
+    assert STUDY / "PREREGISTRATION.md" in text_files
+    assert [p for p in text_files if b"\r" in p.read_bytes()] == []
+
+
+def _binary_files(files: list[Path]) -> set[Path]:
+    """The files ``.gitattributes`` marks binary (``text`` unset), e.g. the parquet and PNGs of
+    PR 2, whose bytes may hold 0x0D legitimately."""
+    rels = [p.relative_to(REPO_ROOT).as_posix() for p in files]
+    out = subprocess.run(
+        ["git", "check-attr", "text", "--", *rels],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    unset = set()
+    for line in out.splitlines():
+        path, _attr, value = (part.strip() for part in line.rsplit(":", 2))
+        if value == "unset":
+            unset.add(REPO_ROOT / path)
+    return unset
+
+
+def test_the_cr_scan_skips_only_binary_files():
+    """A parquet or PNG under the study folder is binary; a JSON or a deck is not."""
+    names = [
+        "production_coefficients.parquet",
+        "figure.png",
+        "production_report.json",
+        "decks/inputs.3d.P_s55",
+    ]
+    binary = _binary_files([STUDY / n for n in names])
+    assert binary == {STUDY / names[0], STUDY / names[1]}
 
 
 def test_regeneration_is_byte_identical():
