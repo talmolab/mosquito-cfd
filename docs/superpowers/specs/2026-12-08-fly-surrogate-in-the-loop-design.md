@@ -9,7 +9,8 @@ Evidence labels used here: **read** means taken from a paper, repository source 
 landing page on 2026-12-08. **Not run** means nothing was executed. Nothing in this document has
 been run. Since stage 0 (`add-fly-data-inventory`), each paper value is named here by its entry in
 the fly registry, whose value, unit and locator are on `docs/fly/sourced-values.md`, and each
-answered question by its finding id in `examples/fly_data/findings.json`.
+answered question by its finding id in `examples/fly_data/findings.json`. Stage 0b's checks
+are running, and their results are on `docs/fly/loader-checks.md`.
 
 ## Intent
 
@@ -20,7 +21,9 @@ other virtual animals, and to physics that quasi-steady formulas leave out.
 
 **The claim, in three parts.**
 
-1. The CFD reproduces measured wing forces for fly wingbeats.
+1. The CFD reproduces measured wing forces for fly wingbeats. The comparison with measured forces
+   waits on the Database S1 authors' answer and the Melis force unit; until then the published
+   revolving-wing CFD is what remains to compare against.
 2. The surrogate reproduces the CFD at a small fraction of its cost.
 3. A flight controller trains with the surrogate in the loop at a usable speed.
 
@@ -244,8 +247,10 @@ example, evaluating at the control rate, or predicting a stretch of the force tr
 kinematics with all three angles; the fly wing from the mesh; the domain and boundary choice;
 the mapping between the fly's physical units and the solver's dimensionless ones through the
 Reynolds number and reduced frequency. Replay the Muijres 2014 steady and manoeuvre wingbeats and
-compare forces with the robot measurements, and moments too if stage 0b resolves the point the
-torques are taken about (see the stage 0 gate below). Thresholds, the components graded and the
+compare forces with the robot measurements. Stage 3 compares forces only: the point the torques
+are taken about is unresolved (see the stage 0 gate below). The comparison with measured forces
+waits on the Database S1 authors' answer and the Melis force unit; until then the published
+revolving-wing CFD is what remains. Thresholds, the components graded and the
 beats compared are fixed before the runs. How time-series kinematics reaches the solver (the
 upstream route chosen for #142, or a narrower change in our fork) is decided in this stage's
 proposal.
@@ -282,16 +287,15 @@ All of these are my calls, for the user to correct.
     2019, doi:10.1098/rsif.2019.0118), and says plainly that the measured comparison is weaker.
     **Outcome:** Database S1 holds robot force and torque traces (`muijres_s1_force_sets_exist`),
     divided by fly weight and by fly weight times wing length (`muijres_s1_force_scaling`). The
-    traces are present and normalised, so this fallback is not taken now, but they are not yet
-    usable in stage 3. Using the forces waits on stage 0b: whether the robot wing's own inertial
-    and gravitational forces were removed, the wing-angle definitions, and the robot's wing
-    outline are unresolved (`muijres_s1_force_inertial_and_gravity_subtraction`,
-    `muijres_s1_angle_definitions`, `muijres_robot_wing_outline`), and the robot's operating
-    point is still to be recomputed from the robot papers. The torques also wait on the point
-    they are taken about (`muijres_s1_force_reference_point`). If only the torque reference point
-    stays unresolved after stage 0b, stage 3 compares forces only and says so. If the
-    subtraction, the angle definitions, the outline or the operating point stays unresolved, this
-    fallback is taken after all. The fallback's Melis half waits on stage 0b too: the Melis
+    traces are present and normalised. Stage 0b's checks settled the wing-angle definitions
+    (`muijres_s1_angle_definitions`) and recomputed the robot's operating point from the robot
+    papers as reports. Whether the robot wing's own inertial and gravitational forces were
+    removed stays unresolved (`muijres_s1_force_inertial_and_gravity_subtraction`): the
+    frequency-series report names no cause, so the question goes to the authors. Under the agreed
+    rule, this fallback is taken unless the authors explain the series. The point the torques are
+    taken about is unresolved too (`muijres_s1_force_reference_point`), so stage 3 compares forces
+    only. The robot's wing outline is compared later in stage 0b and stays unresolved
+    (`muijres_robot_wing_outline`). The fallback's Melis half waits on stage 0b too: the Melis
     supplement and code scale the robot with different constants
     (`melis_robot_scaling_disagreement`), and the scaling in the data files, the force frame, the
     force unit, the commanded camber and the source of the wing's outline are unresolved
@@ -450,7 +454,9 @@ one claim:
 - **The Muijres 2014 forces.** This document said Database S1 had measured forces "for those
   wingbeats", meaning the clips'. It has robot forces for modulated model wingbeats in three
   series, not for the recorded sequences (`muijres_s1_force_sets_exist`,
-  `muijres_s1_force_set_count`). Stage 3 replays those wingbeats.
+  `muijres_s1_force_set_count`). Stage 3 replays those wingbeats; the comparison with their
+  measured forces waits on the authors' answer and the Melis force unit, and until then the
+  published revolving-wing CFD is what remains.
 - **The Melis robot wing.** This document called it cambered, bent by a commanded amount. The
   supplement describes panels joined by hinge lines; whether the runs record a commanded camber
   is open (`melis_robot_commanded_camber`), so "the Melis runs with the least commanded camber"
@@ -498,10 +504,10 @@ one claim:
   defined (`muijres_robot_wing_outline`, `muijres_robot_wing_planform`). The article's refs 25
   and 29 are in hand; ref 29 bases its robot wing on a *D. melanogaster* planform
   (`dickson_2010_robot_wing_planform`), and whether the 2014 robot used it is not stated.
-- About which point the Database S1 torques are taken, whether the robot wing's inertial and
-  gravitational forces were removed, and the signs and zeros of its wing angles
-  (`muijres_s1_force_reference_point`, `muijres_s1_force_inertial_and_gravity_subtraction`,
-  `muijres_s1_angle_definitions`).
+- About which point the Database S1 torques are taken, and whether the robot wing's inertial and
+  gravitational forces were removed (`muijres_s1_force_reference_point`,
+  `muijres_s1_force_inertial_and_gravity_subtraction`). Stage 0b's checks did not settle either;
+  both are questions for the authors.
 - The Melis robot wing's outline, whether its runs record their scaling constants and camber,
   and the frame and unit of its forces (`melis_robot_wing_planform`,
   `melis_robot_scaling_in_data_files`, `melis_robot_commanded_camber`,
@@ -529,6 +535,11 @@ Resolved in stage 0, each by its finding:
   kinematics files (`paired_wing_body_free_flight`).
 - The van Veen et al. 2019 deposit is in hand, with force traces (`van_veen_2019_available`,
   `van_veen_2019_force_traces`).
+
+Resolved in stage 0b so far:
+
+- The signs, zeros and units of the Database S1 wing angles and the reading of its body
+  quaternion (`muijres_s1_angle_definitions`), by the checks on `docs/fly/loader-checks.md`.
 
 ## Data still to find
 
@@ -571,11 +582,12 @@ work, not listed here.
   a literature search. Holds up: calling the model's body inertia measured. Goes ahead without
   it: stage 1 compiles the flybody model and uses the values MuJoCo computes from its mesh and
   masses.
-- **The force and torque sensor behind Database S1.** Refs 25 and 29 of Muijres et al. 2014 are
-  in hand, but each describes a sensor that measures the yaw torque only
-  (`elzinga_2012_robot_torque_sensor`, `dickson_2010_robot_torque_sensor`), so the reference
-  point of the torques and the removal of the wing's inertial and gravitational forces are still
-  open (`muijres_s1_force_reference_point`,
-  `muijres_s1_force_inertial_and_gravity_subtraction`). Holds up: the torques, and the forces
-  until the subtraction is settled. Goes ahead without it: a stage 0b loader that reproduces a
-  published force or torque from the kinematics can settle both; the authors could too.
+- **The question for the Database S1 authors.** Were the robot wing's own inertial and
+  gravitational forces removed from the force and torque traces, how was each frequency level
+  scaled to fly units, and about which point are the torques taken? Refs 25 and 29 of Muijres et
+  al. 2014 each describe a sensor that measures the yaw torque only
+  (`elzinga_2012_robot_torque_sensor`, `dickson_2010_robot_torque_sensor`), and stage 0b's
+  frequency-series report names no cause (`muijres_s1_force_inertial_and_gravity_subtraction`,
+  `muijres_s1_force_reference_point`). Holds up: the comparison with the Database S1 forces, and
+  the torques. Goes ahead without it: stage 3 takes the Database S1 fallback and compares forces
+  only.

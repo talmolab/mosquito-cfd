@@ -413,17 +413,17 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
 
 ### 5. Database S1
 
-- [ ] 5.1 **Registry commit, Database S1 article:**
+- [x] 5.1 **Registry commit, Database S1 article:**
   - the printed frame rate, if not already entered;
   - the steady robot force as a percentage of body weight;
   - the wingbeat frequency and its spread;
   - the body pitch;
   - the fly's stroke amplitude, with its angle convention.
-- [ ] 5.2 **Registry commit, Database S1 supplement:**
+- [x] 5.2 **Registry commit, Database S1 supplement:**
   - the Table S1 Fourier coefficients, as list entries per angle;
   - the roll and pitch moments of inertia in the robot normalisation;
   - `FieldUnit` entries for the fields whose unit the supplement states.
-- [ ] 5.3 **Registry commit, robot papers (refs 25 and 29):**
+- [x] 5.3 **Registry commit, robot papers (refs 25 and 29):**
   - the wing length, mean chord and thickness;
   - the oil's density and kinematic viscosity;
   - the printed robot frequency and Reynolds number;
@@ -432,7 +432,7 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
   - the air's kinematic viscosity, from the source the design names. Not entered: the design
     names no source; see the proposal's "Why no registry entry for the air's kinematic
     viscosity?".
-- [ ] 5.4 **Loader (a).**
+- [x] 5.4 **Loader (a).**
   - Tests first (`tests/test_fly_load_muijres_s1.py`):
     - synthetic MAT v5 in the database's layout, through the injectable root and manifest;
     - the loader's synthetic builder, which the shared verification (warm cache included) and
@@ -463,7 +463,7 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
     - reorder the quaternion.
 
   Gate; commit.
-- [ ] 5.5 **Checks (b).**
+- [x] 5.5 **Checks (b).**
   - Tests first: the cases of every Database S1 check in the spec, in the case table, and its
     scenarios. The padded robot series of the `pass` cases end in trailing NaN rows, as stored,
     and the steady column is not the first.
@@ -492,12 +492,12 @@ points are listed once, in `proposal.md`, "Stop points that need the user".
     - compare the frame rate without converting units.
 
   Gate; commit.
-- [ ] 5.6 **Results (c)**, in the (c) order of "How these tasks run". Fields on no **Settles**
+- [x] 5.6 **Results (c)**, in the (c) order of "How these tasks run". Fields on no **Settles**
   line keep `muijres_s1_file_units`, which therefore stays `unresolved`. Make the findings
   changes the records force.
 
   Gate; commit.
-- [ ] 5.7 **Findings and design (d).**
+- [x] 5.7 **Findings and design (d).**
   - `muijres_s1_angle_definitions`: settled only if `s1_fly_wing_angles`,
     `s1_robot_kinematics_table_s1` and `s1_body_pitch` all pass, so that 5.6 switched every
     field naming it. Otherwise its note names the failed condition. Either way the note cites

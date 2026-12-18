@@ -218,6 +218,21 @@ the air's viscosity is not read. The failing case for a missing air viscosity st
 synthetic registry entries. The entry is left to whichever stage first enters printed fly
 geometry (user decision, 2026-12-17; PR 2b).
 
+### Why a percent unit?
+
+Task 5.1 enters the robot's steady force as a percentage of body weight, as the article prints
+it, but the spec's table of new units has no percent. `UNIT_ALIASES` gains `%` (spelled `%` or
+`percent`), dimensionless, and the factor table converts it to the empty unit by `10.0 ** -2`, so
+`s1_robot_steady_force_weight` compares the stroke-mean force with the printed value in the
+traces' own normalisation. A test covers the factor and the dimension (PR 2b, task 5.1).
+
+### Why the #279 fix in PR 2b?
+
+#279 was out of scope. The 5.2 registry entries made the blocks test's restatement scan, which
+re-read every document line for every entry, grow past the stop point for the suite's time. The
+scan now reads each line's numbers once; the pages it checks are unchanged byte for byte. The fix
+is one test-only commit before 5.3, and the PR advances #279 (user decision, 2026-12-17).
+
 ## Impact
 
 - **Affected specs:** a new capability, `fly-data-loaders`; `fly-data-inventory` is modified (two
