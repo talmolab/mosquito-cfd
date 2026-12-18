@@ -549,12 +549,18 @@ def _allows_pickle(call: ast.Call) -> bool:
     )
 
 
+def _within(module: str, package: str) -> bool:
+    """Return whether ``module`` is ``package`` or one of its submodules."""
+    return module == package or module.startswith(f"{package}.")
+
+
 def opener_problems(text: str, where: str) -> list[str]:
     """Return each way the module source ``text`` opens a file other than the guarded openers.
 
     Refused: a from-import of an opener (``open_mat5``, ``open_hdf5``, ``loadmat``, h5py's
     ``File``, numpy's ``load``); a ``loadmat`` call; an ``h5py.File`` call; and a numpy ``load``
-    call without ``allow_pickle=False``. Module aliases (``import numpy as np``) are followed.
+    call without ``allow_pickle=False``. Module aliases (``import numpy as np``) are followed,
+    and a submodule counts as its package (``import numpy.random`` then ``numpy.load``).
     """
     tree = ast.parse(text)
     aliases: dict[str, str] = {}
@@ -566,7 +572,7 @@ def opener_problems(text: str, where: str) -> list[str]:
         elif isinstance(node, ast.ImportFrom):
             module = node.module or ""
             for key, names in _OPENER_NAMES.items():
-                if module == key or module.endswith(f".{key}"):
+                if _within(module, key) or module.endswith(f".{key}"):
                     for alias in node.names:
                         if alias.name in names:
                             problems.append(
@@ -580,9 +586,9 @@ def opener_problems(text: str, where: str) -> list[str]:
         module = aliases.get(owner.id, "") if isinstance(owner, ast.Name) else ""
         if attribute == "loadmat":
             problems.append(f"{where}:{node.lineno}: a loadmat call")
-        elif attribute == "File" and module == "h5py":
+        elif attribute == "File" and _within(module, "h5py"):
             problems.append(f"{where}:{node.lineno}: an h5py.File call")
-        elif attribute == "load" and module == "numpy" and _allows_pickle(node):
+        elif attribute == "load" and _within(module, "numpy") and _allows_pickle(node):
             problems.append(
                 f"{where}:{node.lineno}: a numpy load without allow_pickle=False"
             )
@@ -652,6 +658,26 @@ def test_every_loader_opens_files_only_through_the_guarded_openers():
             "import numpy\nnumpy.load('x.npy', allow_pickle=True)\n",
             "a numpy load without allow_pickle=False",
             id="np-load-pickle-true",
+        ),
+        pytest.param(
+            "import numpy.random\nnumpy.load('x.npy')\n",
+            "a numpy load without allow_pickle=False",
+            id="dotted-import-binds-the-package",
+        ),
+        pytest.param(
+            "import numpy.lib.npyio as npyio\nnpyio.load('x.npy')\n",
+            "a numpy load without allow_pickle=False",
+            id="aliased-submodule-load",
+        ),
+        pytest.param(
+            "import h5py._hl.files as files\nfiles.File('x.h5')\n",
+            "an h5py.File call",
+            id="aliased-submodule-file",
+        ),
+        pytest.param(
+            "from numpy.lib.npyio import load\n",
+            "from-import of load",
+            id="from-submodule-import-load",
         ),
     ],
 )
