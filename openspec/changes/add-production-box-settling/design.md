@@ -203,6 +203,11 @@ writes one final checkpoint, about 2.9 times a plotfile (the pilot's R3 left 4.3
 `avg_pressure` and R2_s45, the study needs about 145–150 GB. The probe measures the production
 plotfile and checkpoint sizes first.
 
+Measured (PR 2): the probe's production plotfile is 28.4 MB (72.3 B/cell, with `avg_pressure`)
+and its final checkpoint 2.66 times a plotfile. On the share the gh-04 runs take 89 GB
+(`raw/`) and `R3_s55` 57 GB (`runs/R3_s55/`), 146 GB in all, inside the estimate. R3's failed
+retry (`runs/R3_s55.failed-1/`) is kept beside it and is not part of the study.
+
 ## D3. Rule and outcome (pre-registered)
 
 The rules are in the spec: "Study beats and admissibility" (settled, `N*_run`, the `evaluate_run`

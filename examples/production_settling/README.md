@@ -78,6 +78,17 @@ does not shorten the step to land on it. So each frame is up to one step
 (dt = 5e-4, under 0.06% of a beat) after its nominal phase. Field analyses read the plotfile's
 own time.
 
+## Raw data on the share
+
+Every run's directory is on the lab share under
+`Z:/users/eberrigan/mosquito-cfd/examples/production_settling/`: the gh-04 runs in `raw/<run>/`,
+and `R3_s55`, a cluster run, in `runs/R3_s55/`. Its force CSV is also in `raw/R3_s55/` (same
+sha256), so `report --raw-dir .../raw` finds every run's CSV in one directory. The
+`R3_s55` record was written on gh-04 from the clean launch checkout, from a directory holding
+only the files `record` reads (the CSV, `run.log`, `run_metadata.json`, `wing.vertex` and every
+plotfile's `Header`), copied from the share. `runs/R3_s55.failed-1/` is the run ended by the
+18 h retry window (task 7.4) and is not part of the study.
+
 ## The pilot's CSVs (C5 references)
 
 The C5 control compares four study runs with the boundary pilot's runs, whose force CSVs are on the

@@ -304,7 +304,7 @@ PREREGISTRATION.md src/mosquito_cfd/benchmarks/production_settling.py` is empty.
 
 ## 8. Results (PR 2)
 
-- [ ] 8.1 **Tests first:**
+- [x] 8.1 **Tests first:**
       - the committed report regenerates from the committed table and records in
         `examples/production_settling/records/`;
       - `decision --check` passes on the committed `DECISION.md`;
@@ -312,13 +312,19 @@ PREREGISTRATION.md src/mosquito_cfd/benchmarks/production_settling.py` is empty.
         chain;
       - the history refusal runs with the ancestry check injected by a stub built from the
         records' `start_commit`s (CI clones shallow).
-- [ ] 8.2 Commit records, `production_coefficients.parquet` (its size stated, the user's OK before
+- [x] 8.2 Commit records, `production_coefficients.parquet` (its size stated, the user's OK before
       the push), `production_report.json`, figures and sidecars.
-- [ ] 8.3 `DECISION.md` with the generated block and the required headings. Update:
+- [x] 8.3 `DECISION.md` with the generated block and the required headings. Update:
       - `docs/coordinate-convention.md`;
       - `docs/future-work.md` at the corpus-length and domain passages (about lines 102–110, 120,
         265–273, 294–298, 338) and the regenerated-corpus pointer at line 128;
       - `docs/CHANGELOG.md` with the results.
+
+      Done 2026-12-18 (`tests/test_production_settling_results.py`). The parquet is 20.06 MB.
+      PR 2 also carries the R3 retry-window deviation and the workflow-file chain (design D2,
+      "Why 60 h instead of 18 h" and "Why the workflow file has a deviation chain";
+      review-reconciliation S49–S51), and a test fix: the study folder's `\r` scan skips the
+      files `.gitattributes` marks binary (the parquet and the figure).
 - [ ] 8.4 Draft comments for #192, #204, #197 and #222 and show them to the user; post them,
       with the user's OK, after PR 2 merges.
 - [ ] 8.5 `/review-pr`, re-review of fix commits, `/pre-merge-check`; the user merges.

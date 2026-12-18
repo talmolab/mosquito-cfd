@@ -110,7 +110,10 @@ impulsive start, window t ≥ 0.05, IB force on the wing, 256³ grid):
   peak on the corpus case, and that the span period, not the z boundary, is what matters
   ([`examples/boundary_pilot/DECISION.md`](../examples/boundary_pilot/DECISION.md),
   [#247](https://github.com/talmolab/mosquito-cfd/issues/247),
-  [#248](https://github.com/talmolab/mosquito-cfd/issues/248)); and non-insect-like rotation at
+  [#248](https://github.com/talmolab/mosquito-cfd/issues/248)). Over 16 coarse beats, the
+  decided box stays within 2% of the far field for three configurations, but #192's settling
+  rule settles only one of them within 16 beats, and the largest reference box does not settle
+  either ([`examples/production_settling/DECISION.md`](../examples/production_settling/DECISION.md)); and non-insect-like rotation at
   reversal (§1, [#142](https://github.com/talmolab/mosquito-cfd/issues/142)).
 
 **Expected failure regimes (hypotheses to test, not results).**
@@ -128,7 +131,8 @@ impulsive start, window t ≥ 0.05, IB force on the wing, 256³ grid):
 **What would answer it.** [#218](https://github.com/talmolab/mosquito-cfd/issues/218), whose
 measurement is [#194](https://github.com/talmolab/mosquito-cfd/issues/194): QS vs CFD across the
 corpus, per component and per config, plus where in the stroke the residual concentrates and how
-it varies with pitch amplitude and frequency. Run it on the regenerated corpus (#192).
+it varies with pitch amplitude and frequency. Run it on the regenerated corpus (#192), a
+separate change whose number of beats this study did not settle ([`examples/production_settling/DECISION.md`](../examples/production_settling/DECISION.md)).
 
 ## 3. Why the chordwise force breaks down
 
@@ -273,7 +277,13 @@ and a learning agent can find and exploit the places where it is wrong.
   drift may partly come from the small domain, through its walls and its periodic images
   ([#204](https://github.com/talmolab/mosquito-cfd/issues/204)). The boundary pilot
   ([`examples/boundary_pilot/DECISION.md`](../examples/boundary_pilot/DECISION.md)) compared
-  boxes over 4 beats only and does not address that drift. The corpus runs are 2 beats long.
+  boxes over 4 beats only and does not address that drift. The production settling study ran
+  16 beats in the decided box and in far-field boxes up to the pilot's largest
+  ([`examples/production_settling/DECISION.md`](../examples/production_settling/DECISION.md)).
+  #192's rule settles `s35_f085_p30` at beat 12 and neither of the other two configurations in
+  the decided box. For `s55_f115_p30` the largest box does not settle either and its mean lift
+  drifts as the decided box's does, so that drift is not only an effect of a small domain. The
+  corpus runs are 2 beats long.
 - *No body.* Forces and moments are reported for one wing, with moments about that wing's hinge
   ([`coordinate-convention.md`](coordinate-convention.md)). The repository defines no body
   geometry, no centre of mass, no hinge positions relative to it and no moments of inertia. A body
@@ -297,8 +307,9 @@ and a learning agent can find and exploit the places where it is wrong.
 - *The domain.* The current domain is periodic along the span (`geometry.is_periodic = 0 1 0`,
   8×4×8 in chord units). The boundary pilot decided a non-periodic single-wing box for new runs,
   on the coarse grid (x [0, 8], y [-4, 8], z [0, 8], outflow on every face, 3 × the cells;
-  [`examples/boundary_pilot/DECISION.md`](../examples/boundary_pilot/DECISION.md)); no corpus has
-  been run in it yet. Two wings with different kinematics need a wider, non-periodic domain, and
+  [`examples/boundary_pilot/DECISION.md`](../examples/boundary_pilot/DECISION.md)). A 16-beat
+  coarse study found it within 2% of the far field at every beat for three configurations
+  ([`examples/production_settling/DECISION.md`](../examples/production_settling/DECISION.md)); no corpus has been run in it yet. Two wings with different kinematics need a wider, non-periodic domain, and
   with it a new single-wing baseline. A body that moves along a path needs a longer domain,
   refinement that follows the body (§4 lists AMR with our wing as unverified), or a frame that
   moves with the body.
