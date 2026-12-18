@@ -114,8 +114,12 @@ Every CFD launch, local, on gh-04 or on the cluster, needs the user's go-ahead.
    ```
 4. **Runs.** `MREF_C`, `MREF_M`, `VAL_C` and `VAL_M` on gh-04, one at a time; `MREF_F` and
    `VAL_F` on the cluster through `cluster/fine_runs.yaml` (two parallel tasks, priority `high`,
-   a 36 h window, retries starting only in the first 8 h). For the cluster, pass `max-step` = the
-   rows a complete run writes (9000), not the deck's `max_step`, which carries the 10% headroom.
+   a 36 h window that also bounds retries: Argo's retry `maxDuration` ends a running attempt, so
+   it equals the deadline). A retry reruns from step 0, so one that starts after about hour 18
+   cannot finish by hour 36. Both runs are tasks of one workflow and stopping it ends both: stop
+   it by hand only once the other run has finished. Submit from the launch checkout, which must
+   contain the 36 h `maxDuration`. For the cluster, pass `max-step` = the rows a complete run
+   writes (9000), not the deck's `max_step`, which carries the 10% headroom.
 5. **Record** each run and probe from its run directory, under CI's Python minor version
    (`dependency_sha256` hashes `ast.dump`, which differs between minors):
    ```

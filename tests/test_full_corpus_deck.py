@@ -246,9 +246,11 @@ def test_fine_corpus_git_commit_names_a_capable_commit():
     real, discriminating capability check that doesn't depend on the branch/merge topology at all.
 
     Skips (doesn't fail) when the recorded commit isn't present in the local object database --
-    e.g. CI's default shallow `actions/checkout`, which (especially post-squash-merge) may not
-    have fetched a since-squashed feature-branch commit at all -- rather than reporting a false
-    failure for an environment/history limitation unrelated to the corpus's actual correctness.
+    e.g. a shallow local clone, or a since-squashed feature-branch commit that was never
+    fetched -- rather than reporting a false failure for an environment/history limitation
+    unrelated to the corpus's actual correctness. CI's test job checks out the full commit graph
+    (`fetch-depth: 0`, `filter: blob:none`), so there the commit is present and this test runs;
+    its `git show` of the recorded tree then fetches that blob lazily.
     """
     provenance = json.loads(
         Path("examples/prelim_sweep_fine/sweep_provenance.json").read_text(

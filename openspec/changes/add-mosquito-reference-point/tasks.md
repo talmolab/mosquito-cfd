@@ -8,7 +8,8 @@ saved bytes in a `finally`; never alongside another pytest run in the same tree.
 
 Commit messages say "advances #201, #237, #79", never a closing keyword. One CHANGELOG entry per
 PR, in its feature commit. Stop for the maintainer's approval before every push. PR dependencies
-(design D9): 2a-i and 2a-ii are independent; 2b needs 2a-ii; PR 3 needs 2b and #204's runs done.
+(design D9): 2a-i and 2a-ii are independent; 2b needs 2a-ii; 4.0 (its own PR) needs 2b; PR 3 needs
+4.0 and #204's runs done.
 
 ## P. PR 1: proposal
 
@@ -271,9 +272,9 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
       (non-preemptible, 36 h window). Green. Commit (B).
       Notes: the globs are matched with `:(glob)` pathspecs, so `*` does not cross `/` (79
       files). `fine_runs.yaml` holds both fine runs as parallel tasks, `high`, 36 h, retry limit
-      5 with `maxDuration` 8 h; the probes go through the standard single-config template
-      (user, 2026-12-11). `cluster/argo/README.md` names it beside #204's R3 workflow;
-      `deviations.json` is `[]`. Red: no `.gitattributes` rule (`unspecified`), no
+      5 with `maxDuration` 8 h (36 h since 4.0); the probes go through the standard
+      single-config template (user, 2026-12-11). `cluster/argo/README.md` names it beside #204's
+      R3 workflow; `deviations.json` is `[]`. Red: no `.gitattributes` rule (`unspecified`), no
       `deviations.json`, the README did not name the file.
 - [x] 3.8 Commit (C), `git add`-ed before running `test_boundary_table_matches_every_flapping_wing_deck`:
       the nine decks and the manifest; the `docs/coordinate-convention.md` row (family "Mosquito
@@ -371,15 +372,28 @@ Three commits, each green: (A) 3.1; (B) 3.2–3.7; (C) 3.8.
 
 ## 4. PR 3: runs and decision (only after #204 frees gh-04 and the maintainer's GPU go-ahead)
 
+- [x] 4.0 Before any submit (own PR, 2026-12-17): `fine_runs.yaml` retry `maxDuration` 8 h -> 36 h,
+      equal to the deadline, because Argo's `maxDuration` also ends the running attempt (#204's R3,
+      2026-12-16); design D6 "Retry window". Test first: the workflow test asserts 36 h (red on
+      8 h; the test also ties `maxDuration` to the deadline and refuses any `timeout` key); the
+      YAML comment, the pilot README, `cluster/argo/README.md` and the CHANGELOG corrected. No
+      frozen file changes, so no `deviations.json` entry. Its own PR, before PR 3: 4.2 launches
+      from a commit that contains it.
+
 - [ ] 4.1 Check that gh-04 is free (no #204 run active). Ask the maintainer for the GPU go-ahead,
       stating hosts, hours (design D6), the A40 window and the image digest.
-- [ ] 4.2 `launch` from a clean checkout of PR 2b's merge commit on `origin/main`; `launch.json`
-      records that SHA. Run, in order, on the A40: `VAL_F_PROBE` and `MREF_F_PROBE` (check
-      admissibility and memory), and `VAL_C_PROBE`. Start the six runs only if both fine probes are
+- [ ] 4.2 `launch` from a clean checkout of a commit on `origin/main` that contains 4.0
+      (`fine_runs.yaml` has `maxDuration: "36h"`; PR 2b's merge commit has 8 h and must not be
+      used), and submit `fine_runs.yaml` from that same checkout; `launch.json` records that SHA.
+      Run, in order, on the A40: `VAL_F_PROBE` and `MREF_F_PROBE` (check admissibility and
+      memory), and `VAL_C_PROBE`. Start the six runs only if both fine probes are
       admissible. Check each run's admissibility as it finishes.
 - [ ] 4.3 `record` each run and probe (under CI's Python minor). Copy raw run directories to `Z:`
       and check file count and CSV sha256 before deleting any local copy, with the maintainer's OK
-      asked again.
+      asked again. For each cluster workflow, save `argo get -o yaml <workflow>` right after the
+      submit (before any cleanup removes the workflow object) and keep it beside its raw run
+      directory on `Z:`; the records do not hash `fine_runs.yaml`, so this shows the `maxDuration`
+      and `activeDeadlineSeconds` that ran.
 - [ ] 4.4 In one commit (the stage check pairs the report with the stage): the records, the reduced
       coefficient table as CSV, `mref_report.json`, `DECISION.md` (no deck frequency converted to
       hertz), `PILOT_STAGE = "decided"` and `rewrite`, and `test_matched_block_carries_its_caveat`

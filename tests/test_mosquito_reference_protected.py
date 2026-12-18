@@ -220,8 +220,16 @@ def test_the_workflow_is_non_preemptible_with_a_36_hour_window():
     assert values(text, "preemptible") == ["false"]
     assert values(text, "activeDeadlineSeconds") == [str(36 * 3600)]
     assert paths(text, "activeDeadlineSeconds") == [("spec",)]
-    assert values(text, "maxDuration") == ["8h"]
+    # Equal to the deadline: Argo's maxDuration also ends the RUNNING attempt (#204's R3,
+    # 2026-12-16), so any shorter value would end a fine run before its deadline.
+    assert values(text, "maxDuration") == ["36h"]
     assert paths(text, "maxDuration") == [RUN_TEMPLATE + ("retryStrategy", "backoff")]
+    max_hours = values(text, "maxDuration")[0].removesuffix("h")
+    assert int(max_hours) * 3600 == int(values(text, "activeDeadlineSeconds")[0])
+    # The deadline is the only limit on a running attempt: no template or default timeout, in
+    # any spelling (a quoted key or a JSON patch string hides it from `values`).
+    assert values(text, "timeout") == []
+    assert "timeout" not in text
     assert values(text, "limit") == ["5"]
     assert values(text, "nvidia.com/gpu") == ["1"]
     assert "nodeSelector" not in text and "affinity" not in text

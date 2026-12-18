@@ -31,6 +31,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full commit graph, blobs fetched lazily: the weekly-report CONVENTION_FIXES pin
+          # walks main's history (add-weekly-report-command, design D9).
+          fetch-depth: 0
+          filter: blob:none
 
       - name: Install uv
         uses: astral-sh/setup-uv@v4

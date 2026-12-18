@@ -239,6 +239,21 @@ solver iterations, so the estimate should be conservative).
   `run_metadata_s35_f085_p30.json`) would give 27.2 h at the cap, above the cluster template's 20 h
   `maxDuration`. The fine runs therefore run at the non-preemptible priority with a 36 h window, from
   a workflow manifest PR 2b commits as `examples/mosquito_reference/cluster/fine_runs.yaml`.
+- **Retry window (changed before PR 3, 2026-12-17).** PR 2b set the retry `maxDuration` to 8 h on
+  the premise that Argo checks it only before starting a retry. That premise is false: on
+  2026-12-16 Argo (v3.6.5) ended #204's running R3 attempt (`production-settling-r3-s55-5l5bg`) at
+  exactly its 18 h `maxDuration` ("Max duration limit exceeded", exit 143). At 8 h both fine runs
+  would be ended at hour 8. `maxDuration` is now 36 h, equal to `activeDeadlineSeconds`; it counts
+  from the first attempt's start, no earlier than the workflow's, so the 36 h window above is the
+  only limit. A retry reruns from step 0: one that starts after about hour 18 (36 h minus the
+  17.7 h above; earlier on a slow node) cannot finish by hour 36, and `maxDuration` cannot forbid
+  late retries without ending running attempts. Both fine runs are tasks of one workflow, so
+  stopping it ends both: the operator stops it by hand only once the other run has finished. The
+  records do not hash
+  `fine_runs.yaml`; the launch commit (task 4.2) and the submitted workflow kept beside the raw run
+  (task 4.3) show which version ran. The window, the priority and every frozen file
+  (`PREREGISTRATION.md`, `mosquito_reference.py`, the pins) are unchanged, so `deviations.json`
+  gets no entry.
 
 **Memory.** The fine corpus reported `arena_max_mib` 7,998 at 8,388,608 cells on the A40, with no
 `amrex.the_arena_init_size` set. The fine pilot grid has exactly 3× those cells, so about 23.4 GiB.
@@ -305,7 +320,9 @@ on the PR diff by /pre-merge-check. Pinned definitions inside unprotected files 
 
 **Launch.** `launch` runs on gh-04 from a clean checkout of one commit on `origin/main` and writes
 `launch.json` (start commit) outside the checkout. The cluster runs use the committed workflow
-manifest from the same commit, and their records name it in `orchestration`.
+manifest from the same commit. Their records name the Argo workflow in `orchestration` (uid, pod,
+node, retry), not the manifest's version: that comes from the launch commit and the submitted
+workflow kept beside the raw run (D6, "Retry window").
 
 **Freeze.** From PR 2b's merge to PR 3's merge, as in the spec. **Line endings:**
 `.gitattributes` gets `examples/mosquito_reference/** eol=lf`.
