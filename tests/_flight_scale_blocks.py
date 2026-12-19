@@ -34,7 +34,7 @@ BLOCKS = {
 # The mosquito reference pilot's stage (add-mosquito-reference-point, #201): "proposed",
 # "registered" (PREREGISTRATION.md committed) or "decided" (mref_report.json committed).
 # stage_problems() checks it against the files in PILOT_DIR.
-PILOT_STAGE = "registered"
+PILOT_STAGE = "decided"
 PILOT_DIR = _REPO / "examples" / "mosquito_reference"
 _PILOT_FILES = ("PREREGISTRATION.md", "mref_report.json", "DECISION.md")
 _STAGE_FILES = {
@@ -371,7 +371,9 @@ def _pilot_outcome() -> str:
         report = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError) as err:
         raise ValueError(f"{path}: unreadable report, so no outcome ({err})") from None
-    outcome = report.get("outcome") if isinstance(report, dict) else None
+    raw = report.get("outcome") if isinstance(report, dict) else None
+    # The report stores outcome as a dict {"outcome": str, ...} or as a bare string.
+    outcome = raw.get("outcome") if isinstance(raw, dict) else raw
     if not isinstance(outcome, str) or outcome not in _OUTCOMES:
         raise ValueError(
             f"{path}: outcome must be one of {sorted(_OUTCOMES)} (got {outcome!r})"

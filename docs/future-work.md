@@ -125,7 +125,7 @@ impulsive start, window t ≥ 0.05, IB force on the wing, 256³ grid):
 | Stroke reversal, rapid pitch rotation | expected to fail (no rotation term) | should capture it if the grid resolves it. Our reversal isn't insect-like (#142), so conclusions don't transfer directly to mosquitoes. |
 | Strong deceleration | weak tangential model | should capture it |
 | Wing–wake interaction, later wingbeats | not modelled | should capture it, given enough beats (#192) and a large enough domain (#204) |
-| Low Re (the sweep spans 43–90) | coefficients fitted to the paper's simulations; whether they hold across 43–90 is to check | expected to hold; viscous layers are thicker and easier to resolve. The mosquito reference point lies above the sweep's Re and the validated run's; whether the grid resolves it is proposed for a pilot (#201) |
+| Low Re (the sweep spans 43–90) | coefficients fitted to the paper's simulations; whether they hold across 43–90 is to check | expected to hold; viscous layers are thicker and easier to resolve. The mosquito reference point lies above the sweep's Re and the validated run's; the grid-resolution pilot's outcome is `LESS_RESOLVED_THAN_VAL`: the normal force is resolved (GCI 0.090) but the chord force is less resolved than at the validated point (GCI 0.364 vs 0.269) ([`DECISION.md`](../examples/mosquito_reference/DECISION.md), advances #201) |
 | Thin boundary layer / skin friction | no separate skin-friction term; folded into the empirical tangential coefficient | limited by IB smearing and grid (§3) |
 | Wing flexibility | not modelled | not modelled (rigid wing, §5) |
 

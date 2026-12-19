@@ -250,10 +250,10 @@ def test_the_kinematics_are_the_reference_and_validated_points():
 # --------------------------------------------------------------------------- the stage
 
 
-def test_the_pilot_is_registered():
-    """PREREGISTRATION.md is committed, so the flight-scale page's stage is "registered"."""
+def test_the_pilot_is_decided():
+    """The report and DECISION.md are committed, so the flight-scale page's stage is "decided"."""
     assert PREREG.is_file()
-    assert fb.PILOT_STAGE == "registered"
+    assert fb.PILOT_STAGE == "decided"
     assert fb.stage_problems() == []
 
 
