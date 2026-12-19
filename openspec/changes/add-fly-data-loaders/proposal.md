@@ -280,6 +280,15 @@ the clips are in the model's unit. The statement `flybody_clip_position_unit` qu
 comment, and its note names the lines that carry a clip's position into the model unscaled. The
 gate check `flybody_evasion_match` still tests the unit against Database S1.
 
+### Why a check may read a git blob itself, and the record lists it?
+
+`flybody_wing_pattern_from_fmech` reads fmech's `yan_1.txt` from a git clone, but a check's
+arguments are loader results only, and a record listed only the inputs those results carry. A
+loader for one text file would have needed a unit basis for its columns that no finding gives.
+So `checks.read_source_blob` reads a blob of a git source at its manifest commit, under the root
+that `build_record` takes from the session and opens with `checks.recording_blobs`, and each
+blob read is listed among the record's inputs beside the loaded files.
+
 ## Impact
 
 - **Affected specs:** a new capability, `fly-data-loaders`; `fly-data-inventory` is modified (two

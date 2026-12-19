@@ -485,8 +485,10 @@ ensure_ascii=False) + "\n"`, in UTF-8 with LF line endings. Each record holds:
 - `values`: named numbers rounded with `float(f"{v:.12g}")`, strings, or lists of these; NaN,
   infinities and bools are refused at write time, and so are a value the definition does not
   declare and a declared value not recorded;
-- `inputs`: the provenance of every file, member and blob read, as the loaders give it, each
-  in exactly one of three forms: a file `{source_id, file, sha256}`, a member, which adds
+- `inputs`: the provenance of every file, member and blob read, as the loaders give it, and
+  each git blob the check reads itself with `checks.read_source_blob`, which reads under the
+  root `build_record` gives it from the session through `checks.recording_blobs` (a session
+  without a root lets no blob be read), each in exactly one of three forms: a file `{source_id, file, sha256}`, a member, which adds
   `member` and `member_sha256`, or a blob `{source_id, path, commit}`, a blob only for a git
   source and a file or member only for any other; a loaded value without provenance, or with an
   entry of no form, is refused at write time;

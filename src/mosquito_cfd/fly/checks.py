@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import ast
 import contextlib
+import contextvars
 import hashlib
 import importlib
 import importlib.util
@@ -702,8 +703,82 @@ def input_form(entry: object) -> str | None:
     )
 
 
-def _inputs(check_id: str, arguments: Mapping[str, object]) -> list[dict[str, str]]:
+_BLOBS: contextvars.ContextVar[
+    tuple[Path | None, Mapping[str, sources.Source] | None, list[dict[str, str]]] | None
+] = contextvars.ContextVar("fly_check_blobs", default=None)
+
+
+@contextlib.contextmanager
+def recording_blobs(
+    root: Path | str | None, manifest: Mapping[str, sources.Source] | None = None
+) -> Iterator[list[dict[str, str]]]:
+    """Let a check inside the block read git blobs under ``root``, and record each one read.
+
+    ``build_record`` runs each check inside this block with the session's root, so a blob a
+    check reads is listed among its record's inputs, as a loaded file is.
+
+    Args:
+        root: The fly data root, holding each git source's clone at ``root / <source id>``;
+            ``None`` lets no blob be read.
+        manifest: The sources manifest; ``sources.load_sources()`` when omitted.
+
+    Yields:
+        The blobs read, each ``{source_id, path, commit}``, filled as they are read.
+    """
+    read: list[dict[str, str]] = []
+    token = _BLOBS.set((None if root is None else Path(root), manifest, read))
+    try:
+        yield read
+    finally:
+        _BLOBS.reset(token)
+
+
+def read_source_blob(source_id: str, path: str) -> bytes:
+    """Return a file of a git source at its manifest commit, read with ``registry.read_blob``.
+
+    The read is recorded by the enclosing ``recording_blobs`` block.
+
+    Args:
+        source_id: The manifest id of the git source.
+        path: The file's path in the commit, with forward slashes.
+
+    Raises:
+        ValueError: Naming the source and path, when no ``recording_blobs`` block with a root
+            is active, the source is not a git source of the manifest, or the file cannot be
+            read.
+    """
+    where = f"{source_id}:{path}"
+    active = _BLOBS.get()
+    if active is None or active[0] is None:
+        raise ValueError(
+            f"{where}: a blob is read only inside recording_blobs, under a root"
+        )
+    root, manifest, read = active
+    manifest = sources.load_sources() if manifest is None else manifest
+    source = manifest.get(source_id)
+    if source is None or source.kind != "git":
+        raise ValueError(f"{where}: {source_id} is not a git source of the manifest")
+    try:
+        data = registry.read_blob(
+            root / check_source_id(source_id), source.commit, path
+        )
+    except registry.ReadError as error:
+        raise ValueError(f"{where}: cannot be read: {error}") from None
+    entry = {"source_id": source_id, "path": path, "commit": source.commit}
+    if entry not in read:
+        read.append(entry)
+    return data
+
+
+def _inputs(
+    check_id: str,
+    arguments: Mapping[str, object],
+    blobs: Iterable[Mapping[str, str]] = (),
+) -> list[dict[str, str]]:
     found: dict[str, dict[str, str]] = {}
+    for entry in blobs:
+        item = dict(entry)
+        found[json.dumps(item, sort_keys=True)] = item
     for name, argument in arguments.items():
         provenance = getattr(argument, "provenance", None)
         if not provenance:
@@ -720,7 +795,8 @@ def build_record(definition: Definition, session: object) -> dict[str, object]:
     """Run one check on loaded data and return its record.
 
     Each parameter of the check function names a loader module; its argument is
-    ``session[name]``.
+    ``session[name]``. The check runs inside ``recording_blobs`` with the session's ``root``
+    (none for a session without one), so the git blobs it reads are among the record's inputs.
 
     Args:
         definition: The check's definition.
@@ -731,7 +807,8 @@ def build_record(definition: Definition, session: object) -> dict[str, object]:
     """
     parameters = inspect.signature(definition.function).parameters
     arguments = {name: session[name] for name in parameters}
-    with registry.recording_reads() as reads:
+    root = getattr(session, "root", None)
+    with registry.recording_reads() as reads, recording_blobs(root) as blobs:
         outcome = definition.function(**arguments)
     outcome = _checked_outcome(definition, outcome)
     declared = {value.name: value for value in definition.values}
@@ -740,7 +817,7 @@ def build_record(definition: Definition, session: object) -> dict[str, object]:
         "conditions": {c.name: c.tolerance for c in definition.conditions},
         "failed": sorted(outcome.failed),
         "id": definition.id,
-        "inputs": _inputs(definition.id, arguments),
+        "inputs": _inputs(definition.id, arguments, blobs),
         "kind": definition.kind,
         "registry": {name: float(read) for name, read in sorted(reads.items())},
         "result": outcome.result,

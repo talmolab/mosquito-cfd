@@ -22,6 +22,7 @@ import zipfile
 from collections.abc import Mapping
 from fractions import Fraction
 from pathlib import Path
+from types import MappingProxyType
 
 import _fly_s1_synthetic as syn
 import numpy as np
@@ -41,7 +42,7 @@ from mosquito_cfd.fly.checks import Condition, Outcome, Settles, Value
 from mosquito_cfd.fly.results import LoadedResult
 
 # The family modules ``checks.discover`` must find. Each family's PR adds its module here.
-EXPECTED_CHECK_MODULES: set[str] = {"checks_muijres_s1"}
+EXPECTED_CHECK_MODULES: set[str] = {"checks_flybody", "checks_muijres_s1"}
 
 
 # ----------------------------------------------------------------------------------------------
@@ -1768,3 +1769,133 @@ def test_every_registry_read_path_is_recorded():
         pass
     registry.value(entry)
     assert outer == {}
+
+
+# ----------------------------------------------------------------------------------------------
+# Git blobs a check reads: read under the session's root and listed among the record's inputs
+# ----------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def blob_root(tmp_path):
+    """A data root holding a git source's clone, with the manifest that pins its commit."""
+    from test_fly_registry import _git, _git_manifest, _git_version
+
+    if _git_version() < (2, 45):
+        pytest.skip("reading a clone needs git 2.45 or later")
+    root = tmp_path / "root"
+    repo = root / "demo_code"
+    (repo / "a").mkdir(parents=True)
+    (repo / "a" / "table.txt").write_bytes(b"1 2 3\n")
+    _git(repo, "init", "-q")
+    _git(repo, "add", "a/table.txt")
+    _git(repo, "commit", "-q", "-m", "one")
+    commit = _git(repo, "rev-parse", "HEAD")
+    return root, _git_manifest(commit), commit
+
+
+def test_a_blob_read_in_the_block_is_returned_and_recorded_once(blob_root):
+    root, manifest, commit = blob_root
+    with checks.recording_blobs(root, manifest) as read:
+        assert checks.read_source_blob("demo_code", "a/table.txt") == b"1 2 3\n"
+        assert checks.read_source_blob("demo_code", "a/table.txt") == b"1 2 3\n"
+    assert read == [{"source_id": "demo_code", "path": "a/table.txt", "commit": commit}]
+
+
+def test_a_blob_is_read_only_in_a_block_with_a_root(blob_root):
+    root, manifest, _ = blob_root
+    with pytest.raises(ValueError, match="demo_code:a/table.txt"):
+        checks.read_source_blob("demo_code", "a/table.txt")
+    with (
+        checks.recording_blobs(None, manifest),
+        pytest.raises(ValueError, match="recording_blobs"),
+    ):
+        checks.read_source_blob("demo_code", "a/table.txt")
+    with checks.recording_blobs(root, manifest):
+        pass
+    with pytest.raises(ValueError, match="recording_blobs"):
+        checks.read_source_blob("demo_code", "a/table.txt")
+
+
+def test_a_blob_of_a_source_that_is_not_git_is_refused(blob_root):
+    root, manifest, _ = blob_root
+    with (
+        checks.recording_blobs(root, manifest) as read,
+        pytest.raises(ValueError, match="demo_paper is not a git source"),
+    ):
+        checks.read_source_blob("demo_paper", "main.pdf")
+    assert read == []
+
+
+def test_a_blob_that_cannot_be_read_is_named(blob_root):
+    root, manifest, _ = blob_root
+    with (
+        checks.recording_blobs(root, manifest) as read,
+        pytest.raises(ValueError, match="demo_code:a/missing.txt: cannot be read"),
+    ):
+        checks.read_source_blob("demo_code", "a/missing.txt")
+    assert read == []
+
+
+def test_a_record_lists_the_blobs_read_beside_the_loaded_files():
+    blob = {"source_id": "demo_code", "path": "a/table.txt", "commit": "c" * 40}
+    member = MappingProxyType(
+        {
+            "source_id": "demo_data",
+            "file": "data.zip",
+            "sha256": "0" * 64,
+            "member": "m.h5",
+            "member_sha256": "1" * 64,
+        }
+    )
+
+    class Loaded:
+        provenance = (member,)
+
+    listed = checks._inputs("demo", {"load_demo": Loaded()}, [blob, dict(blob)])
+    assert listed == sorted(
+        [blob, dict(member)], key=lambda entry: json.dumps(entry, sort_keys=True)
+    )
+
+
+def test_a_record_built_on_a_session_lists_the_blob_its_check_read(
+    blob_root, monkeypatch
+):
+    root, manifest, commit = blob_root
+    monkeypatch.setattr(sources, "load_sources", lambda: manifest)
+    monkeypatch.setattr(checks, "code_sha256", lambda module, loaders: "0" * 64)
+    into = checks.Checks()
+
+    @checks.check(
+        "demo_blob",
+        kind="pass-fail",
+        role="internal",
+        test="tests/test_fly_checks.py::test_demo",
+        conditions=[Condition("read", "the blob is read", numeric=False)],
+        values=[Value("size", 0.0, exact=True)],
+        into=into,
+    )
+    def demo_blob(load_demo) -> Outcome:
+        data = checks.read_source_blob("demo_code", "a/table.txt")
+        return Outcome("pass", {"size": len(data)})
+
+    member = MappingProxyType(
+        {"source_id": "demo_data", "file": "data.zip", "sha256": "0" * 64}
+    )
+
+    class Session:
+        def __init__(self, root):
+            self.root = root
+
+        def __getitem__(self, name):
+            return type("Loaded", (), {"provenance": (member,)})()
+
+    record = checks.build_record(into["demo_blob"], Session(root))
+    assert {
+        "source_id": "demo_code",
+        "path": "a/table.txt",
+        "commit": commit,
+    } in record["inputs"]
+    assert dict(member) in record["inputs"]
+    with pytest.raises(ValueError, match="recording_blobs"):
+        checks.build_record(into["demo_blob"], Session(None))

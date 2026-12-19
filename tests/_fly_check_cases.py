@@ -12,6 +12,8 @@ boundary cases". Each case is labelled:
 
 A case may carry a synthetic registry, ``sourced``, which ``outcome_problem`` puts in place of
 ``registry.SOURCED`` while the check runs, since a check reads the registry, not its arguments.
+A case may also carry ``blobs``, a data root and manifest under which ``outcome_problem`` lets
+the check read git blobs, for a check that reads a git source.
 
 Every value is made up. The family sections are added with their checks, from PR 2b on.
 """
@@ -23,10 +25,11 @@ import math
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 
+import _fly_flybody_synthetic as _fb
 import _fly_s1_synthetic as _syn
 import numpy as np
 
-from mosquito_cfd.fly import registry
+from mosquito_cfd.fly import checks, registry
 from mosquito_cfd.fly.checks import Checks, Definition
 
 
@@ -41,6 +44,8 @@ class Case:
         inputs: Builds the keyword arguments the check is called with.
         values: For a report's ``pass`` case, the values worked out by hand.
         sourced: Builds the synthetic registry the check reads; the real one when ``None``.
+        blobs: Builds the data root and manifest the check reads git blobs under; none when
+            ``None``.
     """
 
     check: str
@@ -48,6 +53,7 @@ class Case:
     inputs: Callable[[], Mapping[str, object]]
     values: Mapping[str, object] | None = None
     sourced: Callable[[], Mapping[str, registry.FlyValue]] | None = None
+    blobs: Callable[[], tuple[object, Mapping]] | None = None
 
 
 @contextlib.contextmanager
@@ -170,7 +176,11 @@ def outcome_problem(definition: Definition, case: Case) -> str | None:
         definition: The case's check.
         case: The case.
     """
-    with registry_in_place(None if case.sourced is None else case.sourced()):
+    root, manifest = (None, None) if case.blobs is None else case.blobs()
+    with (
+        registry_in_place(None if case.sourced is None else case.sourced()),
+        checks.recording_blobs(root, manifest),
+    ):
         return _outcome_problem(definition, case)
 
 
@@ -678,4 +688,138 @@ S1_CASES: tuple[Case, ...] = (
     ),
 )
 
-CASES: tuple[Case, ...] = (*S1_CASES,)
+# ----------------------------------------------------------------------------------------------
+# flybody (checks_flybody)
+# ----------------------------------------------------------------------------------------------
+
+FLYBODY = "load_flybody"
+
+
+def _flybody(**parts) -> Callable[[], Mapping[str, object]]:
+    """Inputs: a synthetic flybody result, built when the case runs."""
+    return lambda: {FLYBODY: _fb.result(**parts)}
+
+
+def _flybody_changed(change) -> Callable[[], Mapping[str, object]]:
+    """Inputs: the synthetic clip set with ``change(clips, indices)`` applied first."""
+
+    def build():
+        clips, indices = _fb.clip_arrays()
+        change(clips, indices)
+        return {FLYBODY: _fb.result(clips=clips, indices=indices)}
+
+    return build
+
+
+def _extra_original(clips, indices) -> None:
+    clips[len(clips)] = dict(clips[0], trajectory_type="evasion_original")
+    indices["evasion_original"].append(len(clips) - 1)
+
+
+def _reflection_off(amount: float):
+    def change(clips, indices) -> None:
+        reflected = clips[indices["evasion_reflected"][1]]
+        positions = reflected["positions"].copy()
+        positions[2, 1] += amount
+        reflected["positions"] = positions
+
+    return change
+
+
+def _timestep(relative: float) -> Callable[[], Mapping[str, object]]:
+    return _flybody(timestep=_fb.TIMESTEP * (1 + relative))
+
+
+def _pattern_off(residual: float) -> Callable[[], Mapping[str, object]]:
+    """A pattern with one sample moved so the fitted residual is ``residual``."""
+
+    def build():
+        pattern = _fb.pattern_from(_fb.yan()).copy()
+        pattern[5, 1] += residual / (1 - 1 / _fb.ROWS)
+        return {FLYBODY: _fb.result(pattern=pattern)}
+
+    return build
+
+
+def _yan_blobs(close: float | None = None) -> Callable[[], tuple[object, Mapping]]:
+    return lambda: _fb.fmech_root(_fb.yan_text(_fb.yan(close)))
+
+
+def _close_case(label: str, close: float) -> Case:
+    return Case(
+        "flybody_wing_pattern_from_fmech",
+        label,
+        _flybody(pattern=_fb.pattern_from(_fb.yan(close))),
+        blobs=_yan_blobs(close),
+    )
+
+
+_TOTAL = sum(2 * count for count in _fb.COUNTS.values())
+
+FLYBODY_CASES: tuple[Case, ...] = (
+    # flybody_clip_counts
+    Case("flybody_clip_counts", "pass", _flybody(), sourced=_fb.sourced),
+    Case(
+        "flybody_clip_counts",
+        "fail:pairs",
+        _flybody_changed(_extra_original),
+        sourced=lambda: _fb.sourced(total=_TOTAL + 1),
+    ),
+    Case(
+        "flybody_clip_counts",
+        "fail:total",
+        _flybody(),
+        sourced=lambda: _fb.sourced(total=_TOTAL + 2),
+    ),
+    # flybody_reflection_pairs
+    Case("flybody_reflection_pairs", "pass", _flybody()),
+    Case(
+        "flybody_reflection_pairs",
+        "fail:reflection",
+        _flybody_changed(_reflection_off(2e-6)),
+    ),
+    Case(
+        "flybody_reflection_pairs",
+        "inside:reflection",
+        _flybody_changed(_reflection_off(0.9e-6)),
+    ),
+    Case(
+        "flybody_reflection_pairs",
+        "outside:reflection",
+        _flybody_changed(_reflection_off(1.1e-6)),
+    ),
+    # flybody_timestep: the file in seconds, the registry in milliseconds
+    Case("flybody_timestep", "pass", _flybody(), sourced=_fb.sourced),
+    Case("flybody_timestep", "fail:timestep", _timestep(2.7e-6), sourced=_fb.sourced),
+    Case(
+        "flybody_timestep", "inside:timestep", _timestep(0.9e-12), sourced=_fb.sourced
+    ),
+    Case(
+        "flybody_timestep", "outside:timestep", _timestep(1.1e-12), sourced=_fb.sourced
+    ),
+    # flybody_wing_pattern_from_fmech
+    Case("flybody_wing_pattern_from_fmech", "pass", _flybody(), blobs=_yan_blobs()),
+    Case(
+        "flybody_wing_pattern_from_fmech",
+        "fail:agreement",
+        _pattern_off(2e-6),
+        blobs=_yan_blobs(),
+    ),
+    Case(
+        "flybody_wing_pattern_from_fmech",
+        "inside:agreement",
+        _pattern_off(0.9e-6),
+        blobs=_yan_blobs(),
+    ),
+    Case(
+        "flybody_wing_pattern_from_fmech",
+        "outside:agreement",
+        _pattern_off(1.1e-6),
+        blobs=_yan_blobs(),
+    ),
+    _close_case("fail:margin", 0.5e-3),
+    _close_case("inside:margin", 1.1e-3),
+    _close_case("outside:margin", 0.9e-3),
+)
+
+CASES: tuple[Case, ...] = (*S1_CASES, *FLYBODY_CASES)
