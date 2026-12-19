@@ -27,6 +27,7 @@ from types import MappingProxyType
 
 import numpy as np
 import pytest
+import test_fly_load_flybody
 import test_fly_load_muijres_s1
 
 from mosquito_cfd.fly import checks, describe, results, sources
@@ -56,12 +57,19 @@ class Built:
 # The loader modules, as "mosquito_cfd.fly.load_x", each mapped to its synthetic builder. Each
 # loader's (a) commit adds its entry here.
 BUILDERS: dict[str, Callable[..., Built]] = {
+    "mosquito_cfd.fly.load_flybody": test_fly_load_flybody.build,
     "mosquito_cfd.fly.load_muijres_s1": test_fly_load_muijres_s1.build,
 }
 # The loaders that read an archive, which also get the warm-cache and missing-member tests.
-ARCHIVE_LOADERS: set[str] = {"mosquito_cfd.fly.load_muijres_s1"}
+ARCHIVE_LOADERS: set[str] = {
+    "mosquito_cfd.fly.load_flybody",
+    "mosquito_cfd.fly.load_muijres_s1",
+}
 # The loader modules discovery must find; not parametrised, so it runs with no loader.
-EXPECTED_LOADERS: set[str] = {"mosquito_cfd.fly.load_muijres_s1"}
+EXPECTED_LOADERS: set[str] = {
+    "mosquito_cfd.fly.load_flybody",
+    "mosquito_cfd.fly.load_muijres_s1",
+}
 
 
 def loader_problems(
