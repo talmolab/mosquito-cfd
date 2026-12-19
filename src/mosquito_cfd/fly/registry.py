@@ -2532,6 +2532,26 @@ _STATEMENTS = (
         ),
     ),
     DocumentStatement(
+        name="flybody_clip_position_unit",
+        source_id="flybody_code",
+        file="flybody/fruitfly/fruitfly.py",
+        question=(
+            "What unit of length does the comment on the body's weight give the walker model?"
+        ),
+        options=("centimetres", "millimetres", "metres", "not stated"),
+        reading="centimetres",
+        locator="flybody/fruitfly/fruitfly.py:393",
+        quote="# Save the weight of the body (in Dyne i.e. gram*cm/s^2).",
+        note=(
+            "No line states the clips' unit itself; it follows from the model's. The flight "
+            "task sets the walker at a clip's com_qpos with no scale factor: "
+            "flybody/tasks/trajectory_loaders.py:98 reads it and line 139 only moves its x and "
+            "y start to zero; flybody/tasks/flight_imitation.py:92 turns it into the root "
+            "position with com2root, whose offset is in model units, and line 131 passes that "
+            "to set_pose. The gate check flybody_evasion_match tests the unit on the data."
+        ),
+    ),
+    DocumentStatement(
         name="muijres_2014_s1_force_scaling",
         source_id="muijres_2014_paper",
         file="science.1248955.pdf",

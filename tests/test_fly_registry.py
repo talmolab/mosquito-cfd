@@ -56,6 +56,7 @@ REQUIRED_NAMES: frozenset[str] = frozenset(
         "flybody_2025_figshare_species",
         "flybody_body_mass_paper",
         "flybody_clip_contents",
+        "flybody_clip_position_unit",
         "flybody_clips_muijres_mapping",
         "flybody_control_timestep_code",
         "flybody_control_timestep_paper",

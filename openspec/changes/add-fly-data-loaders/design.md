@@ -95,8 +95,9 @@ stops for the user. Three are likely to stop:
 
 - **The archive.** The zip holds the HDF5 clip set and `wing_pattern_fmech.npy`.
 - **Clip frame.** Clip positions read as centimetres, from their size and the flybody code's
-  comment on units; a code statement will carry this. Each clip starts at the origin in x and y,
-  rotated about the vertical so it starts heading along x.
+  comment on units; the statement `flybody_clip_position_unit` carries this, its note naming
+  the lines that set a clip's position in the model unscaled. Each clip starts at the origin in
+  x and y, rotated about the vertical so it starts heading along x.
 - **The gate probe.** It matched every evasion original clip to one Database S1 sequence, one to
   one, with:
   - a common scale;

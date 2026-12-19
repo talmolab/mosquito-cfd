@@ -271,6 +271,15 @@ its own kind. The 2a test that ran `--write` on an empty data root held only whi
 registered; with the Database S1 checks registered it needs the data, so it now skips without
 it, like the other data tests, and asserts the exit code the records imply.
 
+### Why the clip positions' unit comes from the model's?
+
+Task 6.1 asked for the flybody code's statement that clip positions are in centimetres. No line
+of the code states a unit for the clips. The comment on the body's weight states the model's
+length unit, and the flight task sets the walker at a clip's position with no scale factor, so
+the clips are in the model's unit. The statement `flybody_clip_position_unit` quotes that
+comment, and its note names the lines that carry a clip's position into the model unscaled. The
+gate check `flybody_evasion_match` still tests the unit against Database S1.
+
 ## Impact
 
 - **Affected specs:** a new capability, `fly-data-loaders`; `fly-data-inventory` is modified (two

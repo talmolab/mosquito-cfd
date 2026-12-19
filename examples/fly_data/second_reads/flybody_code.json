@@ -1,5 +1,24 @@
 {
  "reads": {
+  "flybody_clip_position_unit": {
+   "answer": {
+    "quote": "# Save the weight of the body (in Dyne i.e. gram*cm/s^2).",
+    "reading": "centimetres"
+   },
+   "prompt": {
+    "file": "flybody/fruitfly/fruitfly.py",
+    "locator": "flybody/fruitfly/fruitfly.py:393",
+    "member": "",
+    "name": "flybody_clip_position_unit",
+    "options": [
+     "centimetres",
+     "millimetres",
+     "metres",
+     "not stated"
+    ],
+    "question": "What unit of length does the comment on the body's weight give the walker model?"
+   }
+  },
   "flybody_control_timestep_code": {
    "answer": {
     "convention": "",
