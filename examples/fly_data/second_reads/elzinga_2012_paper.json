@@ -1,5 +1,143 @@
 {
  "reads": {
+  "elzinga_2012_reynolds_number_definition": {
+   "answer": {
+    "quote": "where R is the wing length, Φ is the (peak-to-peak) stroke amplitude",
+    "reading": "the peak-to-peak stroke amplitude"
+   },
+   "prompt": {
+    "file": "PMC3367806.pdf",
+    "locator": "page 4, left column, sentence beginning 'where R is the wing length', after equation 2.5",
+    "member": "",
+    "name": "elzinga_2012_reynolds_number_definition",
+    "options": [
+     "the peak-to-peak stroke amplitude",
+     "the half stroke amplitude",
+     "not stated"
+    ],
+    "question": "Which stroke amplitude does the paper's Reynolds number, equation 2.3, use?"
+   }
+  },
+  "elzinga_2012_robot_flapping_frequency": {
+   "answer": {
+    "convention": "cycles per second",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "A flapping frequency of 0.167 Hz was used to yield a Re of 100, consistent with flapping flight in Drosophila [45].",
+    "side": "robot",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "Hz",
+    "value_text": "0.167"
+   },
+   "prompt": {
+    "description": "the robot's flapping frequency",
+    "file": "PMC3367806.pdf",
+    "locator": "page 4, left column, paragraph after equation 2.5, sentence beginning 'A flapping frequency of'",
+    "name": "elzinga_2012_robot_flapping_frequency"
+   }
+  },
+  "elzinga_2012_robot_mean_chord": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "The robot consists of two isometrically scaled acrylic wings (length (R) = 230 mm, mean chord (c̄) = 65 mm and width = 2.3 mm)",
+    "side": "robot",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "mm",
+    "value_text": "65"
+   },
+   "prompt": {
+    "description": "the mean chord of the robot's wings",
+    "file": "PMC3367806.pdf",
+    "locator": "page 2, right column, section 2.1 Robotic fly apparatus, sentence beginning 'The robot consists of two isometrically scaled acrylic wings'",
+    "name": "elzinga_2012_robot_mean_chord"
+   }
+  },
+  "elzinga_2012_robot_oil_density": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "Experiments were conducted in a 1 × 2.4 × 1.2 m tank of mineral oil (Cheveron Superla white oil; Chevron Texaco Corp. San Ramon CA, USA; density 880 kg m⁻³, kinematic viscosity 115 cSt at 25°C)",
+    "side": "robot",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "kg m⁻³",
+    "value_text": "880"
+   },
+   "prompt": {
+    "description": "the density of the oil the robot's wings flap in",
+    "file": "PMC3367806.pdf",
+    "locator": "page 2, right column, section 2.1 Robotic fly apparatus, first sentence",
+    "name": "elzinga_2012_robot_oil_density"
+   }
+  },
+  "elzinga_2012_robot_oil_kinematic_viscosity": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "Experiments were conducted in a 1 × 2.4 × 1.2 m tank of mineral oil (Cheveron Superla white oil; Chevron Texaco Corp. San Ramon CA, USA; density 880 kg m⁻³, kinematic viscosity 115 cSt at 25°C)",
+    "side": "robot",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "cSt",
+    "value_text": "115"
+   },
+   "prompt": {
+    "description": "the kinematic viscosity of the oil the robot's wings flap in",
+    "file": "PMC3367806.pdf",
+    "locator": "page 2, right column, section 2.1 Robotic fly apparatus, first sentence",
+    "name": "elzinga_2012_robot_oil_kinematic_viscosity"
+   }
+  },
+  "elzinga_2012_robot_reynolds_number": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "A flapping frequency of 0.167 Hz was used to yield a Re of 100, consistent with flapping flight in Drosophila [45].",
+    "side": "robot",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "",
+    "value_text": "100"
+   },
+   "prompt": {
+    "description": "the Reynolds number that the robot's flapping frequency was chosen to give",
+    "file": "PMC3367806.pdf",
+    "locator": "page 4, left column, paragraph after equation 2.5, sentence beginning 'A flapping frequency of'",
+    "name": "elzinga_2012_robot_reynolds_number"
+   }
+  },
+  "elzinga_2012_robot_stroke_amplitude": {
+   "answer": {
+    "convention": "peak-to-peak",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "Similarly, a value of ϕ0 = 70° was used to give a peak-to-peak stroke amplitude of 140°",
+    "side": "robot",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "°",
+    "value_text": "140"
+   },
+   "prompt": {
+    "description": "the robot's wing stroke amplitude",
+    "file": "PMC3367806.pdf",
+    "locator": "page 4, left column, section 2.2 Kinematics, sentence beginning 'Similarly, a value of'",
+    "name": "elzinga_2012_robot_stroke_amplitude"
+   }
+  },
   "elzinga_2012_robot_torque_sensor": {
    "answer": {
     "quote": "A torque sensor (TQ202-25Z, Omega Engineering, Stamford, CT, USA; full-scale range of 0.175 N-m, accuracy of 0.2% full-scale output) mounted axially between the shaft and base plate measured yaw torque in the body frame.",
@@ -16,6 +154,46 @@
      "not stated"
     ],
     "question": "What does the robot's force or torque sensor measure?"
+   }
+  },
+  "elzinga_2012_robot_wing_length": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "The robot consists of two isometrically scaled acrylic wings (length (R) = 230 mm, mean chord (c̄) = 65 mm and width = 2.3 mm)",
+    "side": "robot",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "mm",
+    "value_text": "230"
+   },
+   "prompt": {
+    "description": "the length of each of the robot's wings",
+    "file": "PMC3367806.pdf",
+    "locator": "page 2, right column, section 2.1 Robotic fly apparatus, sentence beginning 'The robot consists of two isometrically scaled acrylic wings'",
+    "name": "elzinga_2012_robot_wing_length"
+   }
+  },
+  "elzinga_2012_robot_wing_thickness": {
+   "answer": {
+    "convention": "",
+    "n": null,
+    "n_of": "",
+    "qualifier": "=",
+    "quote": "The robot consists of two isometrically scaled acrylic wings (length (R) = 230 mm, mean chord (c̄) = 65 mm and width = 2.3 mm)",
+    "side": "robot",
+    "spread": null,
+    "spread_kind": "",
+    "unit": "mm",
+    "value_text": "2.3"
+   },
+   "prompt": {
+    "description": "the thickness of the acrylic sheet the robot's wings are cut from",
+    "file": "PMC3367806.pdf",
+    "locator": "page 2, right column, section 2.1 Robotic fly apparatus, sentence beginning 'The robot consists of two isometrically scaled acrylic wings'",
+    "name": "elzinga_2012_robot_wing_thickness"
    }
   }
  },

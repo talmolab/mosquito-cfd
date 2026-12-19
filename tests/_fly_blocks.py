@@ -621,17 +621,36 @@ def _spellings(unit: str) -> set[str]:
     return {unit, canonical, *aliases}
 
 
+@dataclass(frozen=True)
+class _ScanLine:
+    """A scan line without its label, with its numbers read once (#279)."""
+
+    text: str
+    tokens: tuple
+    values: frozenset
+
+
+def _scanned(line: str) -> _ScanLine:
+    text = drop_label(line)
+    tokens = tuple(number_tokens(mask_identifiers(text)))
+    return _ScanLine(text, tokens, frozenset(token.value for token in tokens))
+
+
 def restates(line: str, entry: reg.FlyValue) -> bool:
     """Say whether a scan line may restate the entry's value."""
+    return _restates(_scanned(line), entry)
+
+
+def _restates(scanned: _ScanLine, entry: reg.FlyValue) -> bool:
     if entry.value is None:
         return False
-    line = drop_label(line)
+    line = scanned.text
     wanted = {float(entry.value)}
     if entry.value_high is not None:
         wanted.add(float(entry.value_high))
-    tokens = [t for t in number_tokens(mask_identifiers(line)) if t.value in wanted]
-    if not tokens:
+    if scanned.values.isdisjoint(wanted):
         return False
+    tokens = [t for t in scanned.tokens if t.value in wanted]
     with_unit = entry.unit != "" and any(
         reg.unit_directly_after(line, token.end, _spellings(entry.unit))
         for token in tokens
@@ -657,16 +676,27 @@ def restatement_review(
     never holds the value.
     """
     items: list[dict] = []
+    # #279: a line is tested only against the entries whose value or upper value it holds.
+    by_value: dict[float, set[str]] = {}
+    for name, entry in sourced.items():
+        for bound in (entry.value, entry.value_high):
+            if bound is not None:
+                by_value.setdefault(float(bound), set()).add(name)
+
+    def candidates(scanned: _ScanLine) -> list[str]:
+        return sorted(set().union(*(by_value.get(v, ()) for v in scanned.values)))
+
     for path in sorted(documents):
         for start, line in scan_lines(documents[path]):
-            for name in sorted(sourced):
-                if restates(line, sourced[name]):
+            scanned = _scanned(line)
+            for name in candidates(scanned):
+                if _restates(scanned, sourced[name]):
                     items.append({"path": path, "line": start, "name": name})
     for finding in findings:
         for field_name in FINDING_FIELDS:
-            text = " ".join(str(finding.get(field_name, "")).split())
-            for name in sorted(sourced):
-                if restates(text, sourced[name]):
+            scanned = _scanned(" ".join(str(finding.get(field_name, "")).split()))
+            for name in candidates(scanned):
+                if _restates(scanned, sourced[name]):
                     items.append(
                         {"finding": finding["id"], "field": field_name, "name": name}
                     )

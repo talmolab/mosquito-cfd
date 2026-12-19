@@ -80,6 +80,8 @@ def _quantities() -> dict[str, Quantity]:
         "fluid_geom_size_y": ("length", ("fluid size", "size")),
         "fluid_geom_size_z": ("length", ("fluid size", "size")),
         "tracking_position_error_median": ("length", ("position error",)),
+        "wing_mean_chord": ("length", ("mean chord",)),
+        "wing_thickness": ("length", ("thickness",)),
         # Times, frequencies and rates.
         "physics_timestep": ("time", ("timestep", "time step", "physics_timestep")),
         "control_timestep": ("time", ("timestep", "time step", "control_timestep")),
@@ -89,6 +91,9 @@ def _quantities() -> dict[str, Quantity]:
         "camera_frame_rate": ("1/time", ("frame rate", "frames")),
         # Angles.
         "tracking_orientation_error_median": ("angle", ("orientation error",)),
+        "body_pitch_angle": ("angle", ("body pitch", "pitch angle")),
+        "stroke_amplitude": ("angle", ("stroke amplitude",)),
+        "wingbeat_fourier_coefficient": ("angle", ("fourier coefficient",)),
         # Masses and inertia.
         "body_mass": ("mass", ("body mass", "mass")),
         "wing_inertial_mass": ("mass", ("wing mass", "mass")),
@@ -127,6 +132,12 @@ def _quantities() -> dict[str, Quantity]:
         "wingbeat_count": ("dimensionless", ("wingbeats",)),
         "legendre_coefficient_count": ("dimensionless", ("coefficients", "legendre")),
         "robot_run_count": ("dimensionless", ("runs", "experiments")),
+        "normalised_roll_moment_of_inertia": ("dimensionless", ("moment of inertia",)),
+        "normalised_pitch_moment_of_inertia": ("dimensionless", ("moment of inertia",)),
+        "robot_force_body_weight_percentage": (
+            "dimensionless",
+            ("body weight", "weight support"),
+        ),
     }
     return {
         name: Quantity(dimension, keywords)
@@ -214,6 +225,7 @@ def _unit_aliases() -> dict[str, Unit]:
         ("N mm", "mass*length^2/time^2", ("N mm", "N\N{MIDDLE DOT}mm")),
         ("mN mm", "mass*length^2/time^2", ("mN mm", "mN\N{MIDDLE DOT}mm")),
         ("dyn cm", "mass*length^2/time^2", ("dyn cm", "dyn\N{MIDDLE DOT}cm")),
+        ("%", "dimensionless", ("%", "percent")),
     ]
     return {
         spelling: Unit(canonical, dimension)
@@ -930,6 +942,47 @@ _VNL_CGS = (
     " Units: README.md:81 names the model as the one of Vaxenburg et al. 2025, whose "
     "supplement states CGS model units."
 )
+_MUIJRES_INERTIA_SENTENCE = (
+    "page 5, middle column, paragraph beginning 'The stroke-averaged flight forces generated', "
+    "sentence beginning 'The empirically derived radian-based'"
+)
+_MUIJRES_INERTIA_QUOTE = (
+    "The empirically derived radian-based estimates (Iroll f²/mgl = 1.43 and Ipitch f²/mgl = "
+    "2.06) are roughly twice the values expected from a simple rigid body model"
+)
+_MUIJRES_INERTIA_NOTE = (
+    "Derived from the ratio of the robot's normalised torque to the flies' normalised angular "
+    "acceleration, with the acceleration in radians."
+)
+_ELZINGA_FILE = "PMC3367806.pdf"
+_ELZINGA_WING_SENTENCE = (
+    "page 2, right column, section 2.1 Robotic fly apparatus, sentence beginning 'The robot "
+    "consists of two isometrically scaled acrylic wings'"
+)
+_ELZINGA_WING_QUOTE = (
+    "The robot consists of two isometrically scaled acrylic wings (length (R) = 230 mm, mean "
+    "chord (c̄) = 65 mm and width = 2.3 mm)"
+)
+_ELZINGA_OIL_SENTENCE = (
+    "page 2, right column, section 2.1 Robotic fly apparatus, first sentence"
+)
+_ELZINGA_OIL_QUOTE = (
+    "(Cheveron Superla white oil; Chevron Texaco Corp. San Ramon CA, USA; density 880 kg m⁻³, "
+    "kinematic viscosity 115 cSt at 25°C)"
+)
+_ELZINGA_RE_SENTENCE = (
+    "page 4, left column, paragraph after equation 2.5, sentence beginning 'A flapping "
+    "frequency of'"
+)
+_ELZINGA_RE_QUOTE = (
+    "A flapping frequency of 0.167 Hz was used to yield a Re of 100, consistent with flapping "
+    "flight in Drosophila [45]."
+)
+_ROBOT_PAPERS_NOTE = (
+    "muijres_2014_paper cites this paper (its reference 25) and dickson_2010_paper (reference "
+    "29) for its robot; Dickson et al. 2010 prints the same robot (page 3, left column) and "
+    "frequency (page 4, left column). That the 2014 robot is this one is an assumption."
+)
 _INERTIA_NOTE = (
     "vaxenburg_2025_paper prints no body moment of inertia and cites no source for one: body "
     "moments of inertia were computed by MuJoCo from the mesh geometries and empirical masses, "
@@ -1087,6 +1140,71 @@ def _muijres_not_printed(
         file="science.1248955.pdf",
         locator=locator,
         note=note,
+    )
+
+
+# Table S1 of the Database S1 supplement, steady wingbeat kinematics: per angle, the panel of
+# Fig. 4 whose axis prints the unit, the column of a_n (N from 0) and the column of b_n (N from
+# 1), each read top to bottom as printed, the dash of b_0 included.
+_TABLE_S1_STEADY = (
+    (
+        "stroke",
+        "A",
+        "3.9008 65.0445 3.5806 0.1319 0.7844",
+        "- 4.2642 -2.9492 0.3639 0.2098",
+    ),
+    (
+        "rotation",
+        "B",
+        "4.2936 1.8536 5.1852 -8.4569 3.9562 -3.0337 -2.8771 0.8649 0.0771",
+        "- 59.6529 1.6095 9.8057 5.8064 -2.8749 0.6686 -0.6137 -1.0007",
+    ),
+    (
+        "deviation",
+        "C",
+        "-6.173 6.5682 6.1335 -0.352 0.0447 0.5257 -0.3202 -0.2993 0.0221",
+        "- 3.7788 0.8717 -0.6606 1.2816 0.3556 -0.2039 0.1891 0.0379",
+    ),
+)
+
+
+def _table_s1_steady(angle: str, panel: str, column: str, order: int) -> FlyValue:
+    """Return one steady Table S1 coefficient: ``column`` is ``a`` or ``b``, ``order`` is N."""
+    a_list, b_list = next((a, b) for name, _, a, b in _TABLE_S1_STEADY if name == angle)
+    quote = a_list if column == "a" else b_list
+    printed = numbers_in(quote)
+    element = order if column == "a" else order - 1
+    return FlyValue(
+        name=f"muijres_2014_table_s1_steady_{angle}_{column}{order}",
+        quantity="wingbeat_fourier_coefficient",
+        value=printed[element],
+        unit="°",
+        unit_basis="documented elsewhere",
+        unit_source_id="muijres_2014_paper",
+        unit_file="science.1248955.pdf",
+        unit_locator=f"page 4, Fig. 4{panel}, vertical axis, the top tick label",
+        unit_quote="30°" if panel == "C" else "90°",
+        convention="absolute",
+        subject="animal",
+        species="D. hydei",
+        condition="steady free flight",
+        n=1603,
+        n_of="wingbeats",
+        source_id="muijres_2014_paper",
+        file="Muijres_SM.pdf",
+        # One locator for the table: a cell's column and row are in the reader's description,
+        # and entries sharing a locator are not paired as disagreements on the review block.
+        locator="page 11, Table S1, Steady wingbeat kinematics",
+        quote=quote,
+        element=element,
+        list_start=0,
+        of_length=len(printed),
+        note=(
+            "Table S1 prints no unit; Fig. 4A to C plot the same steady wingbeat (the "
+            "supplement, page 4, cites both together) on axes in degrees. The series is eq. S1 "
+            "(supplement page 4), with harmonic n at phase 2πnτ and τ = tf. The b column's list "
+            "starts at N = 1: its N = 0 cell prints a dash."
+        ),
     )
 
 
@@ -1463,6 +1581,243 @@ _SOURCED = (
             "neither document says which frequency the robot scaling used. The article "
             "repeats it (page 4)."
         ),
+    ),
+    FlyValue(
+        name="muijres_2014_robot_steady_force_weight",
+        quantity="robot_force_body_weight_percentage",
+        value=102,
+        unit="%",
+        subject="robot",
+        species="D. hydei",
+        condition="robot experiment",
+        side="robot",
+        source_id="muijres_2014_paper",
+        file="science.1248955.pdf",
+        locator=(
+            "page 4, right column, paragraph beginning 'To determine which parameters of wing "
+            "motion', sentence beginning 'The averaged aerodynamic force'"
+        ),
+        quote=(
+            "The averaged aerodynamic force closely matched (102%) the average body weight of "
+            "the flies (Fig. 4G)."
+        ),
+        note=(
+            "The robot replaying the steady wingbeat (Fig. 4G); the force is the averaged "
+            "aerodynamic force, scaled to the fly and divided by the flies' average weight."
+        ),
+    ),
+    FlyValue(
+        name="muijres_2014_animal_body_pitch",
+        quantity="body_pitch_angle",
+        value=47.6,
+        unit="°",
+        convention="mean",
+        subject="animal",
+        species="D. hydei",
+        condition="steady free flight",
+        spread=0.2,
+        spread_kind="sd",
+        n=1603,
+        n_of="wingbeats",
+        source_id="muijres_2014_paper",
+        file="Muijres_SM.pdf",
+        locator="page 4, Analysis of wingbeat kinematics, third paragraph, first sentence",
+        quote=(
+            "The average body pitch angle and wingbeat frequency for the 1603 steady "
+            "wingbeats were 47.6°±0.2° (mean±SD) and 188.7±0.5 Hz, respectively."
+        ),
+        note=(
+            "The supplement defines the stroke plane's angle to the body axis as this average "
+            "body pitch (page 4, second paragraph of the same section)."
+        ),
+    ),
+    FlyValue(
+        name="muijres_2014_animal_stroke_amplitude",
+        quantity="stroke_amplitude",
+        value=None,
+        unit="°",
+        convention="peak-to-peak",
+        subject="animal",
+        species="D. hydei",
+        condition="steady free flight",
+        source_id="muijres_2014_paper",
+        file="science.1248955.pdf",
+        locator=(
+            "page 5, right column, first paragraph, sentence beginning 'Increases in stroke "
+            "amplitude and frequency'"
+        ),
+        note=(
+            "Not printed: the article names stroke amplitude without a number. The supplement "
+            "prints the steady stroke only as Fourier coefficients (Table S1, page 11), and "
+            "its Fig. S2 to S6 plot the amplitude with no number in the text."
+        ),
+    ),
+    *(
+        _table_s1_steady(angle, panel, column, order)
+        for angle, panel, a_list, b_list in _TABLE_S1_STEADY
+        for column, first, printed in (("a", 0, a_list), ("b", 1, b_list))
+        for order in range(first, first + len(numbers_in(printed)))
+    ),
+    FlyValue(
+        name="muijres_2014_animal_roll_inertia_normalised",
+        quantity="normalised_roll_moment_of_inertia",
+        value=1.43,
+        unit="",
+        subject="animal",
+        species="D. hydei",
+        condition="morphology",
+        source_id="muijres_2014_paper",
+        file="science.1248955.pdf",
+        locator=_MUIJRES_INERTIA_SENTENCE,
+        quote=_MUIJRES_INERTIA_QUOTE,
+        note=_MUIJRES_INERTIA_NOTE,
+    ),
+    FlyValue(
+        name="muijres_2014_animal_pitch_inertia_normalised",
+        quantity="normalised_pitch_moment_of_inertia",
+        value=2.06,
+        unit="",
+        subject="animal",
+        species="D. hydei",
+        condition="morphology",
+        source_id="muijres_2014_paper",
+        file="science.1248955.pdf",
+        locator=_MUIJRES_INERTIA_SENTENCE,
+        quote=_MUIJRES_INERTIA_QUOTE,
+        note=_MUIJRES_INERTIA_NOTE,
+    ),
+    # The robot papers the Database S1 article cites (its references 25 and 29).
+    FlyValue(
+        name="elzinga_2012_robot_wing_length",
+        quantity="wing_length_definition_not_stated",
+        value=230,
+        unit="mm",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        locator=_ELZINGA_WING_SENTENCE,
+        quote=_ELZINGA_WING_QUOTE,
+        note=_ROBOT_PAPERS_NOTE,
+    ),
+    FlyValue(
+        name="elzinga_2012_robot_mean_chord",
+        quantity="wing_mean_chord",
+        value=65,
+        unit="mm",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        locator=_ELZINGA_WING_SENTENCE,
+        quote=_ELZINGA_WING_QUOTE,
+        note=_ROBOT_PAPERS_NOTE,
+    ),
+    FlyValue(
+        name="elzinga_2012_robot_wing_thickness",
+        quantity="wing_thickness",
+        value=2.3,
+        unit="mm",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        locator=_ELZINGA_WING_SENTENCE,
+        quote=_ELZINGA_WING_QUOTE,
+        note=(
+            "The paper calls the acrylic sheet's thickness the wing's width. "
+            + _ROBOT_PAPERS_NOTE
+        ),
+    ),
+    FlyValue(
+        name="elzinga_2012_robot_oil_density",
+        quantity="fluid_density",
+        value=880,
+        unit="kg m⁻³",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        locator=_ELZINGA_OIL_SENTENCE,
+        quote=_ELZINGA_OIL_QUOTE,
+        note=_ROBOT_PAPERS_NOTE,
+    ),
+    FlyValue(
+        name="elzinga_2012_robot_oil_kinematic_viscosity",
+        quantity="fluid_kinematic_viscosity",
+        value=115,
+        unit="cSt",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        locator=_ELZINGA_OIL_SENTENCE,
+        quote=_ELZINGA_OIL_QUOTE,
+        note=_ROBOT_PAPERS_NOTE,
+    ),
+    FlyValue(
+        name="elzinga_2012_robot_flapping_frequency",
+        quantity="robot_flapping_frequency",
+        value=0.167,
+        unit="Hz",
+        convention="cycles per second",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        locator=_ELZINGA_RE_SENTENCE,
+        quote=_ELZINGA_RE_QUOTE,
+        note=_ROBOT_PAPERS_NOTE,
+    ),
+    FlyValue(
+        name="elzinga_2012_robot_reynolds_number",
+        quantity="reynolds_number_mean_tip_speed_mean_chord",
+        value=100,
+        unit="",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        locator=_ELZINGA_RE_SENTENCE,
+        quote=_ELZINGA_RE_QUOTE,
+        note=(
+            "Defined by equation 2.3 (page 3); elzinga_2012_reynolds_number_definition says "
+            "which amplitude it uses. " + _ROBOT_PAPERS_NOTE
+        ),
+    ),
+    FlyValue(
+        name="elzinga_2012_robot_stroke_amplitude",
+        quantity="stroke_amplitude",
+        value=140,
+        unit="°",
+        convention="peak-to-peak",
+        subject="robot",
+        species="D. melanogaster",
+        condition="robot experiment",
+        side="robot",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        locator=(
+            "page 4, left column, section 2.2 Kinematics, sentence beginning 'Similarly, a value of'"
+        ),
+        quote=(
+            "Similarly, a value of φ0 = 70° was used to give a peak-to-peak stroke amplitude of 140°"
+        ),
+        note=_ROBOT_PAPERS_NOTE,
     ),
     # Melis 2024: supplement and robofly code.
     FlyValue(
@@ -1967,7 +2322,50 @@ _SCALING_OPTIONS = (
     NOT_STATED,
 )
 
+_RE_AMPLITUDE_OPTIONS = (
+    "the peak-to-peak stroke amplitude",
+    "the half stroke amplitude",
+    NOT_STATED,
+)
 _STATEMENTS = (
+    DocumentStatement(
+        name="elzinga_2012_reynolds_number_definition",
+        source_id="elzinga_2012_paper",
+        file=_ELZINGA_FILE,
+        question=(
+            "Which stroke amplitude does the paper's Reynolds number, equation 2.3, use?"
+        ),
+        options=_RE_AMPLITUDE_OPTIONS,
+        reading="the peak-to-peak stroke amplitude",
+        locator=(
+            "page 4, left column, sentence beginning 'where R is the wing length', after "
+            "equation 2.5"
+        ),
+        quote=(
+            "where R is the wing length, Φ is the (peak-to-peak) stroke amplitude, f is the "
+            "flapping frequency, c̄ is the mean wing chord, v is the kinematic viscosity"
+        ),
+        note="Equation 2.3 (page 3) is Re = 2RΦfc̄/v.",
+    ),
+    DocumentStatement(
+        name="dickson_2010_reynolds_number_definition",
+        source_id="dickson_2010_paper",
+        file="Dickson2010p11194J_Exp_Biol.pdf",
+        question=(
+            "Which stroke amplitude does the paper's Reynolds number, equation 11, use?"
+        ),
+        options=_RE_AMPLITUDE_OPTIONS,
+        reading="the peak-to-peak stroke amplitude",
+        locator=(
+            "page 4, left column, section Measurements of stroke-averaged yaw torque, sentence "
+            "beginning 'where R is the wing length', after equation 12"
+        ),
+        quote=(
+            "where R is the wing length, Φ is the (peak-to-peak) stroke amplitude, f is the "
+            "flapping frequency"
+        ),
+        note="Equation 11 (the same page) is Re = 2RΦfc̄/ν.",
+    ),
     DocumentStatement(
         name="muijres_2014_s1_species",
         source_id="muijres_2014_paper",

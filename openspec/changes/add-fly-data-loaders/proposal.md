@@ -207,6 +207,70 @@ module's own helper missed a read made by calling `registry.value` directly, fro
 helper it calls. `registry.recording_reads()` now records each read inside `registry.value`
 itself, so every read path is recorded; a test asserts it for each path (PR 2a review fix).
 
+### Why no registry entry for the air's kinematic viscosity?
+
+Task 5.3 lists the air's kinematic viscosity "from the source the design names", but the design
+names no source, and neither robot paper (the article's references 25 and 29) prints one. A value
+from another source would be a new download, which is a stop point. `s1_robot_operating_point`
+needs it only in its fly branch, which runs only with a printed fly wing length and mean chord;
+the 2014 article prints neither, so on the data that branch records `fly_geometry_printed` 0 and
+the air's viscosity is not read. The failing case for a missing air viscosity still runs, on
+synthetic registry entries. The entry is left to whichever stage first enters printed fly
+geometry (user decision, 2026-12-17; PR 2b).
+
+### Why a percent unit?
+
+Task 5.1 enters the robot's steady force as a percentage of body weight, as the article prints
+it, but the spec's table of new units has no percent. `UNIT_ALIASES` gains `%` (spelled `%` or
+`percent`), dimensionless, and the factor table converts it to the empty unit by `10.0 ** -2`, so
+`s1_robot_steady_force_weight` compares the stroke-mean force with the printed value in the
+traces' own normalisation. A test covers the factor and the dimension (PR 2b, task 5.1).
+
+### Why the #279 fix in PR 2b?
+
+#279 was out of scope. The 5.2 registry entries made the blocks test's restatement scan, which
+re-read every document line for every entry, grow past the stop point for the suite's time. The
+scan now reads each line's numbers once; the pages it checks are unchanged byte for byte. The fix
+is one test-only commit before 5.3, and the PR advances #279 (user decision, 2026-12-17).
+
+### Why malformed inputs raise, and a failed power-law fit is recorded as not made?
+
+The pre-merge review of PR 2b found inputs the spec did not cover, each leading to a record
+that could not be written or a pass the data did not earn: a NaN time inside a body span passed
+`time_step`, because Python's `max` drops it; a frame rate of zero or a zero-RMS Table S1 series
+divided by zero; a NaN `force_norm` level became the steady column; a zero-norm quaternion gave
+NaN medians; NaN-padded robot time bases were counted as samples, against the spec's own
+convention; and `curve_fit` raised `RuntimeError` when it did not converge, so `--write` wrote
+nothing. The spec now says that a value no condition can grade raises `ValueError` naming its
+field, in a `pass-fail` check as in a report; that the robot time bases count their valid rows;
+that a power-law fit that does not converge, or gives non-finite numbers, is recorded as not
+made (user decision, 2026-12-18); and that the loader refuses a `seq`, time base, quaternion,
+wing-angle or stimulus field whose shape does not fit the time grid and the sequences, and a
+sequence whose wing fields are all NaN, which it already did. None of these inputs occurs in the
+data, so no recorded result changed.
+
+A re-review of that fix, by reproduction, found what it left open: the wing-angle check read the
+frame rate without the same guard; counting a time base's valid rows also dropped a NaN at its
+start or in its middle, which is not padding, and turned a refusal or a failure into a pass; and
+infinite values, a NaN at the start of a stimulus trace, and a fit whose two sides differ in
+number were still graded. The spec now names these too, and the loader also refuses an empty
+`seq` and a `force_norm` that is not one level per force column. A data probe before the change
+found none of them in the data. A second re-review found the printed wingbeat frequency guarded
+in one check only, and a zero kinematic viscosity dividing by zero; every check now reads both
+through one guard.
+
+### Why the case table carries a synthetic registry, and the registered-path test needs data?
+
+The Database S1 checks read the registry, and a case must control what they read: a `pass` or
+`inside` case for the wing angles or the operating point needs printed values that no source in
+hand prints (the fly's wing length, for one), or the Table S1 series in a form a case can move.
+So a case may name a synthetic registry, swapped in only while that case runs; the registry
+read seam is the one the checks already use. A recorded value may be a list (a value recorded
+only in one branch), so the runner compares lists member by member, each member as a value of
+its own kind. The 2a test that ran `--write` on an empty data root held only while no check was
+registered; with the Database S1 checks registered it needs the data, so it now skips without
+it, like the other data tests, and asserts the exit code the records imply.
+
 ## Impact
 
 - **Affected specs:** a new capability, `fly-data-loaders`; `fly-data-inventory` is modified (two
