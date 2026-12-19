@@ -150,12 +150,13 @@ def test_one_call_path():
 
 def test_matched_block_carries_its_caveat():
     block = fb.render("matched")
-    assert "Grid resolution" in block and "not been checked" in block
+    assert "has not been checked" not in block
+    assert "LESS_RESOLVED_THAN_VAL" in block
+    assert "DECISION.md" in block
     mp = fs.matched_point()
     assert f"{mp['nu_factor']:.2f}× lower than the validated" in block
     assert "matches the mosquito's k and Re_L only" in block
     assert "outside the corpus range" in block
-    assert _REGISTERED in block
     assert "#204" not in block
     assert "not a recommendation for a corpus" in block
 
@@ -165,12 +166,6 @@ _PROPOSED = (
     "Grid resolution there has not been checked; a pre-registered pilot is proposed in "
     "OpenSpec change `add-mosquito-reference-point` (#201)."
 )
-_REGISTERED = (
-    "Grid resolution there has not been checked; the pilot that checks it is "
-    "pre-registered in "
-    "[PREREGISTRATION.md](../examples/mosquito_reference/PREREGISTRATION.md)."
-)
-
 
 def test_matched_block_gives_the_reference_deck_values():
     """Spec: the matched block gives the reference point's deck values."""
@@ -1491,11 +1486,13 @@ def test_drift_sets_follow_the_spec_lists():
         assert MODULE_DRIFTS[("constants", name)] == {"matched", "frequency"}
 
 
-def test_future_work_states_the_pilot_as_proposed():
+def test_future_work_states_the_pilot_outcome():
     text = " ".join(fb.FUTURE_WORK.read_text(encoding="utf-8").split())
     assert "is being checked" not in text
     assert "a pre-registered pilot is to check" not in text
-    assert "whether the grid resolves it is proposed for a pilot (#201)" in text
+    assert "proposed for a pilot" not in text
+    assert "LESS_RESOLVED_THAN_VAL" in text
+    assert "DECISION.md" in text
 
 
 def test_frequency_prose_quotes_the_reference_frequency(monkeypatch):

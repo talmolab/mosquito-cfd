@@ -182,7 +182,7 @@ The stroke and viscosity at which our outline would reproduce the mosquito's k a
 
 This point matches the mosquito's k and Re_L only; its Re_P (126.5) differs from the mosquito's (118.6). At f* = 1.0 that Re_P is above the validated run's (100.1) and outside the corpus range (42.6–90.5). Its ν* is 4.15× lower than the validated 0.115.
 
-The reference point's deck values are φ₀ = 21.33°, α₀ = 30°, f* = 1.0 and ν* = 0.02774 (`MOSQUITO_REF_*` in `constants.py`): φ₀ and ν* rounded to four significant figures; α₀ is chosen, not matched. Grid resolution there has not been checked; the pilot that checks it is pre-registered in [PREREGISTRATION.md](../examples/mosquito_reference/PREREGISTRATION.md). It is a reference point, not a recommendation for a corpus.
+The reference point's deck values are φ₀ = 21.33°, α₀ = 30°, f* = 1.0 and ν* = 0.02774 (`MOSQUITO_REF_*` in `constants.py`): φ₀ and ν* rounded to four significant figures; α₀ is chosen, not matched. The pre-registered grid-resolution pilot's outcome is `LESS_RESOLVED_THAN_VAL` ([DECISION.md](../examples/mosquito_reference/DECISION.md)). It is a reference point, not a recommendation for a corpus.
 <!-- flight-scale:matched end -->
 
 ### Equivalent frequencies
