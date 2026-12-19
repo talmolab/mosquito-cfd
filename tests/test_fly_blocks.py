@@ -1129,6 +1129,59 @@ def test_finding_answers_are_scanned():
     ]
 
 
+def test_the_scan_reads_each_line_once_whatever_the_number_of_entries(monkeypatch):
+    # #279: the scan read each line's numbers once per registry entry, so each render grew with
+    # lines times entries, and the per-entry test with that times entries again.
+    calls: list[str] = []
+    original = fb.number_tokens
+
+    def counted(text):
+        calls.append(text)
+        return original(text)
+
+    monkeypatch.setattr(fb, "number_tokens", counted)
+    entries = [_rate(f"rate_{i}") for i in range(5)]
+    text = "The rate is -317.25 Hz.\n\nAnother line, 4 of them.\n"
+    findings = [_finding(answer="A rate of -317.25 Hz.")]
+    items = fb.restatement_review(
+        _registry(*entries), {"docs/fly/n.md": text}, findings
+    )
+    lines = len(fb.scan_lines(text))
+    assert len(calls) == lines + len(fb.FINDING_FIELDS)
+    assert {item["name"] for item in items} == {f"rate_{i}" for i in range(5)}
+    assert len(items) == 10
+
+
+def test_the_scan_tests_only_the_entries_whose_value_a_line_holds(monkeypatch):
+    # #279: each scan line was tested against every registry entry; a line is now tested only
+    # against the entries whose value or upper value it holds, so the items stay the same.
+    tested: list[str] = []
+    original = fb._restates
+
+    def counted(scanned, entry):
+        tested.append(entry.name)
+        return original(scanned, entry)
+
+    monkeypatch.setattr(fb, "_restates", counted)
+    entries = [_rate("rate_0")]
+    entries += [_rate(f"rate_{i}", value=-317.25 - i) for i in range(1, 5)]
+    entries += [
+        _rate("rate_high", value=-340.25, value_high=-317.25, qualifier="range")
+    ]
+    entries += [_rate("rate_none", value=None, note="not printed")]
+    text = "The rate is -317.25 Hz.\n\nAnother line, 4 of them.\n\nNo numbers here.\n"
+    findings = [_finding(answer="A rate of -319.25 Hz.")]
+    items = fb.restatement_review(
+        _registry(*entries), {"docs/fly/n.md": text}, findings
+    )
+    assert sorted(tested) == ["rate_0", "rate_2", "rate_high"]
+    assert items == [
+        {"path": "docs/fly/n.md", "line": 1, "name": "rate_0"},
+        {"path": "docs/fly/n.md", "line": 1, "name": "rate_high"},
+        {"finding": "demo_finding", "field": "answer", "name": "rate_2"},
+    ]
+
+
 def test_an_item_names_its_file_line():
     text = (
         "# Notes\n"

@@ -67,10 +67,15 @@ FACTORS: dict[str, tuple[str, float]] = {
     "N mm": ("dyn cm", 10.0**4),
     "mN mm": ("dyn cm", 10.0**1),
     "dyn cm": ("dyn cm", 10.0**0),
+    "%": ("", 10.0**-2),
 }
 
 # CGS units that are conversion targets but not themselves in the registry's table.
-_CGS_ONLY_DIMENSIONS = {"cm^2/s": "length^2/time", "cm^4": "length^4"}
+_CGS_ONLY_DIMENSIONS = {
+    "cm^2/s": "length^2/time",
+    "cm^4": "length^4",
+    "": "dimensionless",
+}
 
 _BASES = ("length", "time", "mass")
 
@@ -88,7 +93,8 @@ def _canonical(unit: object) -> str:
 def dimension(unit: str) -> str:
     """Return a unit's dimension as the registry's table gives it.
 
-    The CGS targets that the table lacks (``cm^2/s`` and ``cm^4``) are included.
+    The CGS targets that the table lacks (``cm^2/s``, ``cm^4`` and the empty unit of a plain
+    fraction) are included.
 
     Args:
         unit: A spelling in ``registry.UNIT_ALIASES``, or a CGS target of this module.

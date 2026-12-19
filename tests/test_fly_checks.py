@@ -20,19 +20,28 @@ import tempfile
 import uuid
 import zipfile
 from collections.abc import Mapping
+from fractions import Fraction
 from pathlib import Path
 
+import _fly_s1_synthetic as syn
 import numpy as np
 import numpy.typing as npt
 import pytest
-from _fly_check_cases import CASES, Case, coverage_problems, outcome_problem
+from _fly_check_cases import (
+    CASES,
+    Case,
+    _same_value,
+    coverage_problems,
+    outcome_problem,
+    registry_in_place,
+)
 
 from mosquito_cfd.fly import checks, registry, results, sources, units
 from mosquito_cfd.fly.checks import Condition, Outcome, Settles, Value
 from mosquito_cfd.fly.results import LoadedResult
 
 # The family modules ``checks.discover`` must find. Each family's PR adds its module here.
-EXPECTED_CHECK_MODULES: set[str] = set()
+EXPECTED_CHECK_MODULES: set[str] = {"checks_muijres_s1"}
 
 
 # ----------------------------------------------------------------------------------------------
@@ -442,6 +451,74 @@ def test_a_case_naming_nothing_is_reported(case, reason):
 )
 def test_a_case_whose_outcome_differs_from_its_label_is_reported(case):
     assert outcome_problem(SYNTHETIC[case.check], case) is not None
+
+
+LISTED = checks.Checks()
+LISTED_NAME = "muijres_2014_animal_roll_inertia_normalised"
+
+
+@checks.check(
+    "demo_listed",
+    kind="report",
+    role="report",
+    test=TEST,
+    values=[Value("series", 1e-9), Value("read", 1e-9)],
+    into=LISTED,
+)
+def demo_listed(scale=1.0):
+    read = checks.registry_value(LISTED_NAME)
+    return Outcome("report", {"series": [scale / 3, 2.0], "read": read})
+
+
+@pytest.mark.parametrize(
+    ("scale", "expected", "problem"),
+    [
+        pytest.param(1.0, [1 / 3, 2.0], False, id="same"),
+        pytest.param(1.0 + 1e-14, [1 / 3, 2.0], False, id="within-1e-12"),
+        pytest.param(1.0 + 1e-9, [1 / 3, 2.0], True, id="member-differs"),
+        pytest.param(1.0, [1 / 3], True, id="shorter"),
+        pytest.param(1.0, 1 / 3, True, id="not-a-list"),
+    ],
+)
+def test_a_list_value_is_compared_member_by_member(scale, expected, problem):
+    value = registry.SOURCED[LISTED_NAME].value
+    case = Case(
+        "demo_listed",
+        "pass",
+        lambda: {"scale": scale},
+        {"series": expected, "read": float(value)},
+    )
+    assert (outcome_problem(LISTED["demo_listed"], case) is not None) is problem
+
+
+@pytest.mark.parametrize(
+    ("recorded", "hand"),
+    [
+        pytest.param("a", ["a"], id="sequence-for-a-list"),
+        pytest.param(["a"], "a", id="list-for-a-sequence"),
+        pytest.param("1.0", 1.0, id="text-for-a-float"),
+        pytest.param(Fraction(1), 1.0, id="fraction-for-a-float"),
+    ],
+)
+def test_a_value_of_another_kind_is_never_the_same(recorded, hand):
+    assert _same_value(recorded, hand) is False
+
+
+def test_a_case_s_registry_is_read_while_it_runs_and_restored_after():
+    saved = registry.SOURCED
+    case = Case(
+        "demo_listed",
+        "pass",
+        lambda: {},
+        {"series": [1 / 3, 2.0], "read": 4.5},
+        sourced=lambda: syn.sourced(**{LISTED_NAME: {"value": 4.5, "quote": "4.5"}}),
+    )
+    assert outcome_problem(LISTED["demo_listed"], case) is None
+    assert registry.SOURCED is saved
+    # Restored when the check raises, too.
+    with pytest.raises(ZeroDivisionError), registry_in_place({}):
+        1 / 0
+    assert registry.SOURCED is saved
 
 
 # ----------------------------------------------------------------------------------------------
@@ -934,21 +1011,17 @@ def test_the_command_refuses_to_run_without_the_data_root(tmp_path):
 
 
 def test_the_registered_path_writes_one_record_per_registered_check(
-    tmp_path, monkeypatch
+    tmp_path, fly_data_root
 ):
-    root = tmp_path / "root"
-    root.mkdir()
-    monkeypatch.setenv("FLY_DATA_ROOT", str(root))
+    # The registered checks read the data, so this test skips without it.
     out = tmp_path / "checks.json"
-    assert checks.main(["--write", "--out", str(out)]) == 0
+    code = checks.main(["--write", "--out", str(out)])
     registered = importlib.import_module(
         "mosquito_cfd.fly.registered_checks"
     ).REGISTERED
-    assert [
-        r["id"] for r in json.loads(out.read_text(encoding="utf-8"))["checks"]
-    ] == sorted(registered)
-    if not registered:
-        assert out.read_bytes() == checks.RESULTS_PATH.read_bytes()
+    records = json.loads(out.read_text(encoding="utf-8"))["checks"]
+    assert [r["id"] for r in records] == sorted(registered)
+    assert code == (1 if any(r["result"] == "fail" for r in records) else 0)
 
 
 def test_the_command_needs_write(tmp_path, family):

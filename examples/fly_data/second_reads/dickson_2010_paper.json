@@ -1,5 +1,23 @@
 {
  "reads": {
+  "dickson_2010_reynolds_number_definition": {
+   "answer": {
+    "quote": "where R is the wing length, Φ is the (peak-to-peak) stroke amplitude",
+    "reading": "the peak-to-peak stroke amplitude"
+   },
+   "prompt": {
+    "file": "Dickson2010p11194J_Exp_Biol.pdf",
+    "locator": "page 4, left column, section Measurements of stroke-averaged yaw torque, sentence beginning 'where R is the wing length', after equation 12",
+    "member": "",
+    "name": "dickson_2010_reynolds_number_definition",
+    "options": [
+     "the peak-to-peak stroke amplitude",
+     "the half stroke amplitude",
+     "not stated"
+    ],
+    "question": "Which stroke amplitude does the paper's Reynolds number, equation 11, use?"
+   }
+  },
   "dickson_2010_robot_torque_sensor": {
    "answer": {
     "quote": "A torque sensor (TQ202-25Z; Omega Engineering, Stamford, CT, USA) mounted on the base plate of the wing assembly measured the yaw torque produced by the rotating and flapping wings.",

@@ -663,8 +663,15 @@ committed with an explicit identity.
 - `/wing_model/*`.
 
 For each sequence it SHALL return the valid (non-NaN) span of the body fields and of the wing
-fields, each with its start index, and the sequence's `seq` row. A sequence whose body fields are
-all NaN, or whose valid samples form more than one span, SHALL raise `ValueError` naming it. The
+fields, each with its start index, and the sequence's `seq` row. A sequence whose body fields or
+whose wing fields are all NaN, or whose valid body or wing samples form more than one span, SHALL
+raise `ValueError` naming it. A
+`/settings_variables/seq` that is not one row of two per sequence or holds no sequence, a
+`/robotForcesTorques/ForceModulations/force_norm` that is not one level per `Fz_norm_all`
+column, and a `/body_data/t`,
+`/body_data/qbody`, six `/wing_data` angle fields or `/stimulus_data/teta` whose shape does not
+fit the time grid of `/body_data/pos` and the sequences, SHALL raise `ValueError` naming the
+field. The
 quaternion is returned in the file's order. Frame numbers (`trigger_frame`, `frame_end`) are
 returned as stored, with no shift between MATLAB's count from 1 and Python's from 0.
 
@@ -694,11 +701,21 @@ name is a named condition; a check's other conditions are named in the text.
 
 These conventions apply to every check below:
 - the robot's period is `N × dt` for a trace of `N` samples at spacing `dt`;
-- a robot trace's samples are its valid (non-NaN) rows, since the `_all` and `_freq` series and
-  `t_INCfreq` are padded with trailing NaN to a common length;
+- a robot trace's samples are its valid rows, those before its trailing NaN padding, since the
+  `_all` and `_freq` series and `t_INCfreq` are padded with trailing NaN to a common length; a
+  NaN before a valid row is not padding;
 - a "stroke mean" is the mean over the whole wingbeats a trace's valid rows hold;
 - the steady column of the `ForceModulations` series is the column whose `force_norm` is nearest
-  1, and "the steady robot" means that column.
+  1, and "the steady robot" means that column;
+- a value no condition can grade raises `ValueError` naming its field, in a `pass-fail` check as
+  in a report: a frame rate, wingbeat frequency or kinematic viscosity that is not a positive
+  finite number, a time inside a sequence's body span that is not a number or is missing, a
+  `force_norm` level that is not a number, a NaN in a robot trace before a valid row, a valid
+  row or a time spacing that is not finite, a body quaternion that is not finite or has zero
+  norm, a wing angle in a sequence's span that is not finite, a stimulus trace whose first value
+  is not finite, a Table S1 series that is zero at every phase, and a fit whose values are not
+  finite or differ in number, or whose abscissae are all equal. Conditions grade only finite
+  inputs, so a record holds no NaN.
 
 In the **Settles** lines, fields are named by their path in the file.
 
@@ -792,7 +809,9 @@ In the **Settles** lines, fields are named by their path in the file.
       line of the absolute values: `p₀` its slope and `a₀` the common sign times the exponential
       of its intercept), recording `a`, `p` and the residual root-mean-square. When the
       component's stroke means do not all share one strict sign (a mean of exactly zero shares
-      none), this fit is not made and `power_law_fitted` is 0.
+      none), this fit is not made and `power_law_fitted` is 0. When `curve_fit` does not
+      converge, or its parameters or residual root-mean-square are not finite, the fit is
+      recorded the same way, as not made.
   - **Reading.** It identifies no cause: a weight left in the traces, an inertial remainder and a
     Reynolds-number trend in the force coefficient can each give a nonzero `b`.
 - `s1_robot_torque_slopes` (`report`):
