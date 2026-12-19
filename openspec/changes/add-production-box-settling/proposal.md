@@ -76,7 +76,9 @@ Each PR is pushed with the user's OK when its task sections are done; the next i
   approves.
 - **Runs** (section 7), each launch with the user's explicit go-ahead: the probe, then the gh-04
   runs and the cluster run (/submit-cluster-sweep). Raw data: one copy on `Z:`.
-- **PR 2** (section 8): results, `DECISION.md`, docs updates, `docs/CHANGELOG.md` entry. After it
+- **PR 2** (section 8): results, `DECISION.md`, docs updates, `docs/CHANGELOG.md` entry, and the
+  R3 retry window corrected to 60 h under `deviations.json` (design D2, "Why 60 h instead of
+  18 h"). After it
   merges, comments on #192, #204, #197 and #222. No spec text depends on the outcome; a change to
   "Decided boundary model" belongs to the regeneration change.
 - **Archive PR** (section 9).

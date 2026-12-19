@@ -274,6 +274,34 @@ def test_an_entry_for_an_unpinned_path_is_refused(code_pins):
     assert any("README.md" in p and "not pinned" in p for p in problems)
 
 
+WORKFLOW_FILE = rep.workflow_path(next(r for r in ps.RUN_TABLE if r.run == "R3_s55"))
+
+
+def test_a_workflow_file_chain_must_end_at_the_committed_file(code_pins):
+    """The cluster run's workflow file is not pinned, but ``deviations.json`` may hold a chain
+    for it (the "workflow" refusal reads it); the chain must be linked and end exactly at the
+    committed file."""
+    committed = hashlib.sha256((REPO / WORKFLOW_FILE).read_bytes()).hexdigest()
+    a, b = "a" * 64, "b" * 64
+    good = _deviations(_entry(WORKFLOW_FILE, a, b), _entry(WORKFLOW_FILE, b, committed))
+    assert _problems(code_pins, code_pins, good) == []
+    for bad in (
+        _deviations(_entry(WORKFLOW_FILE, a, b)),
+        _deviations(
+            _entry(WORKFLOW_FILE, a, b), _entry(WORKFLOW_FILE, "c" * 64, committed)
+        ),
+        _deviations(_entry(WORKFLOW_FILE, None, committed)),
+        _deviations(
+            _entry(WORKFLOW_FILE, a, None), _entry(WORKFLOW_FILE, None, committed)
+        ),
+    ):
+        problems = _problems(code_pins, code_pins, bad)
+        assert any(WORKFLOW_FILE in p for p in problems), (bad, problems)
+    other = "examples/production_settling/cluster/R_s35.yaml"
+    problems = _problems(code_pins, code_pins, _deviations(_entry(other, a, committed)))
+    assert any(other in p and "not pinned" in p for p in problems)
+
+
 # ------------------------------------------------------------------ frozen files, on a copy
 
 COPIED = (

@@ -110,9 +110,10 @@ deadline-kill partway through** (this is exactly what happened to
 - **Single long runs outside the sweep.** The production settling study's R3 run (about 41 h)
   has its own complete workflow, `examples/production_settling/cluster/R3_s55.yaml`, with the
   run step inlined, `priorityClassName: high`, `activeDeadlineSeconds` of 60 h and a
-  retry `maxDuration` of 18 h (a retry that starts later cannot finish inside the
-  deadline). That 18 h value assumed Argo checks `maxDuration` only before a retry; it also
-  ends the running attempt (see the next bullet), and the study's own results PR corrects it.
+  retry `maxDuration` of 60 h, equal to the deadline. Its first value, 18 h, assumed Argo
+  checks `maxDuration` only before a retry; Argo ended the study's running retry at 18 h, and
+  the run that succeeded used 60 h. Stage the deck and `wing.vertex` in the volume directory
+  first: the run step copies `wing.vertex` from there, not from the image.
   It does not use this template's preemptible class or its 20h window. Submit it only through
   `/submit-cluster-sweep`'s checks and gates.
 - **The mosquito reference pilot's two fine runs** (`MREF_F` and `VAL_F`, about 13-18 h each)

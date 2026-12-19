@@ -845,8 +845,9 @@ def chain_ends_at(
 ) -> bool:
     """Whether ``start``'s part of the chain of ``path`` ends exactly at ``end``.
 
-    The "changed code" rule: equal values pass; otherwise the chain from the entry whose old
-    sha256 is ``start`` must run to the last entry for ``path``, which must give ``end``.
+    The "changed code" and "workflow" rule: equal values pass; otherwise the chain from the
+    entry whose old sha256 is ``start`` must run to the last entry for ``path``, which must
+    give ``end``.
     """
     if start == end:
         return True
@@ -925,7 +926,7 @@ def record_problems(
     valid: dict[str, Mapping] = {}
 
     def note(name: str, reason: str, text: str) -> None:
-        if deviation_error and reason in ("changed code", "mixed pins"):
+        if deviation_error and reason in ("changed code", "mixed pins", "workflow"):
             text += f" ({DEVIATIONS} refused: {deviation_error})"
         out[name].append(f"{reason}: {text}")
 
@@ -1002,10 +1003,25 @@ def record_problems(
                 f"{rec['gpu_model']!r} on host {rec['host']}; the row's host is {row.host}",
             )
         if row.host in CLUSTER_HOSTS:
-            path = root / workflow_path(row)
-            committed = _sha256(path.read_bytes()) if path.is_file() else None
-            if rec["orchestration"]["workflow_sha256"] != committed:
-                note(name, "workflow", f"its workflow file is not {workflow_path(row)}")
+            rel = workflow_path(row)
+            committed = _workflow_sha256(root, rel)
+            recorded = rec["orchestration"]["workflow_sha256"]
+            if committed is None:
+                note(name, "workflow", f"the committed workflow file {rel} is missing")
+            elif recorded != committed:
+                problem = workflow_chain_problem(entries, rel, committed)
+                if problem or not chain_ends_at(entries, rel, recorded, committed):
+                    note(
+                        name,
+                        "workflow",
+                        f"its workflow file {_short(recorded)} is not the committed "
+                        f"{rel} ({_short(committed)}), and "
+                        + (
+                            f"the {DEVIATIONS} chain for it {problem}"
+                            if problem
+                            else f"no {DEVIATIONS} chain leads from one to the other"
+                        ),
+                    )
         for item, old, new in _pin_differences(rec, current):
             if not chain_ends_at(entries, item, old, new):
                 note(
@@ -1196,9 +1212,55 @@ def write_pins(
     return document
 
 
+def _workflow_sha256(root: Path, rel: str) -> str | None:
+    path = root / rel
+    return _sha256(path.read_bytes()) if path.is_file() else None
+
+
+def workflow_chain_problem(
+    entries: Sequence[Mapping], rel: str, committed: str | None
+) -> str | None:
+    """What is wrong with the ``deviations.json`` chain of workflow file ``rel``, or ``None``.
+
+    ``None`` also when there is no entry for ``rel``. Otherwise the chain must have no null
+    sha256, each entry's old sha256 must be the previous entry's new one, and the last new
+    sha256 must be ``committed`` (the committed file's; ``None`` when it is missing, which no
+    chain without a null can end at).
+    """
+    chain = [e for e in entries if e["path"] == rel]
+    if not chain:
+        return None
+    if any(e["old_sha256"] is None or e["new_sha256"] is None for e in chain):
+        return "has a null sha256"
+    if any(a["new_sha256"] != b["old_sha256"] for a, b in zip(chain, chain[1:])):
+        return "is not linked"
+    if chain[-1]["new_sha256"] != committed:
+        return f"does not end at the committed file ({_short(committed)})"
+    return None
+
+
+def workflow_chain_problems(
+    root: Path, entries: Sequence[Mapping], table: Sequence[ps.RunRow]
+) -> list[str]:
+    """The ``deviations.json`` chains for the table's cluster workflow files that do not hold.
+
+    A workflow file is not pinned. ``record`` hashes the launch checkout's committed file,
+    which need not be the file submitted, so a change to the committed file after a record
+    is a chain of entries for its path (the "workflow" refusal of :func:`record_problems`
+    starts the chain at the record's value). See :func:`workflow_chain_problem`.
+    """
+    out = []
+    for rel in sorted({workflow_path(r) for r in table if r.host in CLUSTER_HOSTS}):
+        problem = workflow_chain_problem(entries, rel, _workflow_sha256(root, rel))
+        if problem:
+            out.append(f"{DEVIATIONS}: the chain for {rel} {problem}")
+    return out
+
+
 def pins_problems(
     repo_root: Path | str,
     *,
+    table: Sequence[ps.RunRow] = ps.RUN_TABLE,
     pins: Mapping | None = None,
     current: Mapping | None = None,
     deviations_text: str | None = None,
@@ -1211,11 +1273,14 @@ def pins_problems(
     hashes ``ast.dump``, which can change between minors. A difference is accepted only by a
     chain of entries for its path whose first old sha256 is the ``pins.json`` value (the
     anchor), each later old sha256 the previous new one, ending exactly at the tree's value.
-    A deviation file the checks refuse (fields or layout), and an entry for a path that is not
-    pinned, are problems.
+    A deviation file the checks refuse (fields or layout), an entry for a path that is not
+    pinned (other than a cluster run's workflow file), and a workflow-file chain that does not
+    hold (:func:`workflow_chain_problems`) are problems.
 
     Args:
         repo_root: The tree.
+        table: The run table, whose cluster runs' workflow files may have chains
+            (:func:`workflow_chain_problems`).
         pins: ``pins.json`` (default: the committed file).
         current: The tree's pins (default: :func:`current_pins` with ``source``).
         deviations_text: ``deviations.json`` (default: the committed file).
@@ -1257,8 +1322,10 @@ def pins_problems(
                     f"{item}: {_short(old)} in {PINS}, {_short(new)} in the tree, and no "
                     f"{DEVIATIONS} chain leads from one to the other; {PIN_REMEDY}"
                 )
+    out += workflow_chain_problems(root, entries, table)
+    allowed = pinned | {workflow_path(r) for r in table if r.host in CLUSTER_HOSTS}
     for entry in entries:
-        if entry["path"] not in pinned:
+        if entry["path"] not in allowed:
             out.append(f"{DEVIATIONS}: {entry['path']} is not pinned")
     return out
 
@@ -1284,7 +1351,7 @@ def frozen_problems(
     )
     manifest = ps.load_study_manifest(root)
     return [
-        *pins_problems(root, source=source),
+        *pins_problems(root, table=table, source=source),
         *ps.protected_problems(root, manifest, protected_text, table),
     ]
 

@@ -78,6 +78,25 @@ does not shorten the step to land on it. So each frame is up to one step
 (dt = 5e-4, under 0.06% of a beat) after its nominal phase. Field analyses read the plotfile's
 own time.
 
+## Raw data on the share
+
+Every run's directory is on the lab share under
+`Z:/users/eberrigan/mosquito-cfd/examples/production_settling/`: the gh-04 runs in `raw/<run>/`,
+and `R3_s55`, a cluster run, in `runs/R3_s55/`. Its force CSV is also in `raw/R3_s55/` (same
+sha256), so `report --raw-dir .../raw` finds every run's CSV in one directory. The
+`R3_s55` record was written on gh-04 from the clean launch checkout, from a directory holding
+only the files `record` reads (the CSV, `run.log`, `run_metadata.json`, `wing.vertex` and every
+plotfile's `Header`), copied from the share. Every record's `launched_at` is the time of
+`launch` (2026-12-15), not of its run's start; each record's `recorded_at` and `wall_time_s`
+give when the run was recorded and how long it ran. `runs/R3_s55.failed-1/` is the run ended by the 18 h retry window (task
+7.4) and is not part of the study.
+
+The workflow file submitted for the `R3_s55` run is kept at
+`tools/R3_s55.rerun.yaml` on the share (sha256 `3b7d50b7…`, the middle link of the
+`deviations.json` chain for `cluster/R3_s55.yaml`). It is the launch commit's file with only
+`maxDuration: "18h"` changed to `"60h"`, so it can also be rebuilt from git; Argo no longer
+holds the workflow object.
+
 ## The pilot's CSVs (C5 references)
 
 The C5 control compares four study runs with the boundary pilot's runs, whose force CSVs are on the
