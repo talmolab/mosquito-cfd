@@ -38,7 +38,7 @@ EXPECTED_CONSTANTS: dict[str, tuple[float, ...]] = {
     "SENSITIVITY_K": (1.6, 3.0, 6.0),
     "K_FLOOR_BORROWED": (3.0,),
     "R3_WINDOW_HOURS": (60.0,),
-    "R3_RETRY_HOURS": (18.0,),
+    "R3_RETRY_HOURS": (60.0,),
 }
 
 #: Names the module imports and must not assign: source module -> names.

@@ -469,3 +469,29 @@ The user decided S42 to S44 (2026-12-14) before the tests were written.
 | S46 | /review-pr (2026-12-15): Δ(b, c) kept only beat b's rows with phase ≥ `PHASE_START`, but beat b − 1 and R3 were interpolated from all their rows, periodic in phase. With beats sampled at different phases, a row below `PHASE_START` entered through the interpolation weights at the cut and through the wrap at phase 1 (a spike only in R3's rows below 0.05 moved r from 0.99998 to 0.50). | The user chose to interpolate only from rows with phase ≥ `PHASE_START`, linear and not periodic, so no row below it enters r. The test uses offset phase grids. | spec correlation bullet and "Reported items" |
 | S47 | /review-pr: nothing in `production_report.json` tied the outcome to a table or a set of records. | The user chose to add an `inputs` item: each record's sha256 (canonical JSON), each table run's `force_csv_sha256` and row count, and the sha256 of the table's data. | spec "Study report and data products are reproducible" |
 | S48 | /review-pr: a table with no rows of a recorded run was accepted (the run became inadmissible without a refusal); a `--raw-dir` that does not exist checked nothing and exited 0; a configuration missing from #192's report read as unsettled. | Each is refused, naming the run, the directory or the configuration; `report --raw-dir` says how many CSVs it checked. | spec "Study report and data products are reproducible" |
+
+## PR 2 decisions (2026-12-16 to 2026-12-18)
+
+| # | question | decision | where |
+|---|---|---|---|
+| S49 | Argo's retry `maxDuration` (18 h) ended the running R3 retry at 18 h; the premise that Argo checks it only before a retry was false. | The user chose to rerun with the committed file changed only in `maxDuration` (60 h), and (2026-12-18) to set `R3_RETRY_HOURS` = 60 in the frozen module and `PREREGISTRATION.md`, each with a `deviations.json` entry. | design D2 "Why 60 h instead of 18 h"; spec "Cluster workflow for the R3 run" and constants table; `deviations.json` |
+| S50 | `record` hashes the launch checkout's workflow file, so the R3 record holds the 18 h file's sha256; committing the 60 h file would refuse the record as "workflow". | The user chose option A (2026-12-18): the "workflow" refusal follows a `deviations.json` chain for the workflow file (18 h file → the file that ran → comment corrections), and the pins test checks such a chain ends at the committed file. Keeping the 18 h file (option B) was rejected. | design D2 "Why the workflow file has a deviation chain"; spec "Study records and pins"; `record_problems`, `workflow_chain_problems` |
+| S51 | `R3_s55`'s CSV was only under `runs/R3_s55/` on the share, so `report --raw-dir .../raw` refused. | The user allowed copying the CSV to `raw/R3_s55/` (sha256 checked, 2026-12-18); nothing was moved or deleted. | task 7.4 note |
+
+## PR 2 review (2026-12-18)
+
+/review-pr (5 reviewers, branch mode): no blocking finding in the code; two factual errors in
+the results text.
+
+| # | finding | fix | where |
+|---|---|---|---|
+| S52 | The workflow refusal used `chain_ends_at` alone, so `report` accepted a workflow chain through a null sha256 or after an unlinked entry that only the pins test refused; a missing workflow file read "the committed none"; the refused-file suffix and the missing-file branch had no test. | One rule, `workflow_chain_problem` (no null, linked, ends at the committed file, naming the failing cause), used by the report and the pins check; a missing file has its own message; tests for each, 8/8 mutants killed. | `record_problems`, `workflow_chain_problem(s)` |
+| S53 | The `deviations.json` entries named PR #289, already used by another PR. | Set to #290, to be checked when PR 2 is opened. | `deviations.json` |
+| S54 | `DECISION.md` said `s35` and `s45` use their own `D_noise`; there is one `D_noise`, `C3_s55` against `P_s55`, applied to every kinematics. | Corrected, and added to the Limits. | `DECISION.md` |
+| S55 | The drift text ("not only a box effect") went beyond the pre-registered `unattributed`; the 16-beat "within 2%" depended on K without saying so; the post-freeze deviation was not in `DECISION.md`. | The drift is stated as observations consistent with, not showing, a drift the box does not cause; the 16-beat K = 1.6/3/6 values are given (computed by hand from the report, not a report field); a Limits bullet names the deviation. Same qualifiers in `docs/future-work.md`, `docs/coordinate-convention.md`, `docs/CHANGELOG.md`. | `DECISION.md`, docs |
+| S56 | The figure test checked only that the files exist; the results test said CI clones shallow (it does not) and overstated the ancestry stub; `_binary_files` could misread a quoted path. | The sidecars are compared with the report; a real-git test of the start commits (skipped on a shallow clone); `git check-attr -z`. | `tests/test_production_settling_results.py`, `_decks.py` |
+
+Left as suggestions: `record` hashing the launch checkout's workflow file rather than the
+submitted one (a `--workflow-file` option belongs to a later change); the figure's last panel
+reusing the second colour; a comment in `R3_s55.yaml` that `maxDuration` is now inert (it would
+add a third chain link for a comment).

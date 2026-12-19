@@ -26,7 +26,7 @@ STUDY_IMAGE = (
     "bdfbc990f31b446b691126ca6453e816974d00ae5749f2f377d6d55a40f90271"
 )
 ACTIVE_DEADLINE_SECONDS = "216000"  # 60 h
-MAX_DURATION = "18h"
+MAX_DURATION = "60h"  # = the deadline: Argo ends a running attempt at maxDuration
 PRIORITY_CLASS = "high"
 GPU_LIMIT = "1"
 R3_DECK = "reference/inputs.3d.R3_s55"
@@ -247,6 +247,9 @@ def test_priority_gpu_and_windows():
     assert paths(text, "maxDuration") == [RUN_TEMPLATE + ("retryStrategy", "backoff")]
     assert int(ACTIVE_DEADLINE_SECONDS) == ps.R3_WINDOW_HOURS * 3600
     assert MAX_DURATION == f"{ps.R3_RETRY_HOURS}h"
+    # Argo applies maxDuration to the running attempt too (it ended R3's retry at 18 h), so a
+    # retry window shorter than the deadline can kill a run that would have finished in time.
+    assert ps.R3_RETRY_HOURS >= ps.R3_WINDOW_HOURS
 
 
 def test_the_argo_readme_names_the_file():

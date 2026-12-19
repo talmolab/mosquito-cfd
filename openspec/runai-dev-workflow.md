@@ -203,6 +203,7 @@ Use a preemptible workload to go over quota.
 and the production settling study's R3 run
 (`examples/production_settling/cluster/R3_s55.yaml`) use `priorityClassName: high`, verified
 on the pilot's workflow with `argo get boundary-pilot-np-qlkgv -n runai-talmo-lab`
-(2026-12-10). Its numeric value, and so whether Run:ai treats it as preemptible, is not
-visible: the `argo-user` service account cannot list priority classes. It is therefore not in
-the table above. Re-check the non-preemptible GPU quota headroom before submitting such a run.
+(2026-12-10). Its numeric value is not visible: the `argo-user` service account cannot list
+priority classes. Run:ai's workload list (`runai`, 2026-12-15) shows every workload of class
+`high` in the project as not preemptible, so treat it as non-preemptible; it is not in the
+table above, whose values were read from the classes themselves. Re-check the non-preemptible GPU quota headroom before submitting such a run.

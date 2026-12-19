@@ -146,18 +146,43 @@ runai-talmo-lab` shows `priorityClassName: high` (checked 2026-12-10). The numer
 `high` is not visible: the `argo-user` service account cannot list priority classes, so this
 design does not state it. This study commits its workflow file,
 `examples/production_settling/cluster/R3_s55.yaml` (requirement "Cluster workflow for the R3
-run"), with the template's run step inlined. Its deadline is 60 h and its retry window 18 h:
+run"), with the template's run step inlined. Its deadline is 60 h and its retry window 60 h
+(18 h until PR 2; see "Why 60 h instead of 18 h"):
 - 60 h is 46% above the measured 41 h. `activeDeadlineSeconds` counts time spent Pending, so a
   long wait for a GPU shortens the run's margin; the launch check (task 7.4) confirms the pod is
   Running before the clock matters.
 - With no checkpoints, a retry restarts from step 0, so a failure after about hour 19 cannot
   finish inside the window and makes the outcome `inadmissible`.
-- **Why an 18 h retry window** (PR 1a review, user decision 2026-12-11). Argo checks the retry
-  `maxDuration` only before it starts a retry. A 60 h `maxDuration` would start a retry after a
+- **Why an 18 h retry window** (PR 1a review, user decision 2026-12-11; superseded in PR 2, see
+  the next bullet). Argo checks the retry `maxDuration` only before it starts a retry. A 60 h `maxDuration` would start a retry after a
   late failure that cannot finish, and that retry would hold a non-preemptible A40 until the
   deadline. 60 h less the measured 41.1 h is 18.9 h; `R3_RETRY_HOURS` = 18 leaves a margin. On
   gpu-node8 (5.02 s/step, 38.8 h) a retry started between hours 18 and 21 could still have
   finished; that case is given up for a bound on wasted GPU time.
+- **Why 60 h instead of 18 h** (PR 2, user decision 2026-12-16). The premise of the previous
+  bullet was false on this cluster. On 2026-12-16 the retry started after attempt 0's 42 s
+  failure (`wing.vertex` not yet staged) was running at step 13,050 when Argo ended it at
+  exactly 18 h from the first attempt's start ("Max duration limit exceeded"; the running pod
+  exited 143). Argo applies `maxDuration` to the running attempt, so any value below the
+  deadline can end a run that would finish inside it. The user chose to rerun with the
+  committed file changed only in `maxDuration` (60 h); that run succeeded on its first attempt
+  in 38.6 h. `R3_RETRY_HOURS` is now 60, equal to `R3_WINDOW_HOURS`, as change 2 did for its
+  fine runs (#287). The cost is the one the 18 h value tried to avoid: a retry that cannot
+  finish holds the A40 until the deadline; watching the run (the hour-10 check) is the
+  guard. The change was made after the freeze, so `PREREGISTRATION.md`,
+  `production_settling.py` and the workflow file each have `deviations.json` entries. The
+  shared single-config template has the same 20 h premise (#288); checkpoints and restart for
+  runs of this length are #284 (blocked on #205).
+- **Why the workflow file has a deviation chain** (PR 2). `record` hashes the workflow file of
+  the launch checkout, not the file that was submitted, so the `R3_s55` record holds the 18 h
+  file's sha256 although the run was submitted with 60 h. Changing the committed file to the
+  60 h one would make the report refuse the record as "workflow", and editing a record is not
+  allowed. The report's "workflow" refusal therefore follows a `deviations.json` chain for the
+  workflow file, as "changed code" does for pins: the 18 h file → the file that ran (`maxDuration`
+  only) → the committed file (comments only). The submitted file was kept on the lab share
+  (`tools/R3_s55.rerun.yaml`); Argo had already deleted the workflow object when PR 2 was
+  written, so `argo get` could not be saved. Keeping the 18 h file committed was rejected: it
+  would leave a setting known to end the run in the study's only R3 workflow.
 - A check at about hour 10 projects the finish time from the run log and reports to the user.
 - The pilot's 2026-12-07 quota check found about 8 GPUs of non-preemptible headroom. It is
   re-checked at launch.
@@ -177,6 +202,11 @@ writes one final checkpoint, about 2.9 times a plotfile (the pilot's R3 left 4.3
 `amr.check_int = -1`). With about 321 production and 33 reference plotfiles per run,
 `avg_pressure` and R2_s45, the study needs about 145–150 GB. The probe measures the production
 plotfile and checkpoint sizes first.
+
+Measured (PR 2): the probe's production plotfile is 28.4 MB (72.3 B/cell, with `avg_pressure`)
+and its final checkpoint 2.66 times a plotfile. On the share the gh-04 runs take 89 GB
+(`raw/`) and `R3_s55` 57 GB (`runs/R3_s55/`), 146 GB in all, inside the estimate. R3's failed
+retry (`runs/R3_s55.failed-1/`) is kept beside it and is not part of the study.
 
 ## D3. Rule and outcome (pre-registered)
 

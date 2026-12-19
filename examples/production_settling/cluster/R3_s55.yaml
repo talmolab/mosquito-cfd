@@ -18,8 +18,8 @@ spec:
   # template's preemptible class and 20h retry window do not apply.
   #
   # Before submitting, the NFS directory below must hold reference/inputs.3d.R3_s55 (copied from
-  # the launch checkout; its sha256 is in study_manifest.json). wing.vertex is staged from the
-  # image, and outputs go to runs/R3_s55/ there.
+  # the launch checkout; its sha256 is in study_manifest.json) and wing.vertex (the run step
+  # copies it from this directory, not from the image). Outputs go to runs/R3_s55/ there.
   # ===========================================================================
   entrypoint: study
   serviceAccountName: default  # mandatory for workflowtaskresults permission
@@ -147,9 +147,9 @@ spec:
       backoff:
         duration: "2m"
         factor: 2
-        # 18 h (R3_RETRY_HOURS), measured from the first attempt's start. Argo checks it only
-        # before starting a retry; a retry that starts later cannot finish the ~41 h run inside
-        # the 60 h deadline and would only hold the GPU (design D2, "Why an 18 h retry window").
+        # 60 h (R3_RETRY_HOURS), equal to the deadline, measured from the first attempt's
+        # start. Argo applies it to the running attempt too: at 18 h it ended the study's first
+        # retry while it ran (design D2, "Why 60 h instead of 18 h"; #288).
         # A retry restarts from step 0 and AMReX renames the earlier attempt's plotfiles to
         # plt*.old.*: clear them before the record (task 7.4).
-        maxDuration: "18h"
+        maxDuration: "60h"
