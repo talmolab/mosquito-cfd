@@ -325,14 +325,18 @@ PREREGISTRATION.md src/mosquito_cfd/benchmarks/production_settling.py` is empty.
       "Why 60 h instead of 18 h" and "Why the workflow file has a deviation chain";
       review-reconciliation S49–S51), and a test fix: the study folder's `\r` scan skips the
       files `.gitattributes` marks binary (the parquet and the figure).
-- [ ] 8.4 Draft comments for #192, #204, #197 and #222 and show them to the user; post them,
-      with the user's OK, after PR 2 merges.
-- [ ] 8.5 `/review-pr`, re-review of fix commits, `/pre-merge-check`; the user merges.
+- [x] 8.4 Draft comments for #192, #204, #197 and #222 and show them to the user; post them,
+      with the user's OK, after PR 2 merges. Done 2026-12-18: PR 2 merged as #290 (`04d822c`),
+      and the four comments were posted after the merge.
+- [x] 8.5 `/review-pr`, re-review of fix commits, `/pre-merge-check`; the user merges. Done:
+      review fixes S52–S56, the re-review found no blocking issue, CI green, merged 2026-12-18.
 
 ## 9. Archive
 
-- [ ] 9.1 `/openspec:archive` in a new worktree. Before it, diff the live requirement "New
+- [x] 9.1 `/openspec:archive` in a new worktree. Before it, diff the live requirement "New
       flapping-wing decks use the decided box" against this change's delta; if another change has
       modified it since PR 0, rebase the delta on the live text first. On the archive branch, run
       the constants test (it reads the archived spec) and the "every capability scanned" test; the
       pins and protected-files tests then skip (task 2.7's predicate). Archive PR.
+      Done 2026-12-19 (UTC): the live requirement was unchanged since PR 0 and the delta only
+      adds to it, so no rebase was needed.

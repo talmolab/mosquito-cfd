@@ -6,10 +6,9 @@ by #192's rule, and whether the box stays within 2% of the far field over those 
 being what makes the runs settle (#204, #192).
 
 - The rules are in the spec capability `production-box-settling`:
-  [`openspec/changes/add-production-box-settling/specs/production-box-settling/spec.md`](../../openspec/changes/add-production-box-settling/specs/production-box-settling/spec.md)
-  while the change is active, `openspec/specs/production-box-settling/spec.md` after the archive.
-- The reasons and estimates are in the change's
-  [`design.md`](../../openspec/changes/add-production-box-settling/design.md).
+  [`openspec/specs/production-box-settling/spec.md`](../../openspec/specs/production-box-settling/spec.md).
+- The reasons and estimates are in the archived change's
+  [`design.md`](../../openspec/changes/archive/2026-12-19-add-production-box-settling/design.md).
 - [`PREREGISTRATION.md`](PREREGISTRATION.md) holds the constants, the run table, the feasibility
   estimate and what each outcome means.
 
